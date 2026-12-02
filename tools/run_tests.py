@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""跑 GUT 单元测试，并把 GUT 的几种「假绿灯」变成真失败。
+
+为什么需要这个包装脚本（每条都实测过，见 tests/README.md「已知陷阱」）：
+
+  1. `-gdir` 指向不存在的目录时，GUT 只打印 `GUT ERROR: Nothing was run.`，
+     进程**退出码仍是 0**。
+  2. 测试脚本解析失败（Parse Error）时，GUT 跳过该脚本，仍然报告
+     `All tests passed!` 且退出码 0 —— 只有 `Scripts` 计数比预期少，日志里一行
+     `Failed to load script` 很容易被刷过去。
+  3. 目录里一个测试都没有（或全被前缀过滤掉）同样产出「0 失败」。
+
+所以判据不能只看退出码，必须同时满足：
+  - 输出里有 `Run Summary` 段；
+  - `Tests` 计数 > 0 且等于 `Passing Tests`；
+  - 没有 `Failed to load script` / `SCRIPT ERROR: Parse Error`；
+  - 退出码为 0。
+
+用法：
+  python tools/run_tests.py                          # 跑全部
+  python tools/run_tests.py --unit                   # 只跑 unit
+  python tools/run_tests.py --integration            # 只跑 integration
+  python tools/run_tests.py --select cover_url       # 只跑文件名含该串的脚本
+  python tools/run_tests.py --test-name 空_hash      # 只跑方法名含该串的用例
+  python tools/run_tests.py --list                   # 只列出会被收集的脚本
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+## 与 tools/release.py 保持一致：本机默认的 Godot 控制台版。
+## 必须用 *_console.exe —— GUI 版的 stdout 不接管道，失败时什么都拿不到。
+DEFAULT_GODOT = Path(
+    r"D:\Software\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64_console.exe"
+)
+
+GUT_ENTRY = "addons/gut/gut_cmdln.gd"
+UNIT_DIR = "res://tests/unit"
+INTEGRATION_DIR = "res://tests/integration"
+
+TEXT_KW = {"text": True, "encoding": "utf-8", "errors": "replace"}
+
+## Windows 上 Python 默认按 locale（cp936）编码写管道，而调用方（PowerShell / CI）
+## 按 UTF-8 解码，中文诊断信息会变成乱码。强制 UTF-8 输出，与 GUT 日志的编码一致。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
+
+## Run Summary 里的计数行，形如 `Tests                40`
+SUMMARY_RE = re.compile(r"^\s*(Scripts|Tests|Passing Tests|Failing Tests|Asserts)\s+(\d+)\s*$", re.MULTILINE)
+## 脚本解析失败（GUT 会跳过它但照样报全绿）
+LOAD_FAIL_RE = re.compile(r'Failed to load script "([^"]+)"')
+PARSE_ERROR_RE = re.compile(r"SCRIPT ERROR: Parse Error")
+
+
+def resolve_godot(arg: str | None) -> Path:
+    candidate = Path(arg or os.environ.get("GODOT_BIN") or DEFAULT_GODOT)
+    if not candidate.is_file():
+        raise SystemExit(f"找不到 Godot 可执行文件: {candidate}（可用 --godot 或 GODOT_BIN 指定）")
+    return candidate
+
+
+def build_dirs(unit_only: bool, integration_only: bool) -> list[str]:
+    if unit_only:
+        return [UNIT_DIR]
+    if integration_only:
+        return [INTEGRATION_DIR]
+    return [UNIT_DIR, INTEGRATION_DIR]
+
+
+def collect_scripts(dirs: list[str]) -> list[Path]:
+    """按 GUT 的收集规则（文件名 test_ 前缀 + .gd，含子目录）列出脚本。
+
+    只用于 --list 和「零测试」的提前报错，不参与真正的运行判定。
+    """
+    found: list[Path] = []
+    for res_dir in dirs:
+        base = REPO_ROOT / res_dir.replace("res://", "")
+        if not base.is_dir():
+            continue
+        found.extend(sorted(p for p in base.rglob("test_*.gd") if p.is_file()))
+    return found
+
+
+def run(godot: Path, dirs: list[str], args: argparse.Namespace) -> tuple[int, str]:
+    cmd = [
+        str(godot),
+        "--headless",
+        "--path",
+        str(REPO_ROOT),
+        "-s",
+        GUT_ENTRY,
+        f"-gdir={','.join(dirs)}",
+        "-ginclude_subdirs",
+        "-gexit",
+    ]
+    if args.select:
+        cmd.append(f"-gselect={args.select}")
+    if args.test_name:
+        cmd.append(f"-gunit_test_name={args.test_name}")
+    if args.junit:
+        cmd.append(f"-gjunit_xml_file={args.junit}")
+
+    print("[TESTS] " + " ".join(cmd), flush=True)
+    proc = subprocess.run(cmd, cwd=REPO_ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **TEXT_KW)
+    return proc.returncode, proc.stdout
+
+
+def evaluate(exit_code: int, output: str, expected_scripts: int) -> list[str]:
+    """返回失败原因列表；空列表表示真的全绿。"""
+    problems: list[str] = []
+
+    counts = {name: int(value) for name, value in SUMMARY_RE.findall(output)}
+    if not counts:
+        problems.append("输出里没有 Run Summary 段（GUT 可能根本没跑起来）")
+        return problems
+
+    tests = counts.get("Tests", 0)
+    passing = counts.get("Passing Tests", 0)
+    failing = counts.get("Failing Tests", 0)
+    scripts = counts.get("Scripts", 0)
+
+    if tests == 0:
+        problems.append("Tests 计数为 0：没有收集到任何用例（目录错 / 前缀错 / 脚本没 extends GutTest）")
+    if failing:
+        problems.append(f"有 {failing} 个用例失败")
+    if tests and passing != tests:
+        problems.append(f"通过数 {passing} != 用例数 {tests}")
+
+    # 脚本被跳过是静默的：GUT 照样打印 All tests passed。
+    failed_loads = LOAD_FAIL_RE.findall(output)
+    if failed_loads:
+        for path in failed_loads:
+            problems.append(f"脚本加载失败（被跳过，未计入失败）：{path}")
+    if PARSE_ERROR_RE.search(output) and not failed_loads:
+        problems.append("输出里有 SCRIPT ERROR: Parse Error")
+
+    # 期望脚本数只在没有 --select/--test-name 过滤时可比
+    if expected_scripts and scripts < expected_scripts:
+        problems.append(f"只跑了 {scripts} 个脚本，目录里有 {expected_scripts} 个（可能有脚本被静默跳过）")
+
+    if exit_code != 0 and not failing:
+        problems.append(f"退出码 {exit_code}，但摘要里没有失败用例（可能是引擎侧错误）")
+
+    return problems
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="跑 GUT 测试（带假绿灯检测）")
+    parser.add_argument("--godot", help="Godot 可执行文件路径（默认 GODOT_BIN 或本机 4.7.2 控制台版）")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--unit", action="store_true", help="只跑 tests/unit")
+    group.add_argument("--integration", action="store_true", help="只跑 tests/integration")
+    parser.add_argument("--select", help="只跑文件名包含该串的脚本（GUT -gselect）")
+    parser.add_argument("--test-name", dest="test_name", help="只跑方法名包含该串的用例（GUT -gunit_test_name）")
+    parser.add_argument("--junit", help="导出 JUnit XML 到该路径")
+    parser.add_argument("--list", action="store_true", help="只列出会被收集的脚本，不运行")
+    parser.add_argument("--verbose", action="store_true", help="打印 GUT 完整输出")
+    args = parser.parse_args()
+
+    dirs = build_dirs(args.unit, args.integration)
+    scripts = collect_scripts(dirs)
+
+    if args.list:
+        print(f"[TESTS] 目录: {', '.join(dirs)}")
+        for path in scripts:
+            print(f"  {path.relative_to(REPO_ROOT).as_posix()}")
+        print(f"[TESTS] 共 {len(scripts)} 个脚本")
+        return 0
+
+    if not scripts:
+        print(f"[TESTS] {', '.join(dirs)} 下没有任何 test_*.gd", file=sys.stderr)
+        return 1
+
+    godot = resolve_godot(args.godot)
+    exit_code, output = run(godot, dirs, args)
+
+    if args.verbose:
+        print(output)
+    else:
+        # 只回显 GUT 的结果区，避免几百行引擎日志淹没失败原因
+        for line in output.splitlines():
+            if any(
+                key in line
+                for key in (
+                    "passed",
+                    "Failed",
+                    "Failing",
+                    "Run Summary",
+                    "Totals",
+                    "Scripts",
+                    "Tests",
+                    "Asserts",
+                    "Orphans",
+                    "GUT ERROR",
+                    "Parse Error",
+                    "Failed to load",
+                    "does not extend",
+                    "Nothing was run",
+                    "All tests passed",
+                )
+            ):
+                print(line)
+
+    # 有 --select/--test-name 时脚本数天然会少，不做数量比对
+    expected = 0 if (args.select or args.test_name) else len(scripts)
+    problems = evaluate(exit_code, output, expected)
+
+    if problems:
+        print("\n[TESTS] 失败：", file=sys.stderr)
+        for item in problems:
+            print(f"  - {item}", file=sys.stderr)
+        return 1
+
+    print("[TESTS] 通过")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

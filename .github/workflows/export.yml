@@ -32,12 +32,18 @@ on:
       - ".github/workflows/**"
       - ".github/actions/**"
       - "tools/**"
+      - "tests/**"
       - "Touhou Mix Community Edition.csproj"
       - "export_presets.cfg"
       - "project.godot"
       - "Resources/**"
       - "addons/**"
       - "CSharp/**"
+      - "Core/**"
+      - "Game/**"
+      - "Services/**"
+      - "Utilities/**"
+      - "UI/**"
 
 permissions:
   contents: read
@@ -48,8 +54,55 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  unit-tests:
+    name: 单元测试（GUT）
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - id: godot
+        uses: ./.github/actions/setup-godot
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          platform: linux
+      - name: 编译 C# 程序集
+        shell: bash
+        # 冷环境里 .godot/mono 为空，编辑器扫描时 C# 脚本全 "not compiling"，
+        # GDScript 里对 C# 类型的引用连带报 parse error —— 与导出 job 同样的前置。
+        run: >-
+          dotnet build "Touhou Mix Community Edition.csproj" -c Debug
+          -p:GodotTargetPlatform=linuxbsd
+      - name: 预热导入缓存
+        timeout-minutes: 15
+        shell: bash
+        run: >-
+          python tools/godot_prepare.py --godot "${{ steps.godot.outputs.godot }}"
+          --timeout-seconds 900
+      - name: 跑测试
+        shell: bash
+        # run_tests.py 自己找 Godot（GODOT_BIN）并做「假绿灯」检测：
+        # GUT 在目录不存在 / 脚本解析失败时退出码仍是 0，不能只看退出码。
+        env:
+          GODOT_BIN: ${{ steps.godot.outputs.godot }}
+        run: python3 tools/run_tests.py --junit test-results.xml
+      - name: 上传测试结果
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gut-test-results
+          path: test-results.xml
+          retention-days: 7
+          if-no-files-found: warn
+
   export:
     name: 导出
+    needs: unit-tests
     uses: ./.github/workflows/_export-platforms.yml
     with:
       # pull_request 事件没有 inputs 上下文，必须给回退值，否则平台列表为空直接失败

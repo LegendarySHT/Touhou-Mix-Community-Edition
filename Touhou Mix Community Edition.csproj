@@ -52,5 +52,8 @@
     <Compile Remove="CSharp/MediaSessionControlCs.cs" Condition=" '$(GodotTargetPlatform)' != 'windows' " />
     <!-- Linux MPRIS2 桥接仅在 linuxbsd 构建编译（其他平台无 D-Bus，且 Tmds.DBus 仅该构建引用）。 -->
     <Compile Remove="CSharp/MediaSessionControlLinux.cs" Condition=" '$(GodotTargetPlatform)' != 'linuxbsd' " />
+    <!-- tests/ 下的 C# 一律不参与游戏程序集编译（GUT 只跑 GDScript；
+         C# 单测在 tests/csharp/ 自己的 csproj 里跑，见 tests/README.md）。 -->
+    <Compile Remove="tests/**/*.cs" />
   </ItemGroup>
 </Project>
