@@ -74,6 +74,7 @@ static var mappings: Dictionary = {
 	"block_size": {"key": "block_size", "value_type": "float"},
 	"block_judging_width": {"key": "block_judging_width", "value_type": "float"},
 	"judge_window_ms": {"key": "judge_window_ms", "value_type": "int"},
+	"judge_criteria": {"key": "judge_criteria", "value_type": "int"},
 	"check_instant_blocks_when_finger_up": {"key": "check_instant_blocks_when_finger_up", "value_type": "int"},
 	"only_perfect_instant_blocks_before_judge": {"key": "only_perfect_instant_blocks_before_judge", "value_type": "int"},
 	"canvas_horizontal_padding": {"key": "canvas_horizontal_padding", "value_type": "int"},

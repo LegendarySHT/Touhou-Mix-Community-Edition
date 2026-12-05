@@ -16,6 +16,9 @@ const _LIMIT_DECEL_SEC: float = 1.6       # 屏幕内音符减速到停的时长
 var _limit_fail_active: bool = false       # 失败演出接管 _process（不再生成/判定音符）
 var _limit_anim_time_ms: float = 0.0       # 演出期间的模拟渲染时钟（从失败时刻起按减速后的速度推进）
 var _limit_anim_elapsed_sec: float = 0.0   # 演出已进行的真实时长（决定减速曲线进度）
+# 判定方式（NoteJudger.JudgeMode）：0=最临近, 1=最佳时机(先现先判，默认)
+# 从 judge_criteria 配置初始化，默认值与 config.ini 一致
+var judge_mode: int = NoteJudger.DEFAULT_MODE
 # 判定有效区时间窗（毫秒），0 = 垂直全幅（筛选音符时不受时间限制）
 var judge_window_ms: int = 0
 # 判定有效区选项 -> 时间窗(ms) 映射（索引与设置页 "judge_window_ms" 选项顺序一致）
@@ -407,6 +410,9 @@ func init_flow_area():
 	limit_mode = ServiceHub.config.get_int("limit_mode", LIMIT_NONE)
 	GLogger.info("FlowArea limit mode = %d" % limit_mode, "FlowArea")
 	
+	# 从配置读取判定方式（默认：最佳时机(先现先判)）
+	judge_mode = clampi(ServiceHub.config.get_int("judge_criteria", NoteJudger.DEFAULT_MODE),
+		0, NoteJudger.MAX_MODE)
 	# 从配置读取判定有效区（时间窗）
 	var judge_window_idx = ServiceHub.config.get_int("judge_window_ms", 0)
 	judge_window_ms = _JUDGE_WINDOW_OPTIONS[clampi(judge_window_idx, 0, _JUDGE_WINDOW_OPTIONS.size() - 1)]
@@ -542,6 +548,10 @@ func _on_config_changed(key: String, value: Variant) -> void:
 		"judge_window_ms":
 			var idx = clampi(int(value), 0, _JUDGE_WINDOW_OPTIONS.size() - 1)
 			judge_window_ms = _JUDGE_WINDOW_OPTIONS[idx]
+		"judge_criteria":
+			# 判定方式热更新：只影响后续点击，不影响已判定的音符
+			judge_mode = clampi(int(value), 0, NoteJudger.MAX_MODE)
+			GLogger.info("FlowArea judge_mode updated: %d" % judge_mode, "FlowArea")
 		"judge_line_position":
 			_apply_judge_line_position()
 		"block_judging_width", "block_size":
@@ -1371,7 +1381,7 @@ func _handle_press(touch_id: int, pos: Vector2, input_time_ms: float = -1.0) -> 
 	if candidate_notes.is_empty():
 		return
 
-	var note_index := note_judger.find_best_note_index(pos, candidate_notes, note_judge_width)
+	var note_index := note_judger.find_best_note_index(pos, candidate_notes, note_judge_width, judge_mode)
 	if note_index < 0:
 		return
 
@@ -1602,6 +1612,9 @@ func _judge_slides_on_lift(touch_id: int, input_time_ms: float = -1.0) -> void:
 
 ## 键盘模式专用：在指定轨道范围内查找最合适的音符并完成判定
 ## 触摸模式请使用 _handle_press()（通过 NoteJudger 实现）
+## 键盘没有点击坐标，判定方式按 judge_mode 解释：
+##   最临近           → 选离判定线最近的音符（等效于"以判定线为点击点"）
+##   最佳时机(先现先判) → 选最靠近底部（note_y 最大）的音符
 ## 返回判定的 seq 索引（-1=未判定）
 func judge_note_at_lane(lane_l: int, lane_r: int, input_time_ms: float = -1.0) -> int:
 	var best_note: int = -1
@@ -1620,8 +1633,13 @@ func judge_note_at_lane(lane_l: int, lane_r: int, input_time_ms: float = -1.0) -
 		# 代表 Y 坐标：Long 与 Block/Slide 统一用 _rt_cy
 		var note_y: float = _rt_cy[i]
 
-		# 先现先判：选最靠近底部（note_y 最大）的音符
-		var score: float = -note_y
+		var score: float
+		if judge_mode == NoteJudger.JudgeMode.NEAREST:
+			# 最临近：无点击位置，以判定线 Y 为参考选最近音符
+			score = abs(_judge_line_y - note_y)
+		else:
+			# 先现先判：选最靠近底部（note_y 最大）的音符
+			score = -note_y
 		if score < best_score:
 			best_score = score
 			best_note = i

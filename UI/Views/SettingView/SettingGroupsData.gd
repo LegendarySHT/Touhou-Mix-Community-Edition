@@ -487,6 +487,17 @@ static func get_setting_groups() -> Array:
 				"unit": "个音符"
 			},
 			{
+				"id": "judge_criteria",
+				"name_en": "Touch Judging Criteria",
+				"name_zh": "判定方式",
+				"description": "修改判定音符的方式，最临近为圆形判定，最佳时机为垂直判定",
+				"type": "TYPE_OPTION",
+				"options": [
+					{"text_en": "Nearest", "text_zh": "最临近"},
+					{"text_en": "Best Timing (First In, First Out)", "text_zh": "最佳时机(先现先判)"}
+				]
+			},
+			{
 				"id": "block_judging_width",
 				"advanced": true,
 				"name_en": "Block Judging Width",
