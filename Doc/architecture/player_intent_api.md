@@ -1,8 +1,9 @@
 # 播放器意图 API 重构设计方案
 
 > 状态：**设计稿（未实施）** ｜ 基准 commit：`50512063`（工作区含未提交改动）
-> 适用版本：THMIX Community Edition（Godot 4.7.1 Mono / miniaudio）
+> 适用版本：THMIX Community Edition（Godot 4.7.2 Mono / miniaudio）
 > 本文只描述方案，不含实现。文中**「已核实」**= 读过代码并与行号对应；**「推断」**= 由代码行为归纳、未逐行验证。
+> ⚠️ 行号与部分细节停留在 4.7.1 时期，引用前请以当前代码为准。
 
 ---
 
@@ -1106,10 +1107,10 @@ Get-ChildItem -Recurse -Filter *.gd | Where-Object { $_.FullName -notmatch '\\(a
 
 | # | 发现 | 证据 | 建议 |
 |---|---|---|---|
-| A1 | **`Doc/features/midi_playback_implementation.md` 描述的是重构前架构**，全文仍以 `MidiPlaybackManager` / `MidiPlaybackInterfaces` / `AudioManager` 为主要组件，并称 `CSharp/MeltySynthPlayerWrapper.gd` 存在 | 已核实该文档 1-60 行；`MidiPlaybackInterfaces.gd` / `MeltySynthPlayerWrapper.gd` 已不存在 | **该文档需要同步修订或标记废弃**。以代码为准（本方案 §6 全部结论以代码为依据） |
-| A2 | **`Doc/architecture/architecture_overview.md:38-42` 列出的 Game 层管理器已过时**（`AudioManager` / `MidiPlaybackManager`） | 已核实 `MeltySynthPlayer.Transport.cs` / `PlaybackDisplay.gd` 已是唯一播放路径 | 同上 |
-| A3 | **`Game/AudioManager.gd` 仍然存在**（60 行，8 个纯转发方法），与 CLAUDE.md"`AudioManager` 已删"矛盾 | 已核实 `Main.gd:227-229` 创建它、`Game/AudioManager.gd:20-60` 全部是 `PlaybackDisplay`/`MeltySynth` 转发、**无外部消费者调用 `audio_manager.*`** | 随阶段 4 一并删除；同步修正 CLAUDE.md |
-| A4 | **`Doc/README.md` 缺本文档的索引条目** | 已核实 `Doc/` 无 `design/` 目录；本方案按组织归属落在 `Doc/architecture/` | 需在 `Doc/README.md` 的"架构文档"清单补一行（本文档属设计方案，实施完成后应改状态标注） |
+| A1 | ~~`Doc/features/midi_playback_implementation.md` 描述的是重构前架构~~ | — | ✅ **2026-12-06 已解决**：该文档已整体重写为描述当前播放链路 |
+| A2 | ~~`Doc/architecture/architecture_overview.md:38-42` 列出的 Game 层管理器已过时~~ | — | ✅ **2026-12-06 已解决**：架构总览已重写（四层结构、13 视图、35 信号） |
+| A3 | ~~`Game/AudioManager.gd` 仍然存在~~ | — | ✅ **2026-12-06 已解决**：该文件已删除，全仓无引用 |
+| A4 | ~~`Doc/README.md` 缺本文档的索引条目~~ | — | ✅ **2026-12-06 已解决**：已在"架构文档"清单登记，并标注「设计稿，未实施」 |
 | A5 | **`PlaybackDisplay.gd` 有 135 个方法、1067 行，绝大多数是单行转发** | 已核实（`^func` + `^var ` 共 162 处） | 本方案顺带把它减薄到约 60 处；更进一步可考虑用 `@forward` 风格的批量转发注释约定，但**不建议**在本次做（会与迁移冲突） |
 | A6 | **`PlaybackDisplay.gd:129` 等注释仍指向旧函数名** | 已核实 | 随阶段 3 一并更新 |
 | A7 | **`_codebuddy/worktrees/` 内存在旧版代码副本**，静态 `grep` 会命中噪声 | 已核实（`.codebuddy/worktrees/bg-c3b2ab1a/`） | 静态检查脚本须排除 `.codebuddy`（§7.2 已含） |
@@ -1148,7 +1149,8 @@ Get-ChildItem -Recurse -Filter *.gd | Where-Object { $_.FullName -notmatch '\\(a
 
 ## 关联文档
 
-- `architecture_overview.md`（**§38-42 的 Game 层清单已过时，见 §11 A2**）
-- `../features/midi_playback_implementation.md`（**描述重构前架构，见 §11 A1**）
-- `initialization_sequence.md`（autoload `MeltySynth` / `PlaybackDisplay` 的初始化位置）
-- `../quickref/developer_cheatsheet.md`
+- `architecture_overview.md` — 分层结构、服务获取方式、数据主链路
+- `../features/midi_playback_implementation.md` — **当前播放链路**（本文是设计稿，那份才是现状）
+- `initialization_sequence.md` — `ServiceHub` 依赖图与 autoload `MeltySynth` / `PlaybackDisplay` 的位置
+- `../quickref/developer_cheatsheet.md` — API 签名
+- `../quickref/pitfalls.md` — 踩坑长文

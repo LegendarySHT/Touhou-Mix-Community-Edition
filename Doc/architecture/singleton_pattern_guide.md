@@ -1,6 +1,7 @@
 # Manager 单例模式指南
 
-> 适用版本：THMIX Community Edition（Godot 4.7 Mono）
+> 适用版本：THMIX Community Edition（Godot 4.7.2 Mono）
+> 与代码核对：2026-12-06
 
 ## 目标
 
@@ -17,11 +18,17 @@
 | `DataMGR` | DataManager | Core |
 | `EvtBus` | EventBus | Core |
 | `UiStatMGR` | UIStateManager | Core |
+| `FocusMGR` | FocusRouter（`UI/Components/Focus/FocusRouter.gd`） | UI |
 | `AniMGR` | AnimationManager | UI |
 | `ThemeMGR` | ThemeManager | UI |
 | `GLogger` | GameLogger | Utilities |
 | `CoverLoader` | CoverLoaderClass | UI |
-| `ChartDB` / `MidiCore` / `MeltySynth` / `PlaybackDisplay` | C# 数据/播放层 | Core |
+| `ChartDB` / `MidiCore` | C# 谱面库 / 播放列表权威 | Core |
+| `MeltySynth` | C# MeltySynthPlayer（分部类，播放真值） | Core |
+| `PlaybackDisplay` | PlaybackDisplay（GDScript 播放门面） | Game |
+
+> 共 **13 个** autoload 锚点。`SkinMGR` / `ParticleMGR` / `CharaMGR` / `SortEngine` /
+> `TextScrollMGR` / `AudioBtDetector` **都不在 autoload 里**，见下一节。
 
 特征：
 - 引擎启动时自动实例化（`ServiceHub` 为第一位 autoload，先于其他管理器存在）
@@ -89,7 +96,7 @@
 
 ```gdscript
 # autoload 别名（推荐，更简短）
-var albums = DataMGR.albums
+var albums = DataMGR.get_all_albums()   # 注意：没有 DataMGR.albums 字段，只有 midis 字典
 UiStatMGR.change_state(UIStateManager.UIState.SONG_VIEW)
 GLogger.info("msg", "Tag")
 
@@ -142,3 +149,5 @@ EvtBus.data_loaded_complete.connect(_on_data_ready)
 
 - `architecture_overview.md`
 - `initialization_sequence.md`
+- `../quickref/developer_cheatsheet.md`（API 签名以此为准）
+- `../quickref/pitfalls.md`（踩坑长文）

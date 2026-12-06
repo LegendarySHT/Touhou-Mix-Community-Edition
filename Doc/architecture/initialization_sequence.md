@@ -1,6 +1,7 @@
 # 核心系统初始化顺序
 
-> 适用版本：THMIX Community Edition（Godot 4.7 Mono）
+> 适用版本：THMIX Community Edition（Godot 4.7.2 Mono）
+> 与代码核对：2026-12-06
 
 ## 入口
 
@@ -30,10 +31,14 @@ pre 阶段：FavoriteManager / ScoreCalculator（仅依赖 DataMGR）
 
 post 阶段：KeySequenceManager → NetManager(set_online_mode) → AuthManager
            → ScoreManager → CommunityManager → MemoryGC
-           （见 Main.gd 的 post_list 依赖表）
+           另：DraftManager（依赖 NetManager/AuthManager/FileSystemManager）
+           （链式依赖由各脚本的 SERVICE_DEPS 声明，见 Main.gd 的 post_list）
 
 lazy（首次访问才创建）：VersionManager / ResourceManager（经 ServiceHub.version / ServiceHub.resource 访问）
 ```
+
+> `phase` 只决定「在入场动画的哪个时间点实例化」，**依赖顺序完全由 `SERVICE_DEPS` 推导**。
+> 新增/调整依赖只改服务脚本自身，不需要动 `Main.gd` 的注册处。
 
 ## 关键依赖关系
 
@@ -92,9 +97,11 @@ lazy（首次访问才创建）：VersionManager / ResourceManager（经 Service
 ### 4. 主题未应用
 优先检查：
 - `ThemeMGR.is_loaded()` 是否为 true
-- `_init_ui()` 末尾是否调用了 `ThemeMGR.refresh_all()`
+- 是否调用了 `ThemeMGR.refresh_theme_only()` / `refresh_backgrounds()`
+  （注意：**没有** `ThemeMGR.refresh_all()` 这个方法）
 
 ## 关联文档
 
 - `architecture_overview.md`
 - `singleton_pattern_guide.md`
+- `../quickref/pitfalls.md`（踩坑长文）
