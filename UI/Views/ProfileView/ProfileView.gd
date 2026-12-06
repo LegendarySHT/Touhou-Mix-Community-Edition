@@ -139,6 +139,14 @@ func _on_view_ready() -> void:
 	%RecentPlayBtn.pressed.connect(_on_recent_play_pressed)
 	%BestPlayBtn.pressed.connect(_on_best_play_pressed)
 	%MostPlayBtn.pressed.connect(_on_most_play_pressed)
+	# 历史页的成绩列表是懒加载的，且原先**只有** TopBtns 的 pressed 会触发加载。
+	# 从 Navi/HistoryBtn（或 Tab 键、程序化切页）进来时列表一直是空的，
+	# 玩家看到的就是「成绩不显示，必须点一下上面的按钮才刷新出来」。
+	# 把「进入历史页 / 切换历史列表」统一接到 tab_changed 上，任何入口都能补加载。
+	if not %PageContent.tab_changed.is_connected(_on_page_tab_changed):
+		%PageContent.tab_changed.connect(_on_page_tab_changed)
+	if not %HistoryTabs.tab_changed.is_connected(_on_history_tab_changed):
+		%HistoryTabs.tab_changed.connect(_on_history_tab_changed)
 	# 编辑页的控件分散在多个卡片里，按唯一名连接，布局调整不影响信号
 	%AvatarZoomSlider.value_changed.connect(_on_avatar_zoom_changed)
 	%AvatarUploadBtn.pressed.connect(_on_upload_avatar_btn_pressed)
@@ -250,6 +258,9 @@ func _play_exit() -> Tween:
 func _play_enter() -> Tween:
 	# 每次进入详情页强制刷一次年度名次：别人的成绩也会改变我的名次，不能只靠本机 pp 变化判断
 	_refresh_yearly_ranks(true)
+	# 上次离开时停在历史页的玩家，再次进来应当直接看到成绩（列表可能在期间被
+	# 成绩上传/登出清空过，_ensure_history_loaded 会按已加载标记决定是否重拉）。
+	_ensure_history_loaded()
 	var navi := %Navi
 	if navi:
 		navi.offset_transform_position = Vector2(0, navi.size.y)
@@ -367,25 +378,64 @@ func _sync_navi_selection(tab_idx: int) -> void:
 
 func _on_recent_play_pressed() -> void:
 	_switch_history_list(LIST_RECENT, %RecentPlayBtn)
-	if not _recent_loaded:
-		_load_recent_scores()
 
 func _on_best_play_pressed() -> void:
 	_switch_history_list(LIST_BEST, %BestPlayBtn)
-	if not _best_loaded:
-		_load_best_scores()
 
 func _on_most_play_pressed() -> void:
 	_switch_history_list(LIST_MOST, %MostPlayBtn)
-	if not _most_loaded:
-		_load_most_played()
 
 ## 切换 History/List 的 tab，并把激活按钮 z_index 抬到 1，其余压回 0
-## 避免相邻按钮 stylebox 超边界部分被遮挡
+## 避免相邻按钮 stylebox 超边界部分被遮挡。
+## 列表数据不在这里加载：统一由 HistoryTabs.tab_changed 触发，避免两条入口各写一遍。
 func _switch_history_list(tab_idx: int, active_btn: Button) -> void:
 	if tab_idx < %HistoryTabs.get_tab_count():
 		%HistoryTabs.current_tab = tab_idx
 	_sync_topbtn_z_index(active_btn)
+	# current_tab 未变化时 TabContainer 不会发 tab_changed，这里补一次（内部有已加载标记去重）
+	_ensure_history_loaded()
+
+## PageContent 切页：进入历史页时补加载当前列表。
+## 历史页的三个列表都是懒加载，原先只有 TopBtns 的 pressed 会触发加载，
+## 从 Navi/HistoryBtn、Tab 键或程序化切页进来时列表一直空白，
+## 玩家必须再点一下上面的按钮才「刷新」出来——这就是本 bug 的根因。
+func _on_page_tab_changed(tab_idx: int) -> void:
+	if tab_idx != TAB_HISTORY:
+		return
+	_sync_topbtn_z_index(_topbtn_for_list(%HistoryTabs.current_tab))
+	_ensure_history_loaded()
+
+## HistoryTabs 切换（TopBtns 点击 / 键盘 / 程序化）时同步按钮高亮并补加载
+func _on_history_tab_changed(tab_idx: int) -> void:
+	_sync_topbtn_z_index(_topbtn_for_list(tab_idx))
+	_ensure_history_loaded()
+
+## 历史列表索引 → 对应的高亮按钮
+func _topbtn_for_list(tab_idx: int) -> Button:
+	match tab_idx:
+		LIST_BEST:
+			return %BestPlayBtn
+		LIST_MOST:
+			return %MostPlayBtn
+		_:
+			return %RecentPlayBtn
+
+## 按当前选中的历史列表补加载对应成绩（已加载/加载中的列表内部会自行去重）。
+## 未登录或离线时 _load_* 会先渲染缓存再返回，不会留下「永远空白」的状态。
+## 只在历史页可见时加载：切到 Profile/Edit 时不必为不可见列表打接口。
+func _ensure_history_loaded() -> void:
+	if %PageContent.current_tab != TAB_HISTORY:
+		return
+	match %HistoryTabs.current_tab:
+		LIST_BEST:
+			if not _best_loaded:
+				_load_best_scores()
+		LIST_MOST:
+			if not _most_loaded:
+				_load_most_played()
+		_:
+			if not _recent_loaded:
+				_load_recent_scores()
 
 func _sync_topbtn_z_index(active_btn: Button) -> void:
 	%RecentPlayBtn.z_index = 1 if %RecentPlayBtn == active_btn else 0

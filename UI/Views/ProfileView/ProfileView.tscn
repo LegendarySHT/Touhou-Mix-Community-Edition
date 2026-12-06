@@ -341,7 +341,7 @@ offset_bottom = -170.0
 grow_horizontal = 2
 grow_vertical = 2
 theme_override_styles/panel = SubResource("StyleBoxEmpty_3y6u5")
-current_tab = 2
+current_tab = 1
 tabs_visible = false
 
 [node name="Profile" type="Control" parent="PageContent" unique_id=354484154]
@@ -1149,7 +1149,6 @@ theme_override_constants/h_separation = 10
 columns = 5
 
 [node name="History" type="Control" parent="PageContent" unique_id=1889094256]
-visible = false
 layout_mode = 2
 metadata/_tab_index = 1
 
@@ -1429,6 +1428,7 @@ layout_mode = 2
 mouse_filter = 2
 
 [node name="Edit" type="Control" parent="PageContent" unique_id=1170624072]
+visible = false
 layout_mode = 2
 theme = ExtResource("4_xsa8c")
 metadata/_tab_index = 2
@@ -1641,7 +1641,6 @@ size_flags_horizontal = 3
 size_flags_vertical = 3
 placeholder_text = "还没有填写简介..."
 wrap_mode = 1
-autowrap_mode = 3
 tab_input_mode = false
 
 [node name="DescConfirmBtn" type="Button" parent="PageContent/Edit/Columns/InfoColumn/DescCard/Box" unique_id=2128739761]
