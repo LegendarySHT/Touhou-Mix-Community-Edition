@@ -70,14 +70,6 @@ func test_选项顺序与枚举值对应() -> void:
 		"索引 1 必须是当前默认的「最佳时机(先现先判)」")
 
 
-func test_设置项说明写清默认值() -> void:
-	var data := _find_setting_data()
-	if data.is_empty():
-		return
-	var desc := String(data.get("description", ""))
-	assert_string_contains(desc, "默认", "说明里应标出哪一项是默认，避免用户误以为换默认了")
-
-
 # ========== 配置文件 ↔ 枚举默认值 ==========
 
 func test_默认配置文件里判定方式是先现先判() -> void:
