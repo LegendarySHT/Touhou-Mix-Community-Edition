@@ -416,6 +416,9 @@ public partial class ChartDb : Node
             else
                 RebuildAlbumsSongs(added.Count + overwritten > 32);
         }
+        // 写入路径可能带进新的 coverHash→封面路径对应关系（下载落盘 / 导入），
+        // 作废一次中央封面记忆，避免与旧解析结果错配
+        InvalidateCentralCoverMemo();
     }
 
     /// <summary>
@@ -544,6 +547,9 @@ public partial class ChartDb : Node
             _charts.Delete(folderName);
             RebuildAlbumsSongs();
         }
+        // 谱面目录已由调用方删掉，中央封面记忆理论上只含 res:// 内容寻址路径（不受影响），
+        // 但删除后重下可能换掉 coverHash→路径的对应关系，作废一次最省心
+        InvalidateCentralCoverMemo();
     }
 
     public void RemoveCharts(Godot.Collections.Array keys)
@@ -583,6 +589,7 @@ public partial class ChartDb : Node
             }
             RebuildAlbumsSongs();
         }
+        InvalidateCentralCoverMemo();
     }
 
     // ========== 查询（返回规范 folder_name） ==========
@@ -690,7 +697,15 @@ public partial class ChartDb : Node
     private const string CentralCoverDir = "res://Resources/Covers/";
     /// <summary>中央封面的扩展名候选（coverHash 本身不带扩展名）。</summary>
     private static readonly string[] CentralCoverExts = { "jpg", "jpeg", "png", "webp" };
-    /// <summary>coverHash → 解析结果（中央路径或回退路径），避免滚动时反复做存在性检查。</summary>
+    /// <summary>
+    /// coverHash → **中央封面**路径（res://Resources/Covers/{hash}.{ext}），避免滚动时反复做存在性检查。
+    /// ⚠️ 只记忆中央命中，**不记忆 fallback**（谱面自带的 user:// 曲包内 cover_path）：
+    /// fallback 是「磁盘上这一份谱面目录」的路径，删除后重下 / 重新索引到新目录时会变，
+    /// 而这份记忆没有任何可靠的失效点（删除走 LiteDB 的 _charts.Delete，不经过任何会碰它的路径）。
+    /// 记忆 fallback 的后果（2026-12-07 实测）：同一 coverHash 换目录后，GetCoverPath 在整个
+    /// 会话里一直返回已删除的旧路径，卡片恒显示默认封面，重启游戏才恢复。
+    /// 中央封面是内容寻址的 res:// 只读资源，路径由 coverHash 唯一确定，记忆它才是安全的。
+    /// </summary>
     private readonly ConcurrentDictionary<string, string> _centralCoverMemo = new();
 
     public string GetCoverPath(string key)
@@ -714,9 +729,21 @@ public partial class ChartDb : Node
             var p = CentralCoverDir + hash + "." + ext;
             if (ResourceLoader.Exists(p)) { found = p; break; }
         }
-        found ??= fallback;
+        // 只有中央命中才写记忆；未命中直接返回 fallback，下次照样重新判断
+        // （未命中时 fallback 可能是 user:// 曲包内路径，会随删除/重下改变，不可记忆）
+        if (found == null) return fallback;
         _centralCoverMemo[hash] = found;
         return found;
+    }
+
+    /// <summary>
+    /// 作废中央封面记忆。当前实现只记忆内容寻址的 res:// 路径（见 _centralCoverMemo），
+    /// 正常路径下无需失效；此方法供「中央封面目录被重建 / 换存储根 / 手动改动」等
+    /// 外部场景显式调用，避免以后有人把 fallback 记忆加回来时又变成永久陈旧路径。
+    /// </summary>
+    public void InvalidateCentralCoverMemo()
+    {
+        _centralCoverMemo.Clear();
     }
 
     /// <summary>

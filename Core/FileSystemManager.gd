@@ -92,11 +92,14 @@ var _hash_to_folder: Dictionary = {}
 ## 封面路径查询结果记忆 {file_hash\u0001midi_id: path}。
 ## 列表滚动时同一批 ids 会被反复问（每次卡片绑定都问一次），而反向索引没命中时
 ## lookup_chart 会退化成 charts_index 全表线性扫描（2000+ 项），不记下来就是每帧几十次全扫。
-## charts_index / 反向索引变化处一并清空（见 _clear_chart_reverse_index）。
+## ⚠️ 记忆的是**绝对路径**，所以任何「同一 hash 的封面路径可能变了」的操作都必须作废它：
+## 删除谱面、同 hash 重新索引到新目录（重下/导入/换存储根）。统一走
+## invalidate_cover_path_memo()，别在各处手写 clear()。
 var _cover_path_memo: Dictionary = {}
 ## 封面文件存在性记忆 {path: 最终路径}：`default_cover_if_missing` 的 FileAccess.file_exists
 ## 一次约 1.5ms（Android 走 SAF 更贵），而绑定一屏卡片就是几十次同路径询问。
 ## 不存在 → 记成 DEFAULT_COVER_PATH，存在 → 记成原路径，两种情况都只需要 stat 一次。
+## 同上：记住「不存在」后文件才落盘，也会变成永久的假缺失，必须随路径记忆一起作废。
 var _cover_exists_memo: Dictionary = {}
 ## ========== 音频文件索引 ==========
 ## [{file_name, path, format, chart_id, song_name}]
@@ -1778,8 +1781,7 @@ func _remove_chart_index(folder_name: String) -> void:
 			_hash_to_folder.erase(meta.hash)
 		charts_index.erase(folder_name)
 		# 封面路径记忆按 id 全局存，删一条就要整体作废（增量删除很少发生，代价可忽略）
-		_cover_path_memo.clear()
-		_cover_exists_memo.clear()
+		invalidate_cover_path_memo()
 	vocal_files_index.erase(folder_name)
 
 	var chart_id := folder_name.split("_")[0]
@@ -1802,6 +1804,12 @@ func refresh_chart_folders(folders: Array) -> void:
 			names.append(folder_name)
 	if names.is_empty():
 		return
+
+	# 增量重扫的典型场景就是「同一 hash 换了目录」（删除后重下、重新导入、换存储根）。
+	# 此时新目录还不在 charts_index 里，_remove_chart_index 会因 has() 为假直接跳过、
+	# 封面路径记忆清不掉，于是整个会话内封面解析一直返回**旧目录**的路径。
+	# 所以在扫描前无条件作废一次，别把它交给 _remove_chart_index 的命中判断。
+	invalidate_cover_path_memo()
 
 	await await_busy_done()
 	var tasks := _start_charts_scan_tasks(names)
@@ -2315,6 +2323,19 @@ func get_settings_directory() -> String:
 func _clear_chart_reverse_index() -> void:
 	_chart_id_to_folder.clear()
 	_hash_to_folder.clear()
+	invalidate_cover_path_memo()
+
+## 作废封面路径记忆 + 封面存在性记忆。
+## 两者必须一起清：只清路径会留下「旧路径存在」的假象，`default_cover_if_missing`
+## 于是把已删除的旧路径原样放行，CoverLoader 才报 `Cover file not found`。
+## 所有「同一 hash 的封面路径可能变了」的操作都要调用：
+##   - 删除谱面（目录消失，见 _delete_single_chart_files / remove_from_charts_index）
+##   - 同 hash 重新索引到新目录（重下 / 导入 / 换存储根，见 refresh_chart_folders）
+##   - 下载收尾登记新目录（见 register_chart_hash）
+## 记忆的是**绝对路径**且按 id 全局存，不清就会在整个会话里一直返回旧目录的封面，
+## 玩家看到的就是「封面文件明明已落盘，卡片却一直是默认图，重启游戏才正常」。
+## 增量删除/重下都很少发生，整体清空的代价（下次绑定重新查一次 DB）可忽略。
+func invalidate_cover_path_memo() -> void:
 	_cover_path_memo.clear()
 	_cover_exists_memo.clear()
 
@@ -2401,7 +2422,12 @@ func is_valid_audio_file(file_path: String) -> bool:
 func register_chart_hash(chart_hash: String, folder_name: String) -> void:
 	if chart_hash.is_empty() or folder_name.is_empty():
 		return
+	var previous := str(_hash_to_folder.get(chart_hash, ""))
 	_hash_to_folder[chart_hash] = folder_name
+	# 同一 hash 换了目录（删除后重下 / 重新导入）：封面路径记忆还停在旧目录上，
+	# 必须作废，否则本会话内封面一直解析到已删除的路径（2026-12-07 实测事故）
+	if not previous.is_empty() and previous != folder_name:
+		invalidate_cover_path_memo()
 
 ## 重新扫描资源（热重载）
 ## 协程：内部 await _scan_all_resources()，调用方需 await 此函数
@@ -2701,6 +2727,8 @@ func remove_from_charts_index(chart_id: String) -> void:
 		_hash_to_folder.erase(meta.hash)
 		_hash_to_folder.erase(meta.file_hash)
 		charts_index.erase(folder_name)
+		# 封面路径记忆按 id 全局存，删一条就要整体作废（见 invalidate_cover_path_memo）
+		invalidate_cover_path_memo()
 		GLogger.info("Removed chart from index: %s (folder: %s)" % [chart_id, folder_name], "FileSystemMGR")
 		return
 	GLogger.warning("remove_from_charts_index: chart_id not found: %s" % chart_id, "FileSystemMGR")
@@ -2738,6 +2766,7 @@ func delete_chart(chart_id: String) -> bool:
 	if ChartDB and ChartDB.IsOpen():
 		ChartDB.RemoveChart(info["meta"].id)
 	clear_cover_cache()
+	invalidate_cover_path_memo()
 	GLogger.info("Deleted chart: %s (folder: %s)" % [chart_id, info["folder_name"]], "FileSystemMGR")
 	return true
 
@@ -2764,6 +2793,7 @@ func delete_charts_batch(chart_ids: Array) -> Array:
 		ChartDB.RemoveAudioFiles(folders)
 		ChartDB.RemoveCharts(db_keys)
 	clear_cover_cache()
+	invalidate_cover_path_memo()
 	GLogger.info("Batch deleted %d charts" % removed.size(), "FileSystemMGR")
 	return removed
 
@@ -2811,6 +2841,11 @@ func _delete_single_chart_files(chart_id: String, persist_audio: bool = true) ->
 	_hash_to_folder.erase(meta.hash)
 	_hash_to_folder.erase(meta.file_hash)
 	charts_index.erase(folder_name)
+	# 封面路径记忆必须在这里清：delete_chart 走的是本函数（不是 _remove_chart_index），
+	# 目录已经删掉而记忆还留着旧绝对路径 —— 2026-12-07 的「删除重下后封面一直默认图、
+	# 重启游戏才恢复」就是这个洞：_cover_exists_memo 还认为旧 cover.jpg 存在，
+	# default_cover_if_missing 于是把已删路径原样放行。
+	invalidate_cover_path_memo()
 	return {"folder_name": folder_name, "meta": meta}
 
 ## 公开：删除谱面/人声文件前调用，释放播放器对目标谱面人声的文件占用。

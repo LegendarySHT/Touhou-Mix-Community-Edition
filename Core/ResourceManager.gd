@@ -469,16 +469,33 @@ func _finalize_download(chart_hash: String, chart_data: Dictionary, chart_dir: S
 	GLogger.info("Chart downloaded: %s" % str(chart_data.get("hash", "")), "ResMGR")
 	return {"ok": true}
 
+## 目录名里 difficulty 段的缺省值。
+## 服务端自迁移 20261028120713_RemoveChartDifficulty 起已无 Difficulty 字段
+## （ChartResponse 不再下发 `difficulty`，见后端 ChartDtos.cs），所以这条兜底是常态而非例外。
+const FOLDER_DIFFICULTY_FALLBACK := "Normal"
+
 ## hint 有效性：四键齐全才允许三请求并行（目录先行建立 + MIDI 期望大小已知）。
 ## songName 允许空串（按 has() 判断而非真值——空串是合法谱面名）
 func _hint_is_valid(hint: Dictionary) -> bool:
 	return hint.has("fileSize") and hint.has("hasCover") \
 		and hint.has("songName") and hint.has("difficulty")
 
+## 取目录名里的 difficulty 段：**空串与缺失一律回落 FOLDER_DIFFICULTY_FALLBACK**。
+## 历史坑（2026-12-07 实测）：hint 侧曾写 get("difficulty", "")，服务端又不发该字段，
+## 于是商店下载建出 `{hash}_{song}_`（结尾下划线），而元数据/串行路径用 "Normal" 建出
+## `{hash}_{song}_Normal` —— 同一谱面因入口不同落进两个目录。目录名虽只是人类可读标识
+## （识别靠 info.json 的 hash），但两个目录会让「删除→重下」换目录名，进而暴露封面路径
+## 记忆的失效漏洞。这里统一口径，让两条路径必然得到同一个目录名。
+func _folder_difficulty(chart_data: Dictionary) -> String:
+	var raw := str(chart_data.get("difficulty", ""))
+	if raw.is_empty():
+		raw = FOLDER_DIFFICULTY_FALLBACK
+	return _sanitize_folder_name(raw)
+
 ## 由 chart 数据派生本地目录名（并行路径用 hint、串行路径用元数据，同一函数保证一致）
 func _folder_name_for(safe_hash: String, chart_data: Dictionary) -> String:
 	var song_name := _sanitize_folder_name(str(chart_data.get("songName", "unknown")))
-	var difficulty := _sanitize_folder_name(str(chart_data.get("difficulty", "Normal")))
+	var difficulty := _folder_difficulty(chart_data)
 	return "%s_%s_%s" % [safe_hash, song_name, difficulty]
 
 ## 校验下载 hash 是否可安全用于本地路径（仅允许 URL-safe 字符，拒绝分隔符/点号/控制字符）
