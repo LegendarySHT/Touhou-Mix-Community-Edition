@@ -429,6 +429,9 @@ func _on_state_changed(_oldState: UIStateManager.UIState, state: UIStateManager.
 		_is_finishing_game = false
 		_limit_retry_active = false
 		_limit_retry_elapsed = 0.0
+		# 置回 UI 暂停态（上面已 stop()，setter 里"仅在 is_playing 时才 pause()"的门
+		# 保证不会把后端从 Stopped 按成 Paused —— 那会让 TrackView 误走同曲续播快路径，
+		# 使打歌期间写入的运行时静音跨页残留）
 		is_pause = true
 
 	if enable:
@@ -569,7 +572,15 @@ var is_pause: bool = false:
 		is_pause = v
 		if playback_mgr:
 			if is_pause:
-				playback_mgr.pause()
+				# 【只在后端确实在播时才 pause()】`pause()` 会把后端置成 _paused=true，
+				# 而 TrackView 进页靠 `is_paused` 判断要不要走「同曲续播」快路径
+				# （不重载、不重放谱面配置）。离开本页时上面已经 stop()（playing=false），
+				# 此时再 pause() 就是"把一个已停的播放器按成暂停"，后端被留在 Paused，
+				# 于是 TrackView 误命中快路径、打歌期间写进 _mutedVirtualChannels 的运行时
+				# 静音全部残留（它的唯一 Clear 点在 LoadMidiFile）——表现就是"回 TrackView
+				# 后仍然只有启用音轨发声，手动静音开关一次才恢复"。
+				if playback_mgr.is_playing:
+					playback_mgr.pause()
 			elif _pre_roll_remaining_ms > 0.0:
 				# 预卷倒计时中：起播由播放器的 begin/tick/end_preroll 三件套负责。
 				# 此时调 C# resume() 会把 sequencer 拉起来从 0 起播，预卷作废 ——

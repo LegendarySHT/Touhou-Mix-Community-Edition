@@ -182,6 +182,12 @@ func _load_midi(midi: MidiData) -> void:
 		resume_pos_ms = _capture_resume_position(midi)
 		if not midi_playback_manager.set_current(midi):
 			push_error("Failed to set current MIDI: " + midi.name)
+	# 快路径不经过 play_song → LoadMidiFile，而 C# 的运行时静音集只在 LoadMidiFile 里清空。
+	# 任何运行时静音残留（独奏/中途改动/历史遗留的打歌门控）都会跨页泄漏：
+	# 按钮显示"未静音"却没声音。故先清空后端静音集，稍后由
+	# restore_midi_data_config / restore_midi_ui_config 按 MidiData 权威状态重放。
+	if reuse_playback or reuse_paused:
+		midi_playback_manager.clear_track_channel_mutes()
 	await get_tree().process_frame
 
 	# 更新进度条最大范围
@@ -197,6 +203,10 @@ func _load_midi(midi: MidiData) -> void:
 
 	# 恢复用户配置的数据部分（音量值、进度条、独奏状态）
 	_config_persistence.restore_midi_data_config()
+	if reuse_playback or reuse_paused:
+		# 上一步清空了后端静音集，这里按 MidiData（显示侧权威）重放持久化静音；
+		# 独奏状态由 restore_midi_ui_config 末尾的 _apply_solo_state 负责（需要 list_items）。
+		_apply_persisted_track_mutes()
 
 	# 加载音符
 	if (current_midi_data.notes_soa == null or current_midi_data.notes_soa.size() == 0) \
@@ -780,6 +790,22 @@ func _update_master_note_displayer() -> void:
 
 func _make_pair_key(track_index: int, channel: int) -> String:
 	return "%d:%d" % [track_index, channel]
+
+## 把 MidiData 里记录的持久化静音重放回后端（只处理静音，不动音量/乐器/独奏）。
+##
+## 用于「同曲续播」快路径：C# 的运行时静音集在那条路上不会被 LoadMidiFile 清空，
+## 需要先清空（PlaybackDisplay.clear_track_channel_mutes）再按显示侧权威状态重建，
+## 否则会出现"后端静音集与 UI 显示不一致"——表现就是按钮显示未静音却听不到声音。
+func _apply_persisted_track_mutes() -> void:
+	if midi_playback_manager == null or current_midi_data == null:
+		return
+	var mute_state: Dictionary = current_midi_data.track_channel_mute_state
+	for track_index in mute_state:
+		var channels: Dictionary = mute_state[track_index]
+		for channel in channels:
+			if bool(channels[channel]):
+				midi_playback_manager.set_track_channel_mute_runtime(
+					int(track_index), int(channel), true)
 
 func _capture_solo_snapshot() -> void:
 	solo_mute_snapshot.clear()

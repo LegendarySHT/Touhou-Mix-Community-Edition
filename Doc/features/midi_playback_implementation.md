@@ -86,6 +86,39 @@ C# 侧实现是 `LoadAndPlayCore`（`MeltySynthPlayer.Transport.cs`），
 > **seek-before-play 纪律**：`resume_pos_ms` 必须落到 sequencer 之后才起播，
 > 否则第一份渲染是曲首音频（TrackView 历史事故）。
 
+### 音轨启用 ≠ 发声（硬约束）
+
+`apply_chart_audio_config` **不再有 `useGameplayConfig` 参数**（2026-12-07 删除）。
+`selected_track_configs`（TrackView 的音轨启用开关）只决定该轨音符是否参与打歌生成与显示；
+是否发声由**静音 / 独奏**按钮负责。`ApplyTrackMuteConfig(cfg, pairs)` 只按
+`track_channel_mute_state`（持久化静音）与 `solo_pairs` 下发运行时静音。
+
+> 历史上这条被违反过两次（`cf109c2` / `6cc5f51`）：把未启用的 (track, channel) 全部
+> `set_track_channel_mute(t, c, true)`。后果是「MidiView 直开 PlayView → 返回 TrackView」
+> 后整首只剩启用轨发声，且 TrackView 的静音按钮显示"未静音"（它读 MidiData，
+> 门控只写 C# 的 `_mutedVirtualChannels`）。护栏：
+> `tests/unit/core/test_track_enable_semantics.gd` +
+> `tests/integration/ui/test_track_mute_leak_guard.gd`。
+
+### 运行时静音集的生命周期
+
+`_mutedVirtualChannels` **只在 `LoadMidiFile` 里清空**。TrackView 的「同曲续播」快路径
+（`reuse_playback` / `reuse_paused`）不经过 `play_song` → `LoadMidiFile`，因此那条路上
+必须显式做两步：
+
+```gdscript
+midi_playback_manager.clear_track_channel_mutes()   # 清掉后端残留
+_apply_persisted_track_mutes()                      # 按 MidiData 重放用户真正设的静音
+```
+
+否则任何运行时静音（独奏、中途改动、历史遗留的门控）都会跨页泄漏：
+页面显示"未静音"却听不到声音。**手动静音开关一次能恢复**，正是因为那条路会
+`TryRemove` 掉残留项 —— 这是识别本类 bug 的特征。
+
+另外 PlayView 的 `is_pause` setter 现在**只在 `playback_mgr.is_playing` 时**才调
+`pause()`：离开打歌页时上面已经 `stop()`（`playing=false`），再无条件 `pause()`
+会把后端从 Stopped 按成 Paused，让 TrackView 误命中快路径。
+
 ## 开局预卷：三件套
 
 预卷的**倒计时**在 UI 侧（`PlayView._pre_roll_remaining_ms`，主线程 delta 累加），
@@ -292,6 +325,7 @@ GDScript **不自己恢复设备**。C# 的 `evaluate_audio_device_health(trigge
 | 改设置不生效要重启 | 该键是否在 `PlayerSettings.ENTRIES` 里；`apply` 类型是否匹配 |
 | 播放器页一首放完不切下一首 | 是否有别的页面常驻订阅了 `midi_finished` |
 | 进 MidiView 转一圈再打歌没音符 | C# 解析缓存被 LRU 挤掉；用 `ensure_parse_cache()` 兜底 |
+| 只有启用音轨发声 / 回 TrackView 后仍如此 | 是否有代码把 `selected_track_configs` 同步成运行时静音；快路径是否漏了 `clear_track_channel_mutes()` + 重放（见「音轨启用 ≠ 发声」） |
 
 ## 关联文档
 

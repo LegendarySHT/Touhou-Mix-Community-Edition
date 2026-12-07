@@ -473,9 +473,9 @@ public partial class MeltySynthPlayer
 		//   - 试听（TrackView/MidiView）与打歌（PlayView）读谱面自己的 midi_volume /
 		//     vocal_volume，与 TrackView 滑块显示同源（否则会出现"显示 0、试听却有声音"）。
 		// 两侧各自"没有配置"时才回退全局默认。
+		// 【不传打歌门控】"音轨启用"只管音符生成，不管发声（见 ApplyTrackMuteConfig 的注释）。
 		_currentSongMode = (int)mode;
 		apply_chart_audio_config(key, db,
-				useGameplayConfig: mode == SongMode.Performance,
 				usePlayerVolumeConfig: mode == SongMode.Playlist);
 		// 恢复位置必须先于起播排队（理由见 LoadAndPlayKey 的 resumePosMs 注释：
 		// 先播再 seek 会先渲染一份曲首音频）。设备停着时 seek_ms 直落 + 挂 pending，

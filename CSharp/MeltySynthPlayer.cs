@@ -1683,15 +1683,10 @@ public partial class MeltySynthPlayer : Node
 
 	/// <summary>音源未就绪而推迟载入 MIDI 时记下的谱面 key：finalize 后补应用一次配置</summary>
 	private string _pendingConfigChartKey = "";
-	/// <summary>推迟应用时要保留的打歌语义（Performance 局在音源未就绪时也一致）</summary>
-	private bool _pendingConfigUseGameplayConfig = false;
 	/// <summary>推迟应用时要保留的"读播放器页音量配置"语义（播放器页为 true，试听/打歌为 false）</summary>
 	private bool _pendingConfigUsePlayerVolume = false;
 
 	/// <summary>主线程入口：应用某谱面的全部音频侧运行时配置（不启动设备）</summary>
-	/// <param name="useGameplayConfig">
-	/// 打歌（Performance）语义：按“音轨启用”门控发声。
-	/// </param>
 	/// <param name="usePlayerVolumeConfig">
 	/// 音量来自哪一份配置（按换曲路径区分，不是优先级）：
 	/// 播放器页会话（SongMode.Playlist，含后台自动换曲）为 true，直接读页面自己的
@@ -1699,15 +1694,13 @@ public partial class MeltySynthPlayer : Node
 	/// midi_volume / vocal_volume。任一侧没有配置时才回退全局默认。
 	/// 因此播放器页与谱面配置互不覆盖（谱面 0 不会再被页面音量盖成有声）。
 	/// </param>
-	public void apply_chart_audio_config(string chartKey, bool useGameplayConfig = false,
-		bool usePlayerVolumeConfig = false)
+	public void apply_chart_audio_config(string chartKey, bool usePlayerVolumeConfig = false)
 	{
-		apply_chart_audio_config(chartKey, GetNodeOrNull<ChartDb>("/root/ChartDB"), useGameplayConfig, usePlayerVolumeConfig);
+		apply_chart_audio_config(chartKey, GetNodeOrNull<ChartDb>("/root/ChartDB"), usePlayerVolumeConfig);
 	}
 
 	/// <summary>后台换曲线程入口：db 由调用方传入（后台线程不做节点查找）</summary>
-	public void apply_chart_audio_config(string chartKey, ChartDb db, bool useGameplayConfig = false,
-		bool usePlayerVolumeConfig = false)
+	public void apply_chart_audio_config(string chartKey, ChartDb db, bool usePlayerVolumeConfig = false)
 	{
 		if (string.IsNullOrEmpty(chartKey))
 		{
@@ -1746,7 +1739,7 @@ public partial class MeltySynthPlayer : Node
 
 		ApplyTrackVolumeConfig(cfg, pairs);
 		ThreadSafeLog.Print($"[MeltySynthPlayer] cfg: volume ({cfgs.ElapsedMilliseconds}ms)");
-		ApplyTrackMuteConfig(cfg, pairs, useGameplayConfig);
+		ApplyTrackMuteConfig(cfg, pairs);
 		ThreadSafeLog.Print($"[MeltySynthPlayer] cfg: mute ({cfgs.ElapsedMilliseconds}ms)");
 		ApplyInstrumentOverrides(cfg);
 		ThreadSafeLog.Print($"[MeltySynthPlayer] cfg: instr ({cfgs.ElapsedMilliseconds}ms)");
@@ -1760,7 +1753,6 @@ public partial class MeltySynthPlayer : Node
 		// MIDI 还没载入（音源仍在异步加载，LoadMidiFile 早退）：配置会在 finalize 的
 		// LoadMidiFile 之后被清空，故记下 key 待那时补应用
 		_pendingConfigChartKey = _midiFile == null ? chartKey : "";
-		_pendingConfigUseGameplayConfig = _midiFile == null && useGameplayConfig;
 		_pendingConfigUsePlayerVolume = _midiFile == null && usePlayerVolumeConfig;
 	}
 
@@ -1775,13 +1767,11 @@ public partial class MeltySynthPlayer : Node
 			return;
 		}
 		string key = _pendingConfigChartKey;
-		bool useGameplayConfig = _pendingConfigUseGameplayConfig;
 		bool usePlayerVolumeConfig = _pendingConfigUsePlayerVolume;
 		_pendingConfigChartKey = "";
-		_pendingConfigUseGameplayConfig = false;
 		_pendingConfigUsePlayerVolume = false;
-		ThreadSafeLog.Print($"[MeltySynthPlayer] applying deferred chart config: {key} (gameplay={useGameplayConfig}, playerVol={usePlayerVolumeConfig})");
-		apply_chart_audio_config(key, useGameplayConfig, usePlayerVolumeConfig);
+		ThreadSafeLog.Print($"[MeltySynthPlayer] applying deferred chart config: {key} (playerVol={usePlayerVolumeConfig})");
+		apply_chart_audio_config(key, usePlayerVolumeConfig);
 	}
 
 	/// <summary>路径是否为原生文件系统路径（非 res:// / user://）。
@@ -1861,39 +1851,6 @@ public partial class MeltySynthPlayer : Node
 		return false;
 	}
 
-	private static bool PlainToChannelIndex(object o, out int channel)
-	{
-		channel = 0;
-		if (o is long l) { channel = (int)l; return true; }
-		if (o is double d) { channel = (int)Math.Round(d); return true; }
-		if (o is string s) return int.TryParse(s, out channel);
-		return false;
-	}
-
-	/// <summary>
-	/// selected_track_configs 里该 (track,channel) 是否启用。键与通道号都按 int/float/string 全认：
-	/// 配置经 GDScript Dictionary → BSON → Godot Dictionary 往返，JSON 兼容层不保证数值仍是 int。
-	/// </summary>
-	private static bool IsChannelSelected(Dictionary<string, object> selected, int track, int channel)
-	{
-		if (selected == null || !selected.TryGetValue(track.ToString(), out var arrObj))
-		{
-			return false;
-		}
-		if (!(arrObj is System.Collections.Generic.List<object> arr))
-		{
-			return false;
-		}
-		foreach (var ch in arr)
-		{
-			if (PlainToChannelIndex(ch, out int c) && c == channel)
-			{
-				return true;
-			}
-		}
-		return false;
-	}
-
 	/// <summary>轨道-通道音量：有配置按配置；无配置统一 0.5（与 TrackView 新谱面默认一致）</summary>
 	private void ApplyTrackVolumeConfig(Dictionary<string, object> cfg, int[] pairs)
 	{
@@ -1932,13 +1889,21 @@ public partial class MeltySynthPlayer : Node
 	}
 
 	/// <summary>
-	/// 静音：先按持久化状态下发，再叠加 solo / 启用通道门控的运行时静音（顺序不可颠倒：
+	/// 静音：先按持久化状态下发，再叠加 solo 的运行时静音（顺序不可颠倒：
 	/// 持久化状态里 muted=false 会解除静音，运行时静音必须最后压上）。LoadMidiFile 已清空
 	/// 静音集合，故配置里没提到的通道天然不静音。
-	/// 启用通道门控只在打歌（Performance）模式生效：未启用的音轨既不出音符也不发声，
-	/// 播放器页 / TrackView 仍播完整编曲（它们不传 useGameplayConfig）。
+	///
+	/// 【不要在这里按「音轨启用」门控发声】启用/禁用（selected_track_configs）只决定该轨音符
+	/// 是否参与打歌生成与显示，是否发声由静音 / 独奏按钮负责（见 TrackView._on_track_enable_toggled）。
+	/// 历史教训：曾两次（cf109c2 / 6cc5f51）把启用状态同步成运行时静音，导致「取消启用 = 直接静音」；
+	/// 39a5f1e 移除过一次，6cc5f51 又加回来并只在 Performance 生效，于是
+	/// 「MidiView 直开 PlayView → 回 TrackView」整首只剩启用轨发声（门控写进
+	/// _mutedVirtualChannels，而 TrackView 的静音按钮显示读的是 MidiData，两者分叉，
+	/// 表现成「按钮没静音却没声音」）。护栏：
+	/// tests/unit/core/test_track_enable_semantics.gd +
+	/// tests/integration/ui/test_track_mute_leak_guard.gd。
 	/// </summary>
-	private void ApplyTrackMuteConfig(Dictionary<string, object> cfg, int[] pairs, bool useGameplayConfig = false)
+	private void ApplyTrackMuteConfig(Dictionary<string, object> cfg, int[] pairs)
 	{
 		var mute = PlainDict(cfg, "track_channel_mute_state");
 		if (mute != null)
@@ -1973,48 +1938,25 @@ public partial class MeltySynthPlayer : Node
 				}
 			}
 		}
+	}
 
-		if (!useGameplayConfig)
+	/// <summary>
+	/// 清空运行时静音集（不换曲、不动音量/乐器/人声）。
+	///
+	/// 用途：TrackView 的「同曲续播」快路径（reuse_playback / reuse_paused，见
+	/// TrackView._load_midi）。那条路不经过 play_song → LoadMidiFile，而
+	/// `_mutedVirtualChannels` **只在 LoadMidiFile 里清空**，于是任何运行时静音残留
+	/// 都会跨页泄漏：页面显示"未静音"却听不到声音。清空后由调用方按显示侧
+	/// （MidiData）的权威状态重放一遍，后端与 UI 才同源。
+	/// </summary>
+	public void clear_track_channel_mutes()
+	{
+		if (_mutedVirtualChannels.IsEmpty)
 		{
 			return;
 		}
-		// 启用/禁用通道（TrackView 的音轨开关）：打歌时未启用的通道运行时静音，
-		// 与“音符是否参与打歌生成”保持一致。从未配置过的谱面按“全部启用”处理。
-		if (!PlainBool(cfg, "_track_config_initialized", out bool initialized) || !initialized)
-		{
-			return;
-		}
-		var selected = PlainDict(cfg, "selected_track_configs");
-		if (selected == null)
-		{
-			return;
-		}
-		var unselected = new System.Collections.Generic.List<int>();
-		int selectedCount = 0;
-		foreach (int pair in pairs)
-		{
-			if (IsChannelSelected(selected, pair >> 8, pair & 0xFF))
-			{
-				selectedCount++;
-			}
-			else
-			{
-				unselected.Add(pair);
-			}
-		}
-		// selected 非空却一个都没解析成“已启用”，几乎只可能是键/值类型没对上；
-		// 真按它静音会把整首变哑，故按“全部启用”兜底。
-		// selected 为空则是合法状态：_track_config_initialized=true 表示用户主动禁用了全部音轨，
-		// 此时应全部静音（与 PlayView 生成 0 个音符一致）。
-		if (selectedCount == 0 && selected.Count > 0)
-		{
-			ThreadSafeLog.PrintErr("[MeltySynthPlayer] selected_track_configs 解析为空，按全部启用兜底（请检查键/值类型）");
-			return;
-		}
-		foreach (int pair in unselected)
-		{
-			set_track_channel_mute(pair >> 8, pair & 0xFF, true);
-		}
+		_mutedVirtualChannels.Clear();
+		ThreadSafeLog.Print("[MeltySynthPlayer] runtime track mutes cleared (fast-path reuse)");
 	}
 
 	/// <summary>

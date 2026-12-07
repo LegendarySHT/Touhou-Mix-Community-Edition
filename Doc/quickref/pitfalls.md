@@ -69,6 +69,45 @@ TrackView 循环播放中直接进 PlayView 曾导致 pre-roll / 跨零点状态
 
 ---
 
+## 3b. 「音轨启用」不得同步成静音 + 运行时静音集跨页泄漏（2026-12-07）
+
+**根因（三层叠加，缺一不可）**：
+
+1. C# `ApplyTrackMuteConfig` 曾在打歌（Performance）模式下把 `selected_track_configs`
+   里**未启用**的 (track, channel) 全部 `set_track_channel_mute(t, c, true)` ——
+   违反「启用只管音符生成」的语义（`39a5f1e` 修过一次，`6cc5f51` 又加回来）。
+2. 那条门控只写 C# 的 `_mutedVirtualChannels`，**不写** `MidiData`；而 TrackView
+   静音按钮的显示状态读 `MidiData` ⇒ 按钮显示"未静音"却没声音。
+3. `_mutedVirtualChannels.Clear()` 全仓只有一处（`LoadMidiFile`），而 TrackView 的
+   「同曲续播」快路径（`reuse_playback` / `reuse_paused`）不经过它。再加上 PlayView
+   退出时先 `stop()` 再 `is_pause = true`（setter 无条件 `pause()`），后端被留在
+   Paused ⇒ 快路径必命中 ⇒ 静音永久残留。
+
+**症状特征**：从 MidiView 直开 PlayView 后，回 TrackView 仍只有启用音轨发声；
+**把未发声的音轨手动静音再取消就恢复正常**（那条路会 `TryRemove` 掉残留项）。
+先 TrackView 再 PlayView 不明显 —— 起点状态不同，掩盖了现象而非不存在。
+
+**正确做法**：
+
+- `apply_chart_audio_config` **没有 `useGameplayConfig` 参数**，不要加回来。
+  `ApplyTrackMuteConfig(cfg, pairs)` 只按 `track_channel_mute_state` + `solo_pairs` 下发。
+- 快路径必须显式两步：`clear_track_channel_mutes()`（清后端）→
+  `_apply_persisted_track_mutes()`（按 MidiData 重放用户真正设的静音）。
+- `PlayView.is_pause` 的 setter **只在 `playback_mgr.is_playing` 时**才 `pause()`。
+- 新增任何「不改曲但继续用同一后端会话」的快路径时，都要问一句：
+  `_mutedVirtualChannels` 会不会带过来？
+
+**验证判据**：
+
+- 护栏测试 3 个文件：`tests/unit/core/test_track_enable_semantics.gd`（6 例，数据层语义）、
+  `tests/integration/ui/test_track_mute_leak_guard.gd`（8 例，接线源码断言）、
+  `tests/integration/ui/test_track_view_mute_reapply.gd`（3 例，真调后端的行为验证）。
+- 端到端探针（一次性，`temp/`）：开真库写一份「只启用 0:0」的 runtime，
+  调 `apply_chart_audio_config`，断言 `pairs` 里被静音的数量为 **0**。
+  修复前实测 `checked=2 muted=1`（1:1 被静音），修复后 `muted=0`。
+
+---
+
 ## 4. C# 音频跨线程规范（教训：TMX-005）
 
 **根因**：主线程写、音频线程读的普通 `Dictionary` / `HashSet` 会在扩容或 GC 时崩溃，

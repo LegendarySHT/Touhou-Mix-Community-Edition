@@ -1014,6 +1014,20 @@ func set_track_channel_mute(track_index: int, channel: int, muted: bool) -> void
 	if MeltySynth != null:
 		MeltySynth.set_track_channel_mute(track_index, channel, muted)
 
+## 清空后端的运行时静音集（不换曲、不动音量/乐器/人声）。
+##
+## 为什么需要：C# 的运行时静音集 `_mutedVirtualChannels` **只在 LoadMidiFile 里清空**，
+## 而 TrackView 的「同曲续播」快路径（reuse_playback / reuse_paused）不经过
+## play_song → LoadMidiFile。于是任何运行时静音残留都会跨页泄漏：页面显示"未静音"
+## 却听不到声音（典型：打歌页写进去的静音，回 TrackView 后仍在）。
+##
+## 清空之后调用方必须按显示侧（MidiData）的权威状态重放一遍静音，
+## 否则会反过来把用户设的静音丢掉 —— 见 TrackView._load_midi 的
+## `_apply_persisted_track_mutes()`。
+func clear_track_channel_mutes() -> void:
+	if MeltySynth != null:
+		MeltySynth.clear_track_channel_mutes()
+
 func get_original_track_channel_instrument(track_index: int, channel: int) -> Dictionary:
 	if cached_track_channel_instruments.has(track_index):
 		var ch_map: Dictionary = cached_track_channel_instruments[track_index]
