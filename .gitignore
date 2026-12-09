@@ -22,3 +22,6 @@ Resources/temp/
 __pycache__/
 # 发布签名凭据（本机私密，绝不提交）
 tools/signing.env
+
+# 本机跑 tools/run_tests.py --junit 的产物（CI 里在 runner 上生成，不该进仓库）
+test-results.xml

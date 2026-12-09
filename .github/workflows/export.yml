@@ -45,6 +45,16 @@ on:
       - "Utilities/**"
       - "UI/**"
 
+# 与 _export-platforms.yml / release.yml 保持同一份：这里的 GODOT_VERSION 必须是字面量。
+# 2026-12-08 踩坑：本文件曾有 job 引用 ${{ env.GODOT_VERSION }} 而顶层没有 env 块，
+# 表达式求值成空串 ⇒ 下载 `Godot_v-stable_mono_linux_x86_64.zip` ⇒ curl 404，
+# 单元测试 job 8 秒即失败。改版本号时三处一起改，tools/check_workflows.py 会拦漏改。
+env:
+  GODOT_VERSION: "4.7.2"
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  PYTHONIOENCODING: utf-8
+
 permissions:
   contents: read
 
@@ -57,12 +67,23 @@ jobs:
   unit-tests:
     name: 单元测试（GUT）
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 实测冷缓存下这一步约 3 分钟（setup-godot 20s + build 10s + 预热 70s + 测试 60s）。
+    # 给到 35 分钟只为兜住「缓存全部未命中 + 引擎下载变慢」，不是为了常规路径。
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           filter: blob:none
+      - name: 校验 workflow 结构
+        shell: bash
+        # 几秒钟的静态检查，放在最前面：env 空引用、YAML 写坏这类问题
+        # 以前要等下载引擎甚至跑到导出才暴露（2026-12-08 就因此 8 秒红了一次）。
+        # 显式装 PyYAML：不装的话脚本会降级成纯文本检查（仍能抓 env 空引用，但跳过结构校验）。
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet --disable-pip-version-check pyyaml
+          python3 tools/check_workflows.py --verbose
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
@@ -79,11 +100,13 @@ jobs:
           dotnet build "Touhou Mix Community Edition.csproj" -c Debug
           -p:GodotTargetPlatform=linuxbsd
       - name: 预热导入缓存
-        timeout-minutes: 15
+        # 必须比脚本自己的 --timeout-seconds 宽敞：反过来会让 runner 先砍掉 step，
+        # 脚本来不及打印失败原因，只剩一个 "The operation was canceled"。
+        timeout-minutes: 25
         shell: bash
         run: >-
           python tools/godot_prepare.py --godot "${{ steps.godot.outputs.godot }}"
-          --timeout-seconds 900
+          --timeout-seconds 1200
       - name: 跑测试
         shell: bash
         # run_tests.py 自己找 Godot（GODOT_BIN）并做「假绿灯」检测：

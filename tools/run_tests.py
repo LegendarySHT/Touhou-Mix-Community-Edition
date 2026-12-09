@@ -12,7 +12,8 @@
 
 所以判据不能只看退出码，必须同时满足：
   - 输出里有 `Run Summary` 段；
-  - `Tests` 计数 > 0 且等于 `Passing Tests`；
+  - `Tests` 计数 > 0 且等于 `Passing Tests` + `Risky/Pending`
+    （pending 是「有意跳过」，GUT 的 is_passing() 不把它算通过，见 evaluate() 注释）；
   - 没有 `Failed to load script` / `SCRIPT ERROR: Parse Error`；
   - 退出码为 0。
 
@@ -57,7 +58,12 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 ## Run Summary 里的计数行，形如 `Tests                40`
-SUMMARY_RE = re.compile(r"^\s*(Scripts|Tests|Passing Tests|Failing Tests|Asserts)\s+(\d+)\s*$", re.MULTILINE)
+## 注意 `Risky/Pending` 只有 >0 时才打印（GUT 的 _log_non_zero_total 会省掉 0 行），
+## 所以缺失要按 0 处理，不能当成「没跑到」。
+SUMMARY_RE = re.compile(
+    r"^\s*(Scripts|Tests|Passing Tests|Failing Tests|Risky/Pending|Asserts|Orphans)\s+(\d+)\s*$",
+    re.MULTILINE,
+)
 ## 脚本解析失败（GUT 会跳过它但照样报全绿）
 LOAD_FAIL_RE = re.compile(r'Failed to load script "([^"]+)"')
 PARSE_ERROR_RE = re.compile(r"SCRIPT ERROR: Parse Error")
@@ -129,13 +135,35 @@ def evaluate(exit_code: int, output: str, expected_scripts: int) -> list[str]:
     passing = counts.get("Passing Tests", 0)
     failing = counts.get("Failing Tests", 0)
     scripts = counts.get("Scripts", 0)
+    risky_pending = counts.get("Risky/Pending", 0)
 
     if tests == 0:
         problems.append("Tests 计数为 0：没有收集到任何用例（目录错 / 前缀错 / 脚本没 extends GutTest）")
     if failing:
         problems.append(f"有 {failing} 个用例失败")
-    if tests and passing != tests:
-        problems.append(f"通过数 {passing} != 用例数 {tests}")
+
+    # 为什么是 passing + pending == tests 而不是 passing == tests：
+    # GUT 的 `Tests` 取 get_ran_test_count()（跑过就算），`Passing Tests` 取 is_passing()，
+    # 而 is_passing() 明确要求 pending_texts 为空 —— 于是任何一个走 pending(...) 的用例
+    # 都会被算进 Tests 却不算进 Passing，用它当判据会把「有意跳过的用例」误判成失败。
+    # 例：test_chartdb_cover_memo / test_track_mute_runtime / test_track_view_mute_reapply
+    # 在资源或 autoload 不可用时会 pending（本机 resources 齐全时不触发，CI 冷环境可能触发）。
+    # GUT 自己在 totals.failing_tests == 0 时就打 All tests passed，这里与它保持同一口径。
+    # 只在「没有失败」时才拿它当判据：有失败时差出来的就是失败那几个，再报一遍纯噪音；
+    # 而且 pending 也要显式回显，避免「统统跳过」被当成全绿。
+    if tests and not failing and passing + risky_pending != tests:
+        problems.append(
+            f"通过数 {passing} + 跳过数 {risky_pending} != 用例数 {tests}"
+            "（有用例既没通过也没被声明为 pending，通常是脚本中途报错）"
+        )
+
+    # 「统统跳过」也能凑出 0 失败，这是 pending 放宽后的新假绿灯口子，单独堵住。
+    # 一个用例都没真跑通常意味着运行环境坏了（资源没导进来、autoload 全起不来）。
+    if tests and passing == 0 and not failing:
+        problems.append(
+            f"{tests} 个用例一个都没通过（其中 {risky_pending} 个 pending）："
+            "环境大概率没就绪，不能算通过"
+        )
 
     # 脚本被跳过是静默的：GUT 照样打印 All tests passed。
     failed_loads = LOAD_FAIL_RE.findall(output)

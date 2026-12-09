@@ -5,10 +5,14 @@ GitHub Actions 上的一条流水线，拆成三个文件：
 | 文件 | 作用 |
 | --- | --- |
 | `_export-platforms.yml` | **可复用**：`workflow_call`，三平台导出 + 结构自检 + 启动自检 + 上传 artifact |
-| `export.yml` | **影子构建**（手动）：只出 artifact，不碰线上，Android 用一次性测试签名 |
+| `export.yml` | **影子构建**（手动）：先跑 `单元测试（GUT）`，过了才导出；只出 artifact，不碰线上，Android 用一次性测试签名 |
 | `release.yml` | **正式发布**（手动）：导出 → 攒进草稿 Release → 回读校验 → 转正 |
 
 平台细节只写在 `_export-platforms.yml` 一份里，两个入口不各写一遍。
+
+`单元测试（GUT）` 是 `export.yml` 的独立 job（`needs` 关系见文件内 `export` job 的 `needs: unit-tests`），
+它**不经过** `_export-platforms.yml`，所以 `GODOT_VERSION` 必须在 `export.yml` 自己的顶层 `env:` 里也写一份
+——三份文件（含 csproj 的 `Godot.NET.Sdk`）必须字面量一致，`tools/check_workflows.py` 会拦不一致。
 
 ## 一、正式发布怎么做
 
@@ -229,7 +233,22 @@ python3 tools/smoke_test.py --artifact ...tar.gz --headed --wrap "xvfb-run -a "
 
 `--keep` 保留解包目录便于排查；失败时若装了 gdb 会自动补一份调用栈。
 
-工作流文件改完可以在本地用 actionlint 静态检查（CI 里没有这一步）：
+工作流文件改完，先跑仓库自带的静态检查（**CI 里已经接上**，作为 `单元测试` job 的第一步）：
+
+```bash
+python3 tools/check_workflows.py --verbose
+```
+
+它拦这几类「不跑不知道、跑了才知道」的错：`${{ env.X }}` 引用了没声明的变量（表达式静默变空串）、
+本地 action / `tools/*.py` 路径写错、YAML 解析失败、`GODOT_VERSION` 与 csproj 的
+`Godot.NET.Sdk` 版本不一致。之所以加这道关卡，是因为 2026-12-08 的事故：
+
+> `export.yml` 的单元测试 job 引用 `${{ env.GODOT_VERSION }}`，而该文件的顶层 `env:` 块
+> 早在 `cfc5452` 就被删了 ⇒ 求值成空串 ⇒ 下载 `Godot_v-stable_mono_linux_x86_64.zip`
+> ⇒ `curl (22) 404`。job **8 秒**就红了，后面全部 skipped。这个 job 自加进 main 起
+> 从未成功过一次，而它唯一的判据「退出码非 0」看不出任何原因。
+
+需要更细的 shell/yaml 语义检查时再上 actionlint：
 
 ```bash
 actionlint -shellcheck shellcheck -pyflakes "python -m pyflakes"

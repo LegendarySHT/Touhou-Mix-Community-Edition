@@ -92,16 +92,20 @@ Godot 打开项目 → 底部 **GUT** 面板 → Settings 里把 `res://tests/un
 
 ### CI
 
-`.github/workflows/export.yml` 的 PR 触发里跑 `tools/run_tests.py`，测试失败即挡下构建。
+`.github/workflows/export.yml` 的 `单元测试（GUT）` job 跑 `tools/run_tests.py --junit test-results.xml`，
+测试失败即挡下后续的 `export` job（`needs: unit-tests`）。该 job 的第一步是
+`tools/check_workflows.py`（几秒钟的 workflow 静态检查），把 `env` 空引用这类
+「8 秒红且看不出原因」的配置错误提前拦住。
 
 ## 已知陷阱（踩过，别再踩）
 
 1. **GUT 找不到目录时退出码仍是 0**。`-gdir=res://tests/nope` 会打印 `GUT ERROR: Nothing was run.`，但进程返回 0。`tools/run_tests.py` 已按「输出里必须出现 `Run Summary` 且 `Tests > 0`」二次校验，别绕过它直接调 GUT。
 2. **`Tests` 数为 0 不等于通过**。同理，空目录、全被前缀过滤掉、脚本没 `extends GutTest`（GUT 只会打一行 `Ignoring script ... does not extend GutTest` 警告），都会产出「0 失败」的假绿灯。
 3. **GUT 退出码 1 不一定是测试失败**。Godot 在 headless 退出时会打 `ObjectDB instances were leaked` / `resources still in use`，实测这些**不影响**退出码；真正决定退出码的是 GUT 的 `get_fail_count()`。判断失败请看输出里的 `Failing Tests` 计数，不要只看退出码。
-4. **`--headless --editor` 在本工程会卡死**，只能用 `--headless --path . -s addons/gut/gut_cmdln.gd`。
-5. **新增 `class_name` 的脚本后**，先跑一次 `--headless --path . --import` 重建全局类缓存，否则测试里引用会报 `Identifier not declared`。
-6. **`temp/` 不是测试目录**。历史上的一次性回归脚本堆在 `temp/`（已 gitignore），它们没有断言框架、跑完就删。新测试一律进 `tests/`；从 `temp/` 迁移旧脚本时记得补断言与回收。
+4. **`pending()` 的用例既不算通过也不算失败，但它会进 `Tests` 计数、不进 `Passing Tests`**：GUT 的 `Tests` = `get_ran_test_count()`（跑过就算），`Passing Tests` = `is_passing()`（要求 `pending_texts` 为空）。所以判据是 **`Passing + Risky/Pending == Tests` 且 `Passing > 0`**，`tools/run_tests.py` 已按这个口径实现（2026-12-08 修正：旧口径 `Passing == Tests` 会把任何 pending 误判成失败，一旦 CI 冷环境下资源/autoload 不到位就整条流水线红）。写测试时 `pending()` 只用于「环境确实不具备」，**不要**拿它绕过会失败的断言。
+5. **`--headless --editor` 在本工程会卡死**，只能用 `--headless --path . -s addons/gut/gut_cmdln.gd`。
+6. **新增 `class_name` 的脚本后**，先跑一次 `--headless --path . --import` 重建全局类缓存，否则测试里引用会报 `Identifier not declared`。
+7. **`temp/` 不是测试目录**。历史上的一次性回归脚本堆在 `temp/`（已 gitignore），它们没有断言框架、跑完就删。新测试一律进 `tests/`；从 `temp/` 迁移旧脚本时记得补断言与回收。
 
 ## C# 测试
 
