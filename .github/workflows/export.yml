@@ -19,8 +19,10 @@ on:
       keep_days:
         description: artifact 保留天数
         required: false
-        default: 7
-        type: number
+        default: "7"
+        # string 而不是 number：它会被原样传给可复用 workflow 的同名输入，
+        # 那边也必须是 string（详见 _export-platforms.yml 里的说明与报错原文）。
+        type: string
       include_apple:
         description: 是否跑 iOS/macOS 占位 job（macos runner 计费 10 倍，默认关）
         required: false
@@ -130,7 +132,10 @@ jobs:
     with:
       # pull_request 事件没有 inputs 上下文，必须给回退值，否则平台列表为空直接失败
       platforms: ${{ github.event_name == 'pull_request' && 'windows,linux,android' || inputs.platforms }}
-      keep_days: ${{ github.event_name == 'pull_request' && 3 || inputs.keep_days }}
+      # 必须给字符串：可复用 workflow 的输入若声明成 number，表达式结果（恒为字符串）
+      # 会在建图阶段被拒（Unexpected value '7'），export job 直接消失。
+      # 两个分支都统一成字符串，避免「只有某一种触发方式才炸」。
+      keep_days: ${{ github.event_name == 'pull_request' && '3' || format('{0}', inputs.keep_days) }}
       # PR 上也走真签名（并非发布）：只有真 keystore 才能验证「签名身份校验」这一段，
       # 而它恰恰是最容易静默失效的部分。同仓库 PR 能拿到 secret，fork PR 拿不到（GitHub 行为）。
       android_signing: ${{ github.event_name == 'pull_request' && 'release' || 'shadow' }}

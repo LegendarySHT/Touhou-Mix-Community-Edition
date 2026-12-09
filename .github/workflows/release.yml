@@ -116,7 +116,8 @@ jobs:
     uses: ./.github/workflows/_export-platforms.yml
     with:
       platforms: ${{ needs.preflight.outputs.platforms }}
-      keep_days: 3
+      # 字符串：可复用 workflow 的 keep_days 已改成 string（number 会在建图阶段被拒）
+      keep_days: "3"
       android_signing: release
       include_apple: false
     # 显式列出而不是 secrets: inherit：导出 job 只需要签名这一组，

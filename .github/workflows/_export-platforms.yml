@@ -16,8 +16,15 @@ on:
       keep_days:
         description: artifact 保留天数
         required: false
-        default: 7
-        type: number
+        default: "7"
+        # 刻意用 string 而不是 number：调用方传 keep_days 时用的是表达式
+        # （`${{ github.event_name == 'pull_request' && 3 || inputs.keep_days }}`），
+        # 表达式求值结果一律是字符串，传给 `type: number` 的输入会在「建图阶段」被拒：
+        #   evaluate reusable workflow inputs: (Line: 133, Col: 18): Unexpected value '7'
+        # 这个错**只出现在运行页面的 Annotations 里**，日志和 REST 日志都没有，
+        # 表现是 export job 整个消失（连 skipped 记录都不生成）。
+        # 消费方 upload-artifact 的 retention-days 接受字符串，无需转回数字。
+        type: string
       android_signing:
         description: >-
           shadow = 一次性测试签名（影子构建，包不可发布）；

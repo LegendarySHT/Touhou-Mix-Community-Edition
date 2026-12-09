@@ -38,8 +38,12 @@ ENV_REF_RE = re.compile(r"\benv\.([A-Za-z_][A-Za-z0-9_]*)")
 TOOL_SCRIPT_RE = re.compile(r"\btools/([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*\.py)\b")
 ## 本地 action 引用 `./.github/actions/setup-godot`
 LOCAL_ACTION_RE = re.compile(r"(?<![\w.-])\./\.github/actions/([A-Za-z0-9_.-]+)")
+## 本地 reusable workflow 引用 `./.github/workflows/_export-platforms.yml`
+LOCAL_WORKFLOW_RE = re.compile(r"(?<![\w.-])\./\.github/workflows/([A-Za-z0-9_.-]+\.ya?ml)")
 ## csproj 里的 `Godot.NET.Sdk/4.7.2`
 SDK_RE = re.compile(r"Godot\.NET\.Sdk/([0-9][0-9.]*)")
+## 是不是一个表达式（`${{ ... }}`）
+EXPR_RE = re.compile(r"\$\{\{.*\}\}", re.DOTALL)
 
 ## 表达式里允许出现、但不是 env 上下文的键；目前没用到，留作显式说明
 NON_ENV_CONTEXTS = ("secrets", "inputs", "steps", "needs", "github", "matrix", "vars", "runner", "job", "strategy")
@@ -181,6 +185,106 @@ def check_jobs(path: Path, data: dict, report: Report) -> None:
                 report.fail(f"{rel}", f"jobs.{job_id}.steps[{index}] 既没有 uses 也没有 run")
 
 
+def collect_workflow_call_inputs(data: dict) -> dict[str, dict]:
+    """取本文件 `on.workflow_call.inputs` 的声明（不是的话返回空）。"""
+    on = yaml_on_key(data)
+    if not isinstance(on, dict):
+        return {}
+    call = on.get("workflow_call")
+    if not isinstance(call, dict):
+        return {}
+    inputs = call.get("inputs")
+    return inputs if isinstance(inputs, dict) else {}
+
+
+def check_reusable_workflow_calls(path: Path, data: dict, report: Report) -> None:
+    """校验「调用可复用 workflow」时 with: 传值与被调用方 inputs 声明是否相容。
+
+    为什么需要这条（2026-12-09 事故）：`_export-platforms.yml` 把 keep_days 声明成
+    `type: number`，`export.yml` 用表达式传值
+    （`${{ github.event_name == 'pull_request' && 3 || inputs.keep_days }}`）。
+    表达式结果**恒为字符串**，于是 GitHub 在建图阶段就拒绝，报
+        evaluate reusable workflow inputs: (Line: 133, Col: 18): Unexpected value '7'
+    这个错**不在 job 日志里**（日志、REST /logs、check-runs 都拿不到），
+    只出现在运行页面的 Annotations，表现是 export job 整个消失（连 skipped 都不生成）。
+    危险点：PR 触发时表达式走字面量分支、恰好是 number，能过；只有手动触发才炸 ——
+    所以「上次是绿的」完全不说明这次没问题。
+    """
+    rel = path.relative_to(REPO_ROOT)
+    jobs = data.get("jobs")
+    if not isinstance(jobs, dict):
+        return
+
+    for job_id, job in jobs.items():
+        if not isinstance(job, dict):
+            continue
+        uses = job.get("uses")
+        if not isinstance(uses, str):
+            continue
+        match = LOCAL_WORKFLOW_RE.search(uses)
+        if not match:
+            continue  # 远程 reusable workflow，无法本地校验
+
+        target = WORKFLOW_DIR / match.group(1)
+        if not target.is_file():
+            report.fail(f"{rel}", f"jobs.{job_id} 调用了 {uses}，但文件不存在")
+            continue
+
+        try:
+            import yaml
+
+            target_data = yaml.safe_load(target.read_text(**TEXT_KW))
+        except Exception:  # noqa: BLE001 - 被调用方的解析错误由它自己那轮检查报
+            continue
+        if not isinstance(target_data, dict):
+            continue
+
+        declared = collect_workflow_call_inputs(target_data)
+        if not declared:
+            continue
+
+        with_block = job.get("with")
+        if not isinstance(with_block, dict):
+            continue
+
+        for name, raw in with_block.items():
+            spec = declared.get(name)
+            if not isinstance(spec, dict):
+                report.fail(
+                    f"{rel}",
+                    f"jobs.{job_id} 向 {uses} 传了未声明的输入 `{name}`"
+                    f"（已声明：{', '.join(sorted(declared))}）",
+                )
+                continue
+            input_type = str(spec.get("type", "")).strip()
+            value = raw if isinstance(raw, str) else str(raw)
+            is_expr = bool(EXPR_RE.search(value))
+            if is_expr:
+                # 表达式结果恒为字符串。实测：boolean 输入能正常接收（"true"/"false"
+                # 会被正确转换，include_apple 一直是这么传的且从未报错），
+                # **number 不行** —— 这正是 2026-12-09 那次事故。
+                if input_type == "number":
+                    report.fail(
+                        f"{rel}",
+                        f"jobs.{job_id}.with.{name} 用表达式传值，但被调用方把它声明成 "
+                        f"`type: number`。表达式结果恒为字符串，建图阶段会被拒"
+                        f"（Unexpected value），错误只在运行页 Annotations 里、日志看不到，"
+                        f"而且只有某些触发方式才炸。请把 {match.group(1)} 里该输入改成 "
+                        f"`type: string`",
+                    )
+            elif input_type == "number" and not re.fullmatch(r"-?\d+(\.\d+)?", value.strip()):
+                report.fail(
+                    f"{rel}",
+                    f"jobs.{job_id}.with.{name} 不是合法数字字面量（{value!r}），"
+                    f"被调用方声明为 number。建议统一改成 string",
+                )
+            elif input_type == "boolean" and value.strip().lower() not in ("true", "false"):
+                report.fail(
+                    f"{rel}",
+                    f"jobs.{job_id}.with.{name} 不是 true/false（{value!r}），被调用方声明为 boolean",
+                )
+
+
 def godot_versions(has_yaml: bool = True) -> dict[str, str]:
     """收集每个 workflow 顶层 env.GODOT_VERSION（以及 csproj 的 SDK 版本）。
 
@@ -318,7 +422,8 @@ def main() -> int:
         check_env_refs(path, data, report)
         check_local_actions(path, text, report)
         check_tool_scripts(path, text, report)
-        report.ok(args.verbose, str(rel), "解析 / 触发器 / jobs / env / action / 脚本引用")
+        check_reusable_workflow_calls(path, data, report)
+        report.ok(args.verbose, str(rel), "解析 / 触发器 / jobs / env / action / 脚本 / 可复用调用")
 
     check_godot_version_consistency(report, has_yaml=has_yaml)
 

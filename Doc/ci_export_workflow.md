@@ -241,12 +241,26 @@ python3 tools/check_workflows.py --verbose
 
 它拦这几类「不跑不知道、跑了才知道」的错：`${{ env.X }}` 引用了没声明的变量（表达式静默变空串）、
 本地 action / `tools/*.py` 路径写错、YAML 解析失败、`GODOT_VERSION` 与 csproj 的
-`Godot.NET.Sdk` 版本不一致。之所以加这道关卡，是因为 2026-12-08 的事故：
+`Godot.NET.Sdk` 版本不一致、**可复用 workflow 的 `number` 输入被表达式赋值**。
+前四类出自 2026-12-08 的事故，最后一类出自 2026-12-09：
 
-> `export.yml` 的单元测试 job 引用 `${{ env.GODOT_VERSION }}`，而该文件的顶层 `env:` 块
-> 早在 `cfc5452` 就被删了 ⇒ 求值成空串 ⇒ 下载 `Godot_v-stable_mono_linux_x86_64.zip`
-> ⇒ `curl (22) 404`。job **8 秒**就红了，后面全部 skipped。这个 job 自加进 main 起
-> 从未成功过一次，而它唯一的判据「退出码非 0」看不出任何原因。
+> **两层事故要分开看。** 12-08 那次是 `export.yml` 引用 `${{ env.GODOT_VERSION }}` 但顶层没有
+> `env:` 块 ⇒ 求值成空串 ⇒ 下载 `Godot_v-stable_mono_linux_x86_64.zip` ⇒ `curl (22) 404`，
+> job 8 秒红。
+>
+> 修好之后 12-09 再跑，**测试本身全绿了**（117/117），却在下一步炸：
+> `evaluate reusable workflow inputs: .github/workflows/export.yml (Line: 133, Col: 18):
+> Unexpected value '7'`。根因是 `_export-platforms.yml` 把 `keep_days` 声明成 `type: number`，
+> 而调用方用表达式传值 —— **表达式结果恒为字符串**，`number` 输入不接受，于是**建图阶段**就被拒，
+> `export` job 根本不生成（`total_count` 从 3 变 2，连 `skipped` 记录都没有）。
+>
+> 这个错有两个特别坑的地方：① **它不在 job 日志里**（`/logs`、`/jobs`、check-runs 都拿不到），
+> 只在运行页面的 **Annotations** 里；② 它**只在某些触发方式下出现** —— PR 触发时表达式走
+> `'3'` 字面量分支恰好相容，手动 `workflow_dispatch` 走 `inputs.keep_days` 才炸，
+> 所以「上次是绿的」完全不说明问题。
+>
+> 现在的口径：**可复用 workflow 的输入一律用 `string`**，调用方也传字符串；`number`
+> 只在确实需要数值运算时用，且绝不用表达式赋值。检查器会拦这类写法。
 
 需要更细的 shell/yaml 语义检查时再上 actionlint：
 
