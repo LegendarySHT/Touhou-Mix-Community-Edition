@@ -55,7 +55,7 @@ func _build_content() -> void:
 
 func _compose(pp: float) -> String:
 	var d := clampi(int(get_param("decimals", 2)), 0, 4)
-	var body := String.num(maxf(pp, 0.0), d)
+	var body := fmt_fixed(maxf(pp, 0.0), d)
 	match get_variant():
 		1:
 			return "%s %s" % [String(get_param("prefix", "PP")), body]

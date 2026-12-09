@@ -236,6 +236,22 @@ func get_variant() -> int:
 	return int(data.get("variant", 0))
 
 
+## 定点小数格式化：**始终保留 decimals 位小数**。
+##
+## 不能直接用 String.num(value, decimals)：引擎的 String::num 会删掉小数末尾的 0
+## （core/string/ustring.cpp 的 "Destroy trailing zeroes, except one after period"），
+## 只留一位，于是整数会被写成 "100.0" / "10.0"，而 33.3333 这类反而正常写成 "33.33"
+## —— 同一个数值标签的小数位随数值大小变化（准度/PP 的 100%、10pp 显示事故）。
+## 这里用 pad_decimals 把被删掉的位补回来，保证「小数位设置 = 实际显示位数」。
+func fmt_fixed(value: float, decimals: int) -> String:
+	var d := clampi(decimals, 0, 4)
+	var s := String.num(value, d)
+	# inf / nan 是 "inf" / "nan" 这种无小数点文本，补零会变成 "inf.00"
+	if not is_finite(value):
+		return s
+	return s.pad_decimals(d)
+
+
 func has_component(id: String) -> bool:
 	return component_id == id
 
