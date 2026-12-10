@@ -453,6 +453,7 @@ emoji_menu_enabled = false
 [node name="Label" type="Label" parent="PageContent/VBox/VolumeView/HBoxC/VBoxC2/VocalLatencyRow" unique_id=377052159]
 layout_mode = 2
 theme_override_font_sizes/font_size = 27
+tooltip_text = "人声相对 MIDI 的偏移：正数=人声领先，负数=人声落后，0=对齐（毫秒）"
 text = "ms"
 
 [node name="GridC" type="GridContainer" parent="PageContent/VBox/VolumeView/HBoxC" unique_id=497056556]

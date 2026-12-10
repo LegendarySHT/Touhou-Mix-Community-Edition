@@ -988,7 +988,9 @@ public partial class MeltySynthPlayer : Node
 		// 只会让合成器 Reset 后补发跨过该时刻的长音，听感是开头那段又响一下。
 		if (_audioOutput is MiniaudioAudioOutputBridge maAlign && maAlign.ConsumeStartupAlignReady())
 		{
-			maAlign.AlignVocalTo(get_position_ms(), StartupAlignToleranceMs);
+			// 新语义：正 offset = 人声领先，人声应对齐到 midi + offset（旧版 midi - offset）。
+			// AlignVocalTo 内部直接 seek 到传入位置，不带偏移，必须在这里补上。
+			maAlign.AlignVocalTo(get_position_ms() + get_vocal_offset_ms(), StartupAlignToleranceMs);
 		}
 
 	// 【预卷去负化】原 _Process 预卷分支（offset 累加 + 越零自启 sequencer/设备）已删除：
@@ -1354,7 +1356,22 @@ public partial class MeltySynthPlayer : Node
 		_pendingSeekMs = positionMs;
 	}
 
-	/// <summary>把原生人声解码器定位到与 MIDI 目标位置对齐处（扣除人声起点偏移）。</summary>
+	/// <summary>
+	/// 人声 seek 位置的唯一公式（供单测直接调用）：人声位置 = midi + offset。
+	/// 约定（2026-12-10 起与原版 thmix 一致）：offset 正 = 人声领先 MIDI，负 = 人声落后。
+	/// 抽取为纯函数是为了让符号约定可单测，避免再出现「公式写反」而测试覆盖不到。
+	/// </summary>
+	internal static double ComputeVocalSeekPos(double midiPositionMs, double offsetMs)
+	{
+		return midiPositionMs + offsetMs;
+	}
+
+	/// <summary>
+	/// 把原生人声解码器定位到与 MIDI 目标位置对齐处。
+	/// 【偏移约定（2026-12-10 起与原版 thmix 一致）】offset 正 = 人声领先 MIDI，
+	/// 负 = 人声落后。故人声位置 = midi + offset（旧版是 midi - offset，语义相反）。
+	/// 所有显式重定位（拖进度条 / start_vocal_at / 回绕 / 漂移重对齐 / 改偏移）都经本函数。
+	/// </summary>
 	private void SeekVocalToMidi(double midiPositionMs)
 	{
 		if (!(_audioOutput is MiniaudioAudioOutputBridge ma))
@@ -1374,8 +1391,10 @@ public partial class MeltySynthPlayer : Node
 		//（否则拖动后会带着旧的限流状态，恢复变慢）。
 		_vocalRealignPartialStreak = 0;
 		_lastVocalBackwardSeekAtMs = 0.0;
-		double vocalPos = midiPositionMs - get_vocal_offset_ms();
+		// 新语义：正 offset = 人声领先 → 人声位置 = midi + offset。
+		double vocalPos = ComputeVocalSeekPos(midiPositionMs, get_vocal_offset_ms());
 		ThreadSafeLog.Print($"[MeltySynthPlayer] vocal seek: midi={midiPositionMs:F0}ms offset={get_vocal_offset_ms():F0}ms -> vocal={vocalPos:F0}ms playing={playing}");
+		// 负 offset（人声落后）且 MIDI 还没走到人声起点：人声停在 0 等门控放行。
 		if (vocalPos < 0.0)
 		{
 			ma.PauseVocal();
@@ -1626,7 +1645,9 @@ public partial class MeltySynthPlayer : Node
 	{
 		if (_audioOutput is MiniaudioAudioOutputBridge ma && ma.IsVocalLoaded)
 		{
-			ma.SeekVocal(0.0);
+			// 新语义：正 offset = 人声领先。预卷清空 ring 时人声要停在 +offset 处，
+			// 否则起播第一帧人声从 0 开始，提前量被抹掉（负 offset = 落后仍停在 0）。
+			ma.SeekVocal(Math.Max(0.0, get_vocal_offset_ms()));
 			ma.ResetVocalOffsetGate();
 			ma.PauseVocal();
 		}
@@ -2132,14 +2153,18 @@ public partial class MeltySynthPlayer : Node
 		}
 		_vocalVolumeLinear = vol;
 		ma.SetVocalVolume(vol);
-		ma.SeekVocal(0.0);
 		// 这是"新起一次人声播放"的入口：清掉上一首/上一次留下的"目标不可达"闩锁
 		ClearVocalSeekSuspension();
-		// 偏移门控：MIDI 未走到 vocal_offset_ms 时人声保持静音，由音频回调放行。
+		// 偏移门控：只有人声落后（offset<0）时才需要按住，等 MIDI 走到 |offset| 再放行。
 		// 必须在 PlayVocal 之前设置——门控未放行时它会自行起播。
 		ma.SetVocalOffsetMs(offsetMs);
 		ma.ResetVocalOffsetGate();
-		if (offsetMs <= 0.0)
+		// 新语义（正=人声领先）：起播即按 offset 定位人声。
+		//   offset>0 → seek 到 +offset（人声领先，立即起播）；
+		//   offset<0 → SeekVocalToMidi(0) 得负值 → 人声停 0 等门控（落后）。
+		// 旧版只做门控不做 seek，翻转后若不补这一步，提前场景会变成从 0 起播、方向反。
+		SeekVocalToMidi(0.0);
+		if (offsetMs >= 0.0)
 		{
 			ma.PlayVocal();
 		}

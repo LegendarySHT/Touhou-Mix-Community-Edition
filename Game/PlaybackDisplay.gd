@@ -329,8 +329,10 @@ func ensure_track_config_initialized(midi_data: MidiData, _notes: Array) -> void
 	if midi_data == null or midi_data.is_track_config_initialized():
 		return
 	var desc_parse = MidiDescriptionParser.parse(midi_data.description)
-	if desc_parse["audio_offset_ms"] >= 0:
-		midi_data.vocal_offset_ms = desc_parse["audio_offset_ms"]
+	# 简介偏移已按原版 thmix 语义（正=人声领先、负=人声落后），与 CE 新语义一致，直接赋值。
+	# null = 简介未提及（不再用 -1 作哨兵，避免与真实 -1ms 冲突）。
+	if desc_parse["audio_offset_ms"] != null:
+		midi_data.vocal_offset_ms = int(desc_parse["audio_offset_ms"])
 	midi_data.desc_recommended_tracks.clear()
 	for t in desc_parse["recommended_tracks"]:
 		midi_data.desc_recommended_tracks.append(int(t))

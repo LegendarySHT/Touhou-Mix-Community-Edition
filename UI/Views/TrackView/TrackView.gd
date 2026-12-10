@@ -1207,16 +1207,19 @@ func _init_latency_edit() -> void:
 	# 将偏移值应用到PlaybackDisplay
 	midi_playback_manager.set_vocal_offset_ms(current_midi_data.vocal_offset_ms)
 
-## 处理Latency输入框文本变化
+## 人声偏移输入的合理上限（毫秒）：防止误输入极端值把人声 seek 到离谱位置
+const VOCAL_OFFSET_LIMIT_MS := 30000
+
+## 处理人声偏移输入框文本变化（正=人声领先，负=人声落后，与原版 thmix 一致）
 func _on_latency_changed(new_text: String) -> void:
 	if current_midi_data == null or midi_playback_manager == null:
 		return
 
-	# 验证输入（确保是有效的整数）
+	# 验证输入（is_valid_int 已接受前导负号，如 "-50"）
 	var offset_ms: int = 0
 	if not new_text.is_empty():
 		if new_text.is_valid_int():
-			offset_ms = int(new_text)
+			offset_ms = clampi(int(new_text), -VOCAL_OFFSET_LIMIT_MS, VOCAL_OFFSET_LIMIT_MS)
 		else:
 			# 如果输入无效，恢复为之前的值
 			%VocalLatencyEdit.set_block_signals(true)
@@ -1236,7 +1239,7 @@ func _on_latency_changed(new_text: String) -> void:
 	if midi_playback_manager.is_playing:
 		midi_playback_manager.apply_vocal_offset()
 
-	GLogger.info("Latency offset changed to %d ms" % offset_ms, "TrackView")
+	GLogger.info("vocal offset changed to %d ms" % offset_ms, "TrackView")
 
 ## 缓存上次提取乐器列表时使用的 SoundFont 路径
 ## 乐器列表只依赖 SoundFont（与 MIDI 文件无关），同 SoundFont 下无需重复提取

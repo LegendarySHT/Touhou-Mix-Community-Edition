@@ -15,13 +15,15 @@ const URL_PATTERN := "https?://[A-Za-z0-9\\-._~:/?#@!$&()*+,;=%]+"
 ## 返回格式:
 ##   {
 ##     "recommended_tracks": Array[int],  # 推荐启用的轨道索引（已选取第一个难度或直接推荐）
-##     "audio_offset_ms": int,            # 音频偏移（毫秒），-1 表示简介中未提及
+##     "audio_offset_ms": Variant,        # 音频偏移（毫秒）；null = 简介中未提及。
+##                                        # 符号约定与原版 thmix 一致：正=人声领先、负=人声落后。
+##                                        # 用 null 而非 -1 作哨兵，避免与真实值 -1ms 冲突。
 ##     "difficulties": Array              # 所有识别到的难度配置（预留），元素: {"name": String, "tracks": Array[int]}
 ##   }
 static func parse(description: String) -> Dictionary:
 	var result: Dictionary = {
 		"recommended_tracks": [],
-		"audio_offset_ms": -1,
+		"audio_offset_ms": null,
 		"difficulties": [],
 	}
 
@@ -154,23 +156,25 @@ static func _trim_trailing_punctuation(url: String) -> String:
 	return result
 
 
-## 解析音频偏移（毫秒），未找到返回 -1
+## 解析音频偏移（毫秒），未找到返回 null。
+## 符号约定与原版 thmix 一致：正=人声领先、负=人声落后（CE 2026-12-10 起同此约定）。
 ## 支持写法:
 ##   音频偏移：0        → 0ms
 ##   音频偏移：0.05     → 50ms
+##   音频偏移：-0.05    → -50ms（人声落后）
 ##   参考音频偏移：0秒   → 0ms
 ##   参考音频偏移：0.05秒（因设备而异） → 50ms
 ## 简介中的数值按秒处理，转换为毫秒
-static func _parse_audio_offset(description: String) -> int:
+static func _parse_audio_offset(description: String) -> Variant:
 	var regex := RegEx.new()
 	# 匹配 "音频偏移" 或 "参考音频偏移"，后接全角/半角冒号，再接数字（可带小数和负号），可选"秒"
 	regex.compile("(?:参考)?音频偏移[：:]\\s*(-?[0-9]+(?:\\.[0-9]+)?)\\s*秒?")
 	var match := regex.search(description)
 	if match == null:
-		return -1
+		return null
 	var value_str := match.get_string(1)
 	var value_float := float(value_str)
-	# 简介中的偏移值按秒处理，转换为毫秒（四舍五入）
+	# 简介中的偏移值按秒处理，转换为毫秒（四舍五入）；符号不翻转（已是原版语义）
 	return int(round(value_float * 1000.0))
 
 

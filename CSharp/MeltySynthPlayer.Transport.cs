@@ -815,11 +815,11 @@ public partial class MeltySynthPlayer
 		resume();
 		if (_audioOutput is MiniaudioAudioOutputBridge ma && ma.IsVocalLoaded)
 		{
-			// 还没走到人声起点（预卷阶段，或 MIDI 位置 &lt; vocal_offset_ms）时不要抢跑：
-			// native 的 vocal_play 一调就会立刻出声，人声会整整提前一个 vocal_offset_ms。
-			// 旧实现的 resume() 对此有显式判断（position_ms - vocal_offset_ms >= 0 才恢复），
-			// 未到起点时交给偏移门控/同步循环在正确时机放行。
-			if (get_raw_position_ms() >= get_vocal_offset_ms())
+			// 新语义：offset>=0（人声领先/零）本就该在播，直接恢复；
+			// offset<0（人声落后）才需要等 MIDI 走到 |offset|（起点）再恢复，
+			// 否则 native 的 vocal_play 一调就出声，人声会整整提前一个 |offset|。
+			double off = get_vocal_offset_ms();
+			if (off >= 0.0 || get_raw_position_ms() >= -off)
 			{
 				ma.ResumeVocal();
 			}
@@ -915,8 +915,8 @@ public partial class MeltySynthPlayer
 		if (_vocalSeekSuspended)
 		{
 			// 闩锁期间不做漂移重对齐（每次尝试都注定失败且代价高），但要把人声按住：
-			// 音频回调里的偏移门控（TickVocalOffsetGateInCallback）在 MIDI 走到
-			// vocal_offset_ms 时会放行一次 PlayVocal，这里兜住它，避免错位内容出声。
+			// 音频回调里的偏移门控（TickVocalOffsetGateInCallback）在人声落后、
+			// MIDI 走到 |vocal_offset_ms| 时会放行一次 PlayVocal，这里兜住它，避免错位内容出声。
 			if (ma.IsVocalPlaying())
 			{
 				ma.PauseVocal();
@@ -930,7 +930,8 @@ public partial class MeltySynthPlayer
 		// 那时人声位置与 RenderedPosition 看着一致、实际内容却错开，按它比较永远不会触发纠正。
 		// 用可听内容位置做基准，停顿才会被判成"人声落后"并自动追平（与音频回调内的
 		// CatchUpVocalAfterStall 同一套判据，两者不会互相打架）。
-		double expected = GetMidiContentClockMs() - offsetMs;
+		// 新语义：正 offset = 人声领先 → 期望人声位置 = midi + offset（旧版 midi - offset）。
+		double expected = GetMidiContentClockMs() + offsetMs;
 
 		if (!ma.IsVocalPlaying())
 		{
@@ -1652,8 +1653,9 @@ public partial class MeltySynthPlayer
 		}
 		_vocalFinishedSignaled = false;
 		ma.SetVocalVolume(_vocalVolumeLinear);
-		// 偏移门控先就位，再按 MIDI 位置对齐（SeekVocalToMidi 会用 get_vocal_offset_ms 扣偏移）
-		ma.SetVocalOffsetMs(offsetMs > 0.0 ? offsetMs : 0.0);
+		// 偏移门控先就位，再按 MIDI 位置对齐（SeekVocalToMidi 现在是 midi + offset）。
+		// 负值（人声落后）合法，不再 clamp。
+		ma.SetVocalOffsetMs(offsetMs);
 		ma.ResetVocalOffsetGate();
 		SeekVocalToMidi(midiPositionMs);
 		if (playing)
@@ -1707,11 +1709,11 @@ public partial class MeltySynthPlayer
 		_vocalVolumeLinear <= 0.0001f ? -80.0 : Mathf.LinearToDb(_vocalVolumeLinear);
 
 	/// <summary>
-	/// 延迟设置变化而播放继续时，把人声重新对齐到当前位置。
+	/// 偏移设置变化而播放继续时，把人声重新对齐到当前位置。
 	///
-	/// 必须走 SeekVocalToMidi（会扣掉 vocal_offset_ms 并处理"还没到人声起点"的负值情形），
-	/// 而不是直接 SeekVocal(raw)：旧实现的 _seek_vocal_to_midi_position 就是
-	/// `raw_pos - vocal_offset_ms`，漏掉这一步会让刚改完偏移的人声整整偏一个 offset。
+	/// 必须走 SeekVocalToMidi（新语义下按 `midi + offset` 定位，并处理"人声落后、
+	/// MIDI 还没到人声起点"的情形），而不是直接 SeekVocal(raw)：直接 seek 漏掉
+	/// 偏移会让刚改完偏移的人声整整偏一个 offset。
 	/// </summary>
 	public void apply_vocal_offset()
 	{

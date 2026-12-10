@@ -400,9 +400,10 @@ public partial class MeltySynthPlayer
 		}
 
 		/// <summary>
-		/// 人声相对 MIDI 的起点偏移（毫秒），来自 runtime 配置 vocal_offset_ms。
-		/// MIDI 位置小于它时人声保持静音，等 MIDI 走到该点再放行——
-		/// 与前台 _sync_vocal_with_midi 的 expected_vocal_position < 0 分支同语义。
+		/// 人声相对 MIDI 的偏移（毫秒），来自 runtime 配置 vocal_offset_ms。
+		/// 【约定 2026-12-10】正 = 人声领先 MIDI（起播即 seek 到 +offset），
+		/// 负 = 人声落后（人声停 0，等 MIDI 走到 |offset| 才由门控放行）。
+		/// 负值合法，不再 clamp 到 0；仅 NaN 归零。
 		/// volatile 不支持 double（C# 不做 64 位原子），故用整型微秒存、锁保护读写。
 		/// </summary>
 		private long _vocalOffsetUs = 0;
@@ -410,14 +411,14 @@ public partial class MeltySynthPlayer
 
 		/// <summary>
 		/// 偏移门控是否已放行（起播过一次）。换曲时复位。
-		/// 用它而不是"当前是否在播"来判定首次放行：暂停态下 IsVocalPlaying 为 false，
-		/// 但那不代表还没到偏移点。
+		/// 只有人声落后（offset&lt;0）才需要门控；领先/零立即视为已放行。
 		/// </summary>
 		private volatile bool _vocalOffsetGatePassed = true;
 
 		public void SetVocalOffsetMs(double offsetMs)
 		{
-			double clamped = double.IsNaN(offsetMs) || offsetMs < 0.0 ? 0.0 : offsetMs;
+			// 负值合法（人声落后），只挡 NaN，不再 clamp 到 0。
+			double clamped = double.IsNaN(offsetMs) ? 0.0 : offsetMs;
 			lock (_vocalOffsetLock)
 			{
 				// 写侧必须与回调侧的 Volatile.Read 配对（release/acquire）：
@@ -435,16 +436,18 @@ public partial class MeltySynthPlayer
 			}
 		}
 
-		/// <summary>换曲：偏移门回到「未放行」，由新曲的起播重新走一遍</summary>
+		/// <summary>换曲：偏移门回到「未放行」（仅人声落后时需要），由新曲起播重新走一遍</summary>
 		public void ResetVocalOffsetGate()
 		{
-			_vocalOffsetGatePassed = GetVocalOffsetMs() <= 0.0;
+			// 新语义：offset>=0（领先/零）立即放行；offset<0（落后）才等门控。
+			_vocalOffsetGatePassed = GetVocalOffsetMs() >= 0.0;
 		}
 
 		/// <summary>
 		/// 偏移门控，在音频回调内执行（与 RestartVocalOnLoopWrap 同一时序）。
 		/// 后台主循环停摆时前台 _sync_vocal_with_midi 不运行，故必须在这里判定：
-		/// MIDI 未到 vocal_offset_ms 就把人声按住不放，否则熄屏期间人声整首提前。
+		/// 人声落后（offset&lt;0）时，MIDI 未走到 |offset| 就把人声按住不放，
+		/// 否则熄屏期间人声整首提前。人声领先（offset&gt;0）门控已放行，不在此挡。
 		/// 只用 ma_bridge_vocal_pause/play（改 vocalPlaying 标志），不动解码器位置。
 		/// </summary>
 		private void TickVocalOffsetGateInCallback()
@@ -456,9 +459,11 @@ public partial class MeltySynthPlayer
 			// 回调里不取锁（避免与 vocalLock 形成嵌套）：偏移值用 Volatile.Read 读，
 			// 它保证可见性且不阻塞；写入侧频率极低（换曲时一次），读到的旧值最多
 			// 导致本帧晚放行一帧，下一帧即生效。
+			// 新语义：只有落后（负 offset）才走到门控，阈值取绝对值 |offset|。
 			double offsetMs = Volatile.Read(ref _vocalOffsetUs) / 1000.0;
+			double delayMs = Math.Max(0.0, -offsetMs);
 			double nowMs = _sequencer.RenderedPosition.TotalMilliseconds;
-			if (double.IsNaN(nowMs) || nowMs < offsetMs)
+			if (double.IsNaN(nowMs) || nowMs < delayMs)
 			{
 				return;
 			}
@@ -592,26 +597,28 @@ public void ResetEndOfSequence()
 		}
 
 		/// <summary>
-		/// 起播对齐（主线程）：只把人声解码位置拉到 MIDI 当前位置。
+		/// 起播对齐（主线程）：把人声解码位置拉到调用方给定的目标位置。
+		/// 注意参数是**目标人声位置**，不是裸 MIDI 位置——新语义下调用方传的是
+		/// `midi + offset`（正=人声领先），本函数不解释偏移、只做绝对定位。
 		/// 不去 seek MIDI —— 那条路等价于"原地 seek"：MidiFileSequencer.Seek 会 synthesizer.Reset()
 		/// 再按状态重建补发跨过目标时刻仍在发声的音符，于是 0 时刻起的长音被重新击发一次
 		/// （听感"开头多响一下"）；顺带还会关一次音频流、丢 50ms 静音。
 		/// 偏差在 toleranceMs 内视为已对齐（两者由同一次起播驱动，本就有固定的输出缓冲差）。
 		/// </summary>
-		public void AlignVocalTo(double midiPosMs, double toleranceMs)
+		public void AlignVocalTo(double targetVocalPosMs, double toleranceMs)
 		{
 			if (!IsVocalPlaying())
 			{
 				return;
 			}
 			double vocalMs = GetVocalPositionMs();
-			if (Math.Abs(vocalMs - midiPosMs) <= toleranceMs)
+			if (Math.Abs(vocalMs - targetVocalPosMs) <= toleranceMs)
 			{
 				return;
 			}
-			if (SeekVocal(midiPosMs))
+			if (SeekVocal(targetVocalPosMs))
 			{
-				ThreadSafeLog.Print($"[MeltySynthPlayer] start-up align: vocal {vocalMs:F0} -> {midiPosMs:F0} ms");
+				ThreadSafeLog.Print($"[MeltySynthPlayer] start-up align: vocal {vocalMs:F0} -> {targetVocalPosMs:F0} ms");
 			}
 		}
 

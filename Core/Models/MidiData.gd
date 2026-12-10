@@ -160,7 +160,8 @@ var vocal_volume: float = -1.0
 ## 人声文件路径（完整路径或相对路径）
 var vocal_file_path: String = ""
 
-## 人声音频偏移量（毫秒）
+## 人声相对 MIDI 的偏移量（毫秒）。约定与原版 thmix 一致（2026-12-10 起）：
+## 正 = 人声领先 MIDI，负 = 人声落后；0 = 对齐。TrackView 的 Latency 输入框直接改这个值。
 var vocal_offset_ms: int = 0
 
 ## 人声启用/禁用状态（默认禁用，需在TrackView中手动启用）
