@@ -1,6 +1,6 @@
-## 全局日志抽屉（UI 原型）。
-## 独立于游戏视图与现有 GLogger：F12 / Esc、顶部三指下滑；使用内置示例数据。
-## 后续接入只需把 LogConsoleModel 的数据源换成真实日志快照。
+## 全局实时日志抽屉。
+## 数据源是 GLogger 的内存环形缓冲（真实日志），不读写日志文件、不参与视图状态机。
+## 入口：桌面 F12 / Esc、移动端顶部三指下滑。
 extends Control
 
 const ModelLib := preload("res://UI/Components/LogConsole/LogConsoleModel.gd")
@@ -9,9 +9,12 @@ const EntryRowLib := preload("res://UI/Components/LogConsole/LogEntryRow.gd")
 ## 列宽/内边距的唯一来源：表头与行都从这里取，避免两处各猜一套宽度
 const Cols := preload("res://UI/Components/LogConsole/LogConsoleColumns.gd")
 
+## 刷新间隔（秒）：日志面板不需要每帧重建列表，0.25s 足够「实时」又不浪费帧预算
+const REFRESH_INTERVAL := 0.25
+
 var _model = ModelLib.new()
-## 原型展示用的模拟追加；接入真实日志后关闭，内置示例也可整体替换。
-var demo_updates_enabled: bool = true
+## 距下次拉取新日志的剩余时间
+var _refresh_accum: float = 0.0
 var _panel: PanelContainer
 var _layout: VBoxContainer
 var _search: LineEdit
@@ -73,7 +76,7 @@ func _ready() -> void:
 	_cache_colors()
 	_build_ui()
 	apply_theme()
-	_load_demo()
+	_load_logs()
 	get_viewport().size_changed.connect(_layout_panel)
 	_layout_panel.call_deferred()
 	if ThemeMGR:
@@ -204,7 +207,7 @@ func _build_header() -> void:
 	title_row.add_theme_constant_override("separation", 10)
 	titles.add_child(title_row)
 	_title_label = _label(title_row, "实时日志", 26, _colors.text_primary)
-	_badge_label = _label(title_row, "UI 预览", 13, _colors.primary_light)
+	_badge_label = _label(title_row, "实时", 13, _colors.primary_light)
 	_badge_label.add_theme_stylebox_override("normal", _box(_tint(_colors.primary, 0.10), Color.TRANSPARENT, 4))
 	_subtitle_label = _label(titles, "运行诊断与问题反馈", 15, _colors.text_dim)
 	var right := HBoxContainer.new()
@@ -349,7 +352,7 @@ func _build_list() -> void:
 	reset.pressed.connect(_reset_filters)
 	_reset_btn = reset
 	# 清空后专用的「恢复示例日志」：常驻隐藏，避免每次清空都新建按钮堆叠。
-	_restore_btn = _button(_empty, "恢复示例日志", "restore", true)
+	_restore_btn = _button(_empty, "重新载入日志", "restore", true)
 	_restore_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_restore_btn.visible = false
 	_restore_btn.pressed.connect(_restore_demo)
@@ -378,26 +381,39 @@ func _build_footer() -> void:
 	_copy_btn.tooltip_text = "复制当前筛选结果，包含警告和错误的调用栈"
 	_copy_btn.pressed.connect(copy_visible_logs)
 	_clear_btn = _button(_source_buttons, "清空日志", "trash", true)
-	_clear_btn.tooltip_text = "仅清空当前展示（UI 原型不修改日志文件）"
+	_clear_btn.tooltip_text = "清空面板中显示的历史（不会删除日志文件）"
 	_clear_btn.pressed.connect(_on_clear_pressed)
-	_session_label = _label(column, "UI 预览 · 本地模拟数据 · 日志不会写入文件", 14, _colors.text_dim)
+	_session_label = _label(column, "日志来自本次运行的实时缓冲 · 清空不影响磁盘日志文件", 14, _colors.text_dim)
 	_session_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
-func _load_demo() -> void:
+## 底部会话行：带上日期，列表里的时间列就只显示时分秒（否则会被省略号吃掉）
+func _update_session_label() -> void:
+	_session_label.text = "%s · 本会话实时缓冲 · 清空不影响磁盘日志文件" % Time.get_date_string_from_system()
+
+## 首次载入 / 手动刷新：把当前缓冲全量对齐到列表
+func _load_logs() -> void:
+	_model.sync()
 	_refresh_counts()
 	_rebuild_list()
 
 func _refresh_counts() -> void:
 	for level in range(4):
 		_filter_buttons[level].text = "%s  %d" % [LEVEL_NAMES[level], _model.level_count(level)]
-	_result_label.text = "%d 条日志  ·  %d 个警告  ·  %d 个错误" % [
-		_model.entries.size(), _model.level_count(2), _model.level_count(3)]
-	_copy_btn.disabled = _model.entries.is_empty()
-	_clear_btn.disabled = _model.entries.is_empty()
+	# 筛选后的条数直接复用列表已算过的那次结果，避免又深拷贝一遍全部条目
+	var shown: int = _rows.size()
+	var total: int = _model.entries.size()
+	if shown == total:
+		_result_label.text = "%d 条日志  ·  %d 个警告  ·  %d 个错误" % [
+			total, _model.level_count(2), _model.level_count(3)]
+	else:
+		_result_label.text = "显示 %d / %d 条  ·  %d 个警告  ·  %d 个错误" % [
+			shown, total, _model.level_count(2), _model.level_count(3)]
+	_copy_btn.disabled = total == 0
+	_clear_btn.disabled = total == 0
+	_update_session_label()
 
 func _on_filter_pressed(level: int, btn: Button) -> void:
 	_model.enabled_levels[level] = btn.button_pressed
-	_refresh_counts()
 	_rebuild_list()
 
 func _on_search_changed(text: String) -> void:
@@ -440,8 +456,10 @@ func _rebuild_list() -> void:
 		_empty_title.text = "没有符合条件的日志"
 		_empty_hint.text = "试试调整日志等级或更换搜索关键词"
 	_restore_btn.visible = cleared
-	# 清空后没有任何日志，重置筛选毫无意义；此时只留「恢复示例日志」。
+	# 清空后没有任何日志，重置筛选毫无意义；此时只留「重新载入日志」。
 	_reset_btn.visible = not cleared
+	# 计数必须在列表重建之后刷：_refresh_counts 依赖 _rows 才能报出「显示 N / M 条」
+	_refresh_counts()
 	_scroll.set_deferred("scroll_vertical", maxi(0, int(_scroll.get_v_scroll_bar().max_value)) if _model.following else old_scroll)
 
 func _on_row_expansion(row: Variant, key: String) -> void:
@@ -492,11 +510,7 @@ func copy_visible_logs() -> void:
 	_show_toast("已复制当前筛选结果 · 共 %d 条" % _model.filtered_entries().size())
 
 func _copy_entry(entry: Dictionary) -> void:
-	var text := "%s [%s] [%s] %s\n%s:%s · %s\n%s\n%s" % [
-		entry.get("time", ""), _model.level_name(int(entry.get("level", 0))), entry.get("source", ""),
-		entry.get("message", ""), entry.get("file", ""), entry.get("line", 0),
-		entry.get("code", ""), entry.get("detail", ""), entry.get("stack", "")]
-	DisplayServer.clipboard_set(text)
+	DisplayServer.clipboard_set(_model.export_entry(entry))
 	_show_toast("已复制此条日志的详细信息")
 
 func _on_clear_pressed() -> void:
@@ -515,14 +529,16 @@ func _on_clear_pressed() -> void:
 	_expanded_ids.clear()
 	_refresh_counts()
 	_rebuild_list()
-	_show_toast("已清空展示日志（不影响磁盘日志）")
+	_show_toast("已清空面板历史（磁盘日志文件未受影响）")
 
+## 清空后重新拉取一次缓冲：这期间新产生的日志会重新出现在列表里
 func _restore_demo() -> void:
-	_model.reset_samples()
 	_expanded_ids.clear()
+	_model.request_full_resync()
+	_model.sync()
 	_refresh_counts()
 	_rebuild_list()
-	_show_toast("已恢复内置示例日志")
+	_show_toast("已重新载入实时日志")
 
 func _show_toast(text: String) -> void:
 	_result_label.text = text
@@ -540,10 +556,19 @@ func _process(delta: float) -> void:
 		_clear_reset_ms = 0
 		_refresh_counts()
 		_result_label.add_theme_color_override("font_color", _colors.text_secondary)
-	if demo_updates_enabled and _model.tick_demo(delta):
-		_refresh_counts()
-		_pending_label.text = "+%d 条新日志 · 点击「实时跟随」查看" % _model.paused_count if not _model.following else ""
+	# 只拉新增：每次同步都做的是增量合并，列表按需重建
+	_refresh_accum += delta
+	if _refresh_accum < REFRESH_INTERVAL:
+		return
+	_refresh_accum = 0.0
+	if not _model.sync():
+		return
+	_refresh_counts()
+	if _model.following:
 		_rebuild_list()
+	else:
+		# 暂停跟随时不重建列表（会打断阅读），只提示有新日志
+		_pending_label.text = "+%d 条新日志 · 点击「实时跟随」查看" % _model.paused_count
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey:
@@ -597,6 +622,9 @@ func toggle_console() -> void:
 func show_console() -> void:
 	_previous_focus = get_viewport().gui_get_focus_owner()
 	visible = true
+	# 打开时先拉一次最新日志：面板关闭期间产生的日志也要能看到
+	_refresh_accum = 0.0
+	_load_logs()
 	# 先按当前视口摆好位置再入动画，否则首帧会从旧尺寸的旧坐标滑入。
 	_layout_panel()
 	_panel.position.y = -_panel.size.y - 20

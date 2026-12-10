@@ -57,8 +57,24 @@ var _level_prefixes := ["[DEBUG]", "[INFO]", "[WARN]", "[ERROR]"]
 ## 串行化队列状态与文件句柄归属
 var _mutex := Mutex.new()
 
+# ===== 内存环形缓冲（供实时日志面板读取） =====
+# 【为什么放在这里】面板要能实时看到日志，但磁盘日志是 writer 线程攒批落盘的，
+# 读文件既有延迟又要和写句柄抢，不适合每帧轮询。这里在入队同一把锁内维护一份
+# 定长快照，面板只读它，不碰文件、不碰 writer 线程。
+## 环形缓冲容量。超出后丢弃最旧的：内存占用可控，面板也不需要无限历史。
+const RING_CAPACITY := 600
+## 单条消息 / 调用栈的最大长度，避免一条巨型日志把面板撑爆
+const RING_MESSAGE_LIMIT := 2000
+const RING_STACK_LIMIT := 1600
+## 序号：单调递增，面板按它做增量拉取（避免每帧全量重建列表）
+var _ring: Array[Dictionary] = []
+var _ring_seq: int = 0
+## 主题：面板打开时的容错（GLogger 可能在极早期被调用）
+var _main_thread_id: int = -1
+
 func _ready() -> void:
 	add_to_group("singleton")
+	_main_thread_id = OS.get_thread_caller_id()
 	_init_log_path()
 	_start_writer_thread()
 
@@ -137,6 +153,7 @@ func _log(level: LogLevel, message: String, context: String = "") -> void:
 	var full_message = "%s %s [%s] %s" % [timestamp, _level_prefixes[level], context, message]
 
 	_mutex.lock()
+	_ring_append(level, timestamp, context, message)
 	if _writer_running:
 		_pending.append(full_message)
 		if level >= LogLevel.ERROR:
@@ -147,6 +164,79 @@ func _log(level: LogLevel, message: String, context: String = "") -> void:
 		# writer 未启动（_ready 之前 / 已停止）：退化为主线程直写，保证日志不丢
 		_emit_sync(full_message)
 		_mutex.unlock()
+
+## 追加一条到内存环形缓冲（调用方必须已持有 _mutex）
+##
+## 【为什么调用栈在这里采】写文件发生在 writer 线程，而 `get_stack()` 只能反映
+## 主线程的调用栈（且非主线程调用不安全）。所以在入队这一刻、也就是真正调用
+## `GLogger.xxx()` 的现场采集，才能拿到有意义的帧。
+## 只对 WARNING / ERROR 采：这两级需要可展开的详情，DEBUG/INFO 采了没人看还会拖慢日志。
+func _ring_append(level: LogLevel, timestamp: String, context: String, message: String) -> void:
+	var entry := {
+		"seq": _ring_seq,
+		"time": timestamp,
+		"level": int(level),
+		"source": context,
+		"message": message if message.length() <= RING_MESSAGE_LIMIT else message.substr(0, RING_MESSAGE_LIMIT) + "…",
+		"count": 1,
+	}
+	_ring_seq += 1
+	if level >= LogLevel.WARNING:
+		var frames := _capture_stack()
+		entry["file"] = str(frames.get("file", ""))
+		entry["line"] = int(frames.get("line", 0))
+		entry["stack"] = str(frames.get("stack", ""))
+		entry["detail"] = message
+	# 相邻同源同文的连续日志合并计数，避免同一告警刷屏把有用信息挤掉
+	var last_idx := _ring.size() - 1
+	if last_idx >= 0:
+		var last: Dictionary = _ring[last_idx]
+		if int(last.get("level", -1)) == int(level) \
+				and str(last.get("source", "")) == context \
+				and str(last.get("message", "")) == str(entry["message"]):
+			last["count"] = int(last.get("count", 1)) + 1
+			last["time"] = timestamp
+			last["seq"] = entry["seq"]
+			return
+	_ring.append(entry)
+	while _ring.size() > RING_CAPACITY:
+		_ring.pop_front()
+
+## 采集当前调用栈。非主线程直接放弃：`get_stack()` 依赖主线程执行上下文。
+##
+## 【为什么不能简单 slice】`get_stack()` 的帧从最内层开始，最前面若干帧永远是
+## Logger 自己的（`_capture_stack` → `_ring_append` → `_log` → `info/warning/error`），
+## 但内部帧数与调用路径有关（外部直接调 `_log` 时还会更少）。
+## 所以按**文件名**跳过本文件的所有帧，第一个外部帧才是真正的调用方。
+## 之前按固定下标 slice，结果位置永远指向 Logger.gd 自己，等于没有定位信息。
+func _capture_stack() -> Dictionary:
+	if _main_thread_id >= 0 and OS.get_thread_caller_id() != _main_thread_id:
+		return {}
+	var frames := get_stack()
+	if frames.is_empty():
+		return {}
+	var self_path: String = get_script().resource_path
+	var callers: Array = []
+	for frame in frames:
+		var source := str((frame as Dictionary).get("source", ""))
+		# 本文件内的帧不是「谁调用了日志」，剔掉
+		if source == self_path:
+			continue
+		callers.append(frame)
+	if callers.is_empty():
+		return {}
+	var lines := PackedStringArray()
+	var first: Dictionary = callers[0]
+	var file := str(first.get("source", ""))
+	var line := int(first.get("line", 0))
+	for i in range(callers.size()):
+		var frame: Dictionary = callers[i]
+		lines.append("  at %s() %s:%d" % [
+			str(frame.get("function", "")), str(frame.get("source", "")), int(frame.get("line", 0))])
+		if i >= 11:
+			lines.append("  …")
+			break
+	return {"file": file, "line": line, "stack": "\n".join(lines)}
 
 ## 同步输出一行（调用方必须已持有 _mutex；仅 writer 停止时走这里）
 func _emit_sync(full_message: String) -> void:
@@ -312,3 +402,34 @@ func get_log_contents() -> String:
 	_mutex.unlock()
 	_start_writer_thread()
 	return content
+
+# ===== 供实时日志面板读取的只读接口 =====
+
+## 当前缓冲里的日志条数与最新序号（面板用来判断「有没有新日志」）
+func get_ring_state() -> Dictionary:
+	_mutex.lock()
+	var state := {"seq": _ring_seq, "count": _ring.size()}
+	_mutex.unlock()
+	return state
+
+## 取一份日志快照（深拷贝，调用方可安全遍历）
+## since_seq: 只取 seq 大于它的条目；传 -1 取全部。
+## 返回的是副本：面板在自己的节奏里筛选/渲染，不需要一直占着锁。
+func get_ring_snapshot(since_seq: int = -1) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	_mutex.lock()
+	for entry in _ring:
+		if since_seq >= 0 and int(entry.get("seq", 0)) <= since_seq:
+			continue
+		# 深拷贝：面板可能在另一帧里继续持有这份数据，不能让缓冲改动影响它
+		var copy: Dictionary = entry.duplicate(true)
+		out.append(copy)
+	_mutex.unlock()
+	return out
+
+## 清空内存缓冲（只影响面板可见的历史，不动磁盘日志文件）
+## 【为什么不清磁盘】玩家反馈问题时要保留完整日志文件，这里只是整理查看列表。
+func clear_ring() -> void:
+	_mutex.lock()
+	_ring.clear()
+	_mutex.unlock()

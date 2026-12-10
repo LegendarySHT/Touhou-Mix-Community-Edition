@@ -29,6 +29,7 @@ var _time_cell: Control = null
 var _source_cell: Control = null
 var _count_cell: Control = null
 var _chevron_cell: Control = null
+var _stack_panel: PanelContainer = null
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -129,7 +130,8 @@ func _build_time_cell(row: HBoxContainer) -> void:
 	_time_cell = Cols.cell(Cols.TIME)
 	_time_cell.visible = show_time
 	row.add_child(_time_cell)
-	_time_label = Cols.cell_label(_time_cell, str(entry.get("time", "")), 18, Color.WHITE, &"LabelSecondary")
+	_time_label = Cols.cell_label(_time_cell, str(entry.get("time_text", entry.get("time", ""))),
+		18, Color.WHITE, &"LabelSecondary")
 
 func _build_source_cell(row: HBoxContainer) -> void:
 	_source_cell = Cols.cell(Cols.SOURCE)
@@ -179,26 +181,34 @@ func _build_detail(root: VBoxContainer) -> void:
 	column.add_theme_constant_override("separation", 8)
 	margin.add_child(column)
 	var location := Label.new()
-	location.text = "%s:%d   ·   %s" % [
-		str(entry.get("file", "")),
-		int(entry.get("line", 0)),
-		str(entry.get("code", "RUNTIME_WARNING" if level == 2 else "RUNTIME_ERROR"))
-	]
+	# 真实日志的位置来自调用栈采集；个别日志没有来源文件时不要显示一个孤零零的 ":0"
+	var file := str(entry.get("file", ""))
+	if file.is_empty():
+		location.text = "来源：%s" % str(entry.get("source", "未知"))
+	else:
+		location.text = "%s:%d" % [file, int(entry.get("line", 0))]
 	location.theme_type_variation = &"LabelAccent"
 	location.add_theme_font_size_override("font_size", 16)
 	location.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	column.add_child(location)
 	var detail_label := Label.new()
-	detail_label.text = str(entry.get("detail", ""))
+	var detail_text := str(entry.get("detail", ""))
+	# detail 与 message 相同时不重复一遍正文（真实日志里两者本来就同源）
+	detail_label.text = "" if detail_text == str(entry.get("message", "")) else detail_text
+	detail_label.visible = not detail_label.text.is_empty()
 	detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	detail_label.add_theme_font_size_override("font_size", 17)
 	detail_label.theme_type_variation = &"LabelSecondary"
 	column.add_child(detail_label)
+	var stack_text := str(entry.get("stack", ""))
 	var stack_panel := PanelContainer.new()
 	stack_panel.add_theme_stylebox_override("panel", _stack_box())
+	# 没有调用栈（例如后台线程打的日志）就不显示空面板
+	stack_panel.visible = not stack_text.is_empty()
+	_stack_panel = stack_panel
 	column.add_child(stack_panel)
 	var stack := Label.new()
-	stack.text = str(entry.get("stack", ""))
+	stack.text = stack_text
 	stack.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	stack.add_theme_font_size_override("font_size", 15)
 	stack.theme_type_variation = &"LabelSecondary"
@@ -232,7 +242,6 @@ func apply_theme_colors(text_color: Color, muted_color: Color, row_bg: Color, st
 	var box: StyleBoxFlat = get_theme_stylebox("panel")
 	box.bg_color = row_bg
 	box.border_color = accent_color
-	if _detail.visible or not _detail.get_children().is_empty():
-		var column: VBoxContainer = (_detail.get_child(0) as MarginContainer).get_child(0) as VBoxContainer
-		var stack_panel: PanelContainer = column.get_child(2) as PanelContainer
-		(stack_panel.get_theme_stylebox("panel") as StyleBoxFlat).bg_color = stack_bg
+	# 用引用而不是子节点下标：详情区结构以后再加/减一行就会让下标失配
+	if _stack_panel != null and is_instance_valid(_stack_panel):
+		(_stack_panel.get_theme_stylebox("panel") as StyleBoxFlat).bg_color = stack_bg
