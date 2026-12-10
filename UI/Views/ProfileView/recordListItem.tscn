@@ -169,21 +169,21 @@ text = "99999"
 horizontal_alignment = 2
 vertical_alignment = 1
 
-[node name="Bad" type="Label" parent="HBox/VBox/Count" unique_id=881208724]
+[node name="Good" type="Label" parent="HBox/VBox/Count" unique_id=1931795913]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0.10980392, 0.6901961, 1, 1)
+theme_override_colors/font_color = Color(0.03921569, 0.8784314, 0, 1)
 theme_override_font_sizes/font_size = 24
 text = "99999"
 horizontal_alignment = 2
 vertical_alignment = 1
 
-[node name="Good" type="Label" parent="HBox/VBox/Count" unique_id=1931795913]
+[node name="Bad" type="Label" parent="HBox/VBox/Count" unique_id=881208724]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0.03793709, 0.87704253, 0, 1)
+theme_override_colors/font_color = Color(0.10980392, 0.6901961, 1, 1)
 theme_override_font_sizes/font_size = 24
 text = "99999"
 horizontal_alignment = 2

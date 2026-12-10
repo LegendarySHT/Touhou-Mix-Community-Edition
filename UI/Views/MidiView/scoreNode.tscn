@@ -124,7 +124,7 @@ text = "5678"
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 1, 1, 1)
-theme_override_colors/font_outline_color = Color(0.10980392, 0.6901961, 1, 1)
+theme_override_colors/font_outline_color = Color(0.03921569, 0.87843137, 0, 1)
 theme_override_constants/outline_size = 2
 text = "9101"
 
@@ -132,7 +132,7 @@ text = "9101"
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 1, 1, 1)
-theme_override_colors/font_outline_color = Color(0.4, 1, 0.3647059, 1)
+theme_override_colors/font_outline_color = Color(0.10980392, 0.6901961, 1, 1)
 theme_override_constants/outline_size = 2
 text = "1121"
 
