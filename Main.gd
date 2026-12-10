@@ -5,6 +5,9 @@ extends Control
 
 ## Android 软键盘遮挡修复（自运行补丁，无对外 API
 var vk_guard: VirtualKeyboardGuard
+# 全局日志抽屉目前仅展示内置示例，不读取或改写 GLogger 的日志文件。
+const LOG_CONSOLE_SCENE := preload("res://UI/Components/LogConsole/LogConsole.tscn")
+var log_console: Control = null
 var _is_reloading_settings: bool = false
 ## 存储根恢复/解析的返回值，供随后 FS 全量重扫与配置提交使用（跨 on_started 闭包共享）
 var _storage_resolve: Dictionary = {}
@@ -82,11 +85,17 @@ func shutdown_and_quit() -> void:
 
 ## 桌面端 Esc 键（仅在无其他控件消费事件时触发）
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.keycode == KEY_ESCAPE and event.pressed:
+	# 日志面板展开时不接管返回键：Esc 先收面板，再轮到页面自身逻辑。
+	if event is InputEventKey and event.keycode == KEY_ESCAPE and event.pressed \
+			and not (log_console and log_console.visible):
 		_handle_back_request()
 
 ## 统一的返回/退出处理
 func _handle_back_request() -> void:
+	# 日志面板是覆盖层，优先于页面自己的返回 / 暂停逻辑。
+	if log_console and log_console.visible:
+		log_console.hide_console()
+		return
 	# 主界面 → 显示退出确认
 	if UiStatMGR.current_state == UIStateManager.UIState.ALBUM_VIEW:
 		if await PopupWindow.instance.show_message("确定要退出游戏吗？", true):
@@ -151,6 +160,11 @@ func _initialize_core_systems() -> void:
 	vk_guard = VirtualKeyboardGuard.new()
 	vk_guard.name = "VirtualKeyboardGuard"
 	add_child(vk_guard)
+
+	# 1.1b. 日志查看器 UI 原型：独立覆盖层，不参与视图状态机，也不接入真实日志。
+	# 在视图创建前挂载，保证 F12 和顶部三指下滑在任意页面都可用。
+	log_console = LOG_CONSOLE_SCENE.instantiate()
+	add_child(log_console)
 
 	# 1.2. MIDI 键盘输入：引擎自带桌面端驱动（Windows winmm / Linux ALSA / macOS CoreMIDI），
 	#     与实体键盘共用同一条输入流。键位录入与打歌都要用，开机统一打开。
