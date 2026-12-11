@@ -143,6 +143,25 @@ func _level_color(level: int) -> Color:
 func _tint(color: Color, alpha: float) -> Color:
 	return Color(color.r, color.g, color.b, alpha)
 
+## 调用栈代码块的底色。
+##
+## 【为什么不能写死深色】原先固定 `Color(0.025,0.035,0.06,0.75)`，在浅色主题下
+## 仍是深底，而栈文字用的是浅色模式的深色 `text_secondary` —— 深底压深字，几乎看不清。
+## 按外观取色：深色模式比行底再深一档；浅色模式用不透明的浅灰蓝中性底，
+## 与深色代码文字形成强对比，同时和白色正文行区分开（代码块语义）。
+func _stack_bg() -> Color:
+	if ThemeMGR.get_appearance() == "light":
+		# 不透明浅底：叠透明度会让它透出行底色，对比度不稳定
+		return Color(0.90, 0.93, 0.97, 1.0)
+	return Color(0.025, 0.035, 0.06, 0.75)
+
+## 调用栈正文颜色：在对应底色上必须可读。
+## 浅色下用更深的 text_primary（栈是代码，宁可对比强一点），深色下用 text_secondary。
+func _stack_text_color() -> Color:
+	if ThemeMGR.get_appearance() == "light":
+		return _colors.text_primary
+	return _colors.text_secondary
+
 func _box(color: Color, border: Color = Color.TRANSPARENT, radius: int = 10, shadow: bool = false) -> StyleBoxFlat:
 	var box := StyleBoxFlat.new()
 	box.bg_color = color
@@ -252,6 +271,10 @@ func _on_search_changed(text: String) -> void:
 	_model.search_text = text
 	_rebuild_list()
 
+## 全量重建列表（筛选/搜索/主题变更时用）。
+## 【注意】不要用它做「新日志到达」的刷新：重建会销毁所有行，
+## 正在展开的行会被打断（用户点了展开又立刻被重建，看起来像「点了没反应」）。
+## 新日志走 `_append_new_rows()` 增量追加。
 func _rebuild_list() -> void:
 	if not is_node_ready():
 		return
@@ -261,25 +284,66 @@ func _rebuild_list() -> void:
 		child.queue_free()
 	_rows.clear()
 
-	var show_time := _panel_width >= WIDTH_HIDE_TIME
-	var show_source := _panel_width >= WIDTH_HIDE_SOURCE
 	var filtered: Array[Dictionary] = _model.filtered_entries()
 	for entry in filtered:
-		var row := EntryRowScene.instantiate()
-		row.entry = entry
-		row.level = int(entry.get("level", 0))
-		row.accent_color = _level_color(row.level)
-		var key := "%s|%s" % [entry.get("time", ""), entry.get("message", "")]
-		row.expanded = bool(_expanded_ids.get(key, false))
-		row.expansion_changed.connect(_on_row_expansion.bind(row, key))
-		row.copy_requested.connect(_copy_entry)
-		_list.add_child(row)
-		row.set_column_visibility(show_time, show_source)
-		row.apply_theme_colors(_colors.text_primary, _colors.text_secondary,
-			_colors.surface_high, Color(0.025, 0.035, 0.06, 0.75))
-		_rows.append(row)
+		_rows.append(_create_row(entry))
 
-	var is_empty := filtered.is_empty()
+	_finish_list_update(filtered.is_empty())
+	_scroll.set_deferred("scroll_vertical",
+		maxi(0, int(_scroll.get_v_scroll_bar().max_value)) if _model.following else old_scroll)
+
+## 增量追加：只把新出现的条目补到列表末尾，已有的行原地不动。
+## 这样展开状态、滚动位置、正在阅读的行都不会被刷新打断。
+func _append_new_rows() -> void:
+	if not is_node_ready():
+		return
+	var filtered: Array[Dictionary] = _model.filtered_entries()
+	# 现有行的键序列；新列表如果以它开头，就只需追加尾部
+	var existing_keys := PackedStringArray()
+	for row in _rows:
+		existing_keys.append(_row_key(row.entry))
+
+	var same_prefix := filtered.size() >= existing_keys.size()
+	if same_prefix:
+		for i in range(existing_keys.size()):
+			if _row_key(filtered[i]) != existing_keys[i]:
+				same_prefix = false
+				break
+
+	if not same_prefix:
+		# 顺序变了（例如环形缓冲淘汰了最旧的），退回全量重建
+		_rebuild_list()
+		return
+
+	for i in range(existing_keys.size(), filtered.size()):
+		_rows.append(_create_row(filtered[i]))
+
+	_finish_list_update(filtered.is_empty())
+	if _model.following:
+		_scroll.set_deferred("scroll_vertical", int(_scroll.get_v_scroll_bar().max_value))
+
+## 行的稳定标识（时间+正文）：用于判断是不是同一行
+func _row_key(entry: Dictionary) -> String:
+	return "%s|%s" % [entry.get("time", ""), entry.get("message", "")]
+
+## 创建一行并接入信号与主题
+func _create_row(entry: Dictionary) -> Control:
+	var row := EntryRowScene.instantiate()
+	row.entry = entry
+	row.level = int(entry.get("level", 0))
+	row.accent_color = _level_color(row.level)
+	var key := _row_key(entry)
+	row.expanded = bool(_expanded_ids.get(key, false))
+	row.expansion_changed.connect(_on_row_expansion.bind(row, key))
+	row.copy_requested.connect(_copy_entry)
+	_list.add_child(row)
+	row.set_column_visibility(_panel_width >= WIDTH_HIDE_TIME, _panel_width >= WIDTH_HIDE_SOURCE)
+	row.apply_theme_colors(_colors.text_primary, _colors.text_secondary,
+		_colors.surface_high, _stack_bg(), _stack_text_color())
+	return row
+
+## 列表更新后的公共收尾：空状态、计数、空态文案
+func _finish_list_update(is_empty: bool) -> void:
 	_list.visible = not is_empty
 	_empty.visible = is_empty
 	# 空状态两种成因分开说：被筛选/搜索滤掉（可重置）与日志真的被清空（可重新载入）
@@ -292,11 +356,8 @@ func _rebuild_list() -> void:
 		_empty_hint.text = "试试调整日志等级或更换搜索关键词"
 	_reload_btn.visible = cleared
 	_reset_btn.visible = not cleared
-
-	# 计数必须在列表重建之后刷：_refresh_counts 依赖 _rows 才能报出「显示 N / M 条」
+	# 计数必须在列表更新之后刷：_refresh_counts 依赖 _rows
 	_refresh_counts()
-	_scroll.set_deferred("scroll_vertical",
-		maxi(0, int(_scroll.get_v_scroll_bar().max_value)) if _model.following else old_scroll)
 
 func _on_row_expansion(row: Variant, key: String) -> void:
 	_expanded_ids[key] = row.expanded
@@ -392,9 +453,11 @@ func _process(delta: float) -> void:
 	if not _model.sync():
 		return
 	if _model.following:
-		_rebuild_list()
+		# 增量追加而不是全量重建：重建会销毁正在展开的行，
+		# 表现为「点了展开又立刻弹回去 / 点了收不起来」。
+		_append_new_rows()
 	else:
-		# 暂停跟随时不重建列表（会打断阅读），只提示有新日志
+		# 暂停跟随时不动列表（会打断阅读），只提示有新日志
 		_refresh_counts()
 		_pending_label.text = "+%d 条新日志 · 点击「实时跟随」查看" % _model.paused_count
 
@@ -492,3 +555,5 @@ func _layout_panel() -> void:
 	for row in _rows:
 		if is_instance_valid(row):
 			row.set_column_visibility(show_time, not narrow)
+			# 宽度变了，正文是否被省略号截断也可能变，需要重算「能不能展开」
+			row.refresh_truncation()

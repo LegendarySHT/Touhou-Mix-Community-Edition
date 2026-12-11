@@ -56,17 +56,30 @@ func _ready() -> void:
 	# 与面板保持同步的整行最小高度由场景决定，这里只保证横向撑满
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_copy_btn.icon = Icons.get_icon("copy")
+	# 整行点击由铺满全行的 ExpandBtn 承担。
+	#
+	# 【为什么不用行的 gui_input】行在 ScrollContainer 里，滚动容器会先吃掉
+	# 鼠标按下事件（实测行收到 gui_input 次数为 0），所以「点整行」必须有一个
+	# 真正 STOP 的子控件来接。ExpandBtn 铺满全行、flat、mouse_filter=STOP，
+	# 这样点正文/时间/来源任意位置都能触发展开与收起。
 	_expand_btn.pressed.connect(toggle_expanded)
 	_copy_btn.pressed.connect(func() -> void: copy_requested.emit(entry))
 	_bind_entry()
 	_apply_accent()
 	_apply_expanded()
-	# 警告与错误整行可点展开：只认小箭头命中率太低，尤其触摸端
-	if level >= 2:
-		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		gui_input.connect(_on_row_input)
-	else:
-		mouse_default_cursor_shape = Control.CURSOR_ARROW
+	_update_interactive()
+	# 【必须等布局完成再判一次】`_ready` 时 Label 宽度还是 0，
+	# 截断判定必然为 false，此时把按钮 disabled 掉就再也不会启用——
+	# 表现就是「可展开的行点不动」。这里延迟一帧重新判定。
+	_refresh_interactive_deferred()
+
+
+## 布局完成后再刷新一次可交互状态（宽度为 0 时判定不可靠，见 _is_message_truncated）
+func _refresh_interactive_deferred() -> void:
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
+	refresh_truncation()
 
 ## 绑定数据到各控件（不改任何布局属性）
 func _bind_entry() -> void:
@@ -96,25 +109,89 @@ func _bind_entry() -> void:
 	_stack_label.text = stack_text
 	_stack_panel.visible = not stack_text.is_empty()
 
-## 展开/收起：只切显隐与箭头朝向
+## 这一行是否有「展开后能多看到点东西」的内容。
+##
+## 两类：
+##   1. 警告/错误：有位置、说明、调用栈；
+##   2. 正文被「…」截断的普通日志：展开后完整显示正文（用户反馈里明确要求）。
+## 没有可展开内容的行不显示箭头、不响应点击，避免「点了没反应」。
+##
+## 【已展开的一律可展开】展开后正文换行，`size.x` 与排版都会变，
+## 此时再靠截断判定可能算出「不可展开」→ 点了收不回去。
+## 这条短路保证「能打开就一定关得上」。
+func is_expandable() -> bool:
+	if expanded:
+		return true
+	if level >= 2:
+		return true
+	return _is_message_truncated()
+
+## 正文在当前宽度下是否被省略号截断。
+## 用 Label 的实际排版结果判断，而不是估算字数：字体、字号、中英文混排都会影响。
+##
+## 【宽度无效时保守返回 false】刚实例化、还没走过布局的行 `size.x` 是 0，
+## 此时任何文本都「放不下」，会把所有短日志误判成可展开。
+## 宁可先不显示箭头，等 `refresh_truncation()`（面板在布局后调用）再纠正。
+func _is_message_truncated() -> bool:
+	if _message_label == null or not _message_label.is_inside_tree():
+		return false
+	if _message_label.text.is_empty():
+		return false
+	var font := _message_label.get_theme_font("font")
+	var font_size := _message_label.get_theme_font_size("font_size")
+	if font == null:
+		return false
+	var avail := _message_label.size.x
+	# 布局未完成（宽度为 0）时无法判断，按「未截断」处理
+	if avail <= 1.0:
+		return false
+	var needed := font.get_string_size(_message_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	return needed > avail + 0.5
+
+## 刷新「可交互」外观：箭头显隐、鼠标指针、点击层是否接收事件
+##
+## 【为什么不用 disabled】Button 一旦 `disabled` 就不再接收点击，
+## 而「能否展开」的判定依赖布局（宽度），布局完成前必然判成不可展开。
+## 用 `mouse_filter` 控制更安全：判错时最多是「这次没响应」，下次刷新还能纠正；
+## 用 disabled 则会让按钮永久失效（实测踩过：可展开的行点不动）。
+func _update_interactive() -> void:
+	var can_expand := is_expandable()
+	_chevron.visible = can_expand
+	var cursor := Control.CURSOR_POINTING_HAND if can_expand else Control.CURSOR_ARROW
+	mouse_default_cursor_shape = cursor
+	_expand_btn.mouse_default_cursor_shape = cursor
+	_expand_btn.mouse_filter = Control.MOUSE_FILTER_STOP if can_expand else Control.MOUSE_FILTER_IGNORE
+
+## 面板在窗口尺寸变化后调用：宽度变了，截断判定也要重算
+func refresh_truncation() -> void:
+	_update_interactive()
+	# 展开中的行如果收起后仍可展开，箭头要保持正确朝向
+	_apply_expanded()
+
+## 展开/收起：正文完整显示 + 详情区显隐 + 箭头朝向
 func _apply_expanded() -> void:
 	_detail.visible = expanded
 	_chevron.kind = "chevron_up" if expanded else "chevron_down"
-
-func _on_row_input(event: InputEvent) -> void:
-	var clicked := false
-	if event is InputEventMouseButton:
-		var mb := event as InputEventMouseButton
-		clicked = mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT
-	elif event is InputEventScreenTouch:
-		clicked = (event as InputEventScreenTouch).pressed
-	if clicked:
-		toggle_expanded()
-		accept_event()
+	# 展开后正文换行显示完整内容；收起时恢复单行省略号。
+	# 这样「被 … 截断的普通日志」也能靠展开看全，而不只是警告/错误。
+	if _message_label != null:
+		if expanded:
+			_message_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_message_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+		else:
+			_message_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+			_message_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
 ## 切换展开态（点箭头与点整行走同一入口，保证状态一致）
+## 不可展开的行直接忽略：避免面板按 key 恢复展开态时把无内容的行撑开。
 func toggle_expanded() -> void:
+	if not is_expandable() and not expanded:
+		return
 	expanded = not expanded
+	# 显式应用一次：`expanded` 的 setter 在节点未 ready 时会跳过应用，
+	# 只靠 setter 会导致「值变了但界面没变」（展开后正文不换行就是这个原因）。
+	if is_node_ready():
+		_apply_expanded()
 	expansion_changed.emit()
 
 ## 应用等级色：徽章、正文（警告/错误着色）、左侧色条
@@ -140,7 +217,11 @@ func set_column_visibility(show_time: bool, show_source: bool) -> void:
 	_source_cell.visible = show_source
 
 ## 主题色刷新：只改颜色，不动尺寸
-func apply_theme_colors(text_color: Color, muted_color: Color, row_bg: Color, stack_bg: Color) -> void:
+##
+## stack_bg / stack_text 必须成对传入：调用栈块是「深底浅字 / 浅底深字」，
+## 只传底色会导致浅色模式下深底压深字（用户反馈的看不清问题）。
+func apply_theme_colors(text_color: Color, muted_color: Color, row_bg: Color,
+		stack_bg: Color, stack_text: Color) -> void:
 	if not is_node_ready():
 		return
 	_message_label.add_theme_color_override("font_color", accent_color if level >= 2 else text_color)
@@ -152,3 +233,5 @@ func apply_theme_colors(text_color: Color, muted_color: Color, row_bg: Color, st
 	var stack_box := _stack_panel.get_theme_stylebox("panel") as StyleBoxFlat
 	if stack_box != null:
 		stack_box.bg_color = stack_bg
+	_stack_label.add_theme_color_override("font_color", stack_text)
+	_detail_label.add_theme_color_override("font_color", muted_color)
