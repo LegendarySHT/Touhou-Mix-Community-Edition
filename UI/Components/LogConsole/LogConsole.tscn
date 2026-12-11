@@ -1,9 +1,134 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://bqhi56xi8um67"]
 
-[ext_resource type="Script" path="res://UI/Components/LogConsole/LogConsole.gd" id="1_console"]
+[ext_resource type="Script" uid="uid://t7npr518tx52" path="res://UI/Components/LogConsole/LogConsole.gd" id="1_console"]
+[ext_resource type="Script" uid="uid://cjysha4djpbyb" path="res://UI/Components/LogConsole/LogConsoleIcon.gd" id="2_icon"]
 
-[node name="LogConsole" type="Control"]
-visible = false
+[sub_resource type="StyleBoxFlat" id="SB_panel"]
+bg_color = Color(0.063, 0.078, 0.114, 0.99)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.35, 0.55, 1, 0.5)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 16
+shadow_color = Color(0, 0, 0, 0.5)
+shadow_size = 24
+shadow_offset = Vector2(0, 8)
+
+[sub_resource type="StyleBoxFlat" id="SB_header"]
+bg_color = Color(0.094, 0.118, 0.176, 1)
+
+[sub_resource type="StyleBoxFlat" id="SB_logo"]
+bg_color = Color(0.58, 0.72, 1, 0.12)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.58, 0.72, 1, 0.25)
+corner_radius_top_left = 9
+corner_radius_top_right = 9
+corner_radius_bottom_right = 9
+corner_radius_bottom_left = 9
+
+[sub_resource type="StyleBoxFlat" id="SB_badge"]
+bg_color = Color(0.58, 0.72, 1, 0.1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="SB_key"]
+bg_color = Color(0.133, 0.164, 0.231, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.169, 0.204, 0.275, 1)
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_right = 5
+corner_radius_bottom_left = 5
+
+[sub_resource type="StyleBoxFlat" id="SB_filter_debug"]
+content_margin_left = 16.0
+content_margin_top = 6.0
+content_margin_right = 16.0
+content_margin_bottom = 6.0
+bg_color = Color(0.29, 0.36, 0.48, 0.05)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.29, 0.36, 0.48, 0.24)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="SB_filter_info"]
+content_margin_left = 16.0
+content_margin_top = 6.0
+content_margin_right = 16.0
+content_margin_bottom = 6.0
+bg_color = Color(0.36, 0.55, 1, 0.05)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.36, 0.55, 1, 0.24)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="SB_filter_warn"]
+content_margin_left = 16.0
+content_margin_top = 6.0
+content_margin_right = 16.0
+content_margin_bottom = 6.0
+bg_color = Color(1, 0.76, 0.29, 0.05)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 0.76, 0.29, 0.24)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="SB_filter_error"]
+content_margin_left = 16.0
+content_margin_top = 6.0
+content_margin_right = 16.0
+content_margin_bottom = 6.0
+bg_color = Color(1, 0.36, 0.42, 0.05)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 0.36, 0.42, 0.24)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="SB_body"]
+bg_color = Color(0.035, 0.047, 0.075, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.122, 0.149, 0.204, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[node name="LogConsole" type="Control" unique_id=244939269]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
@@ -12,3 +137,440 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("1_console")
+
+[node name="Panel" type="PanelContainer" parent="." unique_id=297213937]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 400)
+clip_contents = true
+layout_mode = 0
+offset_left = 24.0
+offset_top = 24.0
+offset_right = 1524.0
+offset_bottom = 624.0
+theme_override_styles/panel = SubResource("SB_panel")
+
+[node name="Layout" type="VBoxContainer" parent="Panel" unique_id=484432280]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 0
+
+[node name="Header" type="PanelContainer" parent="Panel/Layout" unique_id=263573993]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_styles/panel = SubResource("SB_header")
+
+[node name="HeaderMargin" type="MarginContainer" parent="Panel/Layout/Header" unique_id=1056351111]
+layout_mode = 2
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_top = 12
+theme_override_constants/margin_right = 20
+theme_override_constants/margin_bottom = 12
+
+[node name="HeaderRow" type="HBoxContainer" parent="Panel/Layout/Header/HeaderMargin" unique_id=1612035828]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Logo" type="PanelContainer" parent="Panel/Layout/Header/HeaderMargin/HeaderRow" unique_id=1814871565]
+custom_minimum_size = Vector2(42, 42)
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_styles/panel = SubResource("SB_logo")
+
+[node name="LogoIcon" type="Control" parent="Panel/Layout/Header/HeaderMargin/HeaderRow/Logo" unique_id=848457021]
+layout_mode = 2
+mouse_filter = 2
+script = ExtResource("2_icon")
+
+[node name="Titles" type="VBoxContainer" parent="Panel/Layout/Header/HeaderMargin/HeaderRow" unique_id=1985472225]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_constants/separation = 1
+
+[node name="TitleRow" type="HBoxContainer" parent="Panel/Layout/Header/HeaderMargin/HeaderRow/Titles" unique_id=116282234]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="TitleLabel" type="Label" parent="Panel/Layout/Header/HeaderMargin/HeaderRow/Titles/TitleRow" unique_id=316756554]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 26
+text = "实时日志"
+
+[node name="BadgeLabel" type="Label" parent="Panel/Layout/Header/HeaderMargin/HeaderRow/Titles/TitleRow" unique_id=99890473]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+theme_override_styles/normal = SubResource("SB_badge")
+text = "  实时  "
+
+[node name="SubtitleLabel" type="Label" parent="Panel/Layout/Header/HeaderMargin/HeaderRow/Titles" unique_id=1415924351]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "运行诊断与问题反馈"
+
+[node name="Right" type="HBoxContainer" parent="Panel/Layout/Header/HeaderMargin/HeaderRow" unique_id=991156549]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+alignment = 2
+
+[node name="StatusDot" type="Control" parent="Panel/Layout/Header/HeaderMargin/HeaderRow/Right" unique_id=217383408]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(8, 8)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+
+[node name="StatusLabel" type="Label" parent="Panel/Layout/Header/HeaderMargin/HeaderRow/Right" unique_id=960530276]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 17
+text = "会话进行中"
+
+[node name="ShortcutLabel" type="Label" parent="Panel/Layout/Header/HeaderMargin/HeaderRow/Right" unique_id=1404200506]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(45, 28)
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+theme_override_styles/normal = SubResource("SB_key")
+text = "F12"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="CloseBtn" type="Button" parent="Panel/Layout/Header/HeaderMargin/HeaderRow/Right" unique_id=1419000164]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(42, 42)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "收起日志面板 · Esc"
+focus_mode = 1
+mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonFlat"
+theme_override_constants/icon_max_width = 20
+
+[node name="Toolbar" type="MarginContainer" parent="Panel/Layout" unique_id=1443178142]
+layout_mode = 2
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_top = 14
+theme_override_constants/margin_right = 20
+theme_override_constants/margin_bottom = 12
+
+[node name="ToolbarColumn" type="VBoxContainer" parent="Panel/Layout/Toolbar" unique_id=95682901]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="SearchRow" type="HBoxContainer" parent="Panel/Layout/Toolbar/ToolbarColumn" unique_id=1337275836]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="SearchEdit" type="LineEdit" parent="Panel/Layout/Toolbar/ToolbarColumn/SearchRow" unique_id=876921892]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "同时搜索已折叠的详细信息和调用栈"
+theme_type_variation = &"LineEditDeep"
+theme_override_font_sizes/font_size = 19
+placeholder_text = "搜索日志内容、来源、错误码或调用栈…"
+
+[node name="FollowBtn" type="Button" parent="Panel/Layout/Toolbar/ToolbarColumn/SearchRow" unique_id=1672525943]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "暂停自动滚动，不停止日志采集"
+focus_mode = 1
+mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonFlat"
+theme_override_constants/icon_max_width = 18
+theme_override_font_sizes/font_size = 18
+toggle_mode = true
+text = "实时跟随"
+
+[node name="FilterRow" type="HBoxContainer" parent="Panel/Layout/Toolbar/ToolbarColumn" unique_id=884988769]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Filters" type="HBoxContainer" parent="Panel/Layout/Toolbar/ToolbarColumn/FilterRow" unique_id=716484446]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+
+[node name="FilterDebug" type="Button" parent="Panel/Layout/Toolbar/ToolbarColumn/FilterRow/Filters" unique_id=338132639]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(132, 42)
+layout_mode = 2
+theme_override_font_sizes/font_size = 17
+theme_override_styles/normal = SubResource("SB_filter_debug")
+toggle_mode = true
+button_pressed = true
+text = "调试  0"
+
+[node name="FilterInfo" type="Button" parent="Panel/Layout/Toolbar/ToolbarColumn/FilterRow/Filters" unique_id=455189310]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(124, 42)
+layout_mode = 2
+theme_override_font_sizes/font_size = 17
+theme_override_styles/normal = SubResource("SB_filter_info")
+toggle_mode = true
+button_pressed = true
+text = "信息  0"
+
+[node name="FilterWarning" type="Button" parent="Panel/Layout/Toolbar/ToolbarColumn/FilterRow/Filters" unique_id=122323192]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(124, 42)
+layout_mode = 2
+theme_override_font_sizes/font_size = 17
+theme_override_styles/normal = SubResource("SB_filter_warn")
+toggle_mode = true
+button_pressed = true
+text = "警告  0"
+
+[node name="FilterError" type="Button" parent="Panel/Layout/Toolbar/ToolbarColumn/FilterRow/Filters" unique_id=618844807]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(124, 42)
+layout_mode = 2
+theme_override_font_sizes/font_size = 17
+theme_override_styles/normal = SubResource("SB_filter_error")
+toggle_mode = true
+button_pressed = true
+text = "错误  0"
+
+[node name="PendingLabel" type="Label" parent="Panel/Layout/Toolbar/ToolbarColumn/FilterRow" unique_id=902914996]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+
+[node name="BodyPanel" type="PanelContainer" parent="Panel/Layout" unique_id=554348721]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_styles/panel = SubResource("SB_body")
+
+[node name="BodyMargin" type="MarginContainer" parent="Panel/Layout/BodyPanel" unique_id=1762292033]
+layout_mode = 2
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 8
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 8
+
+[node name="BodyColumn" type="VBoxContainer" parent="Panel/Layout/BodyPanel/BodyMargin" unique_id=182308758]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="HeaderMargin" type="MarginContainer" parent="Panel/Layout/BodyPanel/BodyMargin/BodyColumn" unique_id=342427109]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_right = 10
+
+[node name="ListHeader" type="HBoxContainer" parent="Panel/Layout/BodyPanel/BodyMargin/BodyColumn/HeaderMargin" unique_id=1606332153]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="HC_Chevron" type="Control" parent="Panel/Layout/BodyPanel/BodyMargin/BodyColumn/HeaderMargin/ListHeader" unique_id=1535501936]
+custom_minimum_size = Vector2(22, 26)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="HC_Level" type="Control" parent="Panel/Layout/BodyPanel/BodyMargin/BodyColumn/HeaderMargin/ListHeader" unique_id=1687950668]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(78, 26)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Label" type="Label" parent="Panel/Layout/BodyPanel/BodyMargin/BodyColumn/HeaderMargin/ListHeader/HC_Level" unique_id=1429602470]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 14
+text = "等级"
+vertical_alignment = 1
+
+[node name="HC_Time" type="Control" parent="Panel/Layout/BodyPanel/BodyMargin/BodyColumn/HeaderMargin/ListHeader" unique_id=906495395]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(118, 26)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Label" type="Label" parent="Panel/Layout/BodyPanel/BodyMargin/BodyColumn/HeaderMargin/ListHeader/HC_Time" unique_id=1915278462]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 14
+text = "时间"
+vertical_alignment = 1
+
+[node name="HC_Source" type="Control" parent="Panel/Layout/BodyPanel/BodyMargin/BodyColumn/HeaderMargin/ListHeader" unique_id=2083287330]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(168, 26)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Label" type="Label" parent="Panel/Layout/BodyPanel/BodyMargin/BodyColumn/HeaderMargin/ListHeader/HC_Source" unique_id=68534564]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 14
+text = "来源"
+vertical_alignment = 1
+
+[node name="HC_Message" type="Control" parent="Panel/Layout/BodyPanel/BodyMargin/BodyColumn/HeaderMargin/ListHeader" unique_id=1121015706]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="Label" type="Label" parent="Panel/Layout/BodyPanel/BodyMargin/BodyColumn/HeaderMargin/ListHeader/HC_Message" unique_id=735047078]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 14
+text = "日志内容"
+vertical_alignment = 1
+
+[node name="Scroll" type="ScrollContainer" parent="Panel/Layout/BodyPanel/BodyMargin/BodyColumn" unique_id=979071302]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="List" type="VBoxContainer" parent="Panel/Layout/BodyPanel/BodyMargin/BodyColumn/Scroll" unique_id=117321360]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="Empty" type="VBoxContainer" parent="Panel/Layout/BodyPanel/BodyMargin/BodyColumn" unique_id=463095541]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 8
+alignment = 1
+
+[node name="EmptyIcon" type="Control" parent="Panel/Layout/BodyPanel/BodyMargin/BodyColumn/Empty" unique_id=1113847208]
+custom_minimum_size = Vector2(42, 42)
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 2
+script = ExtResource("2_icon")
+kind = "empty"
+
+[node name="EmptyTitle" type="Label" parent="Panel/Layout/BodyPanel/BodyMargin/BodyColumn/Empty" unique_id=1230426249]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 23
+text = "没有符合条件的日志"
+horizontal_alignment = 1
+
+[node name="EmptyHint" type="Label" parent="Panel/Layout/BodyPanel/BodyMargin/BodyColumn/Empty" unique_id=1279620055]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 17
+text = "试试调整日志等级或更换搜索关键词"
+horizontal_alignment = 1
+
+[node name="ResetBtn" type="Button" parent="Panel/Layout/BodyPanel/BodyMargin/BodyColumn/Empty" unique_id=300209121]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+size_flags_horizontal = 4
+focus_mode = 1
+mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonFlat"
+theme_override_constants/icon_max_width = 18
+theme_override_font_sizes/font_size = 18
+text = "重置筛选"
+
+[node name="ReloadBtn" type="Button" parent="Panel/Layout/BodyPanel/BodyMargin/BodyColumn/Empty" unique_id=63253419]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+size_flags_horizontal = 4
+focus_mode = 1
+mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonFlat"
+theme_override_constants/icon_max_width = 18
+theme_override_font_sizes/font_size = 18
+text = "重新载入日志"
+
+[node name="Footer" type="PanelContainer" parent="Panel/Layout" unique_id=744159166]
+layout_mode = 2
+
+[node name="FooterMargin" type="MarginContainer" parent="Panel/Layout/Footer" unique_id=937166777]
+layout_mode = 2
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 20
+theme_override_constants/margin_bottom = 10
+
+[node name="FooterColumn" type="VBoxContainer" parent="Panel/Layout/Footer/FooterMargin" unique_id=1310046282]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="FooterRow" type="HBoxContainer" parent="Panel/Layout/Footer/FooterMargin/FooterColumn" unique_id=1065050615]
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="ResultLabel" type="Label" parent="Panel/Layout/Footer/FooterMargin/FooterColumn/FooterRow" unique_id=1969894980]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 17
+
+[node name="SourceButtons" type="HBoxContainer" parent="Panel/Layout/Footer/FooterMargin/FooterColumn/FooterRow" unique_id=309951799]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="CopyBtn" type="Button" parent="Panel/Layout/Footer/FooterMargin/FooterColumn/FooterRow/SourceButtons" unique_id=340890045]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+tooltip_text = "复制当前筛选结果，包含警告和错误的调用栈"
+focus_mode = 1
+mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonFlat"
+theme_override_constants/icon_max_width = 18
+theme_override_font_sizes/font_size = 18
+text = "复制日志"
+
+[node name="ClearBtn" type="Button" parent="Panel/Layout/Footer/FooterMargin/FooterColumn/FooterRow/SourceButtons" unique_id=1898032084]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+tooltip_text = "清空面板中显示的历史（不会删除日志文件）"
+focus_mode = 1
+mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonFlat"
+theme_override_constants/icon_max_width = 18
+theme_override_font_sizes/font_size = 18
+text = "清空日志"
+
+[node name="SessionLabel" type="Label" parent="Panel/Layout/Footer/FooterMargin/FooterColumn" unique_id=895959261]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "本会话实时缓冲 · 清空不影响磁盘日志文件"
+text_overrun_behavior = 3

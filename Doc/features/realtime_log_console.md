@@ -29,6 +29,27 @@ LogConsole（F12 / 顶部三指下滑）
 
 覆盖范围：**所有经 `GLogger` 打出的日志**。
 
+### 1.1 文件与职责（场景化结构）
+
+界面**全部在场景里**，脚本只负责逻辑——改布局/字号/间距/配色直接在编辑器里拖，不用碰代码。
+
+| 文件 | 职责 |
+|---|---|
+| `UI/Components/LogConsole/LogConsole.tscn` | 面板整棵树：`Panel → Layout → Header / Toolbar / BodyPanel / Footer` |
+| `UI/Components/LogConsole/LogEntryRow.tscn` | 单行日志：`Root → Row`（各列）+ `Detail`（展开区） |
+| `LogConsole.gd` | 数据同步、筛选/搜索、展开态、复制/清空、开关动画、三指手势 |
+| `LogEntryRow.gd` | 绑定一条日志到控件、应用等级色、维护展开态 |
+| `LogConsoleModel.gd` | 增量同步 + 过滤 + 导出（纯逻辑，可单测） |
+| `LogConsoleColumns.gd` | 列宽常量（表头与行共用的唯一来源） |
+| `LogConsoleIcon.gd` | 用 `_draw()` 画的小图标（箭头、状态点等） |
+| `LogConsoleIcons.gd` | 按钮图标纹理（运行时由 SVG 字符串生成，见下） |
+
+**列宽改动约定**：列宽是场景里各 `Cell` 的 `custom_minimum_size`。表头（`HC_*`）与行（`*Cell`）必须逐列对齐，改一边就要同步改另一边。
+
+**图标为什么不用 .svg 文件**：Godot 的 SVG 需要编辑器导入生成 `.import` 才能被 `ResourceLoader` 识别，导出链路也多一层依赖。这里沿用项目其它部位的思路——运行时由 SVG 字符串生成 `ImageTexture`（`LogConsoleIcons.gd`），零导入产物、颜色可随主题染色。
+
+
+
 ---
 
 ## 2. 引擎级错误为什么进不来

@@ -1,0 +1,269 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://UI/Components/LogConsole/LogEntryRow.gd" id="1_row"]
+[ext_resource type="Script" path="res://UI/Components/LogConsole/LogConsoleIcon.gd" id="2_icon"]
+
+[sub_resource type="StyleBoxFlat" id="SB_row"]
+content_margin_left = 12.0
+content_margin_top = 6.0
+content_margin_right = 10.0
+content_margin_bottom = 6.0
+bg_color = Color(0.1, 0.125, 0.18, 0.6)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="SB_badge"]
+content_margin_left = 4.0
+content_margin_right = 4.0
+bg_color = Color(0.35, 0.55, 1, 0.1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.35, 0.55, 1, 0.38)
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_right = 5
+corner_radius_bottom_left = 5
+
+[sub_resource type="StyleBoxFlat" id="SB_stack"]
+content_margin_left = 12.0
+content_margin_top = 9.0
+content_margin_right = 12.0
+content_margin_bottom = 9.0
+bg_color = Color(0.025, 0.035, 0.06, 0.75)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[node name="LogEntryRow" type="PanelContainer"]
+custom_minimum_size = Vector2(0, 42)
+offset_right = 900.0
+offset_bottom = 42.0
+mouse_filter = 1
+theme_override_styles/panel = SubResource("SB_row")
+script = ExtResource("1_row")
+
+[node name="Root" type="VBoxContainer" parent="."]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 6
+
+[node name="Row" type="HBoxContainer" parent="Root"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 10
+
+[node name="ChevronCell" type="Control" parent="Root/Row"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(22, 30)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="ExpandBtn" type="Button" parent="Root/Row/ChevronCell"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+focus_mode = 0
+mouse_filter = 2
+theme_override_constants/h_separation = 0
+flat = true
+
+[node name="Chevron" type="Control" parent="Root/Row/ChevronCell/ExpandBtn"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("2_icon")
+kind = "chevron_down"
+
+[node name="LevelCell" type="Control" parent="Root/Row"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(78, 30)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Badge" type="PanelContainer" parent="Root/Row/LevelCell"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(72, 26)
+layout_mode = 1
+anchors_preset = 4
+anchor_top = 0.5
+anchor_bottom = 0.5
+offset_right = 72.0
+offset_bottom = 26.0
+grow_vertical = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("SB_badge")
+
+[node name="LevelLabel" type="Label" parent="Root/Row/LevelCell/Badge"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "INFO"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="TimeCell" type="Control" parent="Root/Row"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(118, 30)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="TimeLabel" type="Label" parent="Root/Row/TimeCell"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_type_variation = &"LabelSecondary"
+theme_override_font_sizes/font_size = 18
+text = "00:00:00"
+text_overrun_behavior = 3
+vertical_alignment = 1
+
+[node name="SourceCell" type="Control" parent="Root/Row"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(168, 30)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="SourceLabel" type="Label" parent="Root/Row/SourceCell"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 18
+text = "Source"
+text_overrun_behavior = 3
+vertical_alignment = 1
+
+[node name="MessageCell" type="Control" parent="Root/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="MessageLabel" type="Label" parent="Root/Row/MessageCell"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_right = -54.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_font_sizes/font_size = 20
+text = "日志内容"
+text_overrun_behavior = 3
+vertical_alignment = 1
+
+[node name="CountCell" type="Control" parent="Root/Row/MessageCell"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(44, 0)
+layout_mode = 1
+anchors_preset = 6
+anchor_left = 1.0
+anchor_top = 0.5
+anchor_right = 1.0
+anchor_bottom = 0.5
+offset_left = -44.0
+offset_bottom = 30.0
+grow_horizontal = 0
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="CountLabel" type="Label" parent="Root/Row/MessageCell/CountCell"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_type_variation = &"LabelSecondary"
+theme_override_font_sizes/font_size = 16
+text = "×2"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Detail" type="VBoxContainer" parent="Root"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="DetailMargin" type="MarginContainer" parent="Root/Detail"]
+layout_mode = 2
+theme_override_constants/margin_left = 32
+
+[node name="DetailColumn" type="VBoxContainer" parent="Root/Detail/DetailMargin"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="LocationLabel" type="Label" parent="Root/Detail/DetailMargin/DetailColumn"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LabelAccent"
+theme_override_font_sizes/font_size = 16
+text = "res://path.gd:123"
+text_overrun_behavior = 3
+
+[node name="DetailLabel" type="Label" parent="Root/Detail/DetailMargin/DetailColumn"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"LabelSecondary"
+theme_override_font_sizes/font_size = 17
+text = "详细说明"
+autowrap_mode = 3
+
+[node name="StackPanel" type="PanelContainer" parent="Root/Detail/DetailMargin/DetailColumn"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_styles/panel = SubResource("SB_stack")
+
+[node name="StackLabel" type="Label" parent="Root/Detail/DetailMargin/DetailColumn/StackPanel"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LabelSecondary"
+theme_override_font_sizes/font_size = 15
+text = "调用堆栈"
+autowrap_mode = 3
+
+[node name="Actions" type="HBoxContainer" parent="Root/Detail/DetailMargin/DetailColumn"]
+layout_mode = 2
+alignment = 2
+
+[node name="CopyBtn" type="Button" parent="Root/Detail/DetailMargin/DetailColumn/Actions"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 34)
+layout_mode = 2
+focus_mode = 1
+mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonFlat"
+theme_override_constants/icon_max_width = 16
+theme_override_font_sizes/font_size = 16
+text = "复制此条日志"
