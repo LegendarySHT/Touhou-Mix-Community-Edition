@@ -8,6 +8,9 @@ var vk_guard: VirtualKeyboardGuard
 # 全局日志抽屉目前仅展示内置示例，不读取或改写 GLogger 的日志文件。
 const LOG_CONSOLE_SCENE := preload("res://UI/Components/LogConsole/LogConsole.tscn")
 var log_console: Control = null
+## 引擎级错误桥接（见 _install_engine_log_bridge）。持有引用，避免被 GC 回收。
+const ENGINE_LOG_BRIDGE := preload("res://Utilities/EngineLogBridge.gd")
+var engine_log_bridge = null
 var _is_reloading_settings: bool = false
 ## 存储根恢复/解析的返回值，供随后 FS 全量重扫与配置提交使用（跨 on_started 闭包共享）
 var _storage_resolve: Dictionary = {}
@@ -145,6 +148,23 @@ func _can_open_midi_inputs() -> bool:
 
 ## 初始化核心系统
 
+## 引擎级错误桥接（SCRIPT ERROR / ERR_FAIL_* → 实时日志面板）
+##
+## 【为什么要挂】玩家反馈问题时最常见的其实是脚本报错，而这类错误由引擎直接打印、
+## 不经过 GLogger，面板里看不到。走 OS.add_logger() 把它们接进环形缓冲。
+##
+## 【失败不能影响启动】桥接是诊断增强，任何一步异常都只记警告并继续，
+## 绝不能让「日志面板」把游戏本身拖挂。
+func _install_engine_log_bridge() -> void:
+	if engine_log_bridge != null:
+		return
+	# 注意：OS.add_logger 返回 void（不是 Error），失败时引擎自己 push_error，
+	# 所以这里不能按返回值判断，只能在调用后做一次可用性自检。
+	engine_log_bridge = ENGINE_LOG_BRIDGE.new()
+	OS.add_logger(engine_log_bridge)
+	engine_log_bridge.mark_installed()
+	GLogger.info("EngineLogBridge 已挂载：引擎级错误将进入实时日志面板", "Main")
+
 func _initialize_core_systems() -> void:
 	GLogger.info("Initializing Core Systems", "Main")
 
@@ -155,13 +175,19 @@ func _initialize_core_systems() -> void:
 	if GLogger:
 		GLogger.info("Logger initialized", "Main")
 
+	# 1.0 引擎级错误桥接：把 SCRIPT ERROR / ERR_FAIL_* 接进实时日志面板。
+	#     必须**尽早**挂载——挂之前发生的引擎错误不会被记录，而启动阶段恰恰容易出错。
+	#     走 OS.add_logger()，不需要调试器，导出包同样生效
+	#     （详见 Doc/features/realtime_log_console.md）。
+	_install_engine_log_bridge()
+
 	# 1.1 软键盘遮挡修复：只要"挂着听焦点"就行，没有对外 API，不值得占 autoload 名额。
 	#     必须早于任何输入交互创建（这里紧跟日志，后续都是数据初始化）。
 	vk_guard = VirtualKeyboardGuard.new()
 	vk_guard.name = "VirtualKeyboardGuard"
 	add_child(vk_guard)
 
-	# 1.1b. 日志查看器 UI 原型：独立覆盖层，不参与视图状态机，也不接入真实日志。
+	# 1.1b. 实时日志面板：独立覆盖层，不参与视图状态机。
 	# 在视图创建前挂载，保证 F12 和顶部三指下滑在任意页面都可用。
 	log_console = LOG_CONSOLE_SCENE.instantiate()
 	add_child(log_console)

@@ -141,6 +141,54 @@ func warning(message: String, context: String = "") -> void:
 func error(message: String, context: String = "") -> void:
 	_log(LogLevel.ERROR, message, context)
 
+## 只写内存缓冲、**不打印也不落盘**的专用入口（供 EngineLogBridge 使用）。
+##
+## 【为什么必须单独开一个入口】引擎级错误是通过 `OS.add_logger()` 的 `_log_error`
+## 回调送进来的，而那次回调本身可能正发生在某个 `print` 内部。若这里再走
+## `_log()`（末尾会 `print`），就会「print → 引擎 logger → 再 print」无限递归。
+## 这里只入环形缓冲，从机制上断开回路，不依赖调用方自觉。
+##
+## level 用 LogLevel 数值；file/line/stack 由调用方解析好传入（引擎已给出位置）。
+func record_engine(level: LogLevel, message: String, context: String, file: String,
+		line: int, stack: String) -> void:
+	if not log_to_console and not log_to_file:
+		# 两者都关时 _log 会整条丢弃；缓冲也保持一致语义
+		return
+	var timestamp := Time.get_datetime_string_from_system()
+	_mutex.lock()
+	var entry := {
+		"seq": _ring_seq,
+		"time": timestamp,
+		"level": int(level),
+		"source": context,
+		"message": message if message.length() <= RING_MESSAGE_LIMIT else message.substr(0, RING_MESSAGE_LIMIT) + "…",
+		"count": 1,
+		"engine": true,
+	}
+	_ring_seq += 1
+	if not file.is_empty():
+		entry["file"] = file
+		entry["line"] = line
+	if not stack.is_empty():
+		var clipped := stack if stack.length() <= RING_STACK_LIMIT else stack.substr(0, RING_STACK_LIMIT) + "…"
+		entry["stack"] = clipped
+	# 与 _ring_append 相同的相邻合并规则，避免同一错误刷屏把有用信息挤掉
+	var last_idx := _ring.size() - 1
+	if last_idx >= 0:
+		var last: Dictionary = _ring[last_idx]
+		if int(last.get("level", -1)) == int(level) \
+				and str(last.get("source", "")) == context \
+				and str(last.get("message", "")) == str(entry["message"]):
+			last["count"] = int(last.get("count", 1)) + 1
+			last["time"] = timestamp
+			last["seq"] = entry["seq"]
+			_mutex.unlock()
+			return
+	_ring.append(entry)
+	while _ring.size() > RING_CAPACITY:
+		_ring.pop_front()
+	_mutex.unlock()
+
 ## 内部日志实现（任意线程可调用；落到这里只做格式化 + 入队）
 func _log(level: LogLevel, message: String, context: String = "") -> void:
 	# 检查日志级别（锁外读取，int 赋值原子，无需保护）
@@ -161,9 +209,13 @@ func _log(level: LogLevel, message: String, context: String = "") -> void:
 		_mutex.unlock()
 		_wake.post()
 	else:
-		# writer 未启动（_ready 之前 / 已停止）：退化为主线程直写，保证日志不丢
-		_emit_sync(full_message)
+		# writer 未启动（_ready 之前 / 已停止）：退化为主线程直写，保证日志不丢。
+		# 【必须先解锁】`_emit_sync` 内部会 `print`，而 print 会**同步**回调到
+		# EngineLogBridge._log_message → GLogger.record_engine，后者要抢同一把 _mutex。
+		# 持锁 print 就是自锁（非递归 Mutex 直接死锁，实测表现为进程挂起）。
+		# 顺带这也符合「IO 不持锁」的原则。
 		_mutex.unlock()
+		_emit_sync(full_message)
 
 ## 追加一条到内存环形缓冲（调用方必须已持有 _mutex）
 ##
@@ -238,15 +290,22 @@ func _capture_stack() -> Dictionary:
 			break
 	return {"file": file, "line": line, "stack": "\n".join(lines)}
 
-## 同步输出一行（调用方必须已持有 _mutex；仅 writer 停止时走这里）
+## 同步输出一行（仅 writer 未运行时走这里）
+##
+## 【锁约定】调用方**不得**持有 `_mutex`。函数内部的 print 会同步回调
+## EngineLogBridge（引擎 logger 是同步分发），对方要抢同一把锁，持锁调用必然自锁。
+## 文件句柄的读写才在锁内做，且 print 前后都不持锁。
 func _emit_sync(full_message: String) -> void:
 	if log_to_console:
 		print(full_message)
 	if log_to_file:
-		if not _ensure_file_open():
-			return
-		_log_file.store_line(full_message)
-		_log_file.flush()
+		_mutex.lock()
+		var ok := _ensure_file_open()
+		if ok:
+			if _log_file != null:
+				_log_file.store_line(full_message)
+				_log_file.flush()
+		_mutex.unlock()
 
 # ===== writer 线程 =====
 
@@ -416,15 +475,22 @@ func get_ring_state() -> Dictionary:
 ## since_seq: 只取 seq 大于它的条目；传 -1 取全部。
 ## 返回的是副本：面板在自己的节奏里筛选/渲染，不需要一直占着锁。
 func get_ring_snapshot(since_seq: int = -1) -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
+	# 【锁内只做浅拷贝，锁外再深拷贝】
+	# 深拷贝 `duplicate(true)` 会分配内存，而调用方往往紧接着 print/JSON 化；
+	# 只要在锁内做重活，就有机会撞上「print → 引擎 logger 同步回调 → record_engine 抢同一把锁」
+	# 的自锁（实测表现为整个进程挂起）。这里把重活挪到锁外。
+	var refs: Array = []
 	_mutex.lock()
 	for entry in _ring:
 		if since_seq >= 0 and int(entry.get("seq", 0)) <= since_seq:
 			continue
-		# 深拷贝：面板可能在另一帧里继续持有这份数据，不能让缓冲改动影响它
-		var copy: Dictionary = entry.duplicate(true)
-		out.append(copy)
+		refs.append(entry)
 	_mutex.unlock()
+
+	var out: Array[Dictionary] = []
+	for ref in refs:
+		var copy: Dictionary = (ref as Dictionary).duplicate(true)
+		out.append(copy)
 	return out
 
 ## 清空内存缓冲（只影响面板可见的历史，不动磁盘日志文件）

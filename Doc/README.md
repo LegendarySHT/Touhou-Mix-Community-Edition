@@ -16,6 +16,7 @@
 - `midi_playback_implementation.md`：**当前播放链路**（C# MeltySynth + PlaybackDisplay 门面、预卷、位置钟、人声、配置联动、排障）
 - `soundfont_selection_feature.md`：SoundFont 扫描、选择与应用
 - `note_visualizer_integration.md`：打歌可视化、毫秒时间轴与预卷机制
+- `realtime_log_console.md`：实时日志面板链路 + **引擎级错误能否覆盖**（`OS.add_logger` 实测结论）
 
 ### 3) 快速参考（`quickref/`）
 - `quick_start.md`：新开发者上手路径
