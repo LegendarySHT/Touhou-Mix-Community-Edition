@@ -23,6 +23,7 @@ signal copy_requested(entry: Dictionary)
 @onready var _time_label: Label = %TimeLabel
 @onready var _source_cell: Control = %SourceCell
 @onready var _source_label: Label = %SourceLabel
+@onready var _message_cell: Control = %MessageCell
 @onready var _message_label: Label = %MessageLabel
 @onready var _count_cell: Control = %CountCell
 @onready var _count_label: Label = %CountLabel
@@ -169,18 +170,47 @@ func refresh_truncation() -> void:
 	_apply_expanded()
 
 ## 展开/收起：正文完整显示 + 详情区显隐 + 箭头朝向
+##
+## 【为什么要动 MessageCell 的高度】正文 Label 用全矩形锚点 + 垂直居中，
+## 而它所在的 MessageCell 在 Row(HBoxContainer) 里高度被撑满成 30px 固定值。
+## 展开后正文换行，Label 高度从 30 涨到 200+，但仍以 30px 高的 Cell 中心为轴，
+## 于是文字以中心为轴向上溢出（实测顶端相对行顶 -87.5px）。
+## 所以展开时必须把 MessageCell 的最小高度设为正文实际换行高度，
+## 让整行（HBox）跟着变高，Label 才有足够空间，不再溢出。
 func _apply_expanded() -> void:
 	_detail.visible = expanded
 	_chevron.kind = "chevron_up" if expanded else "chevron_down"
-	# 展开后正文换行显示完整内容；收起时恢复单行省略号。
-	# 这样「被 … 截断的普通日志」也能靠展开看全，而不只是警告/错误。
-	if _message_label != null:
-		if expanded:
-			_message_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			_message_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-		else:
-			_message_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-			_message_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	if _message_label == null or _message_cell == null:
+		return
+	if expanded:
+		_message_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_message_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+		# 【必须等一帧】autowrap 刚打开时 Label.size 还是旧的单行高度，
+		# 立刻读会拿到 30px（实测），撑不开 Cell。
+		# 用两次 call_deferred（而不是 await）：call_deferred 挂在消息队列上，
+		# 节点被 queue_free 后会自动取消；`await process_frame` 则会在节点释放后
+		# 强行恢复协程并报 "class instance is gone"（实测 GUT 里踩到）。
+		call_deferred("_sync_cell_height")
+	else:
+		_message_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+		_message_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		# 恢复默认行高（场景里 HBox 会把 Cell 拉到 Row 的统一高度）
+		_message_cell.custom_minimum_size.y = 0.0
+
+## 展开后把正文单元格高度同步为 Label 的实际换行高度。
+## 不用自己估算行数：字体、中英文混排、断行规则都会让估算失真，
+## 直接读布局后的 Label.size.y 最准（实测展开后是 205px）。
+func _sync_cell_height() -> void:
+	# call_deferred 在下一帧空闲时执行，布局已跑完；节点若已释放这里不会被调用。
+	if not is_instance_valid(self) or not is_inside_tree():
+		return
+	if not is_instance_valid(_message_cell) or not is_instance_valid(_message_label):
+		return
+	if not expanded:
+		return
+	# Label 铺满 Cell，它的高度就是正文换行所需的高度。
+	# 再留几像素余量，避免行高取整导致最后一行被裁。
+	_message_cell.custom_minimum_size.y = _message_label.size.y + 4.0
 
 ## 切换展开态（点箭头与点整行走同一入口，保证状态一致）
 ## 不可展开的行直接忽略：避免面板按 key 恢复展开态时把无内容的行撑开。

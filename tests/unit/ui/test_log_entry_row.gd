@@ -68,6 +68,51 @@ func test_可重复展开与收起() -> void:
 		assert_eq(row.expanded, expected, "第 %d 次点击后展开态应为 %s" % [i + 1, str(expected)])
 
 
+## 展开后正文换行，行必须跟着变高，文字不能向上溢出所在行。
+##
+## 【为什么值得测】MessageLabel 是全矩形锚点 + 垂直居中，而 MessageCell 在
+## HBoxContainer 里原本固定 30px。展开后正文从 30 涨到 200+，却仍以 30px 高的
+## Cell 为中心，结果向上溢出 87px（实测）。现在展开时会延迟一帧把 Cell 高度
+## 同步为 Label 的实际布局高度，让整行一起长高。
+func test_展开后正文不溢出所在行() -> void:
+	var row := _make_row(1, "很长的日志内容，展开后会换行显示。".repeat(12))
+	await _wait_layout(row)
+	var row_box: Control = row.get_node("Root/Row")
+	var msg: Label = row.get_node("%MessageLabel")
+	var cell: Control = row.get_node("%MessageCell")
+	var collapsed_height := row.size.y
+
+	row.toggle_expanded()
+	# _sync_cell_height 延迟一帧，等两帧让布局稳定
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	var top_offset := msg.get_global_rect().position.y - row_box.get_global_rect().position.y
+	assert_gt(cell.size.y, collapsed_height, "展开后内容单元格应随正文变高")
+	assert_gt(row.size.y, collapsed_height, "整行应随正文变高")
+	assert_lt(absf(top_offset), 1.0, "正文顶端应贴齐所在行，不能向上溢出（实际 %.1f）" % top_offset)
+
+
+func test_收起后行高恢复() -> void:
+	var row := _make_row(1, "很长的日志内容，展开后会换行显示。".repeat(12))
+	await _wait_layout(row)
+	var collapsed_height := row.size.y
+	var cell: Control = row.get_node("%MessageCell")
+
+	row.toggle_expanded()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_gt(row.size.y, collapsed_height, "展开应变高")
+
+	row.toggle_expanded()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_almost_eq(row.size.y, collapsed_height, 1.0, "收起后应恢复到原行高")
+	assert_eq(cell.custom_minimum_size.y, 0.0, "收起后应清除内容单元格的额外高度")
+
+
 ## 点击层必须铺满整行且可接收事件。
 ##
 ## 【为什么值得测】行在 ScrollContainer 里，滚动容器会先吃掉行的 gui_input
