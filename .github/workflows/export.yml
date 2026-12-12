@@ -1,7 +1,9 @@
 name: 导出构建
 
-# 影子构建：只导出、打包、校验结构，产物走 workflow artifact；
+# 只导出、打包、校验结构，产物走 workflow artifact；
 # 不创建 Release、不碰线上。用途：验证发布链路能不能真的产出可用的包。
+# Android 一律用 release keystore 真签名（与发布包同一证书，可覆盖安装），
+# 并通过 ANDROID_KEYSTORE_SHA256 校验签名身份。
 # 平台细节在 _export-platforms.yml 里只维护一份，与 release.yml 共用。
 #
 # 两种触发：
@@ -136,9 +138,11 @@ jobs:
       # 会在建图阶段被拒（Unexpected value '7'），export job 直接消失。
       # 两个分支都统一成字符串，避免「只有某一种触发方式才炸」。
       keep_days: ${{ github.event_name == 'pull_request' && '3' || format('{0}', inputs.keep_days) }}
-      # PR 上也走真签名（并非发布）：只有真 keystore 才能验证「签名身份校验」这一段，
-      # 而它恰恰是最容易静默失效的部分。同仓库 PR 能拿到 secret，fork PR 拿不到（GitHub 行为）。
-      android_signing: ${{ github.event_name == 'pull_request' && 'release' || 'shadow' }}
+      # 一律走真签名（并非发布）：导出包与发布包同证书，可覆盖安装，
+      # 也能真正验证「签名身份校验」这一段（它最容易静默失效）。
+      # release 模式缺 secret 会直接失败，绝不回落到测试签名。
+      # 同仓库 PR / 手动运行能拿到 secret；fork PR 拿不到会明确失败而不是假通过。
+      android_signing: release
       include_apple: ${{ github.event_name == 'workflow_dispatch' && inputs.include_apple || false }}
     # fork PR 拿不到 secret，此时 job 内的 release 模式会明确失败而不是假通过
     secrets:
