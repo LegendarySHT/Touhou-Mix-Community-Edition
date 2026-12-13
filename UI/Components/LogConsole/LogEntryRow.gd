@@ -15,7 +15,7 @@ signal expansion_changed
 ## 请求复制这一条日志
 signal copy_requested(entry: Dictionary)
 
-@onready var _expand_btn: Button = %ExpandBtn
+@onready var _expand_btn: Button = %ChevronBtn
 @onready var _chevron: Control = %Chevron
 @onready var _badge: PanelContainer = %Badge
 @onready var _level_label: Label = %LevelLabel
@@ -57,14 +57,16 @@ func _ready() -> void:
 	# 与面板保持同步的整行最小高度由场景决定，这里只保证横向撑满
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_copy_btn.icon = Icons.get_icon("copy")
-	# 整行点击由铺满全行的 ExpandBtn 承担。
+	# 【整行点击用行自身的 gui_input】
 	#
-	# 【为什么不用行的 gui_input】行在 ScrollContainer 里，滚动容器会先吃掉
-	# 鼠标按下事件（实测行收到 gui_input 次数为 0），所以「点整行」必须有一个
-	# 真正 STOP 的子控件来接。ExpandBtn 铺满全行、flat、mouse_filter=STOP，
-	# 这样点正文/时间/来源任意位置都能触发展开与收起。
+	# 早期曾误判「ScrollContainer 会吞掉行的 gui_input」，于是改成铺满全行的
+	# ExpandBtn。实测证明那个结论是错的（用屏幕外坐标测的）：行确实能正常收到
+	# 按下/松开各一次。而铺满按钮反而盖住了展开详情里的「复制此条日志」，
+	# 点复制只触发收起、剪贴板没内容。
+	# 现在回到 gui_input：命中区域天然只覆盖行自身内容，不会遮挡任何子按钮。
+	gui_input.connect(_on_row_input)
 	_expand_btn.pressed.connect(toggle_expanded)
-	_copy_btn.pressed.connect(func() -> void: copy_requested.emit(entry))
+	_copy_btn.pressed.connect(_on_copy_pressed)
 	_bind_entry()
 	_apply_accent()
 	_apply_expanded()
@@ -197,20 +199,110 @@ func _apply_expanded() -> void:
 		# 恢复默认行高（场景里 HBox 会把 Cell 拉到 Row 的统一高度）
 		_message_cell.custom_minimum_size.y = 0.0
 
-## 展开后把正文单元格高度同步为 Label 的实际换行高度。
-## 不用自己估算行数：字体、中英文混排、断行规则都会让估算失真，
-## 直接读布局后的 Label.size.y 最准（实测展开后是 205px）。
+## 整行点击：在「松开」时切换，且必须与按下位置一致。
+##
+## 【为什么不在按下时切换】展开会让行瞬间变高，原本位于鼠标下方的
+## 「复制此条日志」会被顶到指针位置，紧接着的松开事件正好落在它上面
+## → 展开的同时自动触发一次复制（用户实测到的怪现象）。
+## 改为：按下时只记录位置，松开时要求位置基本不变才切换；
+## 展开后布局变化导致指针下的控件换了，松开位置也就对不上了。
+func _on_row_input(event: InputEvent) -> void:
+	if not is_expandable():
+		return
+	var pressed := false
+	var pos := Vector2.ZERO
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return
+		pressed = mb.pressed
+		pos = mb.position
+	elif event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		pressed = st.pressed
+		pos = st.position
+	else:
+		return
+
+	if pressed:
+		# 按下时只记录，等松开再决定
+		if not _point_in_detail(pos):
+			_press_pos = pos
+			_press_armed = true
+		else:
+			_press_armed = false
+		return
+
+	# 松开：必须有一次有效的按下，且位置没跑偏（防拖拽/滚动误触）
+	if not _press_armed:
+		return
+	_press_armed = false
+	if pos.distance_to(_press_pos) > 6.0:
+		return
+	# 换展开态之前记一次时间：紧接着可能有布局变化，
+	# 复制按钮被顶到指针下并在同一帧收到松开 → 需要屏蔽那次点击
+	_suppress_copy_until_ms = Time.get_ticks_msec() + COPY_SUPPRESS_MS
+	toggle_expanded()
+	accept_event()
+
+## 展开/收起后的短暂屏蔽窗口（毫秒）。
+## 行高变化会让指针下的控件换人，同一串输入里紧跟的松开不该被新控件当成点击。
+const COPY_SUPPRESS_MS := 250
+var _suppress_copy_until_ms: int = 0
+
+## 复制是否处于「刚切换过展开态」的屏蔽窗口内
+func _copy_suppressed() -> bool:
+	return Time.get_ticks_msec() < _suppress_copy_until_ms
+
+## 「复制此条日志」入口：屏蔽窗口内的那次点击是布局变化带来的误触，直接忽略。
+func _on_copy_pressed() -> void:
+	if _copy_suppressed():
+		return
+	copy_requested.emit(entry)
+
+## 按下记录（配合 _on_row_input 的松开判定）
+var _press_pos := Vector2.ZERO
+var _press_armed := false
+
+## 判定点击位置是否落在「展开详情区」内。
+##
+## 【坑】不能拿 `_detail.position` 直接比：_detail 在 Root(VBoxContainer) 下，
+## 而 Root 又受 PanelContainer 的 content_margin 影响，手动减 origin 实测算错，
+## 结果连点摘要行也被判成「在详情区」→ 展开后完全收不回来。
+## 这里统一换成全局坐标比较，由引擎负责各层偏移，不做手工减法。
+func _point_in_detail(local_pos: Vector2) -> bool:
+	if not _detail.visible or not is_instance_valid(_detail):
+		return false
+	var detail_rect := _detail.get_global_rect()
+	var global_pos := get_global_rect().position + local_pos
+	return detail_rect.has_point(global_pos)
+
+## 展开后把正文单元格高度设为「按当前宽度换行所需的绝对高度」。
+##
+## 【必须用绝对测量，不能读 Label.size.y】
+## Label 是全矩形锚点、铺满 Cell，于是形成正反馈：
+##   Cell 变高 → Label 变高 → 读到的 size.y 更大 → Cell 再变高 …
+## 实测这正是「每点一次条目高度就变大一点」的原因。
+## `get_multiline_string_size` 只依赖「文本 + 宽度 + 字体」，与当前布局无关，
+## 因此幂等：重复调用得到同一个值（实测首次 207、设成 211 后二次仍算 211）。
 func _sync_cell_height() -> void:
-	# call_deferred 在下一帧空闲时执行，布局已跑完；节点若已释放这里不会被调用。
 	if not is_instance_valid(self) or not is_inside_tree():
 		return
 	if not is_instance_valid(_message_cell) or not is_instance_valid(_message_label):
 		return
 	if not expanded:
 		return
-	# Label 铺满 Cell，它的高度就是正文换行所需的高度。
-	# 再留几像素余量，避免行高取整导致最后一行被裁。
-	_message_cell.custom_minimum_size.y = _message_label.size.y + 4.0
+	# 用 Label 自己的最小尺寸：这是引擎按「当前宽度 + 当前文本 + autowrap」
+	# 算出的排版高度，不依赖 Cell 当前多高，因此幂等（不会正反馈累积）。
+	#
+	# 【为什么不用 get_multiline_string_size】它按传入宽度算，但 Label 内部还有
+	# 边距/字距差异：实测传入 398 返回宽度 380、高度 253，而 Label 真实排版是 283
+	# （差整整一行 30px），会导致最后一行被压掉或顶部偏移。
+	var needed := _message_label.get_minimum_size().y
+	if needed <= 1.0:
+		return
+	# +4 是行高取整余量；因为是绝对值，重复调用不会累积
+	_message_cell.custom_minimum_size.y = needed + 4.0
 
 ## 切换展开态（点箭头与点整行走同一入口，保证状态一致）
 ## 不可展开的行直接忽略：避免面板按 key 恢复展开态时把无内容的行撑开。

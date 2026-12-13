@@ -46,6 +46,23 @@ func test_被截断的长信息行可展开() -> void:
 	assert_true(row.is_expandable(), "被 … 截断的普通日志应可展开")
 
 
+## 构造一次左键事件（行内局部坐标）
+func _make_click(local_pos: Vector2, pressed: bool = true) -> InputEventMouseButton:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.pressed = pressed
+	ev.position = local_pos
+	return ev
+
+
+## 模拟一次完整点击（按下 + 松开）。
+## 行只在「松开」时切换展开态：展开会让行变高，按下就切会把下面的按钮
+## 顶到指针底下，紧接着的松开就误触了它（实测会自动触发复制）。
+func _tap(row: Control, local_pos: Vector2) -> void:
+	row._on_row_input(_make_click(local_pos, true))
+	row._on_row_input(_make_click(local_pos, false))
+
+
 ## 等一帧让 Label 完成排版：截断判定依赖实际宽度，布局前无法判断
 func _wait_layout(row: Control) -> void:
 	await get_tree().process_frame
@@ -113,30 +130,28 @@ func test_收起后行高恢复() -> void:
 	assert_eq(cell.custom_minimum_size.y, 0.0, "收起后应清除内容单元格的额外高度")
 
 
-## 点击层必须铺满整行且可接收事件。
+## 行的鼠标过滤必须能接收点击（整行点击靠行自身的 gui_input）。
 ##
-## 【为什么值得测】行在 ScrollContainer 里，滚动容器会先吃掉行的 gui_input
-## （实测行收到次数为 0），所以「点整行」只能靠一个真正 STOP 的子控件。
-## 曾经用 `_expand_btn.disabled = not can_expand` 控制，而布局完成前判定必然为
-## false，按钮被永久禁用 —— 表现就是「可展开的行点不动」。
-func test_点击层铺满整行且可接收事件() -> void:
+## 【历史纠错】曾误判「ScrollContainer 会吞掉行的 gui_input」——那次是用
+## 屏幕外坐标测的。用可见坐标复测，行能正常收到按下/松开各一次。
+## 基于错误结论引入的「铺满整行的 ExpandBtn」反而盖住了复制按钮，
+## 导致点复制只收起不复制。现在已改回 gui_input。
+func test_行可接收鼠标事件() -> void:
 	var row := _make_row(1, "很长的日志内容。".repeat(30))
 	await _wait_layout(row)
-	var btn: Button = row.get_node("%ExpandBtn")
-	assert_eq(btn.mouse_filter, Control.MOUSE_FILTER_STOP, "可展开时点击层必须接收事件")
-	assert_false(btn.disabled, "不能用 disabled 控制：布局前判错会永久禁用")
-	# 铺满整行：宽高应接近行的内容尺寸
-	assert_gt(btn.size.x, row.size.x * 0.9, "点击层应横向铺满整行")
-	assert_gt(btn.size.y, 20.0, "点击层应有可点高度")
+	assert_ne(row.mouse_filter, Control.MOUSE_FILTER_IGNORE,
+		"行必须接收鼠标事件（整行点击依赖 gui_input）")
 
 
-func test_不可展开的行不接收点击() -> void:
+func test_不可展开的行不响应点击() -> void:
 	var row := _make_row(1, "短")
 	await _wait_layout(row)
-	var btn: Button = row.get_node("%ExpandBtn")
-	assert_eq(btn.mouse_filter, Control.MOUSE_FILTER_IGNORE,
-		"不可展开的行应让出事件，避免吞掉滚动/拖拽")
 	assert_false(row.is_expandable(), "短日志不应被判为可展开")
+	# 即使点到行上也不该展开（_on_row_input 首行就判 is_expandable）
+	var before: bool = row.expanded
+	row._on_row_input(_make_click(Vector2(10, 10)))
+	await get_tree().process_frame
+	assert_eq(row.expanded, before, "不可展开的行点点击不应改变展开态")
 
 
 ## 面板刷新新日志时不能重建已有行，否则正在展开的行会被销毁。
@@ -173,6 +188,115 @@ func test_收起后恢复单行省略() -> void:
 	var msg: Label = row.get_node("%MessageLabel")
 	assert_eq(msg.autowrap_mode, TextServer.AUTOWRAP_OFF, "收起后应关闭换行")
 	assert_eq(msg.text_overrun_behavior, TextServer.OVERRUN_TRIM_ELLIPSIS, "收起后应恢复省略号")
+
+
+## 「复制此条日志」不能被整行点击层盖住。
+##
+## 点展开详情区（含复制按钮）不应触发展开/收起。
+##
+## 【为什么值得测】整行点击若不加区域判断，点「复制此条日志」会被当成
+## 「点行」从而只收起、复制没执行。这是用户实际反馈过的 bug。
+## 现在 `_on_row_input` 用 `_point_in_detail` 把详情区排除在外。
+func test_点详情区不切换展开态() -> void:
+	var row := _make_row(3, "错误", {
+		"file": "res://X.gd", "line": 7,
+		"stack": "GDScript backtrace (most recent call first):\n    [0] foo (res://X.gd:7)",
+	})
+	await _wait_layout(row)
+	row.toggle_expanded()
+	for i in range(4):
+		await get_tree().process_frame
+
+	var copy: Button = row.get_node("%CopyBtn")
+	var copy_center: Vector2 = copy.get_global_rect().get_center()
+	# 换算成行内局部坐标（与真实点击的 event.position 同源）
+	var local := copy_center - row.get_global_rect().position
+	assert_true(row._point_in_detail(local), "复制按钮应被判定在详情区内")
+
+	var before: bool = row.expanded
+	_tap(row, local)
+	await get_tree().process_frame
+	assert_eq(row.expanded, before, "点详情区不应收起行")
+
+
+## 反复展开/收起，行高必须稳定，不能一次比一次大。
+##
+## 【根因】曾经用 `_message_cell.custom_minimum_size.y = _message_label.size.y + 4`
+## 设高度，而 Label 铺满 Cell ⇒ Cell 变高 → Label 变高 → 下次算得更高，
+## 正反馈累积，表现为「每按一次条目就长高一点」。
+## 现在改成读 Label 的 get_minimum_size（只依赖文本+宽度），幂等。
+func test_反复展开行高不累积() -> void:
+	var row := _make_row(1, "很长的日志内容，用于验证高度稳定。".repeat(12))
+	await _wait_layout(row)
+	var cell: Control = row.get_node("%MessageCell")
+
+	# 直接驱动高度同步（不依赖面板的展开流程），重复调用必须是幂等的。
+	# 旧实现是 `cell.min_h = label.size.y + 4`，而 Label 铺满 Cell ⇒ 每次调用都涨一点。
+	row.expanded = true
+	var heights: Array[float] = []
+	for i in range(5):
+		row._sync_cell_height()
+		for k in range(3):
+			await get_tree().process_frame
+		heights.append(cell.custom_minimum_size.y)
+
+	var min_h: float = heights[0]
+	var max_h: float = heights[0]
+	for h in heights:
+		min_h = minf(min_h, h)
+		max_h = maxf(max_h, h)
+	assert_lt(max_h - min_h, 2.0,
+		"重复同步高度应幂等，实际 %s" % str(heights))
+
+
+## 展开时不能顺带触发复制。
+##
+## 【根因】若在「按下」时就切换展开态，行会立刻变高，把「复制此条日志」
+## 顶到指针下方，紧接着的松开事件正好落在它上面 → 展开的同时自动复制一次。
+## 现在切换放在松开，并在刚切换过的 250ms 内屏蔽复制。
+func test_展开不触发复制() -> void:
+	var row := _make_row(3, "错误", {
+		"file": "res://X.gd", "line": 7,
+		"stack": "GDScript backtrace:\n    [0] foo (res://X.gd:7)",
+	})
+	await _wait_layout(row)
+	var copies := {"n": 0}
+	row.copy_requested.connect(func(_e): copies["n"] += 1)
+
+	_tap(row, Vector2(60, 15))
+	for k in range(4):
+		await get_tree().process_frame
+
+	assert_true(row.expanded, "应已展开")
+	assert_eq(copies["n"], 0, "展开本身不应触发复制")
+
+	# 屏蔽窗口内直接按复制按钮，也应被忽略（模拟布局变化带来的误触）
+	row._on_copy_pressed()
+	assert_eq(copies["n"], 0, "刚切换过展开态时，紧跟的复制点击应被屏蔽")
+
+	# 窗口过后再按应正常复制
+	row._suppress_copy_until_ms = 0
+	row._on_copy_pressed()
+	assert_eq(copies["n"], 1, "屏蔽窗口过后复制应正常触发")
+
+
+## 点摘要行应能展开，再点一次应能收起。
+##
+## 切换发生在「松开」时（按下只记录位置），模拟一次完整点击要发两个事件。
+func test_点摘要行可展开并收起() -> void:
+	var row := _make_row(3, "错误", {"file": "res://X.gd", "line": 7, "stack": "trace"})
+	await _wait_layout(row)
+	assert_false(row.expanded, "初始应收起")
+
+	# 点等级列附近（摘要行内、详情区外）
+	_tap(row, Vector2(60, 15))
+	await get_tree().process_frame
+	assert_true(row.expanded, "点摘要行应展开")
+
+	# 再点同一位置应收起（回归：曾经展开后完全收不回来）
+	_tap(row, Vector2(60, 15))
+	await get_tree().process_frame
+	assert_false(row.expanded, "展开后再点摘要行应能收起")
 
 
 func test_详情区随展开显隐() -> void:
