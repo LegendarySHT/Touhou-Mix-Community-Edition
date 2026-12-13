@@ -846,9 +846,10 @@ func _prepare_game(midi:MidiData = current_midi) -> void:
 	# 设置进度条最大值
 	%Hud.set_progress_max(current_midi.duration_ms)
 
-	# 歌曲信息面板显示期间预启动人声：加载 + play + 立即暂停
-	# 此处主线程可阻塞（有歌曲信息面板遮罩），消除 is_pause=false 时
-	# resume() 触发 start_vocal_playback 的同步加载/解码卡顿
+	# 歌曲信息面板显示期间预装载人声：加载 + 定位，**不**起播（装配 ≠ 起播，
+	# 见 C# ApplyChartVocal 的会话状态门控 —— 此刻设备已被 prewarm 开流，
+	# 一放行就变成"准备动画期间人声先唱"）。起播交给预卷到期的那次 play()。
+	# 此处主线程可阻塞（有歌曲信息面板遮罩），消除起播时才装载/解码的卡顿
 	# 同时预热演奏模式手动音符触发路径（首次点击的一次性 JIT/通道分配成本移到开局前）
 	playback_mgr.warmup_manual_path()
 	# 输出设备开流是 ~30ms 的阻塞 native 调用。

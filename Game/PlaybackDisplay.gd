@@ -1123,7 +1123,10 @@ func stop_vocal_playback() -> void:
 		MeltySynth.stop_vocal_playback()
 
 ## 人声预加载：音频侧在 play_song → LoadAndPlayCore → apply_chart_audio_config 里已按权威
-## 配置装载并起播人声（含偏移门控），故这里无需再做任何事；保留空实现只为兼容既有调用点。
+## 配置**装载并就位**人声（含偏移门控），故这里无需再做任何事；保留空实现只为兼容既有调用点。
+## 【装配 ≠ 起播】打歌（Performance）路径上人声此刻被刻意按住：装配阶段 sequencer 未起播、
+## 设备却已被 prewarm_audio_device 开流，此刻放行就是"准备动画期间人声先唱"。真正起播点是
+## 预卷到期 IssuePrerollPlayback → play()（C# 的 StartVocalWithPlayback）。
 func prepare_vocal_playback() -> void:
 	pass
 ## 起播前重置人声预填内容（PlayView 预卷路径专用）。根因见 C# reset_vocal_prefill：

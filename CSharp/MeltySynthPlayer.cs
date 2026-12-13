@@ -1170,7 +1170,47 @@ public partial class MeltySynthPlayer : Node
 		// 兜底撤门：换曲软停若因载入失败残留静默门，起播前必须复位，否则只有画面没有声音
 		EndSongSwapSilence();
 		RequestAudioOutputPlay();
+		// 装配阶段人声是被按住的（见 ApplyChartVocal 的会话门控）：真正起播的这一刻把它拉起来。
+		// 必须同栈完成，不能等下一帧的 TickVocalSync —— 预卷提前量只有 150ms 量级，
+		// 少混的那一帧直接落在"倒计时归零时听到的位置为 0"的窗口里。
+		StartVocalWithPlayback();
 		return true;
+	}
+
+	/// <summary>
+	/// 起播的同一调用栈里把人声拉起来。
+	///
+	/// 【为什么需要】<see cref="ApplyChartVocal"/> 在 Performance（打歌）装配阶段不再起播人声
+	/// （那时 sequencer 没起播、设备却已被 prewarm 开流，起播就是"准备动画期间人声先唱"）。
+	/// 人声的起播点因此收敛到"真正 play() 的那一刻"，即本方法。
+	///
+	/// 判据与 TickVocalSync 的「没在播就 Resume」完全一致，只是提前执行，两者不会互相打架：
+	/// 这里不满足条件就什么都不做，之后每帧的心跳会按同一套判据继续补。
+	/// 人声落后（offset&lt;0）时仍然不在这里起播，交给音频回调的偏移门控
+	/// （TickVocalOffsetGateInCallback）在 MIDI 走到 |offset| 时放行。
+	/// </summary>
+	private void StartVocalWithPlayback()
+	{
+		if (!(_audioOutput is MiniaudioAudioOutputBridge ma) || !ma.IsVocalLoaded)
+		{
+			return;
+		}
+		if (_vocalDisabledByUser || _vocalSeekSuspended)
+		{
+			return;
+		}
+		// 已自然唱完的人声不得被重新拉起：native 的 vocal_play 在 vocalEndReached 时
+		// 会先把解码器 seek 回 0，长伴奏尾巴的曲子上就是"曲尾又唱一遍"。
+		if (ma.IsVocalPlaying() || ma.IsVocalFinished())
+		{
+			return;
+		}
+		double off = get_vocal_offset_ms();
+		if (off < 0.0 && GetMidiContentClockMs() < -off)
+		{
+			return;
+		}
+		ma.ResumeVocal();
 	}
 
 	/// <summary>停止播放并关掉音频流（离开播放页、曲终、显式停止）。</summary>
@@ -1627,14 +1667,16 @@ public partial class MeltySynthPlayer : Node
 	/// 起播前重置人声预填内容（PlayView 预卷路径专用；播放器页 / TrackView 的
 	/// "载入即起播"路径 ring 不会被预填，无需调用）。
 	///
-	/// 【为什么需要】PlayView 的起播时序是"装配 → is_pause=true（停设备 + PauseVocal）
+	/// 【为什么需要】PlayView 的起播时序是"装配（人声装载但**不**起播，见 ApplyChartVocal
+	/// 的会话状态门控）→ is_pause=true + prewarm_audio_device（设备开流、渲染静默）
 	/// → 预卷倒计时 1.7s+ → play()"。native 的 vocal_pause 只置 vocalPlaying=0，
 	/// producer 线程照跑，且非播放态策略是"尽快填满"（环满也只 sleep 4ms）——
-	/// 预卷结束前 ring 已被 1.7s 的人声内容填满。起播第一帧偏移门控放行
-	/// （PlayVocal）后，native 的 vocal_mix 当帧就从 ring 头部混入：人声音频开头
-	/// 非静音的曲目，这就是一记满音量瞬入，听感为"呲的一声"。播放器页不存在此
-	/// 问题：apply_chart_audio_config（PlayVocal）与 sequencer.Play + 设备 start 在
-	/// 同一调用栈内完成，首帧回调时 ring 尚未填上，人声随解码平滑进入。
+	/// 预卷结束前 ring 已被 1.7s 的人声内容填满。起播第一帧人声被拉起
+	/// （TickVocalSync / 偏移门控）后，native 的 vocal_mix 当帧就从 ring 头部混入：
+	/// 人声音频开头非静音的曲目，这就是一记满音量瞬入，听感为"呲的一声"。
+	/// 播放器页 / TrackView 试听不存在此问题：那里 apply_chart_audio_config（含 PlayVocal）
+	/// 与 sequencer.Play + 设备 start 在同一调用栈内完成，首帧回调时 ring 尚未填上，
+	/// 人声随解码平滑进入。
 	///
 	/// seek(0) 内部停 producer、清空 ring、解码器归位、重启 producer：起播时 ring
 	/// 回到空栈，首帧 avail≈0（启动期 vocalMixStarted=0 保护不计欠载），人声与
@@ -2078,6 +2120,14 @@ public partial class MeltySynthPlayer : Node
 	///   - 播放器页：页面自己的 [Playback] 人声音量，没设置过回退全局默认；
 	///   - 试听/打歌：谱面显式 vocal_volume（0=静音也算显式值），没配置回退全局默认。
 	/// 存的人声路径失效时回退到谱面元数据的 audio_path。
+	///
+	/// 【装配 ≠ 起播】本函数只保证人声"就位"（装载 + 定位 + 音量 + 偏移门控），是否此刻出声
+	/// 取决于会话状态：Performance（打歌）装配阶段 sequencer 还没起播、设备却可能已被
+	/// prewarm_audio_device 开流，无条件 PlayVocal 会让 native 的 vocal_mix 立刻出声，
+	/// 表现为"准备动画期间人声先唱起来，动画结束 MIDI 起播才对齐"。故起播条件里带
+	/// `_currentSongMode != Performance || playing`；打歌的真正起播点是
+	/// <see cref="StartVocalWithPlayback"/>（在 play() 的同一调用栈内），TickVocalSync
+	/// 的"没在播就 Resume"只作每帧兜底，两者判据相同、不会抢着起播。
 	/// </summary>
 	private void ApplyChartVocal(Dictionary<string, object> cfg, string chartKey, ChartDb db,
 		bool usePlayerVolumeConfig)
@@ -2164,11 +2214,24 @@ public partial class MeltySynthPlayer : Node
 		//   offset<0 → SeekVocalToMidi(0) 得负值 → 人声停 0 等门控（落后）。
 		// 旧版只做门控不做 seek，翻转后若不补这一步，提前场景会变成从 0 起播、方向反。
 		SeekVocalToMidi(0.0);
-		if (offsetMs >= 0.0)
+		// 【装配 ≠ 起播：人声是否此刻出声必须看会话状态，不能无条件 PlayVocal】
+		// Performance（打歌）的装配阶段只把谱面/人声"就位"，不启动 sequencer，且设备很可能
+		// 已被 prewarm_audio_device 提前开流 —— 此时若 PlayVocal，native 的 vocal_mix 立刻出声，
+		// 而 MIDI 一动没动，表现就是"准备动画期间人声先唱起来，动画结束 MIDI 起播才对齐"。
+		// 非 Performance（播放器页 Playlist / TrackView 试听 Preview）本函数与 sequencer.Play
+		// + 设备 start 在同一调用栈内完成，起播即出声、ring 尚未预填（人声随解码平滑进入），
+		// 保持原样不动。
+		// 打歌的真正起播点在 play() 的同一调用栈里（StartVocalWithPlayback）：预卷到期
+		// IssuePrerollPlayback → play() → 人声与 sequencer 同时起步，倒计时归零时听到的位置
+		// 正好是 0。TickVocalSync 的「没在播就 Resume」只作每帧兜底（暂停恢复 / 漂移自愈），
+		// 两处判据一致，不会出现两处抢着起播。
+		bool startVocalNow = offsetMs >= 0.0 &&
+			(_currentSongMode != (int)SongMode.Performance || playing);
+		if (startVocalNow)
 		{
 			ma.PlayVocal();
 		}
-		ThreadSafeLog.Print($"[MeltySynthPlayer] vocal ready: {path} (offset={offsetMs:F0}ms)");
+		ThreadSafeLog.Print($"[MeltySynthPlayer] vocal ready: {path} (offset={offsetMs:F0}ms, started={startVocalNow})");
 	}
 
 	/// <summary>

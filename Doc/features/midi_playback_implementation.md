@@ -83,6 +83,14 @@ C# 侧实现是 `LoadAndPlayCore`（`MeltySynthPlayer.Transport.cs`），
 `LoadMidiFile` → `apply_chart_audio_config` → resumePos 的 seek（**在 Play 之前**）→
 按 `startPlayback` 门控起播。
 
+> **装配 ≠ 起播（2026-12-13 起是硬约束）**：`apply_chart_audio_config` 只让谱面"就位"，
+> **不负责让声音出来**。典型反例是人声：`ApplyChartVocal` 曾经无条件 `PlayVocal()`，
+> 而 Performance 模式下设备早已被 `prewarm_audio_device()` 开流、sequencer 却没起播 ——
+> 结果"准备动画期间人声先唱，动画结束 MIDI 起播才对齐"。现在起播条件带
+> `_currentSongMode != Performance || playing`，打歌的真正起播点是预卷到期
+> `IssuePrerollPlayback` → `play()` 里的 `StartVocalWithPlayback()`。
+> 明细见 `Doc/quickref/pitfalls.md` 第 14 条。
+
 > **seek-before-play 纪律**：`resume_pos_ms` 必须落到 sequencer 之后才起播，
 > 否则第一份渲染是曲首音频（TrackView 历史事故）。
 
@@ -223,6 +231,24 @@ PlaybackDisplay.cancel_preroll()              # 放弃预卷（未起播就取�
 时间语义：人声位置按设备时钟计时 = 已混音帧 + 欠载期间设备推进但未混音的帧，
 与 MIDI 使用同一时钟。欠载时把欠账帧从环形缓冲丢弃以追平内容（不等轮询同步）；
 `skip_frames` 用于 MIDI post-seek 静音期间同步丢弃人声帧。
+
+### 人声什么时候出声（约束）
+
+`vocal_mix` 在 C 桥里排在 C# `dataCallback` **之后**，它只认 `vocalPlaying` 标志 ——
+设备一旦开流（`prewarm_audio_device`）且 `vocalPlaying=1`，人声就出声，与 sequencer
+是否在跑毫无关系；`_renderMuted`（换曲静默门）也拦不住它。
+
+因此**装载/定位 ≠ 起播**：
+
+| 场景 | 人声起播点 |
+|---|---|
+| 打歌（`SongMode.PERFORMANCE`） | 装配阶段按住；预卷到期 `IssuePrerollPlayback` → `play()` → `StartVocalWithPlayback()` |
+| 播放器页 / 后台自动换曲（`PLAYLIST`） | `apply_chart_audio_config` 内直接起播（与 `sequencer.Play` + 设备 start 同一栈） |
+| TrackView 试听（`PREVIEW`） | 同上 |
+| 音源重载 / 曲终重启 / 暂停恢复 | `play()` / `resume_with_vocal()` / 桥重建恢复分支，均按播放态门控 |
+
+offset<0（人声落后）另有一层门控：`TickVocalOffsetGateInCallback` 在 MIDI 走到 `|offset|`
+之前一直按住，因此那条路径从来不会提前出声。
 
 **已知限制**：部分格式（如 OGG）可能无法报告总长度，`get_vocal_length_ms()` 返回 `-1`，
 此时 GDScript 跳过 seek 上限钳制。

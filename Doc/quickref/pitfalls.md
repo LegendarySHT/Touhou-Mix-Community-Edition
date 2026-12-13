@@ -308,6 +308,47 @@ period / 缓冲 / 采样率的任何改动都会直接体现在手感上，且�
 
 ---
 
+## 14. 人声「装配 ≠ 起播」：准备动画期间人声先唱（2026-12-13）
+
+**症状**：带人声音频的谱面，进打歌页 → 歌曲信息面板 / 准备动画阶段人声就已经唱起来，
+动画结束 MIDI 开始播放的瞬间人声"对上了"（听感上是跳了一下）。
+
+**根因**：`LoadAndPlayCore`（Performance 只装配不起播）→ `apply_chart_audio_config` →
+`ApplyChartVocal` 末尾**无条件** `if (offsetMs >= 0) ma.PlayVocal()`。
+而设备在更早的 `PlayView._prepare_game` 里已被 `prewarm_audio_device()` 开流
+（C# 只调 `_audioOutput.Play()`，_Process 照跑但 sequencer 未起播 → MIDI 静音）。
+native 的 `vocal_mix` 在 C# `dataCallback` **之后**执行，只看 `vocalPlaying` 标志，
+于是人声立刻出声；而没有任何人把它按回去：
+
+- `PlayView.is_pause = true` 只在 `playback_mgr.is_playing` 时才 `pause()`，装配阶段是 false；
+- `play()` / `pause()` / `resume()` 本身都不碰人声；
+- `prepare_vocal_playback()` 是空实现 `pass`；
+- `begin_preroll()` 只 `prewarm_audio_device()`；
+- `_renderMuted`（换曲静默门）拦不住：门在 C# 回调里，人声在它之后混。
+
+offset<0（人声落后）本来没事：偏移门控 `TickVocalOffsetGateInCallback` 会把它按回去。
+
+**正确做法**（`CSharp/MeltySynthPlayer.cs`）：
+
+- `ApplyChartVocal` 只负责"就位"（装载 + 定位 + 音量 + 偏移门控），起播条件带上会话状态：
+  `bool startVocalNow = offsetMs >= 0.0 && (_currentSongMode != (int)SongMode.Performance || playing);`
+- 真正起播收敛到 **`play()` 的同一调用栈**：`play()` 末尾调 `StartVocalWithPlayback()`
+  （判据与 `TickVocalSync` 的「没在播就 Resume」一致：已装载 / 未被用户关闭 /
+  未 seek 挂起 / 未自然唱完 / 落后时未到 |offset|）。
+  不能只靠下一帧的 `TickVocalSync`：预卷提前量只有 150ms 量级。
+- **不要**在 GDScript 侧补 `pause_vocal` 补丁 —— 装配与起播的边界必须由 C# 会话状态判定，
+  否则换曲 / 音源重载 / 后台推进每条路径都要各自补一次。
+
+**判据**：`PlayView` 打开 `play_ready_animation=1`，带人声谱面在面板与准备动画期间应完全无声；
+进度归零的瞬间人声与 MIDI 同时进入。同时回归：TrackView 试听、播放器页背景自动换曲、
+音源重载后继续播、曲终原地重启、暂停/恢复。
+
+**回归护栏**：`tests/integration/ui/test_vocal_start_state_guard.gd` 用源码断言锁住这三根线
+（起播条件带会话状态 / `play()` 同栈拉起 / 不得复活已唱完的人声）。GUT 跑不到 C# 音频线程，
+行为测试覆盖不到这条不变式，只能靠它防回退。
+
+---
+
 ## 相关文档
 
 - `Doc/quickref/developer_cheatsheet.md` — 常用 API 速查

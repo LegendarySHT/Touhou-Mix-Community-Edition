@@ -745,7 +745,7 @@ func get_playback_snapshot() -> PlaybackSnapshot:
 | 645 | `is_pause = true` | 不变（UI 态） | — |
 | 655 | `playback_mgr.set_sync_threshold(...)` | 不变 | 人声同步阈值，与状态转移无关 |
 | 685 | `warmup_manual_path()` | 不变 | — |
-| 690 | `prepare_vocal_playback()` | 删除（已是 `pass` 空实现，`PlaybackDisplay.gd:995`） | 死代码 |
+| 690 | `prepare_vocal_playback()` | 删除（已是 `pass` 空实现，`PlaybackDisplay.gd:1130`） | 死代码 |
 | 720-725 | ~~`_start_pre_roll_now("game start"); ...; is_pause = false`~~ | 【已实施】`_begin_pre_roll("game start")` + 倒计时到期 `_begin_actual_playback()`（显式 `play()`） | 「重算预卷 + 显式起播」两步由 UI 侧倒计时天然完成（见头部实施记录） |
 | 734 | `playback_mgr.load_midi(midi_data)` | 由 `start_performance`/`prepare_session` 内部完成 | 消除"载入"与"装配"两阶段 |
 | 838 | `playback_mgr.seek(_pre_roll_ms)`（负值） | 删除；预卷只能经 `begin_playback`/`restart_preroll` | **负 seek 从公开 API 移除**（见 §9 争议 1） |
@@ -842,7 +842,7 @@ func get_playback_snapshot() -> PlaybackSnapshot:
 | 719-720 | `get_backend_duration_ms()` | 保留 |
 | 779-781 | `start_session` / `start_session_keys` | 保留（列表接口） |
 | 971-991 | `start_vocal_playback` / `stop_vocal_playback` | 合并为 `set_vocal_intent(on)` |
-| 995-996 | `prepare_vocal_playback()` | 删除 |
+| 1128-1136 | `prepare_vocal_playback()` | 删除 |
 | 1020-1023 | `recover_audio_output()` / `recreate_audio_output()` | **删除**（C# private） |
 | 1029-1035 | `load_midi()` | 保留显示侧部分（`set_current`），播放侧改为调意图方法 |
 
@@ -1129,7 +1129,8 @@ Get-ChildItem -Recurse -Filter *.gd | Where-Object { $_.FullName -notmatch '\\(a
 - 已存在于 C# 的"决策在播放器内"正例：后台设备看门狗（`BackgroundAdvance.cs:210-227`）
 - 现有信号清单（`Transport.cs:84-96`）
 - 会话两槽模型与 `loop_file` 默认值反向（`MeltySynthPlayer.Playlist.cs:15-26,79-94`）
-- `prepare_vocal_playback()` 是空实现（`PlaybackDisplay.gd:995-996`）
+- `prepare_vocal_playback()` 是空实现（`PlaybackDisplay.gd:1128-1136`）；人声的"装载/就位"
+  由 C# `apply_chart_audio_config` 完成，起播点按会话状态判定（见 `Doc/quickref/pitfalls.md` 第 14 条）
 - `AudioManager.gd` 仍存在且无外部消费者（`Main.gd:227-229`；`Game/AudioManager.gd:20-60`，60 行 / 8 个纯转发方法）
 - 全仓 C# 零处 `[Obsolete]`
 - `end-of-sequence` 闩锁机制（`MiniaudioBridge.cs:426-466`）
