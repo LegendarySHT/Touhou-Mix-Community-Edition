@@ -56,6 +56,19 @@ static func get_setting_groups() -> Array:
 				]
 			},
 			{
+				"id": "enable_log_console",
+				"name_en": "Realtime Log Console",
+				"name_zh": "实时日志面板",
+				"description": "开启后按 F12（移动端从屏幕上方双指下滑）查看运行日志；关闭后不再采集引擎错误，用于反馈问题",
+				"type": "TYPE_OPTION",
+				"advanced": true,
+				"apply_mode": "immediate",
+				"options": [
+					{"text_en": "Off", "text_zh": "关闭"},
+					{"text_en": "On", "text_zh": "开启"}
+				]
+			},
+			{
 				"id": "language",
 				"name_en": "Language",
 				"name_zh": "语言",

@@ -288,6 +288,11 @@ func _resolve_write_section(key: String, section_hint: String, config: Dictionar
 
 # ============ 配置读取方法 ============
 
+## 键是否存在于当前配置（不产生「Config key not found」告警）。
+## 新增配置键在旧用户 ini 里尚不存在时用它判断，避免启动日志被告警污染。
+func has_key(key: String) -> bool:
+	return not _section_of_key(key, _current_config).is_empty()
+
 ## 获取配置值
 ## 用法：get_value("lane_count", 12)
 ## 指定配置字典：get_value("lane_count", 12, some_config)

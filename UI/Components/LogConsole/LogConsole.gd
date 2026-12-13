@@ -4,7 +4,7 @@
 ## 本脚本只负责：数据同步、筛选/搜索、展开态、复制/清空、开关动画与手势。
 ##
 ## 数据源是 GLogger 的内存环形缓冲（真实日志），不读写日志文件、不参与视图状态机。
-## 入口：桌面 F12 / Esc、移动端顶部三指下滑。
+## 入口：桌面 F12 / Esc、移动端顶部双指下滑（三指会被部分系统截屏手势抢先消费）。
 extends Control
 
 const ModelLib := preload("res://UI/Components/LogConsole/LogConsoleModel.gd")
@@ -25,9 +25,11 @@ const PANEL_MAX_HEIGHT := 850.0
 ## 窄屏阈值：低于它隐藏「来源」列；再低隐藏「时间」列
 const WIDTH_HIDE_SOURCE := 800.0
 const WIDTH_HIDE_TIME := 600.0
-## 三指下滑手势：起手必须在屏幕上方这段比例内，且三指都要下滑超过这个距离
+## 双指下滑手势：起手必须在屏幕上方这段比例内，且两指都要下滑超过这个距离。
+## 【为什么不是三指】部分设备的系统三指手势是截屏，会抢先消费事件导致面板打不开。
 const GESTURE_TOP_RATIO := 0.24
 const GESTURE_MIN_DISTANCE := 85.0
+const GESTURE_FINGERS := 2
 
 const LEVEL_NAMES := ["调试", "信息", "警告", "错误"]
 
@@ -77,12 +79,14 @@ var _clear_reset_ms: int = 0
 ## 主题色缓存（由 apply_theme 刷新）
 var _colors: Dictionary = {}
 var _panel_width: float = 0.0
-## 三指手势状态
+## 双指手势状态
 var _input_touches: Dictionary = {}
 var _gesture_start: Dictionary = {}
 var _drag_captured: bool = false
 ## 打开前的焦点控件，关闭时还回去
 var _previous_focus: Control = null
+## 设置项 enable_log_console 的运行时镜像；false 时不响应任何入口
+var _enabled: bool = true
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -91,6 +95,9 @@ func _ready() -> void:
 	process_priority = 100
 	z_index = 110
 	visible = false
+	# 启动时读取设置项初值（Main 会在配置就绪后再同步一次）
+	if ServiceHub.config != null and ServiceHub.config.has_key("enable_log_console"):
+		_enabled = ServiceHub.config.get_int("enable_log_console", 1) == 1
 	_connect_signals()
 	_cache_colors()
 	apply_theme()
@@ -464,6 +471,9 @@ func _process(delta: float) -> void:
 # ===== 开关与布局 =====
 
 func _input(event: InputEvent) -> void:
+	# 设置里关闭面板后，快捷键与手势一律不响应
+	if not _enabled:
+		return
 	if event is InputEventKey:
 		var key := event as InputEventKey
 		if key.pressed and not key.echo and key.keycode == KEY_F12:
@@ -485,20 +495,20 @@ func _input(event: InputEvent) -> void:
 		else:
 			_input_touches.erase(touch.index)
 			_gesture_start.erase(touch.index)
-		if not visible and _input_touches.size() == 3:
+		if not visible and _input_touches.size() == GESTURE_FINGERS:
 			_drag_captured = true
 	if not visible and _drag_captured and event is InputEventScreenDrag:
 		var drag := event as InputEventScreenDrag
 		# 只认已经从顶部起手的手指；后续移动可以滑出顶部区域
 		if _gesture_start.has(drag.index):
 			_input_touches[drag.index] = drag.position
-		if _input_touches.size() == 3:
+		if _input_touches.size() == GESTURE_FINGERS:
 			var downward := 0
 			for index in _input_touches:
 				var start: Vector2 = _gesture_start.get(index, Vector2.ZERO)
 				if (_input_touches[index] as Vector2).y - start.y > GESTURE_MIN_DISTANCE:
 					downward += 1
-			if downward == 3:
+			if downward == GESTURE_FINGERS:
 				show_console()
 				_drag_captured = false
 				_input_touches.clear()
@@ -506,7 +516,19 @@ func _input(event: InputEvent) -> void:
 	if _input_touches.is_empty():
 		_drag_captured = false
 
+## 设置项的运行时开关：关闭后收起面板、清掉手势状态，且不再响应 F12 / 双指下滑。
+func set_enabled(enabled: bool) -> void:
+	_enabled = enabled
+	if not enabled:
+		_input_touches.clear()
+		_gesture_start.clear()
+		_drag_captured = false
+		if visible:
+			hide_console()
+
 func toggle_console() -> void:
+	if not _enabled:
+		return
 	if visible:
 		hide_console()
 	else:

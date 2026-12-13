@@ -155,7 +155,18 @@ func _can_open_midi_inputs() -> bool:
 ##
 ## 【失败不能影响启动】桥接是诊断增强，任何一步异常都只记警告并继续，
 ## 绝不能让「日志面板」把游戏本身拖挂。
+## 实时日志面板总开关。默认开启；关闭时不挂引擎错误桥接、面板也不响应快捷键/手势。
+## 配置键全局唯一，直接按 key 读（见 AGENTS.md 配置约束）。
+func _log_console_enabled() -> bool:
+	if ServiceHub.config == null or not ServiceHub.config.has_key("enable_log_console"):
+		# 配置未就绪 / 旧用户 ini 尚无此键：按默认（开启）处理，且避免告警污染日志
+		return true
+	return ServiceHub.config.get_int("enable_log_console", 1) == 1
+
 func _install_engine_log_bridge() -> void:
+	# 设置里关闭日志面板后不采集引擎级错误，避免无谓开销
+	if not _log_console_enabled():
+		return
 	if engine_log_bridge != null:
 		return
 	# 注意：OS.add_logger 返回 void（不是 Error），失败时引擎自己 push_error，
@@ -164,6 +175,19 @@ func _install_engine_log_bridge() -> void:
 	OS.add_logger(engine_log_bridge)
 	engine_log_bridge.mark_installed()
 	GLogger.info("EngineLogBridge 已挂载：引擎级错误将进入实时日志面板", "Main")
+
+## 配置变更时同步日志面板开关：开启时补挂桥接，关闭时收起面板并卸载桥接。
+## 运行时切换即时生效，不需要重启。
+func _apply_log_console_enabled(enabled: bool) -> void:
+	if log_console != null:
+		log_console.set_enabled(enabled)
+	if enabled:
+		_install_engine_log_bridge()
+	elif engine_log_bridge != null:
+		# OS.remove_logger 同 add_logger 一样返回 void，直接调用即可
+		OS.remove_logger(engine_log_bridge)
+		engine_log_bridge = null
+		GLogger.info("EngineLogBridge 已卸载（实时日志面板已关闭）", "Main")
 
 func _initialize_core_systems() -> void:
 	GLogger.info("Initializing Core Systems", "Main")
@@ -175,12 +199,6 @@ func _initialize_core_systems() -> void:
 	if GLogger:
 		GLogger.info("Logger initialized", "Main")
 
-	# 1.0 引擎级错误桥接：把 SCRIPT ERROR / ERR_FAIL_* 接进实时日志面板。
-	#     必须**尽早**挂载——挂之前发生的引擎错误不会被记录，而启动阶段恰恰容易出错。
-	#     走 OS.add_logger()，不需要调试器，导出包同样生效
-	#     （详见 Doc/features/realtime_log_console.md）。
-	_install_engine_log_bridge()
-
 	# 1.1 软键盘遮挡修复：只要"挂着听焦点"就行，没有对外 API，不值得占 autoload 名额。
 	#     必须早于任何输入交互创建（这里紧跟日志，后续都是数据初始化）。
 	vk_guard = VirtualKeyboardGuard.new()
@@ -188,7 +206,7 @@ func _initialize_core_systems() -> void:
 	add_child(vk_guard)
 
 	# 1.1b. 实时日志面板：独立覆盖层，不参与视图状态机。
-	# 在视图创建前挂载，保证 F12 和顶部三指下滑在任意页面都可用。
+	# 在视图创建前挂载，保证 F12 和顶部双指下滑在任意页面都可用。
 	log_console = LOG_CONSOLE_SCENE.instantiate()
 	add_child(log_console)
 
@@ -333,6 +351,16 @@ func _initialize_core_systems() -> void:
 
 	# ---- 启动 core 层（存储/配置/DB/文件系统/导入），再进入入场节奏 ----
 	hub.start_phase("core")
+
+	# 引擎级错误桥接：把 SCRIPT ERROR / ERR_FAIL_* 接进实时日志面板。
+	# 【为什么放在这里】必须等 core 阶段加载完配置，才能读到 enable_log_console 开关；
+	# 挂之前发生的引擎错误不会被记录，所以紧跟在配置就绪的第一时间挂上。
+	# 走 OS.add_logger()，不需要调试器，导出包同样生效。
+	_install_engine_log_bridge()
+	# 面板此时已实例化，按配置同步运行时开关（关闭则禁用 F12 / 双指下滑）
+	if log_console != null:
+		log_console.set_enabled(_log_console_enabled())
+
 	# 存储根此刻已由 storage 服务解析/迁移确定；必须在文件系统扫描前按最终根打开 ChartDB。
 	# 扫描由 import_def.on_started 触发，其首个扫描点在 await 之后，故此处同步开库早于扫描。
 	_chartdb_open()
@@ -675,6 +703,9 @@ func _on_config_changed(key: String, value: Variant) -> void:
 	# 其余按 key 应用。配置键全局唯一，不需要（也不该）拿 section 再筛一遍：
 	# 设置页重组分类不会让这里失效。
 	match key:
+		"enable_log_console":
+			_apply_log_console_enabled(ServiceHub.config.parse_bool(value, true))
+			return
 		"online_mode":
 			if ServiceHub.net:
 				ServiceHub.net.set_online_mode(int(value) == 1)

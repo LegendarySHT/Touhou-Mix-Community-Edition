@@ -15,7 +15,7 @@
 GLogger.info/warning/error(...)
    └─ _log()：加锁 → _ring_append() → 内存环形缓冲（600 条）
                      └─ 同一把 _mutex 内写入，面板只读
-LogConsole（F12 / 顶部三指下滑）
+LogConsole（F12 / 顶部双指下滑）
    └─ 每 0.25s 调 LogConsoleModel.sync() 按 seq 增量拉取快照
 ```
 
@@ -27,7 +27,23 @@ LogConsole（F12 / 顶部三指下滑）
 - **调用栈在入队现场采集**：`get_stack()` 只能反映主线程，所以只对 WARNING/ERROR 采，且**按文件名剔除 `Logger.gd` 自身的帧**（否则位置永远指向 Logger 自己）。
 - 时间戳在列表里压成 `HH:MM:SS`（`GLogger` 的原始值带完整日期，塞进窄列会被省略号吃掉）。
 
-覆盖范围：**所有经 `GLogger` 打出的日志**。
+覆盖范围：**所有经 `GLogger` 打出的日志**，以及引擎级错误（见第 3 节）。
+
+### 1.0 入口与开关
+
+| 平台 | 入口 |
+|---|---|
+| 桌面 | `F12` 开关；面板内 `Esc` 收起、`Ctrl+F` 聚焦搜索 |
+| 移动端 | **屏幕上方 24% 区域内双指下滑** |
+
+**为什么是双指不是三指**：部分设备的系统三指手势是截屏，会抢先消费事件导致面板永远打不开。
+
+**设置项**：常规设置 → `实时日志面板`（`enable_log_console`，高级项，默认开启）。关闭后：
+
+- F12 / 双指下滑都不再响应，已打开的面板立即收起；
+- 引擎级错误桥接被卸载，不再往内存缓冲采集（`EngineLogBridge` 见第 3 节）。
+
+设置页改动**即时生效**（`apply_mode: immediate`），无需重启。配置键在旧用户 `settings.ini` 里不存在时按默认（开启）处理，不会打印告警。
 
 ### 1.1 文件与职责（场景化结构）
 
@@ -37,7 +53,7 @@ LogConsole（F12 / 顶部三指下滑）
 |---|---|
 | `UI/Components/LogConsole/LogConsole.tscn` | 面板整棵树：`Panel → Layout → Header / Toolbar / BodyPanel / Footer` |
 | `UI/Components/LogConsole/LogEntryRow.tscn` | 单行日志：`Root → Row`（各列）+ `Detail`（展开区） |
-| `LogConsole.gd` | 数据同步、筛选/搜索、展开态、复制/清空、开关动画、三指手势 |
+| `LogConsole.gd` | 数据同步、筛选/搜索、展开态、复制/清空、开关动画、双指手势 |
 | `LogEntryRow.gd` | 绑定一条日志到控件、应用等级色、维护展开态 |
 | `LogConsoleModel.gd` | 增量同步 + 过滤 + 导出（纯逻辑，可单测） |
 | `LogConsoleColumns.gd` | 列宽常量（表头与行共用的唯一来源） |

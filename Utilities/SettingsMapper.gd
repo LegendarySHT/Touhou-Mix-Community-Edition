@@ -13,6 +13,7 @@ static var mappings: Dictionary = {
 	# ========== 常规设置（General）==========
 	"show_advanced_settings": {"key": "show_advanced_settings", "value_type": "int"},
 	"display_debug_info": {"key": "display_debug_info", "value_type": "int"},
+	"enable_log_console": {"key": "enable_log_console", "value_type": "int"},
 	"language": {"key": "language", "value_type": "int"},
 	"album_sort_method": {"key": "album_sort_method", "value_type": "string"},
 	"album_sort_direction": {"key": "album_sort_direction", "value_type": "string"},
