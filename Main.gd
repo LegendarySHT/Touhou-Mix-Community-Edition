@@ -704,7 +704,7 @@ func _on_config_changed(key: String, value: Variant) -> void:
 	# 设置页重组分类不会让这里失效。
 	match key:
 		"enable_log_console":
-			_apply_log_console_enabled(ServiceHub.config.parse_bool(value, true))
+			_apply_log_console_enabled(ConfigManager.parse_bool(value, true))
 			return
 		"online_mode":
 			if ServiceHub.net:

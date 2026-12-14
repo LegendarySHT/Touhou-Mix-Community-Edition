@@ -747,14 +747,14 @@ func _is_skins_dir_hollow(dir_path: String) -> bool:
 		return false
 
 	root.list_dir_begin()
-	var name := root.get_next()
-	while name != "":
-		if root.current_is_dir() and not name.begins_with(".") and builtin_names.has(name):
+	var entry_name := root.get_next()
+	while entry_name != "":
+		if root.current_is_dir() and not entry_name.begins_with(".") and builtin_names.has(entry_name):
 			# 是内置皮肤目录：里面一张图都没有 → 需要修复
-			if _dir_has_no_image(dir_path.path_join(name)):
+			if _dir_has_no_image(dir_path.path_join(entry_name)):
 				root.list_dir_end()
 				return true
-		name = root.get_next()
+		entry_name = root.get_next()
 	root.list_dir_end()
 	return false
 
@@ -828,14 +828,14 @@ func _is_charts_dir_hollow(dir_path: String) -> bool:
 		return false
 
 	root.list_dir_begin()
-	var name := root.get_next()
-	while name != "":
-		if root.current_is_dir() and not name.begins_with(".") and builtin_names.has(name):
+	var entry_name := root.get_next()
+	while entry_name != "":
+		if root.current_is_dir() and not entry_name.begins_with(".") and builtin_names.has(entry_name):
 			# 是内置谱面目录：里面一个文件都没有 → 需要修复
-			if _is_directory_empty(dir_path.path_join(name)):
+			if _is_directory_empty(dir_path.path_join(entry_name)):
 				root.list_dir_end()
 				return true
-		name = root.get_next()
+		entry_name = root.get_next()
 	root.list_dir_end()
 	return false
 

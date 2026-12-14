@@ -410,17 +410,17 @@ func _refresh_redirect_buttons(midi: MidiData) -> void:
 	if midi == null or not showing_info:
 		return
 
-	var hash := midi.file_hash.strip_edges()
-	if hash.is_empty() or ServiceHub.net == null:
+	var file_hash := midi.file_hash.strip_edges()
+	if file_hash.is_empty() or ServiceHub.net == null:
 		return
 
 	# 先用已有缓存即时渲染（同一首歌反复展开简介时不闪一下），再按需异步补探测
-	var cached: int = ServiceHub.net.get_cached_chart_remote_state(hash)
+	var cached: int = ServiceHub.net.get_cached_chart_remote_state(file_hash)
 	if cached != NetManager.ChartRemoteState.UNKNOWN:
 		_apply_redirect_state(cached)
 		return
 
-	var state: int = await ServiceHub.net.probe_chart_remote_state(hash)
+	var state: int = await ServiceHub.net.probe_chart_remote_state(file_hash)
 	# 代次已变（换了选中项 / 收起过简介）、已不在简介页、或视图已出树：丢弃本次结果
 	if gen != _redirect_gen or not showing_info or not is_inside_tree():
 		return

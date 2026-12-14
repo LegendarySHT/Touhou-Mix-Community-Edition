@@ -72,14 +72,14 @@ func _ready() -> void:
 
 ## 登出 / 切账号：整体清空（含本地标记，避免下个账号看到上个账号的草稿清单）
 func _on_auth_changed(_user_data: Variant) -> void:
-	var owner := _current_owner()
-	if owner == _owner:
+	var current_owner := _current_owner()
+	if current_owner == _owner:
 		return
-	_owner = owner
+	_owner = current_owner
 	_drafts = []
 	_loaded = false
 	_local_draft_hashes.clear()
-	if owner.is_empty():
+	if current_owner.is_empty():
 		# 登出：标记文件一并清掉（保留文件但内容空，避免下次登录读到旧账号残留）
 		_write_local_markers()
 

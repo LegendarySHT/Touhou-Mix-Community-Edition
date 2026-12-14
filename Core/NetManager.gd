@@ -403,10 +403,10 @@ func _request_multipart(url: String, parts: Array, auth_token: String = "",
 		if not (part is Dictionary):
 			continue
 		var item: Dictionary = part
-		var name := str(item.get("name", ""))
-		if name.is_empty():
+		var field_name := str(item.get("name", ""))
+		if field_name.is_empty():
 			continue
-		var head := "--%s\r\nContent-Disposition: form-data; name=\"%s\"" % [boundary, name]
+		var head := "--%s\r\nContent-Disposition: form-data; name=\"%s\"" % [boundary, field_name]
 		if item.has("filename"):
 			head += "; filename=\"%s\"" % str(item.get("filename", "file.bin"))
 			head += "\r\nContent-Type: %s" % str(item.get("content_type", "application/octet-stream"))
