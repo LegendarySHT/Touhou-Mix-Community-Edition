@@ -914,7 +914,13 @@ func _load_player_volumes() -> void:
 	var cfg := ServiceHub.config
 	if cfg == null or MeltySynth == null:
 		return
-	var m := cfg.get_float(PLAYER_MIDI_KEY, -1.0)
+	# 这两个键刻意不在默认 config.ini 里（-1.0 哨兵表示「从未存过」）。
+	# 玩家没在播放器页调过音量时，用户 ini 里也没有 ⇒ 别走 get_float：
+	# ConfigManager.get_value() 会把这种「合法的故意缺失」当配置丢失打 WARN。
+	# has_key 用同一套 _section_of_key 判据，只是不打告警。
+	var m := -1.0
+	if cfg.has_key(PLAYER_MIDI_KEY):
+		m = cfg.get_float(PLAYER_MIDI_KEY, -1.0)
 	if m < 0.0:
 		GLogger.info("Player volume: nothing stored yet (using global default)", "PlaybackDisplay")
 		return
