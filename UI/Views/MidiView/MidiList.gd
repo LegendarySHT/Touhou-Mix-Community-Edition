@@ -79,6 +79,10 @@ func load_midi(midis: Array[MidiData], preferred_id: String = "") -> void:
 		item.set_expanded(true)
 	need_snap = true
 
+# 是否有有效选中项（调用方在 get_selection() 前用它判空，避免无选中时的 warning）
+func has_selection() -> bool:
+	return selected_item >= 0 and selected_item < current_midis.size()
+
 # 返回当前的选择
 func get_selection() -> MidiData:
 	if selected_item == -1:

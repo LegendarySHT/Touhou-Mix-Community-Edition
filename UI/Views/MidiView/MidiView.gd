@@ -181,7 +181,10 @@ func _on_song_selected(song_id: String) -> void:
 
 # UI 状态变化：进入 MIDI_VIEW 时若 FavorPanel 可见，用当前选中 midi 刷新
 func _on_state_changed(old_state: int, new_state: int) -> void:
-	if new_state == UIStateManager.UIState.MIDI_VIEW and _favor_panel_visible:
+	# 从 SongView 进来时 change_state 先于 emit_song_selected：此刻 MidiList 还是空的
+	# （选中项在随后 load_midi → selection_changed 里才建立），get_selection() 会误报 warning。
+	# 用 has_selection() 判空跳过，刷新交给随后到达的 selection_changed 处理。
+	if new_state == UIStateManager.UIState.MIDI_VIEW and _favor_panel_visible and %MidiList.has_selection():
 		var midi: MidiData = %MidiList.get_selection()
 		if midi:
 			%FavorPanel.show_with_midi(midi)
@@ -199,17 +202,20 @@ func _on_state_changed(old_state: int, new_state: int) -> void:
 		_pending_cleanup = false
 		# 回到本页 = 上一次开局流程已结束，解除"开始"防重标志
 		_start_requested = false
-		var midi: MidiData = %MidiList.get_selection()
-		if midi:
-			# 中途退出时成绩上传是 fire-and-forget：回到本页时它很可能还在路上。
-			# 此刻不刷新，交给随后到达的 score_uploaded / score_upload_failed 统一刷一次，
-			# 否则「回页刷新 + 上传完成刷新」会连刷两次（列表被 clear_items 清空、
-			# 滚动位置弹回顶部，并多打一轮排行榜/统计/评论请求）。
-			if ServiceHub.score != null and ServiceHub.score.is_upload_in_flight(midi.file_hash):
-				GLogger.info("Refresh deferred: score upload in flight (midi=%s)" % midi.file_hash, "MidiView")
-			else:
-				%ScoreList.load_scores(midi)
-				%CommentPanel.load_comments(midi)
+		# 从 SongView 进来时列表尚未加载（选中项由随后 load_midi → selection_changed 建立），
+		# 此时无选中可刷新；跳过刷新块即可，刷新交给 selection_changed 处理。
+		if %MidiList.has_selection():
+			var midi: MidiData = %MidiList.get_selection()
+			if midi:
+				# 中途退出时成绩上传是 fire-and-forget：回到本页时它很可能还在路上。
+				# 此刻不刷新，交给随后到达的 score_uploaded / score_upload_failed 统一刷一次，
+				# 否则「回页刷新 + 上传完成刷新」会连刷两次（列表被 clear_items 清空、
+				# 滚动位置弹回顶部，并多打一轮排行榜/统计/评论请求）。
+				if ServiceHub.score != null and ServiceHub.score.is_upload_in_flight(midi.file_hash):
+					GLogger.info("Refresh deferred: score upload in flight (midi=%s)" % midi.file_hash, "MidiView")
+				else:
+					%ScoreList.load_scores(midi)
+					%CommentPanel.load_comments(midi)
 		# 从其它页面返回时布局可能已变化（如窗口尺寸、简介展开状态），按当前宽度重算缩放
 		_update_detail_scale()
 
