@@ -221,7 +221,7 @@ Android 用一次性测试签名，包不可发布。用途：在没装 Godot �
 
 ```bash
 # 发布前校验（不联网写任何东西，只读线上清单与 gh）
-PYTHONUTF8=1 python3 tools/ci_release.py preflight --notes-file Doc/release-notes/next.md --godot-version 4.7.2
+PYTHONUTF8=1 python3 tools/ci_release.py preflight --notes-file Doc/release-notes/next.md --godot-version 4.8
 
 # 结构自检 / 启动自检
 python3 tools/check_export.py --platform linux --version 1.0.0.777

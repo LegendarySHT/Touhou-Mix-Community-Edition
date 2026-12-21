@@ -95,7 +95,7 @@ ANDROID_ENV_PATH = "GODOT_ANDROID_KEYSTORE_RELEASE_PATH"
 ANDROID_ENV_USER = "GODOT_ANDROID_KEYSTORE_RELEASE_USER"
 ANDROID_ENV_PASSWORD = "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD"
 DEFAULT_GODOT = Path(
-    r"D:\Software\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64_console.exe"
+    r"D:\Software\Godot_v4.8-stable_mono_win64\Godot_v4.8-stable_mono_win64_console.exe"
 )
 VERSION_FILES = [
     "project.godot",

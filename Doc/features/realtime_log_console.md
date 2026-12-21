@@ -1,7 +1,7 @@
 # 实时日志面板与引擎级错误捕获
 
 > 状态：**面板已实施** + **引擎级错误捕获已实施**（`Utilities/EngineLogBridge.gd`）。
-> 核对时间：2026-12-11（Godot 4.7.2 Mono）。
+> 核对时间：2026-12-11（Godot 4.7.2 Mono）；引擎版本同步至 4.8：2026-12-22。
 
 本文记录两件事：
 1. 实时日志面板当前链路（已上线代码）。
@@ -130,7 +130,7 @@ GDVIRTUAL8(_log_error, String, String, int, String, String, bool, int, TypedArra
 
 > **不是**依赖 `EngineDebugger`，因此**不需要** `--remote-debug` / 编辑器，玩家正常启动即生效。
 
-### 3.3 实测结果（本机 Godot 4.7.2）
+### 3.3 实测结果（本机 Godot 4.7.2；升级 4.8 后此表为当时实测记录，未重测）
 
 写一个最小探针继承 `Logger` 并 `OS.add_logger(probe)`，然后故意触发各类错误，实测捕获到：
 

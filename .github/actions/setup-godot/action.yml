@@ -5,7 +5,7 @@ description: >-
 
 inputs:
   version:
-    description: Godot 版本号（不含 -stable 后缀，如 4.7.2）
+    description: Godot 版本号（不含 -stable 后缀，如 4.8）
     required: true
   platform:
     description: windows、linux 或 macos

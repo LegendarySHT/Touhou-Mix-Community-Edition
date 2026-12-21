@@ -40,7 +40,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 ## 与 tools/release.py 保持一致：本机默认的 Godot 控制台版。
 ## 必须用 *_console.exe —— GUI 版的 stdout 不接管道，失败时什么都拿不到。
 DEFAULT_GODOT = Path(
-    r"D:\Software\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64_console.exe"
+    r"D:\Software\Godot_v4.8-stable_mono_win64\Godot_v4.8-stable_mono_win64_console.exe"
 )
 
 GUT_ENTRY = "addons/gut/gut_cmdln.gd"
@@ -185,7 +185,7 @@ def evaluate(exit_code: int, output: str, expected_scripts: int) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="跑 GUT 测试（带假绿灯检测）")
-    parser.add_argument("--godot", help="Godot 可执行文件路径（默认 GODOT_BIN 或本机 4.7.2 控制台版）")
+    parser.add_argument("--godot", help="Godot 可执行文件路径（默认 GODOT_BIN 或本机 4.8 控制台版）")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--unit", action="store_true", help="只跑 tests/unit")
     group.add_argument("--integration", action="store_true", help="只跑 tests/integration")

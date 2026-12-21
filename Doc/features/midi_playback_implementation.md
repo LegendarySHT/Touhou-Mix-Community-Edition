@@ -1,6 +1,6 @@
 # MIDI 播放实现说明
 
-> 与代码核对：2026-12-06（Godot 4.7.2 / miniaudio）
+> 与代码核对：2026-12-06（Godot 4.7.2 / miniaudio）；引擎版本同步至 4.8：2026-12-22
 > 本文描述**当前**播放链路。相关但不同的文档：
 > - 播放器分层**设计稿**（未实施）→ `../architecture/player_intent_api.md`
 > - 架构总览 → `../architecture/architecture_overview.md`

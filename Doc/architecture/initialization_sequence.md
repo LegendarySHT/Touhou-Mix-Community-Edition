@@ -1,6 +1,6 @@
 # 核心系统初始化顺序
 
-> 适用版本：THMIX Community Edition（Godot 4.7.2 Mono）
+> 适用版本：THMIX Community Edition（Godot 4.8 Mono）
 > 与代码核对：2026-12-06
 
 ## 入口

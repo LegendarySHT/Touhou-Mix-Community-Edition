@@ -51,7 +51,7 @@ $env:PYTHONUTF8="1"
 python tools/release.py --notes-file Doc/release-notes/next.md
 ```
 
-前提：工作区干净、提交已推送、`gh auth status` 正常、本机 Godot 4.7.2 mono + 导出模板齐备、
+前提：工作区干净、提交已推送、`gh auth status` 正常、本机 Godot 4.8 mono + 导出模板齐备、
 `tools/signing.env` 里有 Android 签名凭据。
 
 本机这条通道**不更新** `dist/updates/beta.json` 之外任何线上状态，但 build 单调性判据

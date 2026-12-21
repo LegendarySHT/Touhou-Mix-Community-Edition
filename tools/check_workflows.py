@@ -40,7 +40,7 @@ TOOL_SCRIPT_RE = re.compile(r"\btools/([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*\.py)
 LOCAL_ACTION_RE = re.compile(r"(?<![\w.-])\./\.github/actions/([A-Za-z0-9_.-]+)")
 ## 本地 reusable workflow 引用 `./.github/workflows/_export-platforms.yml`
 LOCAL_WORKFLOW_RE = re.compile(r"(?<![\w.-])\./\.github/workflows/([A-Za-z0-9_.-]+\.ya?ml)")
-## csproj 里的 `Godot.NET.Sdk/4.7.2`
+## csproj 里的 `Godot.NET.Sdk/4.8.0`
 SDK_RE = re.compile(r"Godot\.NET\.Sdk/([0-9][0-9.]*)")
 ## 是不是一个表达式（`${{ ... }}`）
 EXPR_RE = re.compile(r"\$\{\{.*\}\}", re.DOTALL)
