@@ -31,8 +31,10 @@ const _ADJUST_LINE_RANGE: float = 310
 const _BEAT_SEGMENT_SEC: float = 0.5
 ## 动画速度 = RANGE/2 ÷ SEGMENT = 155/0.5 = 310px/s，用于 px↔ms 互转
 const _ANIM_SPEED: float = _ADJUST_LINE_RANGE * 0.5 / _BEAT_SEGMENT_SEC
-## 延迟显示范围（±ms），超过此范围的延迟值会被 clamp 到边界
-const _MAX_DELAY_MS: float = 300.0
+## 延迟显示范围（±ms），与 AdjustLine 全程及面板宽度对应，超过此范围的延迟值会被 clamp 到边界
+const _MAX_DELAY_MS: float = 1000.0
+## 延迟输入框最多字符数（容纳 "-1000"）
+const _MAX_DELAY_TEXT_LENGTH: int = 5
 ## 进入稳定状态所需连续稳定次数（3个连续样本 = _stable_count >= 2 时开始移动 CenterLine 和 LineEdit）
 const _STABLE_START_THRESHOLD: int = 2
 ## 校准完成所需连续稳定次数（8个连续样本 = _stable_count >= 7 时完成）
@@ -73,6 +75,7 @@ func start_calibration(current_delay: int = 0) -> void:
 	# 刷新蓝牙输出检测提示与开关初始状态（调用方已强制刷新过检测，此处读缓存）
 	_update_bt_status()
 
+	%DelayValue.max_length = _MAX_DELAY_TEXT_LENGTH
 	%DelayValue.text = str(current_delay)
 	_prev_delay_text = %DelayValue.text
 	_update_center_line(float(%DelayValue.text))
@@ -240,8 +243,8 @@ func _on_delay_btn_pressed() -> void:
 func _on_delay_text_changed(new_text: String) -> void:
 	if _setting_delay_text:
 		return
-	# 合法输入：空、单独 '-'、或 [-]?数字（≤4 字符）
-	if new_text.is_empty() or new_text == "-" or (new_text.is_valid_int() and new_text.length() <= 4):
+	# 合法输入：空、单独 '-'、或 [-]?数字（≤_MAX_DELAY_TEXT_LENGTH 字符）
+	if new_text.is_empty() or new_text == "-" or (new_text.is_valid_int() and new_text.length() <= _MAX_DELAY_TEXT_LENGTH):
 		_prev_delay_text = new_text
 		# 有效整数时同步 CenterLine；空或 '-' 时保留上次位置
 		if new_text.is_valid_int() and not new_text.is_empty():

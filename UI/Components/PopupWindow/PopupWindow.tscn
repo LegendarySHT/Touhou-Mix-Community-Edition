@@ -471,7 +471,7 @@ vertical_alignment = 1
 
 [node name="DelayIndicator" type="Panel" parent="Window/WindowBG/Tabs/DelayAdjust/Stack" unique_id=1876692891]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(600, 110)
+custom_minimum_size = Vector2(660, 110)
 clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 4
@@ -560,7 +560,7 @@ layout_mode = 2
 theme_override_font_sizes/font_size = 24
 placeholder_text = "0"
 alignment = 1
-max_length = 4
+max_length = 5
 emoji_menu_enabled = false
 select_all_on_focus = true
 caret_blink = true
