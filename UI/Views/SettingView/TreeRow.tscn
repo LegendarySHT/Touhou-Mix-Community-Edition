@@ -1,7 +1,7 @@
 [gd_scene format=3 uid="uid://c0wedpf66xhip"]
 
-[ext_resource type="Script" path="res://UI/Components/TextScrollHelper.gd" id="1_textscroll"]
-[ext_resource type="Script" path="res://UI/Views/SettingView/TreeRow.gd" id="2_treerow"]
+[ext_resource type="Script" uid="uid://kvvwetb1qkcl" path="res://UI/Components/TextScrollHelper.gd" id="1_textscroll"]
+[ext_resource type="Script" uid="uid://vrnofcl5qks5" path="res://UI/Views/SettingView/TreeRow.gd" id="2_treerow"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_underline"]
 draw_center = false
@@ -9,24 +9,24 @@ border_width_bottom = 1
 border_color = Color(1, 1, 1, 0.2)
 expand_margin_right = 10.0
 
-[node name="TreeRow" type="HBoxContainer"]
+[node name="TreeRow" type="HBoxContainer" unique_id=1779175591]
 custom_minimum_size = Vector2(0, 72)
 theme_override_constants/separation = 20
 script = ExtResource("2_treerow")
 
-[node name="Indent" type="Control" parent="."]
+[node name="Indent" type="Control" parent="." unique_id=655523302]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 0)
 visible = false
+layout_mode = 2
 mouse_filter = 2
 
-[node name="CheckBox" type="CheckBox" parent="."]
+[node name="CheckBox" type="CheckBox" parent="." unique_id=1948765979]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(60, 60)
 layout_mode = 2
 size_flags_vertical = 4
 
-[node name="LeftLabel" type="Label" parent="."]
+[node name="LeftLabel" type="Label" parent="." unique_id=1209155514]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
@@ -40,13 +40,12 @@ clip_text = true
 script = ExtResource("1_textscroll")
 end_padding = 0.0
 
-[node name="RightLabel" type="Label" parent="."]
+[node name="RightLabel" type="Label" parent="." unique_id=951533890]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(180, 0)
 layout_mode = 2
 size_flags_vertical = 1
 theme_override_font_sizes/font_size = 38
-text = ""
 vertical_alignment = 1
 clip_text = true
 script = ExtResource("1_textscroll")

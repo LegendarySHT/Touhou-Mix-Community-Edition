@@ -325,7 +325,7 @@ public partial class AudioRouteDetector : Node
 		}
 	}
 
-	// ===== COM interop 声明（仅 Windows 运行时调用；net8.0/net9.0 均可编译）=====
+	// ===== COM interop 声明（仅 Windows 运行时调用；net10.0 可编译）=====
 
 	private const uint COINIT_MULTITHREADED = 0x0;
 	private const uint CLSCTX_ALL = 0x17;

@@ -17,12 +17,12 @@ corner_radius_bottom_right = 8
 corner_radius_bottom_left = 8
 
 [node name="StoreCategoryCard" type="Button" unique_id=1521925188]
-theme_type_variation = &"ButtonCardLarge"
 custom_minimum_size = Vector2(600, 250)
 offset_right = 600.0
 offset_bottom = 250.0
 mouse_filter = 1
 mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonCardLarge"
 script = ExtResource("1_card")
 
 [node name="HBox" type="HBoxContainer" parent="." unique_id=725269291]
@@ -40,13 +40,13 @@ mouse_filter = 2
 theme_override_constants/separation = 14
 
 [node name="CoverWrap" type="Panel" parent="HBox" unique_id=1224588562]
-theme_type_variation = &"PanelCardCover"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(196, 196)
 layout_mode = 2
 size_flags_horizontal = 0
 size_flags_vertical = 4
 mouse_filter = 2
+theme_type_variation = &"PanelCardCover"
 
 [node name="Cover" type="TextureRect" parent="HBox/CoverWrap" unique_id=479140664]
 unique_name_in_owner = true
@@ -87,13 +87,13 @@ expand_mode = 1
 stretch_mode = 5
 
 [node name="KindChip" type="Label" parent="HBox/CoverWrap" unique_id=652761060]
-theme_type_variation = &"LabelOnAccent"
 unique_name_in_owner = true
 layout_mode = 0
 offset_left = 10.0
 offset_top = 10.0
 offset_right = 104.0
 offset_bottom = 38.0
+theme_type_variation = &"LabelOnAccent"
 theme_override_font_sizes/font_size = 16
 theme_override_styles/normal = SubResource("SB_chip")
 text = "皮肤"
@@ -107,10 +107,10 @@ size_flags_vertical = 4
 theme_override_constants/separation = 5
 
 [node name="Type" type="Label" parent="HBox/Info" unique_id=977056720]
-theme_type_variation = &"LabelAccent"
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
+theme_type_variation = &"LabelAccent"
 theme_override_font_sizes/font_size = 19
 text = "音符皮肤"
 
@@ -125,11 +125,11 @@ script = ExtResource("4_scroll")
 end_padding = 0.0
 
 [node name="Desc" type="Label" parent="HBox/Info" unique_id=1689798085]
-theme_type_variation = &"LabelMuted"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 52)
 layout_mode = 2
 size_flags_horizontal = 3
+theme_type_variation = &"LabelMuted"
 theme_override_font_sizes/font_size = 19
 text = "资源简介占位文本，用于说明这个资源包的内容。"
 autowrap_mode = 3
@@ -161,12 +161,12 @@ theme_override_constants/separation = 8
 alignment = 1
 
 [node name="DownloadBtn" type="Button" parent="HBox/RightCol" unique_id=793160590]
-theme_type_variation = &"ButtonDownloadIdle"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(80, 80)
 layout_mode = 2
 size_flags_horizontal = 4
 mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonDownloadIdle"
 theme_override_constants/icon_max_width = 44
 icon = SubResource("Atlas_dl")
 icon_alignment = 1

@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3 uid="uid://d3v8wq7x2y5m1"]
+[gd_scene format=3 uid="uid://d3v8wq7x2y5m1"]
 
 [ext_resource type="Script" uid="uid://c5wr8kvrleagt" path="res://CSharp/MeltySynthPlayer.cs" id="1_csharp"]
 
-[node name="MeltySynth" type="Node"]
+[node name="MeltySynth" type="Node" unique_id=1065611681]
 script = ExtResource("1_csharp")

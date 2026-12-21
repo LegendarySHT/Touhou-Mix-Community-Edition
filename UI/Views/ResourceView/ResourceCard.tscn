@@ -6,16 +6,15 @@
 [ext_resource type="Script" uid="uid://dvvnpbiokn5cb" path="res://UI/Views/ResourceView/ResourceSkinPreview.gd" id="4_preview"]
 
 [node name="ResourceCard" type="Button" unique_id=980416716]
-theme_type_variation = &"ButtonCardCompact"
 custom_minimum_size = Vector2(600, 150)
 offset_right = 600.0
 offset_bottom = 150.0
 mouse_filter = 1
 mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonCardCompact"
 script = ExtResource("1_card")
 
 [node name="SelectedBorder" type="Panel" parent="." unique_id=1396353131]
-theme_type_variation = &"PanelCardSelected"
 unique_name_in_owner = true
 visible = false
 layout_mode = 1
@@ -25,6 +24,7 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
+theme_type_variation = &"PanelCardSelected"
 
 [node name="HBox" type="HBoxContainer" parent="." unique_id=1759079422]
 layout_mode = 1
@@ -40,12 +40,12 @@ grow_vertical = 2
 theme_override_constants/separation = 14
 
 [node name="CoverWrap" type="Panel" parent="HBox" unique_id=1966632862]
-theme_type_variation = &"PanelCardCoverCompact"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(126, 126)
 layout_mode = 2
 size_flags_vertical = 4
 mouse_filter = 2
+theme_type_variation = &"PanelCardCoverCompact"
 
 [node name="Cover" type="TextureRect" parent="HBox/CoverWrap" unique_id=244121348]
 unique_name_in_owner = true
@@ -139,10 +139,10 @@ theme_override_constants/separation = 8
 alignment = 1
 
 [node name="Badge" type="Label" parent="HBox/Right" unique_id=587554651]
-theme_type_variation = &"LabelCardBadge"
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 4
+theme_type_variation = &"LabelCardBadge"
 theme_override_font_sizes/font_size = 16
 text = "有人声"
 horizontal_alignment = 1

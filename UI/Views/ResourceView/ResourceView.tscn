@@ -13,8 +13,6 @@ expand_margin_right = 50.0
 shadow_color = Color(0, 0, 0, 0.35)
 shadow_size = 12
 
-
-
 [sub_resource type="ButtonGroup" id="ButtonGroup_8w0rt"]
 
 [sub_resource type="StyleBoxFlat" id="SB_underline"]
@@ -86,11 +84,11 @@ mouse_filter = 2
 theme_override_constants/separation = 16
 
 [node name="SearchEdit" type="LineEdit" parent="TopBarPanel/Row/Toolbar" unique_id=1584912614]
-theme_type_variation = &"LineEditSearch"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(260, 76)
 layout_mode = 2
 size_flags_horizontal = 3
+theme_type_variation = &"LineEditSearch"
 theme_override_font_sizes/font_size = 25
 placeholder_text = "搜索歌曲 / 作者 / 专辑"
 
@@ -112,10 +110,10 @@ expand_mode = 1
 stretch_mode = 5
 
 [node name="CountText" type="Label" parent="TopBarPanel/Row/Toolbar" unique_id=2016685244]
-theme_type_variation = &"LabelSecondary"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(120, 0)
 layout_mode = 2
+theme_type_variation = &"LabelSecondary"
 theme_override_font_sizes/font_size = 22
 text = "0 首"
 horizontal_alignment = 2
@@ -127,11 +125,11 @@ mouse_filter = 2
 theme_override_constants/separation = 6
 
 [node name="SongsTabBtn" type="Button" parent="TopBarPanel/Row/TabBar" unique_id=2146251849]
-theme_type_variation = &"ButtonTab"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 78)
 layout_mode = 2
 mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonTab"
 theme_override_constants/h_separation = 10
 theme_override_constants/icon_max_width = 40
 theme_override_font_sizes/font_size = 26
@@ -141,11 +139,11 @@ button_group = SubResource("ButtonGroup_8w0rt")
 text = "歌曲"
 
 [node name="SkinsTabBtn" type="Button" parent="TopBarPanel/Row/TabBar" unique_id=1318609674]
-theme_type_variation = &"ButtonTab"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 78)
 layout_mode = 2
 mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonTab"
 theme_override_constants/h_separation = 10
 theme_override_constants/icon_max_width = 40
 theme_override_font_sizes/font_size = 26
@@ -154,11 +152,11 @@ button_group = SubResource("ButtonGroup_8w0rt")
 text = "皮肤"
 
 [node name="EffectsTabBtn" type="Button" parent="TopBarPanel/Row/TabBar" unique_id=19408384]
-theme_type_variation = &"ButtonTab"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 78)
 layout_mode = 2
 mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonTab"
 theme_override_constants/h_separation = 10
 theme_override_constants/icon_max_width = 40
 theme_override_font_sizes/font_size = 26
@@ -167,11 +165,11 @@ button_group = SubResource("ButtonGroup_8w0rt")
 text = "特效"
 
 [node name="SoundfontsTabBtn" type="Button" parent="TopBarPanel/Row/TabBar" unique_id=301803233]
-theme_type_variation = &"ButtonTab"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 78)
 layout_mode = 2
 mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonTab"
 theme_override_constants/h_separation = 10
 theme_override_constants/icon_max_width = 40
 theme_override_font_sizes/font_size = 26
@@ -180,11 +178,11 @@ button_group = SubResource("ButtonGroup_8w0rt")
 text = "音源"
 
 [node name="BackgroundsTabBtn" type="Button" parent="TopBarPanel/Row/TabBar" unique_id=195846473]
-theme_type_variation = &"ButtonTab"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 78)
 layout_mode = 2
 mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonTab"
 theme_override_constants/h_separation = 10
 theme_override_constants/icon_max_width = 40
 theme_override_font_sizes/font_size = 26
@@ -202,7 +200,6 @@ mouse_filter = 2
 theme_override_styles/panel = SubResource("SB_underline")
 
 [node name="PageEmpty" type="Label" parent="." unique_id=270067810]
-theme_type_variation = &"LabelMuted"
 unique_name_in_owner = true
 layout_mode = 1
 anchors_preset = -1
@@ -211,6 +208,7 @@ anchor_bottom = 1.0
 offset_top = 120.0
 grow_horizontal = 2
 grow_vertical = 2
+theme_type_variation = &"LabelMuted"
 theme_override_font_sizes/font_size = 30
 text = "正在加载…"
 horizontal_alignment = 1
@@ -287,9 +285,9 @@ theme_override_font_sizes/font_size = 23
 text = "待操作列表"
 
 [node name="PendingCount" type="Label" parent="Pages/SongsPage/PendingBarPanel/VBox/Head" unique_id=1358209129]
-theme_type_variation = &"LabelMuted"
 unique_name_in_owner = true
 layout_mode = 2
+theme_type_variation = &"LabelMuted"
 theme_override_font_sizes/font_size = 18
 text = "0 首"
 
@@ -299,20 +297,20 @@ size_flags_horizontal = 3
 mouse_filter = 2
 
 [node name="SelectAllBtn" type="Button" parent="Pages/SongsPage/PendingBarPanel/VBox/Head" unique_id=1304486890]
-theme_type_variation = &"ButtonFlat"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(110, 40)
 layout_mode = 2
 mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonFlat"
 theme_override_font_sizes/font_size = 19
 text = "全选"
 
 [node name="ExpandBtn" type="Button" parent="Pages/SongsPage/PendingBarPanel/VBox/Head" unique_id=757407267]
-theme_type_variation = &"ButtonFlat"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(110, 40)
 layout_mode = 2
 mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonFlat"
 theme_override_font_sizes/font_size = 19
 text = "展开"
 
@@ -339,54 +337,54 @@ mouse_filter = 2
 theme_override_constants/separation = 10
 
 [node name="DeleteVocalBtn" type="Button" parent="Pages/SongsPage/PendingBarPanel/VBox/Actions" unique_id=1728154826]
-theme_type_variation = &"ButtonFlat"
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonFlat"
 theme_override_font_sizes/font_size = 21
 text = "删除人声"
 
 [node name="DeleteSongBtn" type="Button" parent="Pages/SongsPage/PendingBarPanel/VBox/Actions" unique_id=784537265]
-theme_type_variation = &"ButtonFlat"
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonFlat"
 theme_override_font_sizes/font_size = 21
 text = "删除歌曲"
 
 [node name="ResetBtn" type="Button" parent="Pages/SongsPage/PendingBarPanel/VBox/Actions" unique_id=1593740382]
-theme_type_variation = &"ButtonFlat"
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonFlat"
 theme_override_font_sizes/font_size = 21
 text = "重置歌曲"
 
 [node name="FavBtn" type="Button" parent="Pages/SongsPage/PendingBarPanel/VBox/Actions" unique_id=365407809]
-theme_type_variation = &"ButtonFlat"
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonFlat"
 theme_override_font_sizes/font_size = 21
 text = "加入收藏夹"
 
 [node name="ClearBtn" type="Button" parent="Pages/SongsPage/PendingBarPanel/VBox/Actions" unique_id=1929352891]
-theme_type_variation = &"ButtonFlat"
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonFlat"
 theme_override_font_sizes/font_size = 21
 text = "清空列表"
 
 [node name="PendingEmpty" type="Label" parent="Pages/SongsPage/PendingBarPanel" unique_id=434566769]
-theme_type_variation = &"LabelMuted"
 unique_name_in_owner = true
 layout_mode = 2
+theme_type_variation = &"LabelMuted"
 theme_override_font_sizes/font_size = 20
 text = "还没有待操作的歌曲，点击上方卡片加入"
 horizontal_alignment = 1

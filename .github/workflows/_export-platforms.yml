@@ -64,7 +64,7 @@ permissions:
   contents: read
 
 env:
-  GODOT_VERSION: "4.7.2"
+  GODOT_VERSION: "4.8"
   DOTNET_NOLOGO: "1"
   DOTNET_CLI_TELEMETRY_OPTOUT: "1"
   PYTHONIOENCODING: utf-8
@@ -152,7 +152,7 @@ jobs:
           # 不拉 submodule：miniaudio 的预编译库已入库，native/ 源码不参与导出
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
       - id: godot
         uses: ./.github/actions/setup-godot
         with:
@@ -217,7 +217,7 @@ jobs:
           filter: blob:none
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
       - id: godot
         uses: ./.github/actions/setup-godot
         with:
@@ -302,10 +302,7 @@ jobs:
           filter: blob:none
       - uses: actions/setup-dotnet@v4
         with:
-          # csproj 里 android 的 TFM 是 net9.0，桌面端是 net8.0
-          dotnet-version: |
-            8.0.x
-            9.0.x
+          dotnet-version: 10.0.x
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -367,7 +364,7 @@ jobs:
           fi
       - name: 编译 C# 程序集
         shell: bash
-        # 同桌面端；android 目标的 TFM 是 net9.0，因此本 job 装了 8.0.x + 9.0.x 两套 SDK
+        # 同桌面端；csproj 里所有平台统一 net10.0
         run: >-
           dotnet build "Touhou Mix Community Edition.csproj" -c Debug
           -p:GodotTargetPlatform=android
@@ -516,7 +513,7 @@ jobs:
           filter: blob:none
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
       - id: godot
         uses: ./.github/actions/setup-godot
         with:

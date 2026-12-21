@@ -25,46 +25,46 @@ uniform float smoothness = 0.02;
 varying vec4 modulate_chain;
 
 void vertex() {
-    modulate_chain = COLOR;
+	modulate_chain = COLOR;
 }
 
 void fragment() {
-    // 1. 获取当前像素的坐标
-    vec2 uv = UV * 1.0;
-    vec2 screen_size = 1.0 / SCREEN_PIXEL_SIZE;
-    vec2 pixel_coord = uv * screen_size;
+	// 1. 获取当前像素的坐标
+	vec2 uv = UV * 1.0;
+	vec2 screen_size = 1.0 / SCREEN_PIXEL_SIZE;
+	vec2 pixel_coord = uv * screen_size;
 
-    // 2. 计算随时间移动的网格偏移
-    //    乘以 -1.0 让网点向左上方 (negative direction) 移动[reference:1]
-    vec2 offset = -1.0 * move_speed * TIME; 
+	// 2. 计算随时间移动的网格偏移
+	//    乘以 -1.0 让网点向左上方 (negative direction) 移动[reference:1]
+	vec2 offset = -1.0 * move_speed * TIME; 
 
-    // 3. 计算每个网点所在的网格位置
-    //    floor 和 spacing 将屏幕划分为网格
-    vec2 grid_pos = floor((pixel_coord + offset) / spacing);
-    // 计算网格的中心点坐标
-    vec2 grid_center = grid_pos * spacing + spacing * 0.5 - offset;
+	// 3. 计算每个网点所在的网格位置
+	//    floor 和 spacing 将屏幕划分为网格
+	vec2 grid_pos = floor((pixel_coord + offset) / spacing);
+	// 计算网格的中心点坐标
+	vec2 grid_center = grid_pos * spacing + spacing * 0.5 - offset;
 
-    // 4. 计算当前像素到其所在网格中心的距离
-    float dist = length(pixel_coord - grid_center);
+	// 4. 计算当前像素到其所在网格中心的距离
+	float dist = length(pixel_coord - grid_center);
 
-    // 5. 核心：计算每个网点的动态半径
-    //    5.1 获取网格中心对应的UV坐标 (0-1范围)
-    vec2 grid_center_uv = grid_center / screen_size;
-    //    5.2 计算网格中心到屏幕中心的距离 (0-1范围)
-    float dist_to_center = length(grid_center_uv - 0.5);
-    //    5.3 根据距离计算一个缩放因子。距离中心越近，缩放越大
-    //        使用 1.0 - dist_to_center / center_radius 让中心区域缩放最大
-    float scale_factor = 1.0 + (center_scale - 1.0) * (1.0 - smoothstep(0.0, center_radius, dist_to_center));
-    //    5.4 计算最终的半径，并限制最大值，防止无限放大
-    float radius = dot_size * spacing * 0.5 * min(scale_factor, center_scale);
+	// 5. 核心：计算每个网点的动态半径
+	//    5.1 获取网格中心对应的UV坐标 (0-1范围)
+	vec2 grid_center_uv = grid_center / screen_size;
+	//    5.2 计算网格中心到屏幕中心的距离 (0-1范围)
+	float dist_to_center = length(grid_center_uv - 0.5);
+	//    5.3 根据距离计算一个缩放因子。距离中心越近，缩放越大
+	//        使用 1.0 - dist_to_center / center_radius 让中心区域缩放最大
+	float scale_factor = 1.0 + (center_scale - 1.0) * (1.0 - smoothstep(0.0, center_radius, dist_to_center));
+	//    5.4 计算最终的半径，并限制最大值，防止无限放大
+	float radius = dot_size * spacing * 0.5 * min(scale_factor, center_scale);
 
-    // 6. 绘制圆点
-    //    smoothstep 用于抗锯齿，让圆点边缘更平滑[reference:2]
-    float alpha = 1.0 - smoothstep(radius - smoothness, radius + smoothness, dist);
-    // 如果当前像素到中心距离远大于半径，则 alpha 为 0，直接跳过
-    if (alpha < 0.001) discard;
+	// 6. 绘制圆点
+	//    smoothstep 用于抗锯齿，让圆点边缘更平滑[reference:2]
+	float alpha = 1.0 - smoothstep(radius - smoothness, radius + smoothness, dist);
+	// 如果当前像素到中心距离远大于半径，则 alpha 为 0，直接跳过
+	if (alpha < 0.001) discard;
 
-    // 7. 混合颜色，并乘回完整的 modulate 链（让父节点淡出时网点跟着淡出）
-    COLOR = mix(bg_color, dot_color, alpha);
-    COLOR *= modulate_chain;
+	// 7. 混合颜色，并乘回完整的 modulate 链（让父节点淡出时网点跟着淡出）
+	COLOR = mix(bg_color, dot_color, alpha);
+	COLOR *= modulate_chain;
 }

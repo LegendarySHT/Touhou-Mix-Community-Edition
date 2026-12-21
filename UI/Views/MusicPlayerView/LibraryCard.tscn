@@ -34,6 +34,7 @@ custom_maximum_size = Vector2(-1, 250)
 layout_mode = 1
 anchors_preset = 9
 anchor_bottom = 1.0
+offset_right = 250.0
 grow_vertical = 2
 expand_mode = 5
 stretch_mode = 6

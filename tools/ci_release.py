@@ -393,7 +393,13 @@ def cmd_preflight(args: argparse.Namespace) -> int:
         match = re.search(r'Godot\.NET\.Sdk/([\d.]+)', csproj)
         if not match:
             raise CiReleaseError(f"csproj 里找不到 Godot.NET.Sdk 版本: {CSPROJ_PATH.name}")
-        if match.group(1) != args.godot_version:
+        def _normalize_version(version: str) -> str:
+            parts = [int(p) for p in version.strip().split(".") if p]
+            while len(parts) < 3:
+                parts.append(0)
+            return ".".join(str(p) for p in parts)
+
+        if _normalize_version(match.group(1)) != _normalize_version(args.godot_version):
             raise CiReleaseError(
                 f"版本不一致：csproj 的 Godot.NET.Sdk/{match.group(1)}，"
                 f"workflow 的 GODOT_VERSION={args.godot_version}。两者必须相同，否则导出必失败"

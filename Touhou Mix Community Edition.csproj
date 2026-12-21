@@ -1,7 +1,7 @@
-<Project Sdk="Godot.NET.Sdk/4.7.2">
+<Project Sdk="Godot.NET.Sdk/4.8.0">
   <PropertyGroup>
-    <!-- 默认 TFM：纯 net8.0，无 WinRT 投影，SMTC 源文件不参与编译。 -->
-    <TargetFramework>net8.0</TargetFramework>
+    <!-- 默认 TFM：纯 net10.0，无 WinRT 投影，SMTC 源文件不参与编译。 -->
+    <TargetFramework>net10.0</TargetFramework>
     <!-- 允许在 Linux / macOS 上交叉构建 Windows 目标，首次会联网拉取 Microsoft.Windows.SDK.NET.Ref -->
     <EnableWindowsTargeting Condition=" '$(GodotTargetPlatform)' == 'windows' ">true</EnableWindowsTargeting>
     <!-- 固定版本，使引用包与下面手动复制的 CsWinRT 运行时 DLL 版本一致 -->
@@ -13,19 +13,14 @@
     <SupportedOSPlatformVersion Condition=" '$(GodotTargetPlatform)' == 'windows' ">10.0.17763.0</SupportedOSPlatformVersion>
   </PropertyGroup>
   <!-- 平台 TFM 覆盖。GodotTargetPlatform 由 Godot.NET.Sdk 从宿主 OS 或导出目标推导：
-       windows → windows10 TFM（CsWinRT 投影，系统媒体控制 SMTC 需要）；android → net9.0；
-       其余（linuxbsd / macos / web…）保持 net8.0。
+       windows → windows10 TFM（CsWinRT 投影，系统媒体控制 SMTC 需要）；
+       其余（linuxbsd / android / macos / web…）保持 net10.0。
        必须写在 Choose 里：编辑器启动时会重写 csproj，把顶层条件式 TargetFramework
-       （框架版本不高于 net8.0 的）当作过时配置删掉。 -->
+       （框架版本不高于最低要求 net10.0 的）当作过时配置删掉。 -->
   <Choose>
     <When Condition=" '$(GodotTargetPlatform)' == 'windows' ">
       <PropertyGroup>
-        <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
-      </PropertyGroup>
-    </When>
-    <When Condition=" '$(GodotTargetPlatform)' == 'android' ">
-      <PropertyGroup>
-        <TargetFramework>net9.0</TargetFramework>
+        <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
       </PropertyGroup>
     </When>
   </Choose>

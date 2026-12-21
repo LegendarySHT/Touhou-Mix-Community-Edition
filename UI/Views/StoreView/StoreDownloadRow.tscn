@@ -4,12 +4,12 @@
 [ext_resource type="Script" uid="uid://kvvwetb1qkcl" path="res://UI/Components/TextScrollHelper.gd" id="2_scroll"]
 
 [node name="StoreDownloadRow" type="Button" unique_id=1445563834]
-theme_type_variation = &"ButtonRowDownload"
 custom_minimum_size = Vector2(0, 84)
 offset_right = 600.0
 offset_bottom = 84.0
 mouse_filter = 1
 mouse_default_cursor_shape = 2
+theme_type_variation = &"ButtonRowDownload"
 script = ExtResource("1_row")
 
 [node name="HBox" type="HBoxContainer" parent="." unique_id=631452724]

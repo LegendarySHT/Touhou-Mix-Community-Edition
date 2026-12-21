@@ -318,12 +318,20 @@ def godot_versions(has_yaml: bool = True) -> dict[str, str]:
     return found
 
 
+def normalize_version(version: str) -> str:
+    """把 4.8 / 4.8.0 这类写法归一成同一比较键（数字段补零到三段）。"""
+    parts = [int(p) for p in version.strip().split(".") if p]
+    while len(parts) < 3:
+        parts.append(0)
+    return ".".join(str(p) for p in parts)
+
+
 def check_godot_version_consistency(report: Report, has_yaml: bool = True) -> None:
     found = godot_versions(has_yaml=has_yaml)
     if not found:
         report.fail(".github/workflows", "没有任何 workflow 声明 env.GODOT_VERSION")
         return
-    distinct = sorted(set(found.values()))
+    distinct = sorted({normalize_version(version) for version in found.values()})
     if len(distinct) > 1:
         detail = "，".join(f"{name}={version}" for name, version in sorted(found.items()))
         report.fail(

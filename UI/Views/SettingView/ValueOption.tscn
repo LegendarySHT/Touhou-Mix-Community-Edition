@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://nab403xwq74t"]
 
-[ext_resource type="Script" path="res://UI/Components/TouchScrollOptionButton.gd" id="1_tsopt"]
+[ext_resource type="Script" uid="uid://c2ylo07cj00rw" path="res://UI/Components/TouchScrollOptionButton.gd" id="1_tsopt"]
 
 [node name="ValueOption" type="OptionButton" unique_id=552600227]
 custom_minimum_size = Vector2(200, 80)

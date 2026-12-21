@@ -21,11 +21,11 @@ atlas = ExtResource("3_xldn0")
 region = Rect2(0, 0, 80, 80)
 
 [node name="CommentItem" type="PanelContainer" unique_id=158351915]
-theme_type_variation = &"PanelContainerCommentCard"
 custom_minimum_size = Vector2(540, 150)
 offset_right = 540.0
 offset_bottom = 275.0
 mouse_filter = 1
+theme_type_variation = &"PanelContainerCommentCard"
 script = ExtResource("1_cmt")
 
 [node name="HBox" type="HBoxContainer" parent="." unique_id=319000001]
@@ -84,10 +84,10 @@ theme_override_constants/separation = 8
 [node name="Like" type="Button" parent="HBox/VBox/Foot" unique_id=319000010]
 custom_minimum_size = Vector2(60, 36)
 layout_mode = 2
-disabled = true
 theme_override_constants/h_separation = 10
 theme_override_constants/icon_max_width = 20
 theme_override_font_sizes/font_size = 20
+disabled = true
 toggle_mode = true
 text = "0"
 icon = SubResource("AtlasTexture_uj4dx")

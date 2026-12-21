@@ -1,7 +1,7 @@
 [gd_scene format=3 uid="uid://bp8bri6wqdv2r"]
 
 [ext_resource type="Script" uid="uid://b5vntbnq4wmg6" path="res://UI/Views/MidiView/ScoreListItem.gd" id="1_uq81t"]
-[ext_resource type="Script" path="res://UI/Components/RoundedTextureRect.gd" id="2_rtr"]
+[ext_resource type="Script" uid="uid://ciu0utm2fhqdw" path="res://UI/Components/RoundedTextureRect.gd" id="2_rtr"]
 [ext_resource type="Texture2D" uid="uid://cpog56bd63i4e" path="res://Resources/icon/NoAvatar.jpg" id="2_uq81t"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_qg2wq"]
@@ -75,8 +75,6 @@ vertical_alignment = 1
 
 [node name="Avatar" type="TextureRect" parent="HBox" unique_id=1969631023]
 unique_name_in_owner = true
-script = ExtResource("2_rtr")
-corner_radius = 12.0
 custom_minimum_size = Vector2(80, 80)
 propagate_maximum_size = true
 layout_mode = 2
@@ -85,6 +83,8 @@ mouse_filter = 0
 texture = ExtResource("2_uq81t")
 expand_mode = 1
 stretch_mode = 5
+script = ExtResource("2_rtr")
+corner_radius = 12.0
 
 [node name="VBox" type="VBoxContainer" parent="HBox" unique_id=896359158]
 layout_mode = 2
@@ -124,7 +124,7 @@ text = "5678"
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 1, 1, 1)
-theme_override_colors/font_outline_color = Color(0.03921569, 0.87843137, 0, 1)
+theme_override_colors/font_outline_color = Color(0.03921569, 0.8784314, 0, 1)
 theme_override_constants/outline_size = 2
 text = "9101"
 
@@ -200,8 +200,8 @@ offset_top = -10.0
 offset_right = -40.0
 grow_horizontal = 0
 pivot_offset_ratio = Vector2(1, 0.9)
-theme_override_constants/line_spacing = -7
 theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_constants/line_spacing = -7
 theme_override_font_sizes/font_size = 52
 text = "99.99"
 horizontal_alignment = 1
@@ -215,8 +215,8 @@ anchor_bottom = 1.0
 grow_vertical = 0
 offset_transform_enabled = true
 offset_transform_position = Vector2(5, 10)
-theme_override_constants/line_spacing = -7
 theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_constants/line_spacing = -7
 theme_override_font_sizes/font_size = 22
 text = "pp"
 horizontal_alignment = 1

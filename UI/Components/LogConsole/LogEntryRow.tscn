@@ -259,11 +259,7 @@ text = "复制此条日志"
 [node name="ChevronBtn" type="Button" parent="." unique_id=1933296124]
 unique_name_in_owner = true
 visible = false
-layout_mode = 1
-anchors_preset = 0
-offset_top = 0.0
-offset_right = 40.0
-offset_bottom = 42.0
+layout_mode = 2
 focus_mode = 0
-flat = true
 mouse_filter = 2
+flat = true
