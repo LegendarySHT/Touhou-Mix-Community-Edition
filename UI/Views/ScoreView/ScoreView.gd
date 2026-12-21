@@ -69,7 +69,6 @@ func _on_view_ready() -> void:
 
 ## 应用主题色（由 ThemeManager 广播调用 + _ready 首次自调）
 func apply_theme() -> void:
-	var light := ThemeMGR.get_appearance() == "light"
 	var surface := ThemeMGR.get_color("surface")
 	var surface_high := ThemeMGR.get_color("surface_high")
 	# 底部信息条 — 中性凸起面（保留 tscn 预设的 alpha/圆角）
@@ -82,9 +81,6 @@ func apply_theme() -> void:
 	_apply_flag_style(%AutoMode, "danger")
 	_apply_flag_style(%AllPerfect, "primary")
 	_apply_flag_style(%FullCombo, "info")
-	# 分数区是一层「上深下透明」的渐隐纹理，无法靠调色变浅：
-	# 浅色模式下直接隐去该深色渐隐，让浅色背景透出、深色分数文字自然可读；深色模式保持原样。
-	%ScorePanel.self_modulate = Color(1, 1, 1, 0) if light else Color.WHITE
 	# 文字/图标颜色一律保持 .tscn 原样，不做任何随模式改写（用户要求：该白的还是白的）
 
 func _on_view_exit() -> void:
