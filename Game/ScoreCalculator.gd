@@ -27,6 +27,11 @@ const JUDGE_WINDOWS: Dictionary = {
 	Judgment.BAD:     0.50,
 }
 
+## Perfect 细分档：仅用于结算构成条，0~10 / 10~20 / 20~30 / 30~40 / 40~50 ms。
+## 不改变 Perfect 判定等级、计分、准度、上传数据或上方统计数字。
+const PERFECT_BIN_MS: float = 10.0
+const PERFECT_BIN_COUNT: int = 5
+
 ## 准度权重
 const ACCURACY_WEIGHTS: Dictionary = {
 	Judgment.PERFECT: 300,
@@ -94,6 +99,9 @@ var judge_counts: Dictionary = {
 	Judgment.MISS: 0,
 }
 
+## Perfect 各 10ms 档的命中数（结算构成条专用）
+var perfect_timing_counts: PackedInt32Array = PackedInt32Array([0, 0, 0, 0, 0])
+
 ## 准度因子累加
 var accuracy_factor: float = 0.0
 var perfect_accuracy_factor: float = 0.0
@@ -126,6 +134,13 @@ func _ready() -> void:
 #  公共 API
 # ============================================================
 
+## 把 Perfect 偏差（秒，绝对值）映射到 0..4 档；非 Perfect / 越界值钳到边界档。
+static func get_perfect_bin_index(abs_timing_sec: float) -> int:
+	if abs_timing_sec <= 0.0:
+		return 0
+	var bin := int(floor(absf(abs_timing_sec) * 1000.0 / PERFECT_BIN_MS))
+	return clampi(bin, 0, PERFECT_BIN_COUNT - 1)
+
 ## 根据偏差秒数（绝对值）返回判定等级
 static func judge_from_timing(abs_timing_sec: float) -> Judgment:
 	if abs_timing_sec <= JUDGE_WINDOWS[Judgment.PERFECT]:
@@ -151,6 +166,9 @@ func record_judgment(judgment: Judgment, block_type: int, timing_sec: float,
 
 	# 1. 判定计数（LONG 持续判定也计入判定总数但不计入 accuracy）
 	judge_counts[judgment] += 1
+	# Perfect 再按 10ms 分档，只供结算构成条细分着色
+	if judgment == Judgment.PERFECT:
+		perfect_timing_counts[get_perfect_bin_index(timing_sec)] += 1
 
 	# 2. Combo（LONG 持续判定只加分、不改变 combo，保证实际 max_combo 不超过理论值）
 	if not is_long_sustain:
@@ -232,6 +250,7 @@ func get_snapshot() -> Dictionary:
 		"rank": get_rank(),
 		"formatted_score": get_formatted_score(),
 		"judge_counts": judge_counts.duplicate(),
+		"perfect_timing_counts": perfect_timing_counts.duplicate(),
 		"early_count": early_count,
 		"late_count": late_count,
 		"total_notes": total_notes,
@@ -250,6 +269,7 @@ func reset() -> void:
 		Judgment.BAD: 0,
 		Judgment.MISS: 0,
 	}
+	perfect_timing_counts = PackedInt32Array([0, 0, 0, 0, 0])
 	accuracy_factor = 0.0
 	perfect_accuracy_factor = 0.0
 	early_count = 0

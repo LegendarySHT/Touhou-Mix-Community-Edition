@@ -31,6 +31,8 @@ class ScoreData:
 	}
 	var early_count: int = 0
 	var late_count: int = 0
+	## Perfect 按 10ms 分档的命中数，仅用于底部构成条细分着色
+	var perfect_timing_counts: PackedInt32Array = PackedInt32Array([0, 0, 0, 0, 0])
 
 	## 评级 - 委托 ScoreCalculator（唯一计分真源）
 	func get_rank() -> String:
@@ -143,6 +145,7 @@ func set_display(result: ScoreData, midi: MidiData = null, is_auto: bool = false
 			result.count.Perfect, result.count.Great, result.count.Good,
 			result.count.Bad, result.count.Miss,
 		]),
+		result.perfect_timing_counts,
 		result.early_count, result.late_count,
 		result.max_combo, result.total_notes)
 

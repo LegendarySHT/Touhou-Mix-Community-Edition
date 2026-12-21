@@ -1300,6 +1300,8 @@ func _on_game_finished() -> void:
 	play_result.count["Miss"] = snap["judge_counts"][ScoreCalculator.Judgment.MISS]
 	play_result.early_count = snap["early_count"]
 	play_result.late_count = snap["late_count"]
+	play_result.perfect_timing_counts = snap.get("perfect_timing_counts",
+		PackedInt32Array([0, 0, 0, 0, 0]))
 
 	# 进入结算界面（资源清理已统一由 _on_state_changed 处理）
 	await get_tree().create_timer(1).timeout

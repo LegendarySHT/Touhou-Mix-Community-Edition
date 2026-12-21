@@ -25,6 +25,7 @@ const REVEAL_DURATION := 0.6
 
 # ---- 数据 ----
 var _counts: PackedInt32Array = PackedInt32Array([0, 0, 0, 0, 0])
+var _perfect_bins: PackedInt32Array = PackedInt32Array([0, 0, 0, 0, 0])
 var _early: int = 0
 var _late: int = 0
 var _max_combo: int = 0
@@ -135,9 +136,10 @@ func apply_theme() -> void:
 
 
 ## 推入本局数据。已展开过则直接显示最终值，否则交给 play_reveal() 生长。
-func set_result(counts: PackedInt32Array, early: int, late: int,
-		max_combo: int, total_notes: int) -> void:
+func set_result(counts: PackedInt32Array, perfect_bins: PackedInt32Array,
+		early: int, late: int, max_combo: int, total_notes: int) -> void:
 	_counts = counts
+	_perfect_bins = perfect_bins
 	_early = early
 	_late = late
 	_max_combo = max_combo
@@ -153,7 +155,7 @@ func set_result(counts: PackedInt32Array, early: int, late: int,
 func _refresh_views() -> void:
 	if not _bound:
 		return
-	_bar.call("set_counts", _counts)
+	_bar.call("set_counts", _counts, _perfect_bins)
 	_combo_meter.call("set_ratio",
 		0.0 if _total_notes <= 0 else float(_max_combo) / float(_total_notes))
 	_timing_meter.call("set_diverging", _early, _late)
