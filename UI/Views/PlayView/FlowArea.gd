@@ -246,14 +246,16 @@ func build_seq_data() -> void:
 	_rt_long_id.resize(cnt)
 	_rt_claimed.resize(cnt)
 	_rt_held_by.resize(cnt)
-	var lc = parent_node.get_lane_count()
+	var lc: int = maxi(1, parent_node.get_lane_count())
 
 	var snap: Dictionary = ksm.seq_snapshot()
 	if snap.is_empty():
 		for i in cnt:
 			var lane: int = ksm.seq_lane(i)
 			if lane < 0:
-				lane = ksm.seq_pitch(i) % lc
+				lane = posmod(ksm.seq_pitch(i), lc)
+			else:
+				lane = lane % lc
 			_st_lane[i] = lane
 			_st_start[i] = ksm.seq_start_ms(i)
 			_st_dur[i] = ksm.seq_dur_ms(i)
@@ -270,7 +272,9 @@ func build_seq_data() -> void:
 		for i in cnt:
 			var lane: int = lanes[i]
 			if lane < 0:
-				lane = pitches[i] % lc
+				lane = posmod(pitches[i], lc)
+			else:
+				lane = lane % lc
 			_st_lane[i] = lane
 			_st_start[i] = starts[i]
 			_st_dur[i] = durs[i]
@@ -1368,13 +1372,18 @@ func _handle_press(touch_id: int, pos: Vector2, input_time_ms: float = -1.0) -> 
 	}
 	_gestures[touch_id] = g
 
-	var estimated_lane := _estimate_lane_from_x(pos.x)
-	# 单趟收集：不用 filter(闭包)，闭包调用在 GDScript 里是逐元素函数调用，成本远高于内联判断
+	# 候选轨道必须覆盖整个水平判定宽度：轨道较多时间距远小于音符宽度，点击音符边缘
+	# 估算出的轨道可能与音符所在轨道相差多轨，只取估算轨道附近的固定范围会让目标音符不参与候选
+	var half_judge := note_judge_width * 0.5
+	var lane_lo := _estimate_lane_from_x(pos.x - half_judge)
+	var lane_hi := _estimate_lane_from_x(pos.x + half_judge)
+	if lane_lo > lane_hi:
+		var tmp := lane_lo
+		lane_lo = lane_hi
+		lane_hi = tmp
 	var candidate_notes: Array = []
-	for offset in [-1, 0, 1]:
-		var check_lane: int = estimated_lane + offset
-		var lane_notes: Array = _notes_by_lane.get(check_lane, [])
-		for i in lane_notes:
+	for lane in range(lane_lo, lane_hi + 1):
+		for i in _notes_by_lane.get(lane, []):
 			var f: int = _rt_flags[i]
 			if (f & (F_JUDGED | F_REMOVED | F_HELD)) == 0 and _rt_claimed[i] < 0:
 				candidate_notes.append(i)

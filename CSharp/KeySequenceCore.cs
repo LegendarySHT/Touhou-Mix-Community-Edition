@@ -82,7 +82,7 @@ public partial class KeySequenceCore : RefCounted
         bool genInstantConnect, bool genShortConnect, float maxInstantConnectSec,
         int minBlockSpacing, bool handModelEnabled, float keyWidth, float screenWidth)
     {
-        _laneCount = laneCount;
+        _laneCount = System.Math.Max(1, laneCount);
         _densityCapPerSec = densityCap;
         _instantThr = instantThr;
         _shortThr = shortThr;
@@ -313,7 +313,8 @@ public partial class KeySequenceCore : RefCounted
     private void InitTouches()
     {
         var caps = _maxTouchCount;
-        if (!_handModelEnabled || caps <= 0)
+        // 单轨时没有左右手划分，走无手模型分支，避免左/右手轨道列表为空后越界
+        if (!_handModelEnabled || caps <= 0 || _laneCount <= 1)
         {
             for (int i = 0; i < caps; i++) { var t = NewTouch(i); t.Hand = -1; _touches.Add(t); }
             return;

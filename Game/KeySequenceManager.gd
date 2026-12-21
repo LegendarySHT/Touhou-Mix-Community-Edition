@@ -68,15 +68,41 @@ func _get_core() -> KeySequenceCore:
 		_core = KeySequenceCore.new()
 	return _core
 
-## 将当前配置 + 时间参数写入 C# 核心（worker 线程调用；每次运行前应用）
-func _configure_core(core: KeySequenceCore, timebase: int, bpm_timeline_data: Array) -> void:
-	core.Configure(lane_count, density_cap_per_sec, instant_block_threshold, short_block_threshold,
-		min_tap_interval, cooldown_seconds, max_touch_move_velocity, max_touch_count,
-		generate_instant_connect, generate_short_connect, max_instant_connect_seconds,
-		min_block_spacing, hand_model_enabled, key_width, screen_width)
+## 捕获当前生成配置快照（主线程调用，随任务一起传入 worker；避免排队期间配置变化
+## 导致 worker 用新配置生成序列却写回旧 cache_key，后续命中旧键时拿到错轨道的谱面）
+func _capture_config() -> Dictionary:
+	return {
+		"lane_count": lane_count,
+		"density_cap_per_sec": density_cap_per_sec,
+		"instant_block_threshold": instant_block_threshold,
+		"short_block_threshold": short_block_threshold,
+		"min_tap_interval": min_tap_interval,
+		"cooldown_seconds": cooldown_seconds,
+		"max_touch_move_velocity": max_touch_move_velocity,
+		"max_touch_count": max_touch_count,
+		"generate_instant_connect": generate_instant_connect,
+		"generate_short_connect": generate_short_connect,
+		"max_instant_connect_seconds": max_instant_connect_seconds,
+		"min_block_spacing": min_block_spacing,
+		"hand_model_enabled": hand_model_enabled,
+		"key_width": key_width,
+		"screen_width": screen_width,
+		"long_max_time": long_max_time,
+		"long_length_scaling": long_length_scaling,
+	}
+
+## 将快照配置 + 时间参数写入 C# 核心（worker 线程调用；每次运行前应用）
+func _configure_core(core: KeySequenceCore, config: Dictionary, timebase: int, bpm_timeline_data: Array) -> void:
+	core.Configure(int(config["lane_count"]), int(config["density_cap_per_sec"]),
+		float(config["instant_block_threshold"]), float(config["short_block_threshold"]),
+		float(config["min_tap_interval"]), float(config["cooldown_seconds"]),
+		float(config["max_touch_move_velocity"]), int(config["max_touch_count"]),
+		bool(config["generate_instant_connect"]), bool(config["generate_short_connect"]),
+		float(config["max_instant_connect_seconds"]), int(config["min_block_spacing"]),
+		bool(config["hand_model_enabled"]), float(config["key_width"]), float(config["screen_width"]))
 	# 长条时长调整策略（时间上限 + 长度缩放）单独下发：Configure 形参已很长，且这两项
 	# 有安全默认（不限制/不缩放），漏调不影响既有行为
-	core.SetLongDurationPolicy(long_max_time, long_length_scaling)
+	core.SetLongDurationPolicy(float(config["long_max_time"]), float(config["long_length_scaling"]))
 	var bpm_ticks := PackedInt32Array()
 	var bpm_values := PackedFloat32Array()
 	for e in bpm_timeline_data:
@@ -119,9 +145,9 @@ func await_generate_keys(task_id: int) -> void:
 ## SOA 数组不再跨语言传入：C# 直读自己的解析缓存（MidiCore.TryGetSoa），
 ## 省掉每次生成都把 6 条 PackedInt32Array 拷进拷出。
 func _run_generate(chart_path: String, enabled_indices: PackedInt32Array,
-		cache_key: String, timebase: int, bpm_timeline_data: Array) -> void:
+		cache_key: String, config: Dictionary, timebase: int, bpm_timeline_data: Array) -> void:
 	var core := _get_core()
-	_configure_core(core, timebase, bpm_timeline_data)
+	_configure_core(core, config, timebase, bpm_timeline_data)
 	if not core.RunGenerateGatherFromPath(chart_path, enabled_indices):
 		push_error("[KSM] generate failed: MidiCore has no parse cache for %s" % chart_path)
 		_cache_key = ""
@@ -129,25 +155,27 @@ func _run_generate(chart_path: String, enabled_indices: PackedInt32Array,
 	_cache_key = cache_key
 	GLogger.debug("KSM generate done, seq=%d" % core.GameSeqCount, "KSM")
 
-func _build_cache_key(midi_id: String, enabled_indices: PackedInt32Array) -> String:
+func _build_cache_key(midi_id: String, enabled_indices: PackedInt32Array, config: Dictionary) -> String:
 	# 自定义 Godot 构建的 PackedInt32Array 无 hash()；用手动滚动哈希（确定性，同内容必同键）
 	var h: int = 2166136261
 	for i in enabled_indices.size():
 		h = (h * 16777619) ^ (enabled_indices[i] & 0xFFFFFFFF)
 	# 配置指纹进 cache_key：生成参数变更（轨道数/阈值/冷却等）后旧缓存必须整体失效，
-	# 否则同 midi + 同启用子集仍命中旧配置的过期序列；也消除 _on_config_changed 无法可靠
-	# 拦截进行中 worker 写回旧键的竞态（旧键带旧指纹，与新配置请求永不匹配）
-	return _config_fingerprint() + "|" + midi_id + str(h)
+	# 否则同 midi + 同启用子集仍命中旧配置的过期序列；指纹与随任务传入的快照出自同一份配置，
+	# 保证缓存键与输出序列的生成参数严格一致
+	return _config_fingerprint(config) + "|" + midi_id + str(h)
 
 ## 生成参数指纹（cache_key 组成部分）：任一生成相关配置变更即视为全新缓存域
-func _config_fingerprint() -> String:
+func _config_fingerprint(config: Dictionary) -> String:
 	return "%d_%d_%d_%d_%.4f_%.4f_%.4f_%.4f_%.4f_%d_%d_%.4f_%d_%.2f_%.1f_%.4f_%.4f" % [
-		lane_count, density_cap_per_sec, max_touch_count, min_block_spacing,
-		instant_block_threshold, short_block_threshold, min_tap_interval,
-		cooldown_seconds, max_touch_move_velocity,
-		int(generate_instant_connect), int(generate_short_connect), max_instant_connect_seconds,
-		int(hand_model_enabled), key_width, screen_width,
-		long_max_time, long_length_scaling
+		config["lane_count"], config["density_cap_per_sec"], config["max_touch_count"],
+		config["min_block_spacing"], config["instant_block_threshold"],
+		config["short_block_threshold"], config["min_tap_interval"],
+		config["cooldown_seconds"], config["max_touch_move_velocity"],
+		int(config["generate_instant_connect"]), int(config["generate_short_connect"]),
+		config["max_instant_connect_seconds"], int(config["hand_model_enabled"]),
+		config["key_width"], config["screen_width"],
+		config["long_max_time"], config["long_length_scaling"]
 	]
 
 ## 启动键序列生成（WorkerThreadPool 后台线程），返回 task_id
@@ -161,7 +189,8 @@ func generate_keys_async(chart_path: String, enabled_indices: PackedInt32Array,
 		_cache_key = ""
 		return -1
 	var packed: PackedInt32Array = enabled_indices.duplicate()
-	var cache_key := _build_cache_key(midi_id, packed)
+	var config := _capture_config()
+	var cache_key := _build_cache_key(midi_id, packed, config)
 	# 命中缓存：直接复用 C# 已保存输出，无需重新生成
 	if cache_key == _cache_key and _get_core().GameSeqCount > 0:
 		# 槽内若有进行中任务，其完成时会覆盖共享输出与 _cache_key：
@@ -169,12 +198,12 @@ func generate_keys_async(chart_path: String, enabled_indices: PackedInt32Array,
 		# 降级为 miss 重新排队生成本键，等槽释放后产出正确输出
 		if _generate_task_id != -1:
 			return await _launch_generate_task(func():
-				_run_generate(chart_path, packed, cache_key, timebase, bpm_timeline_data)
+				_run_generate(chart_path, packed, cache_key, config, timebase, bpm_timeline_data)
 			)
 		GLogger.debug("KSM generate HIT cache, seq=%d" % _get_core().GameSeqCount, "KSM")
 		return -1
 	return await _launch_generate_task(func():
-		_run_generate(chart_path, packed, cache_key, timebase, bpm_timeline_data)
+		_run_generate(chart_path, packed, cache_key, config, timebase, bpm_timeline_data)
 	)
 
 ## ========== C# 输出访问器（只读）==========
@@ -262,7 +291,9 @@ func _on_config_changed(key: String, value: Variant) -> void:
 	match key:
 		# 生成规则与轨道几何：音符什么时候存在、能同时点多快
 		"lane_count":
-			lane_count = int(value)
+			# 键盘模式轨道数由键位数量决定，配置里的 lane_count 不生效
+			if ServiceHub.config.get_int("keyboard_mode", 0) == 0:
+				lane_count = int(value)
 		"instant_block_max_time":
 			instant_block_threshold = float(value)
 		"short_block_max_time":
