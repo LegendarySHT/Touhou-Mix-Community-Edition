@@ -94,10 +94,11 @@ func _layout_fullscreen_window() -> void:
 	wrap_controls = false
 	var panel_size: Vector2 = %Window.custom_minimum_size
 	%WindowBG.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	# 先设尺寸再设位置：尺寸变化会按 grow 方向反推位置，先定位会被尺寸变化带偏
+	%WindowBG.size = panel_size + Vector2(_SHADOW_MARGIN, _SHADOW_MARGIN) * 2.0
 	# %WindowBG 的坐标相对 %Window，而 %Window 的 rect 由 Popup 管着、起点不一定是 0
 	%WindowBG.position = ((screen - panel_size) * 0.5).floor() \
 		- Vector2(_SHADOW_MARGIN, _SHADOW_MARGIN) - %Window.position
-	%WindowBG.size = panel_size + Vector2(_SHADOW_MARGIN, _SHADOW_MARGIN) * 2.0
 	%WindowBG.pivot_offset = %WindowBG.size * 0.5
 
 func _screen_size() -> Vector2:

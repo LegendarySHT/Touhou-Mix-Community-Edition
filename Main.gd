@@ -15,7 +15,17 @@ var _is_reloading_settings: bool = false
 ## 存储根恢复/解析的返回值，供随后 FS 全量重扫与配置提交使用（跨 on_started 闭包共享）
 var _storage_resolve: Dictionary = {}
 
+## 鼠标按在可聚焦控件上时，ScrollContainer.follow_focus 会在按下瞬间自动滚动并取消刚开始的拖拽，
+## 暂时关闭鼠标下方滚动容器的焦点跟随，等这一帧的按下处理完再恢复
+var _follow_focus_suspended: Array[ScrollContainer] = []
+var _follow_focus_restore_queued: bool = false
+
 func _enter_tree() -> void:
+	# 有触摸屏时引擎会跳过项目的鼠标模拟触摸设置，而 ScrollContainer 的拖动只认触摸事件，
+	# 这里显式开启，保证桌面端用鼠标也能拖动滚动容器
+	Input.set_emulate_touch_from_mouse(true)
+	set_process_input(true)
+
 	# 全局节点自注册：Main 直属常驻节点
 	# 放在 _enter_tree 是为了保证早于各子节点（视图 / 常驻组件）的 _ready
 	GlobalNodes.main = self
@@ -92,6 +102,28 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.keycode == KEY_ESCAPE and event.pressed \
 			and not (log_console and log_console.visible):
 		_handle_back_request()
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_suspend_follow_focus_under_mouse()
+
+func _suspend_follow_focus_under_mouse() -> void:
+	var control := get_viewport().gui_get_hovered_control()
+	while control != null:
+		if control is ScrollContainer and control.follow_focus:
+			control.follow_focus = false
+			_follow_focus_suspended.append(control)
+		control = control.get_parent_control()
+	if not _follow_focus_suspended.is_empty() and not _follow_focus_restore_queued:
+		_follow_focus_restore_queued = true
+		_restore_follow_focus.call_deferred()
+
+func _restore_follow_focus() -> void:
+	_follow_focus_restore_queued = false
+	for scroll in _follow_focus_suspended:
+		if is_instance_valid(scroll):
+			scroll.follow_focus = true
+	_follow_focus_suspended.clear()
 
 ## 统一的返回/退出处理
 func _handle_back_request() -> void:

@@ -1,7 +1,7 @@
 extends Panel
 ## 播放列表面板：从 MusicPlayerView 拆出的全部播放列表逻辑——
-## 行池滚动换绑、高亮同步、收藏夹选择、行内删除/调序、桌面滚动物理、
-## 面板开合动画。行节点的排序拖拽在 PlList（列表容器）上。
+## 行池滚动换绑、高亮同步、收藏夹选择、行内删除/调序、面板开合动画。
+## 行节点的排序拖拽在 PlList（列表容器）上。
 
 ## 收藏选择器在页面级（曲库批量收藏共用），面板只上报要收藏的曲目
 signal favorite_requested(midis: Array)
@@ -25,19 +25,6 @@ const POOL_MAX_ROWS := 24
 
 @onready var _pl_list: LIST_SCRIPT = %PlList
 @onready var _pl_scroll: ScrollContainer = %PlScroll
-
-## 播放列表拖动滚动（仅桌面补足）：ScrollContainer 的拖拽滚动只在触屏平台生效，
-## 桌面没有，所以在视图里补一份，手感同曲库（1:1 跟手 + 松手惯性）。
-## 触屏平台直接放行，交给 ScrollContainer 原生拖拽，避免两套同时推动。
-const PL_FLING_DECAY := 1000.0
-const PL_SAMPLE_WINDOW := 0.1
-
-var _pl_dragging: bool = false
-var _pl_accum: float = 0.0
-var _pl_sample_accum: float = 0.0
-var _pl_sample_time: float = 0.0
-var _pl_fling: float = 0.0
-var _pl_flinging: bool = false
 
 ## 上次构建播放列表时的内容签名（keys 序列）。
 ## 面板每次打开都调 _rebuild_playlist_list，列表没变时靠它跳过全量重建
@@ -131,7 +118,6 @@ func _on_reshuffle_pressed() -> void:
 func _process(delta: float) -> void:
 	if not visible:
 		return
-	_step_pl_scroll(delta)
 	_follow_accum += delta
 	if _follow_accum >= FOLLOW_CHECK_INTERVAL:
 		_follow_accum = 0.0
@@ -141,7 +127,7 @@ func _process(delta: float) -> void:
 ## force=true 跳过"用户刚操作过"的等待（刚展开面板时不跳，等于要等满 10s 才归位），
 ## 并把滚动改为瞬时——刚展开时面板自己还在滑入，再叠一段滚动动画会显得很乱。
 func _follow_current_song_if_needed(force: bool = false) -> void:
-	if _pl_dragging or _pl_flinging or _vlist == null or _vlist.row_stride <= 0.0:
+	if _vlist == null or _vlist.row_stride <= 0.0:
 		return
 	if not force and Time.get_ticks_msec() - _last_user_scroll_ms < FOLLOW_IDLE_MS:
 		return
@@ -430,67 +416,24 @@ func _on_fav_select_selected(idx: int) -> void:
 	_rebuild_fav_select()
 	_rebuild_playlist_list()
 
-# ── 桌面拖动滚动 ──────────────────────────────────────
+# ── 用户滚动跟踪 ──────────────────────────────────────
 
 func _on_pl_scroll_gui_input(event: InputEvent) -> void:
 	# 只把「按下去」类操作当作用户滚动（悬停/划过不算），否则跟随永远不会触发。
 	# 用户按下即打断跟随动画，避免和手抢滚动条
 	if event is InputEventMouseButton:
 		_last_user_scroll_ms = Time.get_ticks_msec()
-		if event.pressed:
+		if (event as InputEventMouseButton).pressed:
 			_kill_follow_tween()
-	if DisplayServer.is_touchscreen_available():
-		return
-	if event is InputEventMouseButton:
-		var mb := event as InputEventMouseButton
-		if mb.button_index != MOUSE_BUTTON_LEFT:
-			return
-		if mb.pressed:
-			_stop_pl_fling()
-			_pl_dragging = true
-			_pl_accum = 0.0
-			_pl_sample_accum = 0.0
-			_pl_sample_time = 0.0
-		else:
-			_pl_dragging = false
-			# 用最后一段采样窗口补全速度（快速轻扫也拿到惯性）
-			if _pl_sample_time > 0.0:
-				_pl_fling = (_pl_accum - _pl_sample_accum) / maxf(_pl_sample_time, 0.001)
-			_pl_flinging = absf(_pl_fling) > 1.0
-	elif event is InputEventMouseMotion and _pl_dragging:
-		var dy := (event as InputEventMouseMotion).relative.y
-		_pl_accum += dy
-		_scroll_pl(dy)
-
-func _step_pl_scroll(delta: float) -> void:
-	if _pl_dragging:
-		_pl_sample_time += delta
-		if _pl_sample_time >= PL_SAMPLE_WINDOW:
-			_pl_fling = (_pl_accum - _pl_sample_accum) / _pl_sample_time
-			_pl_sample_accum = _pl_accum
-			_pl_sample_time = 0.0
-		return
-	if not _pl_flinging:
-		return
-	var prev := _pl_scroll.scroll_vertical
-	_scroll_pl(_pl_fling * delta)
-	var s := 1.0 if _pl_fling >= 0.0 else -1.0
-	_pl_fling = s * maxf(0.0, absf(_pl_fling) - PL_FLING_DECAY * delta)
-	if _pl_fling == 0.0 or _pl_scroll.scroll_vertical == prev:
-		_stop_pl_fling()
-
-func _stop_pl_fling() -> void:
-	_pl_fling = 0.0
-	_pl_flinging = false
-
-## 滚动由 ScrollContainer 自身的取值范围钳制，越界自然停下
-func _scroll_pl(delta_px: float) -> void:
-	_pl_scroll.scroll_vertical = int(round(float(_pl_scroll.scroll_vertical) - delta_px))
+	elif event is InputEventScreenTouch:
+		_last_user_scroll_ms = Time.get_ticks_msec()
+		if (event as InputEventScreenTouch).pressed:
+			_kill_follow_tween()
 
 ## 停掉所有播放列表项的拖动状态：隐藏后它们仍可能收到残留的鼠标事件
 func _stop_all_dragging() -> void:
-	_pl_dragging = false
-	_stop_pl_fling()
+	# 取消原生拖拽会话（含惯性），防止面板隐藏后仍跟着指针滚动
+	_pl_scroll.set_v_scroll(_pl_scroll.scroll_vertical)
 	_pl_list.end_handle_drag()   # 拖拽状态在列表上，面板收起时一并收尾
 	if _vlist == null:
 		return
