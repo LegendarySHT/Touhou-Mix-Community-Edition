@@ -203,6 +203,11 @@ public partial class MeltySynthPlayer : Node
 	// 会持续触发人声 seek。已整体移除。
 	private const int GameplayPeriodFrames = 256;
 	private const int GameplayPeriodCount = 2;
+	// Android 蓝牙输出使用更宽的缓冲：蓝牙链路回调调度抖动大，低延迟档 256×2 容易欠载，
+	// 在系统时钟模式下会表现为听感卡顿或内容突然前跳
+	private const int BluetoothPeriodFrames = 1024;
+	private const int BluetoothPeriodCount = 4;
+	private bool _androidBluetoothOutput = false;
 	private bool _preferNativeSequencerSeek = true;
 
 	// 系统时钟模式请求状态（配置来源 Playback/use_system_stopwatch）。
@@ -686,6 +691,37 @@ public partial class MeltySynthPlayer : Node
 	public void resume_audio_output_in_place_or_recreate()
 	{
 		evaluate_audio_device_health("legacy_resume_call", notifyOnLost: false);
+	}
+
+	/// <summary>
+	/// 通知播放器 Android 当前是否路由到蓝牙输出。蓝牙输出改用更宽缓冲（1024×4 ≈ 85ms），
+	/// 避免小缓冲在蓝牙链路抖动时欠载；非安卓平台忽略。
+	/// </summary>
+	public void set_audio_output_bluetooth(bool bluetooth)
+	{
+		if (OS.GetName() != "Android")
+		{
+			return;
+		}
+		if (_androidBluetoothOutput == bluetooth)
+		{
+			return;
+		}
+		_androidBluetoothOutput = bluetooth;
+		int targetFrames = bluetooth ? BluetoothPeriodFrames : GameplayPeriodFrames;
+		int targetCount = bluetooth ? BluetoothPeriodCount : GameplayPeriodCount;
+		if (_desiredBufferFrames == targetFrames && _desiredPeriodCount == targetCount)
+		{
+			return;
+		}
+		_desiredBufferFrames = targetFrames;
+		_desiredPeriodCount = targetCount;
+		ThreadSafeLog.Print($"[MeltySynthPlayer] Android Bluetooth output {(bluetooth ? "enabled" : "disabled")}: " +
+			$"audio period set to {targetFrames}×{targetCount}");
+		if (_audioOutput != null)
+		{
+			RecreateAudioOutputBridge();
+		}
 	}
 
 	/// <summary>

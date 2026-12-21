@@ -331,6 +331,7 @@ namespace MeltySynth
             }
 
             var wrote = 0;
+            var systemClockSynced = false;
             while (wrote < left.Length)
             {
                 if (blockWrote == synthesizer.BlockSize)
@@ -339,11 +340,21 @@ namespace MeltySynth
                     {
                         if (!isPaused)
                         {
-                            currentTime = GetSystemClockPosition();
-                            if (diagnosticsEnabled)
+                            if (!systemClockSynced)
                             {
-                                var driftMs = (currentTime - renderedTime).TotalMilliseconds;
-                                UpdateDiagnostics(driftMs);
+                                currentTime = GetSystemClockPosition();
+                                systemClockSynced = true;
+                                if (diagnosticsEnabled)
+                                {
+                                    var driftMs = (currentTime - renderedTime).TotalMilliseconds;
+                                    UpdateDiagnostics(driftMs);
+                                }
+                            }
+                            else
+                            {
+                                // 同一回调内跨多个合成器块时按块时长推进事件钟，
+                                // 否则墙钟在回调期间几乎不变，后续块的事件会拖到下次回调集中补发
+                                currentTime += MidiFile.GetTimeSpanFromSeconds((double)speed * synthesizer.BlockSize / synthesizer.SampleRate);
                             }
                         }
                         ProcessEvents();

@@ -594,6 +594,9 @@ func refresh_audio_delay() -> void:
 	var output_changed := is_bt != _delay_using_bt
 	_bt_state_initialized = true
 	_delay_using_bt = is_bt
+	# Android 蓝牙输出切换到宽缓冲，非安卓平台由 C# 侧忽略
+	if MeltySynth != null and MeltySynth.has_method("set_audio_output_bluetooth"):
+		MeltySynth.set_audio_output_bluetooth(is_bt)
 	if output_changed and not first_check and OS.get_name() == "Windows" and MeltySynth != null:
 		# 输出端点换了：WASAPI 流绑定的是打开时的默认设备，必须重建才能跟随。
 		# 走统一内核：它会先试就地重启、失败再整桥重建，并还原 MIDI 位置
