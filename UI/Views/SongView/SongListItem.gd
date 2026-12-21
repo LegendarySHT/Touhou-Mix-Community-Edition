@@ -78,14 +78,14 @@ func _apply_static_cover_offset(retry: int = 0) -> void:
 	cover.offset_transform_position.y = -(floori(self.size.y * item_index) % cover_h)
 
 ## 重写基类虚函数：返回歌曲封面 Texture2D
-## 选择该歌曲下首个 MIDI 的封面，找不到由 FileSystemManager 返回默认封面
+## 使用当前专辑下该歌曲的谱面封面：同名歌曲在不同专辑可能共用 song_id，不能按 song_id 查全局歌曲
 func _get_cover_texture() -> Texture2D:
 	if item_dict.is_empty():
 		return null
 	var fs_mgr := ServiceHub.fs
 	if not fs_mgr:
 		return null
-	return fs_mgr.load_cover_with_cache(fs_mgr.default_cover_if_missing(ChartDB.GetSongCoverPath(String(item_dict.get("id", "")))))
+	return fs_mgr.load_cover_with_cache(fs_mgr.default_cover_if_missing(String(item_dict.get("cover_path", ""))))
 
 ## 重写基类虚函数：返回封面文件路径（主线程调用，供异步加载器使用）
 ## 路径查询在主线程完成，后台线程只负责读盘
@@ -95,6 +95,6 @@ func _resolve_cover_path() -> String:
 	var fs_mgr := ServiceHub.fs
 	if not fs_mgr:
 		return ""
-	var real := fs_mgr.default_cover_if_missing(ChartDB.GetSongCoverPath(String(item_dict.get("id", ""))))
+	var real := fs_mgr.default_cover_if_missing(String(item_dict.get("cover_path", "")))
 	# 同一 coverHash 的封面内容一致，复用首个解析路径作为缓存键，同 hash 歌曲共享一份 Texture
 	return fs_mgr.canonicalize_cover_key(real, String(item_dict.get("coverHash", "")))

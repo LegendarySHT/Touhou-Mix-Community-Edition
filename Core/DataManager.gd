@@ -158,13 +158,15 @@ func get_songs_by_album(album_id: String) -> Array:
 	return ChartDB.GetSongItemsByAlbum(album_id)
 
 ## 获取歌曲下的所有MIDI谱面
-func get_midis_by_song(song_id: String) -> Array[MidiData]:
+## album_id 非空时只返回该专辑下的谱面：不同专辑可能存在相同 song_id 的同名歌曲，
+## 仅按 song_id 查询会把其它专辑的谱面一并混入
+func get_midis_by_song(song_id: String, album_id: String = "") -> Array[MidiData]:
 	var result: Array[MidiData] = []
 	if ChartDB == null or not ChartDB.IsOpen():
 		return result
 	for chart_key: String in ChartDB.GetMidiKeysBySong(song_id):
 		var midi: MidiData = _ensure_midi(chart_key)
-		if midi:
+		if midi and (album_id.is_empty() or midi.album_id == album_id):
 			result.append(midi)
 	return result
 

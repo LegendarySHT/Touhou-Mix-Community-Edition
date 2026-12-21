@@ -936,6 +936,7 @@ public partial class ChartDb : Node
                     item["midi_count"] = (long)0;
                     item["track"] = track;
                     item["coverHash"] = BsonConvert.GetStr(d, "coverHash");
+                    item["cover_path"] = PreferCentralCover(d, BsonConvert.GetStr(d, "cover_path"));
                     items[sid] = item;
                     dates[sid] = BsonConvert.GetStr(d, "uploaded_date");
                 }
@@ -987,11 +988,16 @@ public partial class ChartDb : Node
             if (album == null || !album.TryGetValue("song_ids", out var sv) || !sv.IsArray || sv.AsArray.Count == 0)
                 return "";
             var firstSongId = sv.AsArray[0].AsString;
-            var song = _songs.FindById(firstSongId);
-            if (song == null || !song.TryGetValue("midi_ids", out var mv) || !mv.IsArray || mv.AsArray.Count == 0)
-                return "";
-            var firstMidiId = mv.AsArray[0].AsString;
-            var chart = _charts.FindById(firstMidiId);
+            // 同名歌曲在不同专辑可能共用 song_id，派生 songs 集合的 midi_ids 混有多专辑谱面，
+            // 必须按 album_id 直接查谱面才能拿到当前专辑的封面
+            BsonDocument chart = null;
+            BsonDocument fallback = null;
+            foreach (var d in _charts.Find(Query.EQ("album_id", albumId)).ToList())
+            {
+                if (fallback == null) fallback = d;
+                if (BsonConvert.GetStr(d, "song_id") == firstSongId) { chart = d; break; }
+            }
+            chart ??= fallback;
             return chart == null ? "" : PreferCentralCover(chart, BsonConvert.GetStr(chart, "cover_path"));
         }
     }

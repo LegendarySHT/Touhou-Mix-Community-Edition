@@ -176,7 +176,8 @@ func _on_song_selected(song_id: String) -> void:
 	# 导航恢复/预选：若记录中的歌曲就是本歌曲且记录了 midi，进入时选中对应 midi（默认第一项）
 	# 正常导航时 SongView 进入已清空 midi_id，preferred 为空 → 默认选中第一项，行为不变
 	var preferred_id := NavigationState.get_midi_id() if NavigationState.get_song_id() == song_id else ""
-	await %MidiList.load_midi(DataMGR.get_midis_by_song(song_id), preferred_id)
+	# 按当前专辑过滤：不同专辑的同名歌曲可能共用 song_id，不能只看 song_id
+	await %MidiList.load_midi(DataMGR.get_midis_by_song(song_id, NavigationState.get_album_id()), preferred_id)
 
 
 # UI 状态变化：进入 MIDI_VIEW 时若 FavorPanel 可见，用当前选中 midi 刷新
