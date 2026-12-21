@@ -2612,6 +2612,78 @@ public partial class MeltySynthPlayer : Node
 	}
 
 	/// <summary>
+	/// 清空所有运行时乐器覆盖并撤销合成器上残留的覆盖音色（同曲续播快路径不经过 LoadMidiFile）。
+	/// 调用方清空后按持久化配置重新下发需要的覆盖。
+	/// </summary>
+	public void clear_track_channel_instruments()
+	{
+		var previousVirtualIds = new List<int>(_virtualChannelInstruments.Keys);
+		_trackChannelInstruments.Clear();
+		_virtualChannelInstruments.Clear();
+		if (previousVirtualIds.Count == 0)
+		{
+			return;
+		}
+		WithSynthLock(() =>
+		{
+			foreach (var virtualId in previousVirtualIds)
+			{
+				int bank = _virtualChannelCurrentBank.TryGetValue(virtualId, out var b) ? b : 0;
+				int program = _virtualChannelCurrentProgram.TryGetValue(virtualId, out var p) ? p : 0;
+				if (_synth != null)
+				{
+					_synth.ProcessMidiMessage(virtualId, 0xB0, 0x00, bank);
+					_synth.ProcessMidiMessage(virtualId, 0xC0, program, 0);
+				}
+				if (_manualSynth != null)
+				{
+					_manualSynth.ProcessMidiMessage(virtualId, 0xB0, 0x00, bank);
+					_manualSynth.ProcessMidiMessage(virtualId, 0xC0, program, 0);
+				}
+			}
+		});
+		foreach (var virtualId in previousVirtualIds)
+		{
+			_channelStateAppliedToManual.TryRemove(virtualId, out _);
+		}
+	}
+
+	/// <summary>
+	/// 移除单个 (track, channel) 的运行时覆盖，并把合成器通道恢复为指定的原始乐器。
+	/// 与 set_track_channel_instrument 的区别是不会把原始值重新登记为覆盖，
+	/// 否则之后 MIDI 自身的 Program Change 会被覆盖表拦截。
+	/// </summary>
+	public void reset_track_channel_instrument(int trackIndex, int channel, int bank, int program)
+	{
+		if (_trackChannelInstruments.TryGetValue(trackIndex, out var trackMap))
+		{
+			trackMap.TryRemove(channel, out _);
+			if (trackMap.IsEmpty)
+			{
+				_trackChannelInstruments.TryRemove(trackIndex, out _);
+			}
+		}
+		var virtualId = trackIndex * 16 + channel;
+		_virtualChannelInstruments.TryRemove(virtualId, out _);
+		_virtualChannelCurrentBank[virtualId] = bank;
+		_virtualChannelCurrentProgram[virtualId] = program;
+		WithSynthLock(() =>
+		{
+			if (_synth != null)
+			{
+				_synth.ProcessMidiMessage(virtualId, 0xB0, 0x00, bank);
+				_synth.ProcessMidiMessage(virtualId, 0xC0, program, 0);
+			}
+			if (_manualSynth != null)
+			{
+				_manualSynth.ProcessMidiMessage(virtualId, 0xB0, 0x00, bank);
+				_manualSynth.ProcessMidiMessage(virtualId, 0xC0, program, 0);
+			}
+		});
+		_channelStateAppliedToManual.TryRemove(virtualId, out _);
+	}
+
+	/// <summary>
 	/// 读取用户为 (track, channel) 指定的乐器覆盖。
 	/// 返回**空字典**表示"没有覆盖记录"——调用方（如 TrackView 的乐器显示）应回落到
 	/// MIDI 解析出的原始乐器；{bank:0, program:0} 表示用户显式覆盖成了钢琴，两者必须可区分。

@@ -188,6 +188,7 @@ func _load_midi(midi: MidiData) -> void:
 	# restore_midi_data_config / restore_midi_ui_config 按 MidiData 权威状态重放。
 	if reuse_playback or reuse_paused:
 		midi_playback_manager.clear_track_channel_mutes()
+		midi_playback_manager.clear_track_channel_instruments()
 	await get_tree().process_frame
 
 	# 更新进度条最大范围
@@ -743,10 +744,10 @@ func _on_track_instrument_reset(track_index: int, channel: int) -> void:
 	# 显式改动：去抖落盘
 	_config_persistence.schedule_save_midi_config()
 	
-	# 从 MIDI 原始数据恢复
+	# 从 MIDI 原始数据恢复，同时移除后端覆盖，避免残留覆盖影响后续 MIDI 事件
 	if midi_playback_manager:
 		var original_instr = midi_playback_manager.get_original_track_channel_instrument(track_index, channel)
-		midi_playback_manager.set_track_channel_instrument(
+		midi_playback_manager.reset_track_channel_instrument(
 			track_index,
 			channel,
 			original_instr.get("bank", 0),
@@ -1333,12 +1334,13 @@ func _set_track_instrument_from_midi_data(track_scene: MidiTrack, track_idx: int
 		# 使用用户覆盖的乐器
 		bank = override_instr.get("bank", 0)
 		program = override_instr.get("program", 0)
-		preset_name = override_instr.get("name", midi_playback_manager.get_preset_name(program, bank))
+		preset_name = str(override_instr.get("name", ""))
+		if preset_name.is_empty():
+			preset_name = midi_playback_manager.get_preset_name(program, bank)
 		GLogger.info("Track %d Channel %d: 使用用户覆盖乐器 %s" % [track_idx, channel, preset_name], "TrackView")
 	else:
-		# 使用 MIDI 文件中的原始乐器：用户覆盖优先，无覆盖回落解析出的原始乐器
-		# （C# 运行时表只记用户覆盖，查不到即无覆盖，见 get_effective_track_channel_instrument）
-		var instrument_info = midi_playback_manager.get_effective_track_channel_instrument(track_idx, channel)
+		# 只读当前 MIDI 的原始乐器：后端运行时覆盖表在 play_song 重载前仍是上一首的，不能用来显示
+		var instrument_info = midi_playback_manager.get_original_track_channel_instrument(track_idx, channel)
 		bank = instrument_info.get("bank", 0)
 		program = instrument_info.get("program", 0)
 		preset_name = midi_playback_manager.get_preset_name(program, bank)

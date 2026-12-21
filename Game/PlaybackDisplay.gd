@@ -243,6 +243,9 @@ func _cache_instruments_for(midi_data: MidiData) -> void:
 	var key := _key_of(midi_data)
 	if key == _instr_cache_chart_key and not cached_track_channel_instruments.is_empty():
 		return
+	if key != _instr_cache_chart_key:
+		_instr_cache_chart_key = key
+		cached_track_channel_instruments.clear()
 	var src: Dictionary = midi_data.track_channel_instruments
 	if src.is_empty():
 		var path := midi_data.midi_file_path
@@ -250,7 +253,6 @@ func _cache_instruments_for(midi_data: MidiData) -> void:
 			src = MidiCore.GetTrackInstruments(path)
 	if src.is_empty():
 		return
-	_instr_cache_chart_key = key
 	cached_track_channel_instruments = src.duplicate(true)
 
 # ===================== 解析 =====================
@@ -1035,6 +1037,17 @@ func set_track_channel_mute(track_index: int, channel: int, muted: bool) -> void
 func clear_track_channel_mutes() -> void:
 	if MeltySynth != null:
 		MeltySynth.clear_track_channel_mutes()
+
+## 清空后端的运行时乐器覆盖表（不换曲）。同曲续播快路径不经过 LoadMidiFile，
+## 清空后需由调用方按 MidiData 的持久化覆盖重新下发。
+func clear_track_channel_instruments() -> void:
+	if MeltySynth != null:
+		MeltySynth.clear_track_channel_instruments()
+
+## 移除单个 (track, channel) 的运行时覆盖，并把合成器通道恢复为指定的原始乐器
+func reset_track_channel_instrument(track_index: int, channel: int, bank: int, program: int) -> void:
+	if MeltySynth != null:
+		MeltySynth.reset_track_channel_instrument(track_index, channel, bank, program)
 
 func get_original_track_channel_instrument(track_index: int, channel: int) -> Dictionary:
 	if cached_track_channel_instruments.has(track_index):
