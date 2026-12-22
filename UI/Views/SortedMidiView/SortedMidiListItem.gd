@@ -4,10 +4,18 @@ extends CoverListItemBase
 
 class_name SortedMidiListItem
 
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+
+## 列表项圆角（克制，与斜切卡片协调）
+const FRAME_RADIUS := 4.0
+## 封面/遮罩上的固定浅色文字
+const COVER_TEXT_COLOR := Color("#F4F5FA")
+
 ## 引用节点
 @onready var status_label: Label = $MidiName/Status
 @onready var midi_name_label: Label = $MidiName
 @onready var author_label: Label = $MidiName/Author
+@onready var data_label: Label = $Data
 # cover_texture 继承自 CoverListItemBase，在 _ready() 中赋值
 
 @onready var state_manager:UIStateManager = UiStatMGR
@@ -29,13 +37,153 @@ signal _init_fin
 
 var _has_ready: bool = false
 
+var _frame_normal: StyleBoxFlat = null
+var _frame_hover: StyleBoxFlat = null
+var _frame_selected: StyleBoxFlat = null
+var _frame_focus: StyleBoxFlat = null
+var _data_sb: StyleBoxFlat = null
+var _status_sb: StyleBoxFlat = null
+
 func _ready() -> void:
 	cover_texture = $C/Cover
+	_setup_item_styles()
+	if ThemeMGR:
+		ThemeMGR.register_theme_applier(self)
+	apply_theme()
 	await _init_fin
 	# 先置位 _has_ready 再刷新：_refresh_display 里据此走"复用"分支（含播放入场动画），
 	# 否则首次构建恒跳过动画（必须在 _play_refresh_slide_in / switch_cover_data 判断之前置位）
 	_has_ready = true
 	_refresh_display()
+
+func _exit_tree() -> void:
+	if ThemeMGR:
+		ThemeMGR.unregister_theme_applier(self)
+
+## 创建列表项边框、数据标签与状态标签的本地样式盒
+func _setup_item_styles() -> void:
+	_frame_normal = StyleBoxFlat.new()
+	_frame_hover = StyleBoxFlat.new()
+	_frame_selected = StyleBoxFlat.new()
+	_frame_focus = StyleBoxFlat.new()
+	_data_sb = StyleBoxFlat.new()
+	_status_sb = StyleBoxFlat.new()
+	for sb in [_frame_normal, _frame_hover, _frame_selected, _frame_focus, _data_sb, _status_sb]:
+		sb.set_corner_radius_all(int(FRAME_RADIUS))
+	_frame_normal.shadow_size = 6
+	_frame_hover.shadow_size = 6
+	_frame_selected.shadow_size = 10
+	_frame_focus.draw_center = false
+	_frame_focus.set_border_width_all(2)
+	_data_sb.set_border_width_all(1)
+	_data_sb.shadow_size = 4
+	_data_sb.shadow_color = Color(0, 0, 0, 0.24)
+	_data_sb.content_margin_left = 10.0
+	_data_sb.content_margin_right = 10.0
+	_data_sb.content_margin_top = 4.0
+	_data_sb.content_margin_bottom = 4.0
+	_status_sb.set_border_width_all(1)
+	_status_sb.content_margin_left = 8.0
+	_status_sb.content_margin_right = 8.0
+	_status_sb.content_margin_top = 2.0
+	_status_sb.content_margin_bottom = 2.0
+	add_theme_stylebox_override("normal", _frame_normal)
+	add_theme_stylebox_override("hover", _frame_hover)
+	add_theme_stylebox_override("pressed", _frame_selected)
+	add_theme_stylebox_override("hover_pressed", _frame_selected)
+	add_theme_stylebox_override("focus", _frame_focus)
+	data_label.add_theme_stylebox_override("normal", _data_sb)
+	status_label.add_theme_stylebox_override("normal", _status_sb)
+
+## 主题刷新：边框、文字层级与玻璃标签随主题色/深浅色重算
+func apply_theme() -> void:
+	if _frame_normal == null:
+		return
+	var light := GlassStyle.is_light()
+	var accent := GlassStyle.accent_source("violet")
+	var border_soft := Color(0.05, 0.06, 0.1, 0.18) if light else Color(1, 1, 1, 0.18)
+	var fill_glass := Color(1, 1, 1, 0.16) if light else Color(1, 1, 1, 0.05)
+	var fill_glass_hi := Color(accent.r, accent.g, accent.b, 0.16) if light else Color(accent.r, accent.g, accent.b, 0.10)
+	_frame_normal.bg_color = fill_glass
+	_frame_normal.draw_center = false
+	_frame_normal.border_color = border_soft
+	_frame_normal.set_border_width_all(1)
+	_frame_normal.shadow_color = Color(0, 0, 0, 0.14) if light else Color(0, 0, 0, 0.28)
+	_frame_hover.bg_color = fill_glass_hi
+	_frame_hover.draw_center = false
+	_frame_hover.border_color = Color(accent.r, accent.g, accent.b, 0.72)
+	_frame_hover.set_border_width_all(1)
+	_frame_hover.shadow_color = Color(accent.r, accent.g, accent.b, 0.25)
+	_frame_selected.bg_color = fill_glass_hi
+	_frame_selected.border_color = accent
+	_frame_selected.set_border_width_all(2)
+	_frame_selected.shadow_color = Color(accent.r, accent.g, accent.b, 0.38)
+	_frame_focus.border_color = accent
+	# 顶部元数据标签：深色玻璃胶囊
+	_data_sb.bg_color = Color(0.02, 0.02, 0.03, 0.30) if not light else Color(0.04, 0.04, 0.08, 0.38)
+	_data_sb.border_color = Color(1, 1, 1, 0.18)
+	GlassStyle.apply_font(data_label, "medium", 18)
+	data_label.add_theme_color_override("font_color", COVER_TEXT_COLOR)
+	# 标题与作者
+	GlassStyle.apply_font(midi_name_label, "semibold", 24)
+	midi_name_label.add_theme_color_override("font_color", COVER_TEXT_COLOR)
+	GlassStyle.apply_font(author_label, "regular", 18)
+	author_label.add_theme_color_override("font_color", Color(0.96, 0.97, 1.0, 0.92))
+	# 状态标签：主题色玻璃描边
+	_status_sb.bg_color = Color(accent.r, accent.g, accent.b, 0.18) if not light else Color(accent.r, accent.g, accent.b, 0.22)
+	_status_sb.border_color = Color(accent.r, accent.g, accent.b, 0.72)
+	GlassStyle.apply_font(status_label, "label", 18)
+	status_label.add_theme_color_override("font_color", accent.lightened(0.18))
+	_apply_text_layout()
+
+
+## 按当前字号重排顶部数据条与封面底部两行文字，放大后仍保持合适间距
+func _apply_text_layout() -> void:
+	var f: float = GlassStyle.ui_scale()
+	var item_h := 150.0
+	# 数据条：左上角贴边，自身高度随字号与内边距撑开
+	var data_margin_h := 10.0
+	var data_margin_v := 4.0 * f
+	_data_sb.content_margin_left = data_margin_h
+	_data_sb.content_margin_right = data_margin_h
+	_data_sb.content_margin_top = data_margin_v
+	_data_sb.content_margin_bottom = data_margin_v
+	var data_h := maxf(data_label.get_theme_font("font").get_height(data_label.get_theme_font_size("font_size")) + data_margin_v * 2.0, 28.0 * f)
+	var data_top := 4.0
+	data_label.offset_left = 16.0
+	data_label.offset_top = data_top
+	data_label.offset_right = 780.0
+	data_label.offset_bottom = data_top + data_h
+	# 标题与作者两行：底边贴近卡片底部，按实际字高留出间距
+	var title_h := midi_name_label.get_theme_font("font").get_height(midi_name_label.get_theme_font_size("font_size"))
+	var author_h := author_label.get_theme_font("font").get_height(author_label.get_theme_font_size("font_size"))
+	var gap := roundf(6.0 * f)
+	var bottom_margin := roundf(4.0 * f)
+	var block_bottom := item_h - bottom_margin
+	var title_top := block_bottom - title_h - gap - author_h
+	var min_top := data_top + data_h + 2.0
+	if title_top < min_top:
+		# 空间不足时先压缩两行间距与底边距
+		gap = maxf(0.0, gap - (min_top - title_top))
+		title_top = block_bottom - title_h - gap - author_h
+		if title_top < min_top:
+			bottom_margin = maxf(0.0, bottom_margin - (min_top - title_top))
+			block_bottom = item_h - bottom_margin
+			title_top = block_bottom - title_h - gap - author_h
+	midi_name_label.offset_left = 32.0
+	midi_name_label.offset_right = -32.0
+	midi_name_label.offset_top = title_top - item_h
+	midi_name_label.offset_bottom = block_bottom - item_h
+	author_label.offset_left = 0.0
+	author_label.offset_top = -author_h
+	author_label.offset_right = 600.0
+	author_label.offset_bottom = 0.0
+	status_label.offset_left = -150.0 * f
+	status_label.offset_top = -author_h
+	status_label.offset_right = 0.0
+	status_label.offset_bottom = 0.0
+	_data_sb.content_margin_left = data_margin_h
+	_data_sb.content_margin_right = data_margin_h
 
 ## 刷新显示数据并重新加载封面（新建与复用共用）
 ## 复用时先 switch_cover_data 重置加载状态（保留旧 texture 显示），再 start_cover_load 加载新封面；

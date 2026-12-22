@@ -4,6 +4,8 @@ extends BaseScrollList
 
 class_name AlbumView
 
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+
 ## 当前显示的专辑列表
 var current_albums: Array = []
 
@@ -96,14 +98,13 @@ func _ready() -> void:
 func apply_theme() -> void:
 	_apply_item_accent()
 
-## 把主题强调色写入列表项暴露的计数标签颜色属性
-## 计数标签的内联 StyleBox 由同类列表项共享，改首项即同步全部列表项与 SelectedAlbum 头部卡片
+## 把跟随主题的强调色写入全部专辑列表项的计数角标
 func _apply_item_accent() -> void:
-	if list_items.is_empty():
-		return
-	var album_item := list_items[0] as AlbumListItem
-	if is_instance_valid(album_item):
-		album_item.song_count_accent = ThemeMGR.get_color("primary_light")
+	var accent := GlassStyle.accent_fill("violet")
+	for item in list_items:
+		var album_item := item as AlbumListItem
+		if is_instance_valid(album_item):
+			album_item.song_count_accent = accent
 
 func _exit_tree() -> void:
 	if ThemeMGR:

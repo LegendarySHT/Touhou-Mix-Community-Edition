@@ -2,15 +2,15 @@
 ## 显示按特定条件排序或搜索后的MIDI列表
 ## 虚拟化实现：ScrollContainer → ListContent（纯 Control，高度 = 完整内容高度），
 ## 滚动/滚动条/惯性/拖动全交给 ScrollContainer 自己，ListContent 只负责把池项搬到各自位置。
-## 项高(180)与间距(29)固定，仅需管理 y 位置（x 恒为 0），池管理走 `VirtualList`。
+## 项高(150)与间距(29)固定，仅需管理 y 位置（x 恒为 0），池管理走 `VirtualList`。
 extends BaseScrollList
 
 class_name SortedMidiView
 
 ## 列表项高度
-const ITEM_HEIGHT := 180
+const ITEM_HEIGHT := 150
 ## 项高 + 间距 = 单项步进
-const ITEM_STRIDE := 209
+const ITEM_STRIDE := 179
 ## 内容顶部留白（MarginTop）
 const TOP_PAD := 250
 ## 可视窗口上下各预保留的缓冲行数（池大小由 VirtualList 按视窗自行算）

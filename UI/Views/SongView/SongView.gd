@@ -4,6 +4,8 @@ extends BaseScrollList
 
 class_name SongView
 
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+
 ## 当前显示的歌曲列表
 var current_songs: Array = []
 ## 当前已选中的专辑 ID
@@ -79,14 +81,24 @@ func _ready() -> void:
 func apply_theme() -> void:
 	_apply_item_accent()
 
-## 把主题强调色写入列表项暴露的计数标签颜色属性
-## 计数标签的内联 StyleBox 由同类列表项共享，改首项即同步全部列表项
-func _apply_item_accent() -> void:
-	if list_items.is_empty():
+
+## 列表项保持 1x 的 150px 行高与原始长宽比，不随界面缩放拉伸
+func _row_height() -> float:
+	return 150.0
+
+
+func _update_list_height() -> void:
+	if container == null:
 		return
-	var song_item := list_items[0] as SongListItem
-	if is_instance_valid(song_item):
-		song_item.midi_count_accent = ThemeMGR.get_color("primary_light")
+	container.custom_minimum_size.y = (_row_height() + 29.0) * (current_songs.size() + 1)
+
+## 把跟随主题的强调色写入全部歌曲列表项的计数角标
+func _apply_item_accent() -> void:
+	var accent := GlassStyle.accent_fill("violet")
+	for item in list_items:
+		var song_item := item as SongListItem
+		if is_instance_valid(song_item):
+			song_item.midi_count_accent = accent
 
 func _exit_tree() -> void:
 	if ThemeMGR:
@@ -108,7 +120,7 @@ func _load_songs(album_id: String) -> void:
 	_update_ss_count()
 
 	# 加长
-	container.custom_minimum_size.y = (140 + 29) * (current_songs.size() + 1)
+	_update_list_height()
 
 	# 安全网：若歌曲列表为空且 Album 也被删除（级联），延迟退回 AlbumView
 	# 若 Song 被删除但 Album 仍存在，则显示该 Album 的空列表（不退回）
@@ -151,6 +163,7 @@ func _refresh_display() -> void:
 	for song in current_songs:
 		var item = create_and_add_item(String(song.get("id", "")), "song")
 		if item:
+			item.custom_minimum_size.y = _row_height()
 			item.setup_with_dict(self, song, counter, bg)
 			if counter == 0:
 				_apply_item_accent()
@@ -176,7 +189,7 @@ func _refresh_from_data() -> void:
 	_refresh_display()
 	_update_ss_count()
 	# 先把容器高度按歌曲数撑开，确保 _restore_selected_song 等布局稳定时项位置已就绪
-	container.custom_minimum_size.y = (140 + 29) * (current_songs.size() + 1)
+	_update_list_height()
 	# 从 MidiView 返回：自动选中上次选中的歌曲并滚动定位
 	if not _pending_restore_song_id.is_empty():
 		var sid := _pending_restore_song_id
