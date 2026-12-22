@@ -1,5 +1,7 @@
 extends PopupMenu
 
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+
 ## 全页唯一的乐器两级菜单（大类 → 具体乐器），由 TrackView 持有一个实例。
 ##
 ## 【为什么不再每轨一个】原来每条 MidiTrack 各带一个 MenuButton + 自己的 popup，
@@ -50,6 +52,61 @@ func _ready() -> void:
 	submenu_popup_delay = 100.0
 	_ensure_main_scroll()
 	popup_hide.connect(_on_menu_hide)
+	if ThemeMGR:
+		ThemeMGR.register_theme_applier(self)
+	apply_theme()
+
+
+func _exit_tree() -> void:
+	if ThemeMGR:
+		ThemeMGR.unregister_theme_applier(self)
+
+
+## 应用 Shader Gradient 毛玻璃菜单样式（主菜单与已创建的子菜单）
+func apply_theme() -> void:
+	_apply_popup_theme(self)
+	for key in _submenus.keys():
+		var sub: Variant = _submenus[key]
+		if sub != null and is_instance_valid(sub):
+			_apply_popup_theme(sub as PopupMenu)
+
+
+func _apply_popup_theme(popup: PopupMenu) -> void:
+	if popup == null:
+		return
+	var light := GlassStyle.is_light()
+	var primary := GlassStyle.text_primary()
+	var accent := GlassStyle.accent_fill("violet")
+	var border := Color(0.05, 0.06, 0.1, 0.18) if light else Color(1, 1, 1, 0.16)
+	var panel := StyleBoxFlat.new()
+	panel.bg_color = Color(1, 1, 1, 0.92) if light else Color(0.055, 0.060, 0.085, 0.96)
+	panel.border_color = border
+	panel.set_border_width_all(1)
+	panel.set_corner_radius_all(4)
+	panel.content_margin_left = 8.0
+	panel.content_margin_top = 8.0
+	panel.content_margin_right = 8.0
+	panel.content_margin_bottom = 8.0
+	panel.shadow_color = Color(0, 0, 0, 0.18) if light else Color(0, 0, 0, 0.42)
+	panel.shadow_size = 14
+	panel.shadow_offset = Vector2(0, 4)
+	popup.add_theme_stylebox_override("panel", panel)
+	var hover := StyleBoxFlat.new()
+	hover.bg_color = Color(accent.r, accent.g, accent.b, 0.20 if light else 0.26)
+	hover.set_corner_radius_all(4)
+	hover.content_margin_left = 6.0
+	hover.content_margin_right = 6.0
+	hover.content_margin_top = 4.0
+	hover.content_margin_bottom = 4.0
+	popup.add_theme_stylebox_override("hover", hover)
+	popup.add_theme_font_override("font", GlassStyle.font("regular", 16))
+	popup.add_theme_font_size_override("font_size", 16)
+	popup.add_theme_color_override("font_color", primary)
+	popup.add_theme_color_override("font_hover_color", primary)
+	popup.add_theme_color_override("font_disabled_color", GlassStyle.text_dim())
+	popup.add_theme_color_override("font_accelerator_color", GlassStyle.text_secondary())
+	popup.add_theme_constant_override("v_separation", 6)
+	popup.add_theme_constant_override("h_separation", 8)
 
 
 ## 主菜单内部的 ScrollContainer：引擎在构造期建好内部控件，但为了不依赖这个时机，
@@ -137,6 +194,7 @@ func _submenu_for(cat: int) -> PopupMenu:
 	sub.id_pressed.connect(_on_submenu_selected.bind(sub))
 	sub.popup_hide.connect(_on_submenu_hidden.bind(sub))
 	_submenus[cat] = sub
+	_apply_popup_theme(sub)
 	return sub
 
 

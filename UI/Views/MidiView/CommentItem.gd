@@ -1,10 +1,64 @@
 extends ListItemBase
 
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+
 ## 单条评论：展示用户信息，并以服务端目标状态切换点赞。
 
 signal interaction_invalidated(result: Dictionary)
 
 @onready var like_btn: Button = $HBox/VBox/Foot/Like
+
+
+func _ready() -> void:
+	if ThemeMGR:
+		ThemeMGR.register_theme_applier(self)
+	apply_theme()
+
+
+func _exit_tree() -> void:
+	if ThemeMGR:
+		ThemeMGR.unregister_theme_applier(self)
+
+
+## 应用 Shader Gradient 毛玻璃卡片样式
+func apply_theme() -> void:
+	var light := GlassStyle.is_light()
+	var primary := GlassStyle.text_primary()
+	var secondary := GlassStyle.text_secondary()
+	var accent := GlassStyle.accent_fill("violet")
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.44)
+	sb.border_color = Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.15)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(4)
+	sb.content_margin_left = 16.0
+	sb.content_margin_top = 12.0
+	sb.content_margin_right = 16.0
+	sb.content_margin_bottom = 12.0
+	sb.shadow_color = Color(0, 0, 0, 0.14) if light else Color(0, 0, 0, 0.32)
+	sb.shadow_size = 10
+	sb.shadow_offset = Vector2(0, 3)
+	add_theme_stylebox_override("panel", sb)
+	GlassStyle.apply_font(get_node("HBox/VBox/Head/Name") as Label, "medium", 20)
+	GlassStyle.apply_font(get_node("HBox/VBox/Head/Time") as Label, "regular", 15)
+	GlassStyle.apply_font(get_node("HBox/VBox/Content") as Label, "regular", 19)
+	GlassStyle.apply_font(like_btn, "medium", 16)
+	(get_node("HBox/VBox/Head/Name") as Label).add_theme_color_override("font_color", primary)
+	(get_node("HBox/VBox/Head/Time") as Label).add_theme_color_override("font_color", secondary)
+	(get_node("HBox/VBox/Content") as Label).add_theme_color_override("font_color", primary)
+	like_btn.add_theme_color_override("font_color", GlassStyle.text_secondary())
+	like_btn.add_theme_color_override("font_pressed_color", GlassStyle.accent_text("violet"))
+	like_btn.add_theme_color_override("font_hover_color", GlassStyle.accent_text("violet"))
+	like_btn.add_theme_color_override("font_disabled_color", GlassStyle.text_dim())
+	like_btn.add_theme_color_override("icon_normal_color", GlassStyle.text_secondary())
+	like_btn.add_theme_color_override("icon_pressed_color", GlassStyle.accent_text("violet"))
+	var avatar_node := get_node_or_null("HBox/Avator") as PanelContainer
+	if avatar_node:
+		var avatar_sb := avatar_node.get_theme_stylebox("panel") as StyleBoxFlat
+		if avatar_sb:
+			avatar_sb.border_color = Color(accent.r, accent.g, accent.b, 0.65)
+			avatar_sb.set_border_width_all(1)
+			avatar_sb.set_corner_radius_all(4)
 
 var _comment_id: int = 0
 var _liked_by_me: bool = false
@@ -73,7 +127,7 @@ func _set_like_count(count: int) -> void:
 	var value := str(maxi(count, 0))
 	like_btn.text = value
 	var shrink := maxi(value.length() - 3, 0) * 2
-	like_btn.add_theme_font_size_override("font_size", maxi(20 - shrink, 12))
+	GlassStyle.apply_font(like_btn, "medium", maxi(16 - shrink, 12))
 
 
 ## ASP.NET Core 返回 UTC ISO-8601；按系统时区显示到分钟。解析失败时保留原文。

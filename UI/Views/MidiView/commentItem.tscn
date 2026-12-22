@@ -6,22 +6,22 @@
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_avator"]
 draw_center = false
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-border_color = Color(0.576, 0.706, 1, 0.6)
-corner_radius_top_left = 12
-corner_radius_top_right = 12
-corner_radius_bottom_right = 12
-corner_radius_bottom_left = 12
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.576, 0.706, 1, 0.65)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 
 [sub_resource type="AtlasTexture" id="AtlasTexture_uj4dx"]
 atlas = ExtResource("3_xldn0")
 region = Rect2(0, 0, 80, 80)
 
 [node name="CommentItem" type="PanelContainer" unique_id=158351915]
-custom_minimum_size = Vector2(540, 150)
+custom_minimum_size = Vector2(540, 112)
 offset_right = 540.0
 offset_bottom = 275.0
 mouse_filter = 1
@@ -33,7 +33,7 @@ layout_mode = 2
 theme_override_constants/separation = 16
 
 [node name="Avator" type="PanelContainer" parent="HBox" unique_id=319000002]
-custom_minimum_size = Vector2(80, 80)
+custom_minimum_size = Vector2(56, 56)
 layout_mode = 2
 size_flags_vertical = 4
 theme_override_styles/panel = SubResource("StyleBoxFlat_avator")
@@ -47,7 +47,7 @@ stretch_mode = 5
 [node name="VBox" type="VBoxContainer" parent="HBox" unique_id=319000004]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_constants/separation = 8
+theme_override_constants/separation = 6
 
 [node name="Head" type="HBoxContainer" parent="HBox/VBox" unique_id=319000005]
 layout_mode = 2
@@ -57,14 +57,14 @@ theme_override_constants/separation = 8
 custom_minimum_size = Vector2(0, 30)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 20
 text = "Anonymous"
 vertical_alignment = 1
 
 [node name="Time" type="Label" parent="HBox/VBox/Head" unique_id=319000007]
 custom_minimum_size = Vector2(0, 30)
 layout_mode = 2
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 15
 text = "2026-08-18"
 vertical_alignment = 1
 
@@ -73,7 +73,7 @@ custom_minimum_size = Vector2(100, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
-theme_override_font_sizes/font_size = 22
+theme_override_font_sizes/font_size = 19
 text = "Test"
 autowrap_mode = 2
 
@@ -82,11 +82,11 @@ layout_mode = 2
 theme_override_constants/separation = 8
 
 [node name="Like" type="Button" parent="HBox/VBox/Foot" unique_id=319000010]
-custom_minimum_size = Vector2(60, 36)
+custom_minimum_size = Vector2(64, 32)
 layout_mode = 2
-theme_override_constants/h_separation = 10
-theme_override_constants/icon_max_width = 20
-theme_override_font_sizes/font_size = 20
+theme_override_constants/h_separation = 8
+theme_override_constants/icon_max_width = 18
+theme_override_font_sizes/font_size = 16
 disabled = true
 toggle_mode = true
 text = "0"

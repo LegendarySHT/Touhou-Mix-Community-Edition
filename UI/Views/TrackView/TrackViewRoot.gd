@@ -12,6 +12,11 @@ class_name TrackViewRoot
 
 @onready var content: TrackView = %PageContent
 
+func _enter_tree() -> void:
+	# 整页保持 1x 固定尺寸，不随界面缩放变化
+	set_meta(&"ui_scale_exempt", true)
+
+
 ## 主题转发给列表脚本（TrackView.gd 不再自行注册主题应用者）
 func apply_theme() -> void:
 	content.apply_theme()

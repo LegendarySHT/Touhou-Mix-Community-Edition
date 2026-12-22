@@ -2,6 +2,8 @@
 ## 继承自 CoverListItemBase，显示MIDI谱面信息（封面走 CoverLoader 异步加载）
 extends CoverListItemBase
 
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+
 # 引用MidiView的部分组件
 
 ## MIDI数据
@@ -35,6 +37,54 @@ func _ready() -> void:
 		EvtBus.config_changed.connect(_on_config_changed)
 	if UiStatMGR:
 		UiStatMGR.state_changed.connect(_on_ui_state_changed)
+	if ThemeMGR:
+		ThemeMGR.register_theme_applier(self)
+	apply_theme()
+
+
+func _exit_tree() -> void:
+	if ThemeMGR:
+		ThemeMGR.unregister_theme_applier(self)
+
+
+## 应用 Shader Gradient 毛玻璃列表卡片样式
+func apply_theme() -> void:
+	var accent := GlassStyle.accent_fill("violet")
+	# 封面铺底：卡片本身只用透明描边，不叠深色填充
+	var normal := _make_card_box(Color(0, 0, 0, 0), Color(1, 1, 1, 0.18))
+	var hover := _make_card_box(Color(0, 0, 0, 0), Color(accent.r, accent.g, accent.b, 0.60))
+	var pressed := _make_card_box(Color(accent.r, accent.g, accent.b, 0.12), Color(accent.r, accent.g, accent.b, 0.85))
+	var focus := StyleBoxFlat.new()
+	focus.draw_center = false
+	focus.border_color = Color(accent.r, accent.g, accent.b, 0.85)
+	focus.set_border_width_all(2)
+	focus.set_corner_radius_all(4)
+	if button:
+		button.add_theme_stylebox_override("normal", normal)
+		button.add_theme_stylebox_override("hover", hover)
+		button.add_theme_stylebox_override("pressed", pressed)
+		button.add_theme_stylebox_override("hover_pressed", pressed.duplicate() as StyleBoxFlat)
+		button.add_theme_stylebox_override("focus", focus)
+	GlassStyle.apply_font(%MidiName, "title", 26)
+	GlassStyle.apply_font(%Author, "medium", 22)
+	GlassStyle.apply_font(%State, "label", 16)
+	GlassStyle.apply_font(%UploadInfo, "label", 15)
+	var line := get_node_or_null("VBoxC/Line") as Panel
+	if line:
+		var line_sb := line.get_theme_stylebox("panel") as StyleBoxFlat
+		if line_sb:
+			line_sb.bg_color = Color(accent.r, accent.g, accent.b, 0.8)
+
+
+func _make_card_box(bg: Color, border: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(4)
+	if bg.a <= 0.0:
+		sb.draw_center = false
+	return sb
 
 func _update_display() -> void:
 	%State.text = midi_data.status
@@ -94,6 +144,7 @@ func setup_with_midi(parent: MidiList, midi: MidiData, index: int, bg: ButtonGro
 	button.button_group = bg
 
 	init_btn(button, parent)
+	apply_theme()
 
 	_update_display()
 	# 启动封面异步加载（命中 WeakRef 缓存时同步应用零开销；未命中入 CoverLoader 队列）
@@ -151,7 +202,7 @@ func set_expanded(expanded: bool) -> void:
 	expand_tween.set_trans(Tween.TRANS_QUINT)
 	expand_tween.set_parallel(true)
 	expand_tween.tween_property(self, "custom_minimum_size", Vector2(self.custom_minimum_size.x, 150 + 250 * expa), 0.35)
-	expand_tween.tween_property(%MidiName, "theme_override_font_sizes/font_size", 30 + 10 * expa, 0.25)
+	expand_tween.tween_property(%MidiName, "theme_override_font_sizes/font_size", 26 + 8 * expa, 0.25)
 	# 指示器颜色（选中=高亮暗色，其余=亮色，随主题）
 	var highlight = expanded and (parent_node.selected_item == item_index)
 	expand_tween.tween_property(GlobalNodes.midi_view.indicators.get_child(item_index), "color", parent_node.get_indicator_color(highlight), 0.15)

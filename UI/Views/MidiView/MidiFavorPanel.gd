@@ -5,6 +5,8 @@ extends PanelContainer
 
 class_name MidiFavorPanel
 
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+
 const FAVOR_ITEM_SCENE := preload("res://UI/Components/ShortCutMenu/favorListItem.tscn")
 
 var current_midi: MidiData = null
@@ -16,8 +18,8 @@ var _create_edit: LineEdit = null
 @onready var create_list: VBoxContainer = $VBoxC/CreateList
 @onready var add_btn: Button = $VBoxC/CreateList/AddBtn
 
-const FAVOR_LIST_DEFAULT_HEIGHT := 500
-const FAVOR_LIST_CREATE_HEIGHT := 400
+const FAVOR_LIST_DEFAULT_HEIGHT := 440
+const FAVOR_LIST_CREATE_HEIGHT := 340
 
 
 func _ready() -> void:
@@ -99,8 +101,29 @@ func _enter_create_mode() -> void:
 	favor_list.custom_minimum_size.y = FAVOR_LIST_CREATE_HEIGHT
 	_create_edit = LineEdit.new()
 	_create_edit.placeholder_text = "输入收藏夹名称"
-	_create_edit.custom_minimum_size = Vector2(400, 60)
+	_create_edit.custom_minimum_size = Vector2(360, 48)
 	_create_edit.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	GlassStyle.apply_font(_create_edit, "regular", 18)
+	var edit_sb := StyleBoxFlat.new()
+	edit_sb.bg_color = Color(1, 1, 1, 0.55) if GlassStyle.is_light() else Color(1, 1, 1, 0.07)
+	var border := Color(0.05, 0.06, 0.1, 0.18) if GlassStyle.is_light() else Color(1, 1, 1, 0.18)
+	edit_sb.border_color = border
+	edit_sb.set_border_width_all(1)
+	edit_sb.set_corner_radius_all(4)
+	edit_sb.content_margin_left = 14.0
+	edit_sb.content_margin_right = 14.0
+	edit_sb.content_margin_top = 8.0
+	edit_sb.content_margin_bottom = 8.0
+	_create_edit.add_theme_stylebox_override("normal", edit_sb)
+	var edit_focus := edit_sb.duplicate() as StyleBoxFlat
+	var accent := GlassStyle.accent_fill("violet")
+	edit_focus.border_color = Color(accent.r, accent.g, accent.b, 0.8)
+	edit_focus.set_border_width_all(2)
+	_create_edit.add_theme_stylebox_override("focus", edit_focus)
+	var primary := GlassStyle.text_primary()
+	_create_edit.add_theme_color_override("font_color", primary)
+	_create_edit.add_theme_color_override("caret_color", GlassStyle.accent_text("violet"))
+	_create_edit.add_theme_color_override("font_placeholder_color", GlassStyle.text_dim())
 	_create_edit.text_submitted.connect(func(_t): _confirm_create())
 	# 插入到 CreateList 内部 AddBtn 上方
 	create_list.add_child(_create_edit)

@@ -38,7 +38,17 @@ var instrument_options: Array = []
 
 signal _init_fin
 
+## 标记整行控件跳过 UI 缩放（音轨行尺寸固定，字号/热区不随界面缩放变化）
+func _mark_fixed_ui_scale(node: Node) -> void:
+	if node is Control:
+		node.set_meta(&"ui_scale_font_skip", true)
+		node.set_meta(&"ui_scale_touch_target_skip", true)
+	for child in node.get_children():
+		_mark_fixed_ui_scale(child)
+
+
 func _ready():
+	_mark_fixed_ui_scale(self)
 	await _init_fin
 	
 	# 连接按钮信号

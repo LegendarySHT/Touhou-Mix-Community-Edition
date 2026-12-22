@@ -4,6 +4,7 @@ class_name TrackView
 
 ## 音量映射系数来源。用 preload 而非全局类名：全局类表可能因编辑器缓存过期而缺失该条目
 const PlaybackTypesLib := preload("res://Game/PlaybackTypes.gd")
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 
 # 主面板
 @onready var current_time: Label = %CurrentTime
@@ -127,21 +128,150 @@ func _ready() -> void:
 
 ## 应用主题色（由 TrackViewRoot.apply_theme 转发调用）
 func apply_theme() -> void:
-	var surface := ThemeMGR.get_color("surface")
-	var surface_high := ThemeMGR.get_color("surface_high")
-	var surface_hover := ThemeMGR.get_color("surface_hover")
+	_apply_fonts()
+	_style_view()
+	if _instrument_menu != null and is_instance_valid(_instrument_menu):
+		_instrument_menu.call("apply_theme")
 
-	# TotalView panel -> 凸起面（与 VolumeView 共享同一 StyleBox，稍亮以突出顶部大面板）
-	%TotalView.get_theme_stylebox("panel").bg_color = surface_high
-	# noteTotal panel -> 内嵌面（比 TotalView 底色更深，避免与背景同色分不出来）
-	%NoteCounterPanel.get_theme_stylebox("panel").bg_color = surface
-	# noteTotal 的斜线分隔条：浅色底板上白线看不见，换成黑色；深色底板沿用场景里的白色
-	%NoteCounterSeparator.get_theme_stylebox("separator").color = Color(0, 0, 0, 0.25) if ThemeMGR.get_appearance() == "light" else Color(1, 1, 1, 0.65)
-	# VocalEnableBtn button states（开启=中性，关闭/按下=危险色）
-	%VocalEnableBtn.get_theme_stylebox("normal").bg_color = surface_high
-	%VocalEnableBtn.get_theme_stylebox("hover").bg_color = surface_hover
-	%VocalEnableBtn.get_theme_stylebox("pressed").bg_color = ThemeMGR.get_color("danger")
-	%VocalEnableBtn.get_theme_stylebox("hover_pressed").bg_color = ThemeMGR.get_color("danger").lightened(0.15)
+## 统一套用 Shader Gradient 字体层级
+func _apply_fonts() -> void:
+	GlassStyle.apply_font(%NotePassed, "semibold", 36)
+	GlassStyle.apply_font(%NoteTotal, "semibold", 36)
+	GlassStyle.apply_font(%CurrentTime, "medium", 18)
+	GlassStyle.apply_font(%TotalTime, "medium", 18)
+	GlassStyle.apply_font(%VocalEnableBtn, "medium", 38)
+	GlassStyle.apply_font(%VocalLatencyEdit, "regular", 27)
+	var latency_label := %VocalLatencyRow.get_child(1) as Label
+	if latency_label:
+		GlassStyle.apply_font(latency_label, "regular", 27)
+	GlassStyle.apply_font(%MidiVolText, "medium", 30)
+	GlassStyle.apply_font(%VocalVolText, "medium", 30)
+
+## 面板/滑条/按钮统一为跟随主题色的毛玻璃样式
+func _style_view() -> void:
+	var light := GlassStyle.is_light()
+	var primary := GlassStyle.text_primary()
+	var secondary := GlassStyle.text_secondary()
+	var accent := GlassStyle.accent_fill("violet")
+	var accent_text := GlassStyle.accent_text("violet")
+	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.16)
+	var glass_bg := Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.48)
+	var glass_soft := Color(1, 1, 1, 0.42) if light else Color(0.031, 0.035, 0.051, 0.30)
+
+	# TotalView / VolumeView 共享玻璃大面板
+	for panel in [%TotalView, get_node("VBox/VolumeView")]:
+		var sb := (panel as Panel).get_theme_stylebox("panel") as StyleBoxFlat
+		if sb:
+			sb.bg_color = glass_bg
+			sb.border_color = border
+			sb.set_corner_radius_all(4)
+			sb.shadow_color = Color(0, 0, 0, 0.16) if light else Color(0, 0, 0, 0.38)
+			sb.shadow_size = 16
+			sb.shadow_offset = Vector2(0, 4)
+
+	# 频谱/音符浏览窗与计数面板
+	var flow := %MasterNoteDisplayer.get_node_or_null("NoteFlowArea") as Panel
+	if flow:
+		var flow_sb := flow.get_theme_stylebox("panel") as StyleBoxFlat
+		if flow_sb:
+			flow_sb.bg_color = glass_soft
+			flow_sb.border_color = border
+			flow_sb.set_corner_radius_all(4)
+		var expand := flow.get_node_or_null("ExpandBtn") as Button
+		if expand:
+			for state in ["hover", "hover_pressed"]:
+				var hov := expand.get_theme_stylebox(state) as StyleBoxFlat
+				if hov:
+					hov.border_color = Color(accent.r, accent.g, accent.b, 0.65)
+					hov.set_corner_radius_all(4)
+			var press := expand.get_theme_stylebox("pressed") as StyleBoxFlat
+			if press:
+				press.border_color = Color(accent.r, accent.g, accent.b, 0.45)
+	var counter_sb := %NoteCounterPanel.get_theme_stylebox("panel") as StyleBoxFlat
+	if counter_sb:
+		counter_sb.bg_color = glass_soft
+		counter_sb.border_color = border
+		counter_sb.set_corner_radius_all(4)
+		counter_sb.shadow_color = Color(0, 0, 0, 0.14) if light else Color(0, 0, 0, 0.32)
+		counter_sb.shadow_size = 10
+		counter_sb.shadow_offset = Vector2(0, 3)
+	%NoteCounterSeparator.get_theme_stylebox("separator").color = Color(accent.r, accent.g, accent.b, 0.55)
+
+	# 文本与滑条
+	for lbl in [%CurrentTime, %TotalTime, %NotePassed, %NoteTotal, %MidiVolText, %VocalVolText]:
+		(lbl as Label).add_theme_color_override("font_color", primary)
+	var latency_label := %VocalLatencyRow.get_child(1) as Label
+	if latency_label:
+		latency_label.add_theme_color_override("font_color", secondary)
+	for slider in [%ProgressBar, %MidiVolSlider, %VocalVolSlider]:
+		_style_slider(slider as HSlider, light, accent)
+
+	# 人声启用按钮（开启=玻璃中性，按下=主题危险色）
+	var ve := %VocalEnableBtn as Button
+	var danger := ThemeMGR.get_color("danger") if ThemeMGR != null else Color("#FF5C6C")
+	_style_button_box(ve, "normal", glass_bg, border)
+	_style_button_box(ve, "hover", Color(1, 1, 1, 0.66) if light else Color(1, 1, 1, 0.10),
+		Color(accent.r, accent.g, accent.b, 0.55))
+	_style_button_box(ve, "pressed", Color(danger.r, danger.g, danger.b, 0.92),
+		Color(danger.r, danger.g, danger.b, 0.9).lightened(0.25))
+	_style_button_box(ve, "hover_pressed", Color(danger.r, danger.g, danger.b, 0.96).lightened(0.12),
+		Color(danger.r, danger.g, danger.b, 0.9).lightened(0.35))
+	ve.add_theme_color_override("font_color", primary)
+	ve.add_theme_color_override("font_hover_color", primary)
+	ve.add_theme_color_override("font_focus_color", primary)
+	ve.add_theme_color_override("font_pressed_color", Color.WHITE)
+	ve.add_theme_color_override("font_hover_pressed_color", Color.WHITE)
+	var latency_sb := StyleBoxFlat.new()
+	latency_sb.bg_color = Color(1, 1, 1, 0.45) if light else Color(1, 1, 1, 0.07)
+	latency_sb.border_color = border
+	latency_sb.set_border_width_all(1)
+	latency_sb.set_corner_radius_all(4)
+	latency_sb.content_margin_left = 12.0
+	latency_sb.content_margin_right = 12.0
+	latency_sb.content_margin_top = 6.0
+	latency_sb.content_margin_bottom = 6.0
+	%VocalLatencyEdit.add_theme_stylebox_override("normal", latency_sb)
+	var latency_focus := latency_sb.duplicate() as StyleBoxFlat
+	latency_focus.border_color = Color(accent.r, accent.g, accent.b, 0.8)
+	latency_focus.set_border_width_all(2)
+	%VocalLatencyEdit.add_theme_stylebox_override("focus", latency_focus)
+	%VocalLatencyEdit.add_theme_color_override("font_color", primary)
+	%VocalLatencyEdit.add_theme_color_override("caret_color", accent_text)
+
+
+func _style_button_box(btn: Button, state: String, bg: Color, border: Color) -> void:
+	var sb := btn.get_theme_stylebox(state) as StyleBoxFlat
+	if sb == null:
+		return
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(4)
+	sb.shadow_color = Color(0, 0, 0, 0.14) if GlassStyle.is_light() else Color(0, 0, 0, 0.30)
+	sb.shadow_size = 10
+	sb.shadow_offset = Vector2(0, 3)
+	sb.content_margin_left = 14.0
+	sb.content_margin_right = 14.0
+	sb.content_margin_top = 6.0
+	sb.content_margin_bottom = 6.0
+
+
+func _style_slider(slider: HSlider, light: bool, accent: Color) -> void:
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color(0.05, 0.06, 0.1, 0.14) if light else Color(1, 1, 1, 0.12)
+	track.set_corner_radius_all(2)
+	track.content_margin_top = 4.0
+	track.content_margin_bottom = 4.0
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = accent
+	fill.set_corner_radius_all(2)
+	fill.content_margin_top = 4.0
+	fill.content_margin_bottom = 4.0
+	var fill_hl := fill.duplicate() as StyleBoxFlat
+	fill_hl.bg_color = accent.lightened(0.12)
+	slider.add_theme_stylebox_override("slider", track)
+	slider.add_theme_stylebox_override("grabber_area", fill)
+	slider.add_theme_stylebox_override("grabber_area_highlight", fill_hl)
 
 # 加载并播放midi
 func _load_midi(midi: MidiData) -> void:
@@ -558,7 +688,7 @@ func _on_expand_master_area_btn_toggled(is_expanded: bool) -> void:
 	tween.pause()
 	tween.set_parallel(true)
 	
-	var finl_size = Vector2(%TotalView.custom_minimum_size.x, expd_y if is_expanded else 350)
+	var finl_size = Vector2(%TotalView.custom_minimum_size.x, expd_y if is_expanded else 310)
 	tween.tween_property(%TotalView, "custom_minimum_size", finl_size, 0.25)
 	
 	container.custom_minimum_size.y += expd_y if is_expanded else -expd_y
@@ -1404,4 +1534,6 @@ func request_instrument_menu(track: Node, anchor: Control, options: Array,
 		_instrument_menu = InstrumentMenuLib.new()
 		_instrument_menu.name = "InstrumentMenu"
 		add_child(_instrument_menu)
+	if _instrument_menu.has_method("apply_theme"):
+		_instrument_menu.call("apply_theme")
 	_instrument_menu.open_for(track, anchor, options, current_display)

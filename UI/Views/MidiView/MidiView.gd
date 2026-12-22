@@ -2,6 +2,10 @@ extends ViewBase
 
 class_name MidiView
 
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+## 右侧选项页签高度（展开/收起收藏夹面板动画使用）
+const OPT_TAB_HEIGHT := 88.0
+
 # 下面的三个主要按钮
 @onready var track_view_btn: Button =%TrackViewBtn
 @onready var play_btn: Button = %PlayBtn
@@ -35,6 +39,24 @@ var _pending_cleanup: bool = false
 # DetailData 内两块面板按设计尺寸绝对摆放（ForePanel 0~900，BackPanel 错位后 20~920），
 # 内容总宽 920，可用宽度窄于此值时整体按比例缩小
 const _DETAIL_DESIGN_WIDTH := 920.0
+## 左侧中部数据面板/主按钮在 1x 下的设计高度
+const _DETAIL_FORE_HEIGHT := 150.0
+const _DETAIL_BACK_SHIFT_Y := 54.0
+const _MAIN_SIDE_HEIGHT := 150.0
+const _MAIN_PLAY_HEIGHT := 200.0
+
+
+func _ui_scale() -> float:
+	return GlassStyle.ui_scale()
+
+
+## 左侧数据区/主按钮的高度放大系数（比字号缩放更克制，保证左侧纵向布局不溢出）
+func _left_height_scale() -> float:
+	return 1.0 + (_ui_scale() - 1.0) * 0.5
+
+
+func _opt_tab_height() -> float:
+	return roundf(OPT_TAB_HEIGHT * _ui_scale())
 
 var showing_info: bool = false
 
@@ -68,6 +90,7 @@ func _on_view_ready() -> void:
 	UiStatMGR.state_changed.connect(_on_state_changed)
 
 	_setup_focus_tabs()
+	_apply_fonts()
 	%DetailData.resized.connect(_update_detail_scale)
 	_update_detail_scale.call_deferred()
 
@@ -108,41 +131,189 @@ func _setup_focus_tabs() -> void:
 
 ## 应用主题色（由 ThemeManager 广播调用 + ViewBase._ready 首次自调）
 func apply_theme() -> void:
+	_apply_fonts()
 	_style_individual_nodes()
+	_apply_ui_scale_layout()
 
-## 本视图里用 theme_override_styles 单独设色的节点。
-## 只改节点自带的 StyleBox（ThemeMGR.has_local_stylebox 判定），不碰共享的主题资源。
+
+## 按 UI 缩放档位调整左侧边栏、数据面板与底部三个主按钮的高度/比例
+func _apply_ui_scale_layout() -> void:
+	var f := _ui_scale()
+	var hs := _left_height_scale()
+	# InfoWindow 基准高度固定为 400（与 MidiListItem 展开高度一致）；仅在展开简介时纵向拉伸
+	var info_fixed := %InfoWindow as Control
+	info_fixed.size_flags_vertical = Control.SIZE_EXPAND_FILL if showing_info else Control.SIZE_FILL
+	info_fixed.custom_minimum_size.y = 400.0
+	# 数据面板承接剩余的纵向空间并居中摆放
+	(%DetailData as Control).size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_CENTER
+	# 左右翻页/信息/删除按钮列宽与滚动区左右留白
+	for node_name in ["Left", "Right"]:
+		var col := %InfoWindow.get_node_or_null(node_name) as Control
+		if col != null:
+			col.custom_minimum_size.x = roundf(64.0 * f)
+			if node_name == "Left":
+				col.offset_right = roundf(64.0 * f)
+			else:
+				col.offset_left = -roundf(64.0 * f)
+	var desc := %MidiDescription as Control
+	desc.offset_left = roundf(64.0 * f)
+	desc.offset_right = -roundf(64.0 * f)
+	(%MidiList as Control).offset_left = roundf(64.0 * f)
+	(%MidiList as Control).offset_right = -roundf(64.0 * f)
+	# 选项页签与内容区起点按缩放同步，避免冷启动切档后内容区错位
+	(%OptTabBtns as Control).custom_minimum_size.y = _opt_tab_height()
+	(%OptTabs as Control).offset_top = _opt_tab_height()
+	# 底部三个按钮：沿用未修改前的原始高度 150 / 200 / 150，宽度比例固定，放大后不再额外拉高
+	track_view_btn.custom_minimum_size.y = _MAIN_SIDE_HEIGHT
+	play_btn.custom_minimum_size.y = _MAIN_PLAY_HEIGHT
+	favor_list_btn.custom_minimum_size.y = _MAIN_SIDE_HEIGHT
+	# 重定向按钮
+	var redirect := %RedirectButtons as Control
+	redirect.custom_minimum_size.y = roundf(64.0 * f)
+	for b in [%CheckinWebBtn, %UploadSongBtn]:
+		(b as Button).set_meta(&"ui_scale_touch_target_skip", true)
+		(b as Button).custom_minimum_size = Vector2(160.0, 48.0) * f
+	# 左侧数据面板高度（按高度系数放大，并确保左侧纵向总高度不溢出）
+	_apply_detail_geometry()
+	# 面板内数值与说明文字按实际字高上下排布，避免放大后说明文字压在数字上
+	for value_node in [%Duration, %NoteTotal, %NotePerMinute]:
+		var value := value_node as Label
+		var cap := value.get_node_or_null("Label") as Label
+		if cap == null:
+			continue
+		var vh := value.get_theme_font("font").get_height(value.get_theme_font_size("font_size"))
+		var ch := cap.get_theme_font("font").get_height(cap.get_theme_font_size("font_size"))
+		var gap := roundf(4.0 * f)
+		cap.anchor_top = 1.0
+		cap.anchor_bottom = 1.0
+		cap.offset_top = -(vh + gap + ch)
+		cap.offset_bottom = -(vh + gap)
+		cap.custom_minimum_size = Vector2(0.0, ch)
+	_update_detail_scale()
+
+
+## 更新 DetailData 内两块面板的基准尺寸（未计入整体 width 缩放）
+func _apply_detail_geometry() -> void:
+	var hs := _left_height_scale()
+	var fore_h := roundf(_DETAIL_FORE_HEIGHT * hs)
+	var back_shift := roundf(_DETAIL_BACK_SHIFT_Y * hs)
+	var fore := %ForePanel as Control
+	fore.custom_minimum_size = Vector2(900.0, fore_h)
+	fore.offset_right = 900.0
+	fore.offset_bottom = fore_h
+	var back := %BackPanel as Control
+	back.custom_minimum_size = Vector2(900.0, fore_h)
+	back.offset_left = 16.0
+	back.offset_top = back_shift
+	back.offset_right = 900.0 + 16.0
+	back.offset_bottom = back_shift + fore_h
+	# DetailData 的 offset_transform_position 下移 30，需要额外预留同样高度
+	(%DetailData as Control).custom_minimum_size.y = back_shift + fore_h + 30.0
+
+## 统一套用 Shader Gradient 字体层级
+func _apply_fonts() -> void:
+	GlassStyle.apply_font(%Duration, "semibold", 36)
+	GlassStyle.apply_font(%NoteTotal, "semibold", 36)
+	GlassStyle.apply_font(%NotePerMinute, "semibold", 36)
+	GlassStyle.apply_font(%Duration.get_node("Label") as Label, "label", 16)
+	GlassStyle.apply_font(%NoteTotal.get_node("Label") as Label, "label", 16)
+	GlassStyle.apply_font(%NotePerMinute.get_node("Label") as Label, "label", 16)
+	GlassStyle.apply_font(%TrackCtn, "regular", 18)
+	GlassStyle.apply_font(%MidiHash, "regular", 18)
+	GlassStyle.apply_font(%VocalState, "regular", 18)
+	GlassStyle.apply_font(%CheckinWebBtn, "medium", 22)
+	GlassStyle.apply_font(%UploadSongBtn, "medium", 22)
+	%MidiDescription.add_theme_font_override("normal_font", GlassStyle.font("regular", 18))
+	%MidiDescription.add_theme_font_override("bold_font", GlassStyle.font("semibold", 18))
+	%MidiDescription.add_theme_font_override("italics_font", GlassStyle.font("regular", 18))
+	%MidiDescription.add_theme_font_override("bold_italics_font", GlassStyle.font("semibold", 18))
+	%MidiDescription.add_theme_font_override("mono_font", GlassStyle.font("regular", 18))
+
+## 本视图里用 theme_override_styles 单独设色的节点：统一为跟随主题色的毛玻璃样式
 func _style_individual_nodes() -> void:
-	var p: Color = ThemeMGR.get_color("primary")
-	var surface: Color = ThemeMGR.get_color("surface")
-	var surface_high: Color = ThemeMGR.get_color("surface_high")
-	var surface_low: Color = ThemeMGR.get_color("surface_low")
+	var light := GlassStyle.is_light()
+	var primary := GlassStyle.text_primary()
+	var secondary := GlassStyle.text_secondary()
+	var dim := GlassStyle.text_dim()
+	var accent := GlassStyle.accent_fill("violet")
+	var accent_border := Color(accent.r, accent.g, accent.b, 0.55)
+	var glass_bg := Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.48)
+	var glass_bg_soft := Color(1, 1, 1, 0.40) if light else Color(0.031, 0.035, 0.051, 0.32)
+	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.16)
 
-	# InfoWindow 整体底色
-	ThemeMGR._style_panel_set_bg_color(%InfoWindow, surface)
+	# InfoWindow 整体玻璃底
+	var info_sb := %InfoWindow.get_theme_stylebox("panel") as StyleBoxFlat
+	if info_sb:
+		info_sb.bg_color = glass_bg
+		info_sb.border_color = border
+		info_sb.set_corner_radius_all(4)
+		info_sb.shadow_color = Color(0, 0, 0, 0.16) if light else Color(0, 0, 0, 0.38)
+		info_sb.shadow_size = 16
+		info_sb.shadow_offset = Vector2(0, 4)
 
-	# Fold 面板（与 Right/Center 共享同一 StyleBoxFlat，改一处两处同步）
-	ThemeMGR._style_panel_set_bg_color(%FoldPanel, surface_high)
+	# Fold/Center 内嵌玻璃面（共享 StyleBox）
+	var fold_sb := %FoldPanel.get_theme_stylebox("panel") as StyleBoxFlat
+	if fold_sb:
+		fold_sb.bg_color = Color(1, 1, 1, 0.26) if light else Color(0.031, 0.035, 0.051, 0.22)
+	var fold_hover := %FoldBtn.get_theme_stylebox("hover") as StyleBoxFlat
+	if fold_hover:
+		fold_hover.bg_color = Color(1, 1, 1, 0.45) if light else Color(1, 1, 1, 0.08)
+	var fold_pressed := %FoldBtn.get_theme_stylebox("pressed") as StyleBoxFlat
+	if fold_pressed:
+		fold_pressed.bg_color = Color(accent.r, accent.g, accent.b, 0.22)
 
-	# Fold/Btn — 只改 pressed（normal 透明，hover 的暗色遮罩保留）
-	if ThemeMGR.has_local_stylebox(%FoldBtn, "pressed"):
-		var fold_sb := (%FoldBtn as Button).get_theme_stylebox("pressed")
-		if fold_sb is StyleBoxFlat:
-			fold_sb.bg_color = surface_low
+	# 谱面简介玻璃底 + 强调色焦点描边
+	var desc_sb := (%MidiDescription as RichTextLabel).get_theme_stylebox("normal") as StyleBoxFlat
+	if desc_sb:
+		desc_sb.bg_color = glass_bg_soft
+		desc_sb.border_color = border
+		desc_sb.set_corner_radius_all(4)
+	var desc_focus := (%MidiDescription as RichTextLabel).get_theme_stylebox("focus") as StyleBoxFlat
+	if desc_focus:
+		desc_focus.border_color = accent_border
+		desc_focus.set_corner_radius_all(4)
+	%MidiDescription.add_theme_color_override("default_color", primary)
+	%MidiDescription.add_theme_color_override("selection_color", Color(accent.r, accent.g, accent.b, 0.30))
 
-	# 谱面简介背景 — 强调色淡底
-	if ThemeMGR.has_local_stylebox((%MidiDescription as RichTextLabel), "normal"):
-		var desc_sb := (%MidiDescription as RichTextLabel).get_theme_stylebox("normal")
-		if desc_sb is StyleBoxFlat:
-			desc_sb.bg_color = Color(p.r, p.g, p.b, 0.14)
-			desc_sb.border_color = Color(p.r, p.g, p.b, 0.35)
+	# 左侧翻页/折叠按钮与右侧信息/删除按钮：玻璃描边按钮
+	GlassStyle.apply_ghost_button(%PreviBtn)
+	GlassStyle.apply_ghost_button(%NextBtn)
+	GlassStyle.apply_ghost_button(%InfoBtn)
+	GlassStyle.apply_ghost_button(%DeleteBtn)
 
-	# PlayBtn — 主操作，强调色填充
-	ThemeMGR._style_button_set_bg_color(play_btn, p.darkened(0.1))
+	# 主操作按钮
+	GlassStyle.apply_ghost_button(%TrackViewBtn)
+	GlassStyle.apply_violet_button(%PlayBtn)
+	GlassStyle.apply_ghost_button(%FavorListBtn)
 
-	# DetailData 的两个面板：PC1 亮（基本信息）/ PC2 暗（文件信息）
-	ThemeMGR._style_panel_set_bg_color(%ForePanel, surface_high)
-	ThemeMGR._style_panel_set_bg_color(%BackPanel, surface_low)
+	# 简介下方跳转按钮
+	GlassStyle.apply_ghost_button(%CheckinWebBtn)
+	GlassStyle.apply_ghost_button(%UploadSongBtn)
+
+	# DetailData 的两块面板：上层不透明面板 + 下层错位投影，避免半透明叠加出现色块分层
+	var fore_sb := %ForePanel.get_theme_stylebox("panel") as StyleBoxFlat
+	if fore_sb:
+		fore_sb.bg_color = Color(1, 1, 1, 0.96) if light else Color(0.045, 0.05, 0.07, 0.98)
+		fore_sb.border_color = border
+		fore_sb.set_corner_radius_all(4)
+		fore_sb.shadow_size = 0
+	var back_sb := %BackPanel.get_theme_stylebox("panel") as StyleBoxFlat
+	if back_sb:
+		back_sb.bg_color = Color(0.05, 0.06, 0.1, 0.16) if light else Color(0, 0, 0, 0.42)
+		back_sb.border_color = Color(1, 1, 1, 0.08) if light else Color(1, 1, 1, 0.10)
+		back_sb.set_corner_radius_all(4)
+		back_sb.shadow_size = 0
+	%Duration.add_theme_color_override("font_color", primary)
+	%NoteTotal.add_theme_color_override("font_color", primary)
+	%NotePerMinute.add_theme_color_override("font_color", primary)
+	for lbl in [%Duration.get_node("Label"), %NoteTotal.get_node("Label"), %NotePerMinute.get_node("Label")]:
+		(lbl as Label).add_theme_color_override("font_color", secondary)
+	var note_sb := %NoteTotal.get_theme_stylebox("normal") as StyleBoxFlat
+	if note_sb:
+		note_sb.border_color = accent_border
+	%TrackCtn.add_theme_color_override("font_color", primary)
+	%MidiHash.add_theme_color_override("font_color", secondary)
+	%VocalState.add_theme_color_override("font_color", secondary)
 
 ## 出场：整页淡出，播完后收起详情面板
 func _play_exit() -> Tween:
@@ -315,8 +486,8 @@ func _show_favor_panel() -> void:
 	var tween1 := AniMGR.create_managed_tween(self).set_parallel(true)
 	tween1.set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
 	tween1.tween_property(%OptTabBtns, "modulate:a", 0.0, 0.2)
-	tween1.tween_property(%OptTabBtns, "custom_minimum_size:y", 0, 0.2)
-	tween1.tween_property(%OptTabs, "offset_top", 0, 0.2)
+	tween1.tween_property(%OptTabBtns, "custom_minimum_size:y", 0.0, 0.2)
+	tween1.tween_property(%OptTabs, "offset_top", 0.0, 0.2)
 	if current_page:
 		tween1.tween_property(current_page, "modulate:a", 0.0, 0.2)
 	await tween1.finished
@@ -357,8 +528,9 @@ func _hide_favor_panel(exiting_page: bool = false) -> void:
 	# 第二阶段：TabBtn 高度恢复 + 淡入 + 目标标签页淡入
 	%OptTabBtns.visible = true
 	%OptTabBtns.modulate.a = 1.0 if exiting_page else 0.0
-	%OptTabBtns.custom_minimum_size.y = 120 if exiting_page else 0
-	%OptTabs.offset_top = 120.0 if exiting_page else 0.0
+	var tab_h := _opt_tab_height()
+	%OptTabBtns.custom_minimum_size.y = tab_h if exiting_page else 0.0
+	%OptTabs.offset_top = tab_h if exiting_page else 0.0
 	
 	target_page.visible = true
 	target_page.modulate.a = 1.0 if exiting_page else 0.0
@@ -366,8 +538,8 @@ func _hide_favor_panel(exiting_page: bool = false) -> void:
 		var tween2 := AniMGR.create_managed_tween(self).set_parallel(true)
 		tween2.set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
 		tween2.tween_property(%OptTabBtns, "modulate:a", 1.0, 0.25)
-		tween2.tween_property(%OptTabBtns, "custom_minimum_size:y", 120, 0.25)
-		tween2.tween_property(%OptTabs, "offset_top", 120, 0.25)
+		tween2.tween_property(%OptTabBtns, "custom_minimum_size:y", _opt_tab_height(), 0.25)
+		tween2.tween_property(%OptTabs, "offset_top", _opt_tab_height(), 0.25)
 		tween2.tween_property(target_page, "modulate:a", 1.0, 0.25)
 		await tween2.finished
 	_is_animating = false
@@ -393,7 +565,8 @@ func _set_info_visible(v: bool) -> void:
 	for btn in left_btns:
 		btn.disabled = v
 	%DeleteBtn.disabled = v
-	%MidiList.get_parent().get_parent().size_flags_vertical = Control.SIZE_EXPAND_FILL if v else SIZE_FILL
+	# 展开简介时才让 InfoWindow 纵向拉伸填满剩余高度，普通列表状态维持 400 固定高度
+	(%InfoWindow as Control).size_flags_vertical = Control.SIZE_EXPAND_FILL if v else Control.SIZE_FILL
 	# 数据区
 	%DetailData.visible = not v
 	if v:
