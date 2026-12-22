@@ -192,6 +192,13 @@ func _on_view_ready() -> void:
 	if playback_mgr.has_signal("audio_focus_changed") \
 			and not playback_mgr.audio_focus_changed.is_connected(_on_audio_focus_changed):
 		playback_mgr.audio_focus_changed.connect(_on_audio_focus_changed)
+	# 音频设备失效/恢复：失效时强制暂停并压住结算，恢复后由 C# 原位重启或整桥重建。
+	if playback_mgr.has_signal("audio_device_lost") \
+			and not playback_mgr.audio_device_lost.is_connected(_on_audio_output_lost):
+		playback_mgr.audio_device_lost.connect(_on_audio_output_lost)
+	if playback_mgr.has_signal("audio_device_recovered") \
+			and not playback_mgr.audio_device_recovered.is_connected(_on_audio_output_recovered):
+		playback_mgr.audio_device_recovered.connect(_on_audio_output_recovered)
 	
 	# 从配置加载演奏模式设置
 	_load_play_mode_setting()
@@ -271,6 +278,11 @@ func _process(delta: float) -> void:
 			else:
 				# 如果正在播放MIDI，使用MIDI播放管理器的时间（判定时钟）
 				current_time = playback_mgr.get_position_ms()
+			# 音频栈崩溃时判定钟由墙钟继续推进，不能让它把进度条推到曲终而误触发结算；
+			# 转为强制暂停并让设备健康评估走恢复流程。
+			if _session_started and _pre_roll_remaining_ms <= 0.0 					and playback_mgr != null and playback_mgr.is_playing 					and not playback_mgr.is_paused and not playback_mgr.get_audio_output_healthy():
+				_on_audio_output_lost(-1)
+				return
 			%Hud.set_progress(current_time)
 			# 视觉时钟：墙钟累加 + 软锚定音频钟（渲染平滑，判定仍用音频钟）
 			# 起播对齐保持期内（音频钟尚未开始推进）改为逐帧硬锚，避免渲染钟抢跑
@@ -699,6 +711,32 @@ func _auto_pause_on_background(reason: String) -> bool:
 	_show_pause_menu()
 	GLogger.info("Auto pause triggered by background event: %s" % reason, "PlayView")
 	return true
+
+## 音频输出设备失效：强制暂停并压住结算，等待设备恢复后继续。
+func _on_audio_output_lost(reason: int) -> void:
+	if UiStatMGR.current_state != UIStateManager.UIState.PLAY_VIEW:
+		return
+	if _limit_retry_active or _is_finishing_game:
+		return
+	if not _session_started or is_pause:
+		return
+	GLogger.warning("Audio output lost (reason=%d), pausing gameplay until recovery" % reason, "PlayView")
+	playback_mgr.pause()
+	if _auto_pause_on_background("audio_output_lost"):
+		_interrupted_pause = true
+
+## 音频输出设备已恢复：由 C# 完成就地重启或整桥重建，恢复游玩。
+func _on_audio_output_recovered(_rebuilt: bool) -> void:
+	if UiStatMGR.current_state != UIStateManager.UIState.PLAY_VIEW:
+		return
+	if not _interrupted_pause or not _session_started:
+		return
+	_interrupted_pause = false
+	GLogger.info("Audio output recovered, resuming gameplay", "PlayView")
+	is_pause = false
+	_visual_time_needs_anchor = true
+	AniMGR.animate_fade_out(%CenterBackground, 0.2, "_show_bg")
+	AniMGR.animate_fade_out(%PauseMenu, 0.2, "_show_menu")
 
 ## 音频焦点事件（Android AudioManager）：
 ##   GAIN(0) → 焦点归还：这是恢复音频设备唯一能成功的时刻，就地拉起设备并继续播放。

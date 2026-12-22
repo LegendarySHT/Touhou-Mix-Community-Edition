@@ -1153,6 +1153,11 @@ public void ResetEndOfSequence()
 					}
 				}
 
+				// 超过 1s 的回调中断视为设备停摆/栈崩，置位供上层判定钟守卫强制暂停并等待恢复
+				if (gapMs >= 1000.0)
+				{
+					AudioStartFailed = true;
+				}
 				_audioLogQueue.Enqueue($"[MeltySynthPlayer][miniaudio] device stall {gapMs:F0}ms detected " +
 					$"(clock={(systemClock ? "system" : "rendered")}, seqRunning={seqRunning}): " +
 					$"midi render={renderMs:F0}ms, vocalPos={GetVocalPositionMs():F0}ms, " +

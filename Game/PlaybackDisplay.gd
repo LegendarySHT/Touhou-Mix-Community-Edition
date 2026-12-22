@@ -805,6 +805,11 @@ func get_realtime_position_ms() -> float:
 	return MeltySynth.get_visual_position_ms() if MeltySynth != null else 0.0
 func get_raw_position_ms() -> float:
 	return MeltySynth.get_raw_position_ms() if MeltySynth != null else 0.0
+## 音频输出设备是否健康（设备已启动且未发生起播失败）
+func get_audio_output_healthy() -> bool:
+	if MeltySynth == null or not MeltySynth.has_method("get_audio_output_healthy"):
+		return true
+	return MeltySynth.get_audio_output_healthy()
 func get_visual_position_ms() -> float:
 	return MeltySynth.get_visual_position_ms() if MeltySynth != null else 0.0
 func get_backend_duration_ms() -> float:

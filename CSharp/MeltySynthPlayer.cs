@@ -3345,6 +3345,12 @@ public partial class MeltySynthPlayer : Node
 		return playing;
 	}
 
+	/// <summary>音频输出设备是否可用（设备已启动且未发生起播失败）。</summary>
+	public bool get_audio_output_healthy()
+	{
+		return _audioOutput != null && _audioOutput.IsPlaying && !_audioOutput.AudioStartFailed;
+	}
+
 	// ===================== 私有辅助方法 =====================
 
 	/// <summary>
