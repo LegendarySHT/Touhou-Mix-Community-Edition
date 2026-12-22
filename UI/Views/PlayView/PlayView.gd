@@ -638,6 +638,7 @@ func show_or_hide_menu():
 				_begin_pre_roll("menu resume (pre-roll never played)")
 				_visual_time_needs_anchor = true
 			is_pause = false
+			_interrupted_pause = false
 			if _session_started and playback_mgr:
 				playback_mgr.evaluate_audio_device_health("menu_resume")
 			AniMGR.animate_fade_out(%CenterBackground, 0.2, "_show_bg")
@@ -723,7 +724,11 @@ func _on_audio_output_lost(reason: int) -> void:
 		return
 	if _limit_retry_active or _is_finishing_game:
 		return
-	if not _session_started or is_pause:
+	if not _session_started:
+		return
+	if is_pause:
+		# 暂停中再次失效：保留待恢复标记，交由 C# 暂停态修复重试
+		_interrupted_pause = true
 		return
 	GLogger.warning("Audio output lost (reason=%d), pausing gameplay until recovery" % reason, "PlayView")
 	if _auto_pause_on_background("audio_output_lost"):
@@ -736,7 +741,7 @@ func _on_audio_output_lost(reason: int) -> void:
 func _on_audio_output_recovered(_rebuilt: bool) -> void:
 	if UiStatMGR.current_state != UIStateManager.UIState.PLAY_VIEW:
 		return
-	if not _interrupted_pause or not _session_started:
+	if not _interrupted_pause or not _session_started or not is_pause:
 		return
 	_interrupted_pause = false
 	GLogger.info("Audio output recovered, resuming gameplay", "PlayView")
@@ -1305,8 +1310,7 @@ func _on_game_finished() -> void:
 	if _is_finishing_game:
 		return
 	# 音频栈崩溃导致墙钟判定钟/进度条走到曲尾时，不结算；转为强制暂停等待恢复
-	if _session_started and not is_pause and playback_mgr != null \
-			and playback_mgr.is_playing and not playback_mgr.is_paused \
+	if _session_started and playback_mgr != null \
 			and not playback_mgr.get_audio_output_healthy():
 		_on_audio_output_lost(-1)
 		return

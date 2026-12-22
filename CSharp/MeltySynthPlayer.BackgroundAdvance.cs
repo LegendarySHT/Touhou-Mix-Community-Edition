@@ -262,7 +262,7 @@ public partial class MeltySynthPlayer
 	private void TryBackgroundSongEndAdvance()
 	{
 		var maEnd = _audioOutput as MiniaudioAudioOutputBridge;
-		if (maEnd == null || !maEnd.HasEndOfSequence) return;
+		if (maEnd == null || !maEnd.HasEndOfSequence || maEnd.AudioStartFailed) return;
 		if (!playing || _paused) return;
 		// 仅当主循环确实已停摆时本线程才接管；否则交给前台 _Process / bg_tick 路径，
 		// 避免与仍在跑的主线程抢同一首曲终（尤其打歌页依赖 midi_finished 结算）。

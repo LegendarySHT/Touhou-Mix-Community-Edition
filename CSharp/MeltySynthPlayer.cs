@@ -28,6 +28,8 @@ public partial class MeltySynthPlayer : Node
 		/// <summary>最近一次 Play() 是否因 ma_bridge_start 失败（设备/流已失效，需整桥重建）</summary>
 		bool AudioStartFailed { get; }
 		void MarkCallbackStalled();
+		/// <summary>探测设备是否可起播；探测后立即关流，不改变播放状态。</summary>
+		bool ProbeDeviceStart();
 		object SyncRoot { get; }
 		void SetSynthesizers(MidiFileSequencer sequencer, Synthesizer autoSynth, Synthesizer manualSynth, bool useSeparateSynth);
 		void SetVolume(float volumeLinear);
@@ -1029,6 +1031,12 @@ public partial class MeltySynthPlayer : Node
 	// 到期由 UI 显式调 play() 从 0 起播。C# 不再有负时间轴，seek 负值直接拒绝。
 	// 曲终由 TickTransport 统一处理（非循环模式 EndOfSequence，显式）。
 
+		if (_paused)
+		{
+			// 暂停期间只修设备：失败后按秒重试，修好后发 audio_device_recovered 由上层继续。
+			_retryPausedAudioRepair();
+			return;
+		}
 		if (!playing || _sequencer == null || _audioOutput == null)
 		{
 			return;
@@ -1066,6 +1074,39 @@ public partial class MeltySynthPlayer : Node
 	private double _watchdogLastPositionMs = -1.0;
 	private int _watchdogStallFrames = 0;
 	private bool _watchdogStallReported = false;
+	private bool _pausedRepairPending = false;
+	private double _nextPausedRepairMs = 0.0;
+
+	private void _resetAudioWatchdog()
+	{
+		_watchdogLastPositionMs = -1.0;
+		_watchdogStallFrames = 0;
+		_watchdogStallReported = false;
+	}
+
+	private void _retryPausedAudioRepair()
+	{
+		if (!_pausedRepairPending)
+		{
+			return;
+		}
+		double nowMs = Godot.Time.GetTicksMsec();
+		if (nowMs < _nextPausedRepairMs)
+		{
+			return;
+		}
+		_nextPausedRepairMs = nowMs + 1000.0;
+		if (_audioOutput != null && _audioOutput.AudioStartFailed)
+		{
+			ThreadSafeLog.Print("[MeltySynthPlayer] retrying paused audio output repair");
+			RecreateAudioOutputBridge(resumeOutput: false);
+		}
+		if (_audioOutput == null || _audioOutput.ProbeDeviceStart())
+		{
+			_pausedRepairPending = false;
+			EmitSignal(SignalName.audio_device_recovered, true);
+		}
+	}
 
 	private void _tickAudioWatchdog()
 	{
@@ -1093,9 +1134,8 @@ public partial class MeltySynthPlayer : Node
 				_watchdogStallReported = false;
 				ThreadSafeLog.Print($"[MeltySynthPlayer][DIAG] AUDIO RESUMED pos={pos:F1}ms " +
 					$"(stalled {_watchdogStallFrames} frames)");
-				// 【卡顿恢复后强行对齐人声】设备停顿时 MIDI 的渲染位置停了、而人声解码与位置记账已追平，
-					// 于是出现『报告位置一致、实际内容落后』，按位置判定的漂移同步看不见它；
-					// 这里主动补一次重对齐。
+				// 设备停顿时 MIDI 渲染位置与人声内容/记账错位，按位置判定的漂移同步看不见它，
+				// 这里主动补一次重对齐。
 				RealignVocalToMidiPosition();
 			}
 			_watchdogStallFrames = 0;
@@ -1263,6 +1303,8 @@ public partial class MeltySynthPlayer : Node
 	{
 		// 记为一次显式停止：曲终信号的同步广播期间被调到时，HandleSongEnded 会据此不再起播
 		Interlocked.Increment(ref _stopGeneration);
+		_pausedRepairPending = false;
+		_resetAudioWatchdog();
 		playing = false;
 		_pendingPlayAfterLoad = false;
 		_restoreHeldNotes = false;
@@ -3230,6 +3272,7 @@ public partial class MeltySynthPlayer : Node
 		}
 		InvalidateJudgeClock();  // 恢复时按暂停后的音频参考重建锚点
 		playing = false;
+		_resetAudioWatchdog();
 		if (_sequencer != null)
 		{
 			// 线程模型：系统时钟模式下音频线程在 GetSystemClockPosition 中读取
@@ -3262,6 +3305,8 @@ public partial class MeltySynthPlayer : Node
 	public bool resume()
 	{
 		_paused = false;
+		_pausedRepairPending = false;
+		_resetAudioWatchdog();
 		InvalidateJudgeClock();  // 按 resume 后的音频参考重建锚点
 		// 音源后台加载/切换尚未完成（_sequencer 可能仍是旧合成器）：不在旧合成器上续播，
 		// 改为记录意图，待 FinalizeSoundfontLoad 用新合成器续播，避免切换瞬间静音。
@@ -3306,6 +3351,22 @@ public partial class MeltySynthPlayer : Node
 				if (_audioOutput != null && !_audioOutput.IsPlaying)
 				{
 					_audioOutput.Play();
+				}
+			}
+
+			// 续播人声：暂停会停掉人声解码，重建桥后旧桥的播放状态也不再保留，
+			// 这里按人声偏移门控显式恢复，避免只有伴奏出声。
+			if (_audioOutput is MiniaudioAudioOutputBridge maResume && maResume.IsVocalLoaded)
+			{
+				double off = get_vocal_offset_ms();
+				if (off >= 0.0 || get_raw_position_ms() >= -off)
+				{
+					maResume.ResumeVocal();
+				}
+				else
+				{
+					maResume.PauseVocal();
+					maResume.ResetVocalOffsetGate();
 				}
 			}
 
@@ -3359,25 +3420,29 @@ public partial class MeltySynthPlayer : Node
 		return _audioOutput != null && _audioOutput.IsPlaying && !_audioOutput.AudioStartFailed;
 	}
 
-	/// <summary>暂停期间只修复音频设备而不恢复传输播放：重建后保持暂停态，
-	/// 修好后发 audio_device_recovered 供上层决定何时继续。设备健康时返回 true。</summary>
+	/// <summary>暂停期间只修复音频设备而不恢复传输播放。失败时保留待修复标记，
+	/// 由 _Process 周期重试；成功后发 audio_device_recovered 供上层决定何时继续。</summary>
 	public bool repair_audio_output_while_paused()
 	{
-		if (_audioOutput == null)
-		{
-			EnsureAudioInitialized();
-			return _audioOutput != null && !_audioOutput.AudioStartFailed;
-		}
-		// 暂停态下设备本来就是故意停着的，只有明确的失效标记才需要重建
-		if (!_audioOutput.AudioStartFailed)
+		if (_audioOutput != null && !_audioOutput.AudioStartFailed)
 		{
 			return true;
 		}
-		ThreadSafeLog.Print("[MeltySynthPlayer] repairing paused audio output");
-		RecreateAudioOutputBridge(resumeOutput: false);
-		var ok = _audioOutput != null && !_audioOutput.AudioStartFailed;
+		_pausedRepairPending = true;
+		_nextPausedRepairMs = Godot.Time.GetTicksMsec() + 1000.0;
+		if (_audioOutput == null)
+		{
+			EnsureAudioInitialized();
+		}
+		else if (_audioOutput.AudioStartFailed)
+		{
+			ThreadSafeLog.Print("[MeltySynthPlayer] repairing paused audio output");
+			RecreateAudioOutputBridge(resumeOutput: false);
+		}
+		var ok = _audioOutput != null && _audioOutput.ProbeDeviceStart();
 		if (ok)
 		{
+			_pausedRepairPending = false;
 			EmitSignal(SignalName.audio_device_recovered, true);
 		}
 		return ok;

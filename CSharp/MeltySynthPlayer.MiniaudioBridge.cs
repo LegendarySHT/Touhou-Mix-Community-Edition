@@ -956,6 +956,7 @@ public void ResetEndOfSequence()
 					}
 					_playing = true;
 					_lastCallbackEntryTicks = Stopwatch.GetTimestamp();
+					AudioStartFailed = false;
 
 				ThreadSafeLog.Print("[MeltySynthPlayer][miniaudio] Playback started (DIRECT MODE)");
 				}
@@ -964,6 +965,24 @@ public void ResetEndOfSequence()
 			/// <summary>最近一次 Play() 是否因 ma_bridge_start 失败而没能起播。
 			/// true = 设备/流已失效，需要整桥重建；false = 要么起播成功，要么根本没尝试。</summary>
 			public bool AudioStartFailed { get; private set; }
+
+			public bool ProbeDeviceStart()
+			{
+				if (_bridgeHandle == IntPtr.Zero)
+				{
+					return false;
+				}
+				var r = MiniaudioNative.ma_bridge_start(_bridgeHandle);
+				if (r != MiniaudioNative.Result.Ok)
+				{
+					AudioStartFailed = true;
+					return false;
+				}
+				MiniaudioNative.ma_bridge_stop(_bridgeHandle);
+				_playing = false;
+				AudioStartFailed = false;
+				return true;
+			}
 
 			public void Stop()
 			{
@@ -1159,11 +1178,6 @@ public void ResetEndOfSequence()
 					}
 				}
 
-				// 超过 1s 的回调中断视为设备停摆/栈崩，置位供上层判定钟守卫强制暂停并等待恢复
-				if (gapMs >= 1000.0)
-				{
-					AudioStartFailed = true;
-				}
 				_audioLogQueue.Enqueue($"[MeltySynthPlayer][miniaudio] device stall {gapMs:F0}ms detected " +
 					$"(clock={(systemClock ? "system" : "rendered")}, seqRunning={seqRunning}): " +
 					$"midi render={renderMs:F0}ms, vocalPos={GetVocalPositionMs():F0}ms, " +
@@ -1190,12 +1204,6 @@ public void ResetEndOfSequence()
 			{
 				// 设备停顿检测：基准时间戳必须在最前面更新（早退分支也不能漏）
 				double stallGapMs = MeasureCallbackGap(framesRequested);
-				// 回调恢复：确认设备真正产出帧后再清除主线程标出的停摆状态
-				if (framesRequested > 0)
-				{
-					AudioStartFailed = false;
-				}
-
 				// 防御性: 若 native 回调请求量超过 _outputBuffer 容量, 截断避免越界
 				if (framesRequested > MAX_DECODE_FRAMES)
 				{
