@@ -810,6 +810,12 @@ func get_audio_output_healthy() -> bool:
 	if MeltySynth == null or not MeltySynth.has_method("get_audio_output_healthy"):
 		return true
 	return MeltySynth.get_audio_output_healthy()
+
+func is_audio_output_failed() -> bool:
+	if MeltySynth == null or not MeltySynth.has_method("is_audio_output_failed"):
+		return false
+	return MeltySynth.is_audio_output_failed()
+
 func get_visual_position_ms() -> float:
 	return MeltySynth.get_visual_position_ms() if MeltySynth != null else 0.0
 func get_backend_duration_ms() -> float:

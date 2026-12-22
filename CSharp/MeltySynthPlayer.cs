@@ -3262,13 +3262,11 @@ public partial class MeltySynthPlayer : Node
 		// "是不是被暂停了、该不该恢复"。只在 pause_with_vocal 里设会漏掉内部调用（如
 		// 切到非播放页），表现为"暂停后按继续没反应"。
 		_paused = true;
-		// 暂停后 get_position_ms() 直接返回 _lastPositionMs，而主循环挂起（后台）期间
-		// get_position_ms 不会被调用，那个值可能还停在 seek 目标上——于是"一点暂停进度条
-		// 就跳回上次 seek 的位置"。这里按"已渲染 - 设备延迟"落一次真实位置（与判定钟同口径）。
+		// 暂停位置取当前判定钟（与画面显示一致）。若改用渲染钟重算，恢复时判定钟按
+		// audioRef 重锚会多出外推量，音符会在继续瞬间往前跳一段。
 		if (_sequencer != null && _sequencerStarted)
 		{
-			double pauseLatency = (_audioOutput != null && _audioOutput.IsPlaying) ? _audioOutput.GetLatencyMs() : 0.0;
-			_lastPositionMs = Math.Max(0.0, _sequencer.RenderedPosition.TotalMilliseconds - pauseLatency);
+			_lastPositionMs = get_position_ms();
 		}
 		InvalidateJudgeClock();  // 恢复时按暂停后的音频参考重建锚点
 		playing = false;
@@ -3307,7 +3305,9 @@ public partial class MeltySynthPlayer : Node
 		_paused = false;
 		_pausedRepairPending = false;
 		_resetAudioWatchdog();
-		InvalidateJudgeClock();  // 按 resume 后的音频参考重建锚点
+		// 以暂停位置直接重建判定钟：首次读取时 renderedMs 仍是暂停时的旧值，
+		// 若让音频参考重锚会多出外推量，恢复瞬间音符前跳。
+		ReanchorJudgeClock(_lastPositionMs);
 		// 音源后台加载/切换尚未完成（_sequencer 可能仍是旧合成器）：不在旧合成器上续播，
 		// 改为记录意图，待 FinalizeSoundfontLoad 用新合成器续播，避免切换瞬间静音。
 		if (!_sfFinalized && (_sfLoadThread != null || _sfParseDone))
@@ -3418,6 +3418,12 @@ public partial class MeltySynthPlayer : Node
 	public bool get_audio_output_healthy()
 	{
 		return _audioOutput != null && _audioOutput.IsPlaying && !_audioOutput.AudioStartFailed;
+	}
+
+	/// <summary>音频设备是否已失效。设备正常停止时返回 false，仅供结算健康门使用。</summary>
+	public bool is_audio_output_failed()
+	{
+		return _audioOutput != null && _audioOutput.AudioStartFailed;
 	}
 
 	/// <summary>暂停期间只修复音频设备而不恢复传输播放。失败时保留待修复标记，

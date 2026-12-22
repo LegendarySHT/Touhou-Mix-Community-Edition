@@ -257,6 +257,11 @@ func _process(delta: float) -> void:
 		return
 	# 暂停中音频栈崩溃：设备看门狗会修复音频桥并发 audio_device_recovered，
 	# 该函数负责自动继续本局；此处不重复拉设备，避免与暂停态互相打架。
+	if _audio_recovery_wait_sec >= 0.0:
+		_audio_recovery_wait_sec += delta
+		if _audio_recovery_wait_sec >= AUDIO_RECOVERY_NOTIFY_SEC:
+			_audio_recovery_wait_sec = -1.0
+			EvtBus.notify("音频设备暂时无法恢复，可点击本条提示返回", _on_quit_pressed)
 	if not is_pause:
 		if _is_finishing_game:
 			# 游戏结束阶段：用delta模拟时间推进，让剩余音符自然下落
@@ -284,7 +289,7 @@ func _process(delta: float) -> void:
 			# 转为强制暂停并让设备健康评估走恢复流程。
 			if _session_started and _pre_roll_remaining_ms <= 0.0 \
 					and playback_mgr != null and playback_mgr.is_playing \
-					and not playback_mgr.is_paused and not playback_mgr.get_audio_output_healthy():
+					and playback_mgr.is_audio_output_failed():
 				_on_audio_output_lost(-1)
 				return
 			%Hud.set_progress(current_time)
@@ -314,7 +319,8 @@ func _process(delta: float) -> void:
 		# 检测音频停滞：判定钟（current_time）已改为墙钟锚点推导，音频卡顿时不再停滞，
 		# 故停滞检测必须改用音频回调钟（get_raw_position_ms）——音频中断/曲终时停止增长的是它。
 		# 预卷倒计时期间音频设备刻意停着，raw 钟本就不动，检测不适用。
-		if _pre_roll_remaining_ms <= 0.0:
+		# 暂停期间同理（raw 钟被冻结），必须跳过，否则会被误判成音频中断。
+		if _pre_roll_remaining_ms <= 0.0 and not is_pause:
 			var stall_clock_ms: float = playback_mgr.get_raw_position_ms() if playback_mgr else current_time
 			if stall_clock_ms > 0.0 and abs(stall_clock_ms - _last_playback_position) < 0.5:
 				_position_stall_frames += 1
@@ -326,8 +332,9 @@ func _process(delta: float) -> void:
 					var at_end: bool = (current_midi != null and current_time >= current_midi.duration_ms - 100.0) \
 							or (backend_ms > 0.0 and current_time >= backend_ms - 100.0)
 					if at_end:
-						GLogger.warning("Playback position stalled at end %.1fms, awaiting audio recovery" % current_time, "PlayView")
-						_on_audio_output_lost(-1)
+						if playback_mgr and playback_mgr.is_audio_output_failed():
+							GLogger.warning("Playback position stalled at end %.1fms, awaiting audio recovery" % current_time, "PlayView")
+							_on_audio_output_lost(-1)
 					elif OS.get_name() == "Android":
 						# 安卓设备被系统打断（来电/切后台/被别的应用抢音频焦点）。
 						#
@@ -598,6 +605,8 @@ func _regenerate_global_random_colors() -> void:
 var is_pause: bool = false:
 	set(v):
 		is_pause = v
+		_last_playback_position = -1.0
+		_position_stall_frames = 0
 		if playback_mgr:
 			if is_pause:
 				# 【只在后端确实在播时才 pause()】`pause()` 会把后端置成 _paused=true，
@@ -637,6 +646,10 @@ func show_or_hide_menu():
 			if not _session_started:
 				_begin_pre_roll("menu resume (pre-roll never played)")
 				_visual_time_needs_anchor = true
+			# 淡出期间遮罩子树仍可见，先让输入穿透，否则紧接的点击会被菜单吞掉
+			for c in %CenterBackground.get_children(true):
+				if c is Control:
+					c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			is_pause = false
 			_interrupted_pause = false
 			if _session_started and playback_mgr:
@@ -648,6 +661,9 @@ func show_or_hide_menu():
 
 func _show_pause_menu() -> void:
 	is_pause = true
+	for c in %CenterBackground.get_children(true):
+		if c is Control:
+			c.mouse_filter = Control.MOUSE_FILTER_STOP
 	if not %CenterBackground.visible:
 		AniMGR.animate_fade_in(%CenterBackground, 0.2, "_show_bg")
 	AniMGR.animate_fade_in(%PauseMenu, 0.2, "_show_menu")
@@ -729,8 +745,11 @@ func _on_audio_output_lost(reason: int) -> void:
 	if is_pause:
 		# 暂停中再次失效：保留待恢复标记，交由 C# 暂停态修复重试
 		_interrupted_pause = true
+		if _audio_recovery_wait_sec < 0.0:
+			_audio_recovery_wait_sec = 0.0
 		return
 	GLogger.warning("Audio output lost (reason=%d), pausing gameplay until recovery" % reason, "PlayView")
+	_audio_recovery_wait_sec = 0.0
 	if _auto_pause_on_background("audio_output_lost"):
 		_interrupted_pause = true
 		# 暂停完成后立刻修设备；修好会发 audio_device_recovered 自动继续本局
@@ -744,6 +763,7 @@ func _on_audio_output_recovered(_rebuilt: bool) -> void:
 	if not _interrupted_pause or not _session_started or not is_pause:
 		return
 	_interrupted_pause = false
+	_audio_recovery_wait_sec = -1.0
 	GLogger.info("Audio output recovered, resuming gameplay", "PlayView")
 	is_pause = false
 	_visual_time_needs_anchor = true
@@ -790,6 +810,9 @@ func _on_audio_focus_changed(state: int) -> void:
 
 ## 是否因音频焦点丢失而自动暂停（焦点归还时据此自动继续；用户手动暂停则不自动继续）
 var _interrupted_pause: bool = false
+## 音频设备故障等待恢复的累计时长（秒）；超时给出退出提示
+var _audio_recovery_wait_sec: float = 0.0
+const AUDIO_RECOVERY_NOTIFY_SEC: float = 3.0
 
 func _prepare_game(midi:MidiData = current_midi) -> void:
 	_game_generation += 1
@@ -808,6 +831,7 @@ func _prepare_game(midi:MidiData = current_midi) -> void:
 	# 后者在"准备阶段就呼出暂停菜单"那条路上也会被置 true（它表达的是"继续=直接开局"），
 	# 所以不能拿它判断"预卷是否已经消费过"。见 show_or_hide_menu。
 	_session_started = false
+	_audio_recovery_wait_sec = -1.0
 	_is_auto_mode_play = false
 	_last_playback_position = -1.0
 	_position_stall_frames = 0
@@ -1310,8 +1334,7 @@ func _on_game_finished() -> void:
 	if _is_finishing_game:
 		return
 	# 音频栈崩溃导致墙钟判定钟/进度条走到曲尾时，不结算；转为强制暂停等待恢复
-	if _session_started and playback_mgr != null \
-			and not playback_mgr.get_audio_output_healthy():
+	if _session_started and playback_mgr != null and playback_mgr.is_audio_output_failed():
 		_on_audio_output_lost(-1)
 		return
 	_is_finishing_game = true
