@@ -255,6 +255,8 @@ func _process(delta: float) -> void:
 			GLogger.info("Limit retry animation finished, restarting", "PlayView")
 			_prepare_game()
 		return
+	# 暂停中音频栈崩溃：设备看门狗会修复音频桥并发 audio_device_recovered，
+	# 该函数负责自动继续本局；此处不重复拉设备，避免与暂停态互相打架。
 	if not is_pause:
 		if _is_finishing_game:
 			# 游戏结束阶段：用delta模拟时间推进，让剩余音符自然下落
@@ -280,7 +282,9 @@ func _process(delta: float) -> void:
 				current_time = playback_mgr.get_position_ms()
 			# 音频栈崩溃时判定钟由墙钟继续推进，不能让它把进度条推到曲终而误触发结算；
 			# 转为强制暂停并让设备健康评估走恢复流程。
-			if _session_started and _pre_roll_remaining_ms <= 0.0 					and playback_mgr != null and playback_mgr.is_playing 					and not playback_mgr.is_paused and not playback_mgr.get_audio_output_healthy():
+			if _session_started and _pre_roll_remaining_ms <= 0.0 \
+					and playback_mgr != null and playback_mgr.is_playing \
+					and not playback_mgr.is_paused and not playback_mgr.get_audio_output_healthy():
 				_on_audio_output_lost(-1)
 				return
 			%Hud.set_progress(current_time)
@@ -322,8 +326,8 @@ func _process(delta: float) -> void:
 					var at_end: bool = (current_midi != null and current_time >= current_midi.duration_ms - 100.0) \
 							or (backend_ms > 0.0 and current_time >= backend_ms - 100.0)
 					if at_end:
-						GLogger.warning("Playback position stalled at end %.1fms, triggering game finished" % current_time, "PlayView")
-						_on_game_finished()
+						GLogger.warning("Playback position stalled at end %.1fms, awaiting audio recovery" % current_time, "PlayView")
+						_on_audio_output_lost(-1)
 					elif OS.get_name() == "Android":
 						# 安卓设备被系统打断（来电/切后台/被别的应用抢音频焦点）。
 						#
@@ -334,7 +338,6 @@ func _process(delta: float) -> void:
 						#
 						# 【不再在这里决定"怎么恢复设备"】上层只在正确时机**触发**健康评估，
 						# 判断与执行（先就地 Play、失败才整桥重建）都在 C# 内部完成。
-						# 此前这段逻辑被复制到四处，每处漏一个条件就是一个 bug。
 						if playback_mgr:
 							playback_mgr.evaluate_audio_device_health("stall")
 						if playback_mgr and playback_mgr.is_playing:
@@ -348,8 +351,8 @@ func _process(delta: float) -> void:
 								_interrupted_pause = true
 							GLogger.info("Audio stall: paused and awaiting focus regain / user resume", "PlayView")
 					else:
-						GLogger.warning("Playback position stalled at %.1fms, triggering game finished" % current_time, "PlayView")
-						_on_game_finished()
+						GLogger.warning("Playback position stalled at %.1fms, awaiting audio recovery" % current_time, "PlayView")
+						_on_audio_output_lost(-1)
 			else:
 				_position_stall_frames = 0
 			_last_playback_position = stall_clock_ms
@@ -635,6 +638,8 @@ func show_or_hide_menu():
 				_begin_pre_roll("menu resume (pre-roll never played)")
 				_visual_time_needs_anchor = true
 			is_pause = false
+			if _session_started and playback_mgr:
+				playback_mgr.evaluate_audio_device_health("menu_resume")
 			AniMGR.animate_fade_out(%CenterBackground, 0.2, "_show_bg")
 		AniMGR.animate_fade_out(%PauseMenu, 0.2, "_show_menu")
 	else:
@@ -721,9 +726,11 @@ func _on_audio_output_lost(reason: int) -> void:
 	if not _session_started or is_pause:
 		return
 	GLogger.warning("Audio output lost (reason=%d), pausing gameplay until recovery" % reason, "PlayView")
-	playback_mgr.pause()
 	if _auto_pause_on_background("audio_output_lost"):
 		_interrupted_pause = true
+		# 暂停完成后立刻修设备；修好会发 audio_device_recovered 自动继续本局
+		if playback_mgr:
+			playback_mgr.evaluate_audio_device_health("output_lost")
 
 ## 音频输出设备已恢复：由 C# 完成就地重启或整桥重建，恢复游玩。
 func _on_audio_output_recovered(_rebuilt: bool) -> void:
@@ -759,10 +766,10 @@ func _on_audio_focus_changed(state: int) -> void:
 			return
 		_interrupted_pause = false
 		GLogger.info("Audio focus regained: resuming playback", "PlayView")
-		if playback_mgr:
-			# 只触发健康评估；是否就地重启、是否整桥重建由 C# 判断
-			playback_mgr.evaluate_audio_device_health("focus_gain")
+		# 先解除传输暂停（is_pause setter 会调 resume()），健康评估才能看到真实起播结果
 		is_pause = false
+		if playback_mgr:
+			playback_mgr.evaluate_audio_device_health("focus_gain")
 		_visual_time_needs_anchor = true
 		AniMGR.animate_fade_out(%CenterBackground, 0.2, "_show_bg")
 		AniMGR.animate_fade_out(%PauseMenu, 0.2, "_show_menu")
@@ -771,11 +778,6 @@ func _on_audio_focus_changed(state: int) -> void:
 	# 焦点丢失：暂停。只有在**真的暂停成功**时才记下"是我们的自动暂停"，
 	# 否则焦点归还时会把一个已经结束的会话重新拉起来。
 	#
-	# 【曾经的 bug】原实现在这里无条件 `_interrupted_pause = true`，而
-	# _auto_pause_on_background 里有 "is_playing 为假就直接返回" 的门槛（曲已终、
-	# 会话已停时命中）。于是：曲终 → 来个焦点变动 → 标记被置位但没暂停 →
-	# 之后焦点归还 → 自动恢复把一个结束了的会话从预卷重新拉起
-	# → 表现就是"播完了直接蹦回歌曲开头并暂停"。
 	if is_pause:
 		return
 	if _auto_pause_on_background("audio_focus_lost_%d" % state):
@@ -851,9 +853,7 @@ func _prepare_game(midi:MidiData = current_midi) -> void:
 		EvtBus.config_changed.connect(_on_config_changed)
 
 	# 计算初始seek位置：-1000ms（固定：给予UI准备时间）- 音符下落时间（配置项）。
-	# 只读预卷时长，**不在此起算**：准备动画 + 序列生成期间 FlowArea 不显示
-	# （is_pause=true），倒计时起了也白起——原实现在这里 seek 负值、再靠 game start
-	# 重新 seek 兜底，双阶段补丁已随预卷去负化取消。
+	# 只读预卷时长，倒计时在准备动画结束后由 game start 起算。
 	_prepare_pre_roll_duration()
 	# 关闭准备动画时扣掉预卷的空白余量：那段没有面板遮挡、也没有任何音符，
 	# 只剩"等"；扣掉后预卷 = 音符下落时间，资源一预热完音符就开始入场。
@@ -908,8 +908,7 @@ func _prepare_game(midi:MidiData = current_midi) -> void:
 	await get_tree().process_frame
 	if not _is_current_game_gen(my_gen, "audio prewarm"):
 		return
-	# 判定粒子精灵图：首次 spawn 时的同步读盘解码（实测整批 108.92ms）前移到预卷之前。
-	# 分包跨帧做，单帧成本降到 ~13ms。此处主线程可阻塞（面板遮罩期）。
+	# 判定粒子精灵图在预卷前分包预热，避免打歌期间同步读盘解码。
 	await flow_area.prewarm_spark_packs_async()
 	if not _is_current_game_gen(my_gen, "spark prewarm"):
 		return
@@ -1030,10 +1029,6 @@ func _is_current_game_gen(gen: int, stage: String) -> bool:
 	return false
 
 ## 开局预卷：时长（正值，毫秒）+ 主线程倒计时剩余。
-## 【预卷去负化】原实现是 C# 负时间轴（seek(-x) → _currentOffsetMs → _Process 越零自启），
-## 准备动画期间负 seek 在后台空跑、玩家看到时往往已归零，只能靠"game start 重新 seek
-## 回起点"这个双阶段补丁兜底。现在倒计时所有权归本页：prepare 阶段只读时长不起算，
-## game start 那一刻才起算，整段预卷完整发生在玩家眼前，补丁随之取消。
 ## 状态：_pre_roll_remaining_ms < 0 = 未激活；> 0 = 倒计时中；== 0 = 已起播。
 var _pre_roll_duration_ms: float = 0.0
 var _pre_roll_remaining_ms: float = -1.0
@@ -1047,8 +1042,7 @@ var _pre_roll_skip_ms: float = 0.0
 ## 与"已经打起来后的暂停/打断"（绝不能再 seek 回曲首）。
 var _session_started: bool = false
 
-## 读取预卷时长（准备阶段调用；**不起算**——准备动画期间 FlowArea 不显示，起了也白起，
-## 这正是原实现要在 game start 重新 seek 的原因）。
+## 读取预卷时长（准备阶段调用；倒计时由 game start 起算）。
 func _prepare_pre_roll_duration() -> void:
 	if playback_mgr == null:
 		return
@@ -1310,6 +1304,12 @@ func _on_game_finished() -> void:
 		return
 	if _is_finishing_game:
 		return
+	# 音频栈崩溃导致墙钟判定钟/进度条走到曲尾时，不结算；转为强制暂停等待恢复
+	if _session_started and not is_pause and playback_mgr != null \
+			and playback_mgr.is_playing and not playback_mgr.is_paused \
+			and not playback_mgr.get_audio_output_healthy():
+		_on_audio_output_lost(-1)
+		return
 	_is_finishing_game = true
 	# 记录本次游戏结束开始时的代次，等待期间若用户重试（ _prepare_game 自增代次）则本协程作废
 	var start_generation := _game_generation
@@ -1318,7 +1318,6 @@ func _on_game_finished() -> void:
 
 	# 【只有本页在驱动这次播放时才允许碰后端】本函数可能被后端全局事件触发，
 	# 而播放器页正在背景播放时那播放不归本页管 —— 停掉它等于把"播完自动下一首"杀死
-	#（真机表现：在播放器页一首放完直接不切歌了）。
 	# 判据是**会话所有权**而非"页面是否可见"：后台播放时页面可以不可见却仍归它管。
 	var owns_playback: bool = playback_mgr != null and playback_mgr.is_session_owner(self)
 	if playback_mgr and owns_playback:

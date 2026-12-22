@@ -27,6 +27,7 @@ public partial class MeltySynthPlayer : Node
 		bool IsPlaying { get; }
 		/// <summary>最近一次 Play() 是否因 ma_bridge_start 失败（设备/流已失效，需整桥重建）</summary>
 		bool AudioStartFailed { get; }
+		void MarkCallbackStalled();
 		object SyncRoot { get; }
 		void SetSynthesizers(MidiFileSequencer sequencer, Synthesizer autoSynth, Synthesizer manualSynth, bool useSeparateSynth);
 		void SetVolume(float volumeLinear);
@@ -198,9 +199,6 @@ public partial class MeltySynthPlayer : Node
 	private bool _useSeparateSynthForManual = true;  // 启用独立合成器
 
 	// 音频 period 固定为低延迟档（256×2），不随页面切换。
-	// 曾有过"听歌降耗档"（播放器页拉大到 4096×3）：实测省电收益可忽略，却要
-	// 在页面进出时反复重建输出桥（切页卡顿），且大缓冲下人声位置读数量化严重，
-	// 会持续触发人声 seek。已整体移除。
 	private const int GameplayPeriodFrames = 256;
 	private const int GameplayPeriodCount = 2;
 	// Android 蓝牙输出使用更宽的缓冲：蓝牙链路回调调度抖动大，低延迟档 256×2 容易欠载，
@@ -334,8 +332,7 @@ public partial class MeltySynthPlayer : Node
 
 		// 【方向 1】Android 默认用设备原生采样率初始化 miniaudio：
 		// 显式请求 AudioServer.GetMixRate()（默认 44100）会让 AAudio 走系统 SRC/非原生路径，
-		// Oboe 官方实测该路径往返延迟最坏可达 ~160ms；sampleRate=0 则由系统选择原生率（通常 48000）。
-		// 设置 MINIAUDIO_NATIVE_SAMPLE_RATE=1 可在其他平台强制开启（用于验证重建路径）。
+		// sampleRate=0 由系统选择原生采样率；设置 MINIAUDIO_NATIVE_SAMPLE_RATE=1 可在其他平台强制开启。
 		bool useDeviceNativeRate = envRateVal <= 0 &&
 			(OS.GetName() == "Android" ||
 			 System.Environment.GetEnvironmentVariable("MINIAUDIO_NATIVE_SAMPLE_RATE") == "1");
@@ -470,7 +467,7 @@ public partial class MeltySynthPlayer : Node
 		return maBridge;
 	}
 
-	private void RecreateAudioOutputBridge()
+	private void RecreateAudioOutputBridge(bool resumeOutput = true)
 	{
 		if (_audioOutput == null)
 		{
@@ -481,10 +478,8 @@ public partial class MeltySynthPlayer : Node
 		var wasPlaying = _audioOutput.IsPlaying;
 		var wasVocalPlaying = _audioOutput.IsVocalPlaying();
 		var vocalPositionMs = _audioOutput.GetVocalPositionMs();
-		// 【MIDI 位置同样必须在 Dispose 之前取】重建会连带重建 sequencer（位置归 0），
-		// 而旧桥一 Disonse 就再也读不到位置了。原实现只记了人声位置，于是打断恢复后
-		// MIDI 从 0 重播、人声却回到原处 —— 两层声音彻底错开，
-		// 真机表现就是"打歌一半来电，挂断回来声音从头重播"。
+		// MIDI 位置必须在 Dispose 之前取：重建会连带重建 sequencer（位置归 0），
+		// 旧桥销毁后无法再读取位置。
 		// 【必须用原始时间轴口径（get_raw_position_ms），不能用判定钟（get_position_ms）】
 		// sequencer 活在"原始时间轴"上，而 get_position_ms() 已经扣掉了设备延迟
 		// （- latencyMs）。拿判定钟去 seek sequencer = 位置恒定偏早一个设备延迟，
@@ -539,11 +534,11 @@ public partial class MeltySynthPlayer : Node
 			}
 		}
 
-		if (wasPlaying)
+		if (resumeOutput && wasPlaying)
 		{
 			_audioOutput.Play();
 		}
-		if (wasVocalPlaying && vocalRestored)
+		if (resumeOutput && wasVocalPlaying && vocalRestored)
 		{
 			_audioOutput.PlayVocal();
 		}
@@ -591,10 +586,6 @@ public partial class MeltySynthPlayer : Node
 	/// 【设备健康评估与恢复的唯一决策点】
 	///
 	/// 设计意图：**"要不要恢复音频设备、怎么恢复"只在这里判断**，上层（GDScript）不再参与。
-	/// 此前这个决策散落在 4 处（Main 回前台 / PlaybackDisplay.resume / PlayView 停滞检测 /
-	/// PlayView 焦点归还），每处各自写一遍"顺序 try 就地 Play、失败再重建"，
-	/// 结果每处漏一个条件就是一个 bug（典型：曲终后误判成待恢复、预卷期间误启动设备）。
-	///
 	/// 唯一能看见设备状态的就是这里，所以判断也留在这里。
 	///
 	/// 恢复顺序刻意是"先便宜后昂贵"：
@@ -617,12 +608,16 @@ public partial class MeltySynthPlayer : Node
 			// 桥都没建：这里不主动建（调用方语境各异），交给 EnsureAudioInitialized 的常规路径
 			return false;
 		}
+		// 暂停期间只修设备，不恢复传输播放：pause() 会把 playing 置为 false，
+		// 所以本分支必须早于 !playing 与 !_sequencerStarted 判定。
+		// 设备重建后保持暂停态，修好发 audio_device_recovered 供上层决定何时继续。
+		if (_paused)
+		{
+			return repair_audio_output_while_paused();
+		}
 		// 会话已装配但 sequencer 未起播（打歌预卷等待期 / 起播失败待重试）：
 		// 设备与 sequencer 的起播由 UI 侧倒计时到期显式调 play() 负责，这里 hands off。
-		// 【等价替换】预卷去负化（2026-10）前判据是 _currentOffsetMs < 0；现在 C# 无负
-		// 时间轴，"未起播"由 _sequencerStarted 表达。少了这个 guard，预卷期一次焦点评估
-		// 就会把设备拉起来 → 回调渲染全 0 → 误判 end-of-sequence（历史 bug：一进打歌页
-		// 就被抬去结算）。
+		// 预卷期启动设备会让回调渲染全 0 帧而被误判为曲终，故此处直接让位。
 		if (!_sequencerStarted)
 		{
 			ThreadSafeLog.Print($"[MeltySynthPlayer] device health ({trigger}): sequencer not started yet, hands off");
@@ -638,20 +633,16 @@ public partial class MeltySynthPlayer : Node
 		{
 			return _audioOutput.IsPlaying;
 		}
-		// 【暂停期间绝不恢复设备】`playing` 是传输级标志、**不反映暂停**
-		// （pause() 只置 _paused，playing 仍为 true）。只看 playing 的话，
-		// 暂停中的设备会被这里重新启动 —— 那正是"被抢了音频焦点就反复重试"的老毛病：
-		// 停滞检测每 0.5s 触发一次，每次都把刚停下的设备又拉起来。
-		// 暂停是用户可见的稳定状态，设备就该停着。
-		if (_paused)
-		{
-			return _audioOutput.IsPlaying;
-		}
 
 		if (notifyOnLost)
 		{
 			ThreadSafeLog.Print($"[MeltySynthPlayer] device health ({trigger}): device not running while transport playing -> recovering");
 			EmitSignal(SignalName.audio_device_lost, DEVICE_LOST_REASON_DEVICE_LOST);
+			// 监听方可能已同步暂停本局；此时只修设备、不就地起播，否则两者状态打架
+			if (_paused)
+			{
+				return repair_audio_output_while_paused();
+			}
 		}
 
 		_audioOutput.Play();
@@ -672,9 +663,16 @@ public partial class MeltySynthPlayer : Node
 
 		ThreadSafeLog.Print($"[MeltySynthPlayer] device health ({trigger}): in-place failed, rebuilding bridge");
 		RecreateAudioOutputBridge();
+		// 起播失败时旧桥 IsPlaying 为 false，RecreateAudioOutputBridge 据此不会拉起新桥；
+		// 传输仍在播时必须补一次 Play，否则重建完成却依然无声。
+		if (_audioOutput != null && playing && !_paused && !_audioOutput.IsPlaying)
+		{
+			_audioOutput.Play();
+		}
 		var ok = _audioOutput != null && _audioOutput.IsPlaying;
 		if (ok)
 		{
+			InvalidateJudgeClock();
 			EmitSignal(SignalName.audio_device_recovered, true);
 		}
 		else
@@ -908,11 +906,8 @@ public partial class MeltySynthPlayer : Node
 			if (!_vocalFinishedSignaled)
 			{
 				_vocalFinishedSignaled = true;
-				// 【顺手学到人声总长】人声自然唱完时，它自己的位置记账就停在总长上 ——
-				// native 对 ogg 恒报 -1（stb_vorbis push 模式拿不到长度），而"目标越过人声末尾"
-				// 恰恰是 seek 失败的常见原因（实测某谱：vocal.ogg 只有 121s、谱面 3 分半以上）。
-				// 学到之后再遇到越界目标就能**直接预判并跳过**：否则每次都要下发一次注定失败的
-				// seek，而 push 模式下它得先"一路解码到 EOF"才知道越界（几十~几百毫秒）。
+				// 人声自然唱完时位置记账停在总长上；native 对 ogg 恒报 -1，
+				// 记下这个长度即可提前跳过越界 seek，无需把文件解码到 EOF。
 				if (_audioOutput is MiniaudioAudioOutputBridge maEnd)
 				{
 					double endPosMs = maEnd.GetVocalPositionMs();
@@ -1039,9 +1034,8 @@ public partial class MeltySynthPlayer : Node
 			return;
 		}
 
-		// [诊断] 音频看门狗：playing 且非暂停时，音频钟应在推进。
-		// 若长时间不动，说明音频回调停摆（Android 后台挂起 / 设备被抢占）。
-		// 正常播放时静默，仅在检出停摆时打印。
+		// 设备存活检测：音频栈彻底停摆时回调不再进来，只能由主线程看门狗兜底判定，
+		// 发 audio_device_lost 让打歌页强制暂停并等待恢复。
 		_tickAudioWatchdog();
 
 		// [诊断] 人声欠载/追平观测：计数变化时打一条，观察漂移是否被即时修正。
@@ -1068,9 +1062,10 @@ public partial class MeltySynthPlayer : Node
 		}
 	}
 
-	// [诊断] 音频推进看门狗
+	// 音频推进看门狗：主线程兜底发现回调停摆
 	private double _watchdogLastPositionMs = -1.0;
 	private int _watchdogStallFrames = 0;
+	private bool _watchdogStallReported = false;
 
 	private void _tickAudioWatchdog()
 	{
@@ -1078,23 +1073,30 @@ public partial class MeltySynthPlayer : Node
 		if (_watchdogLastPositionMs >= 0.0 && pos <= _watchdogLastPositionMs + 0.5)
 		{
 			_watchdogStallFrames++;
-			// 主循环约 60fps，连续 2 秒不动即视为停摆
-			if (_watchdogStallFrames == 120)
+			// 主循环约 60fps，连续 1 秒不动即视为音频栈失效
+			if (_watchdogStallFrames >= 60 && !_watchdogStallReported)
 			{
+				_watchdogStallReported = true;
 				ThreadSafeLog.Print($"[MeltySynthPlayer][DIAG] AUDIO STALLED pos={pos:F1}ms " +
 					$"playing={playing} started={_sequencerStarted} endOfSeq={_sequencer.EndOfSequence}");
+				if (_audioOutput != null)
+				{
+					_audioOutput.MarkCallbackStalled();
+				}
+				EmitSignal(SignalName.audio_device_lost, DEVICE_LOST_REASON_DEVICE_LOST);
 			}
 		}
 		else
 		{
-			if (_watchdogStallFrames >= 120)
+			if (_watchdogStallReported)
 			{
+				_watchdogStallReported = false;
 				ThreadSafeLog.Print($"[MeltySynthPlayer][DIAG] AUDIO RESUMED pos={pos:F1}ms " +
 					$"(stalled {_watchdogStallFrames} frames)");
-					// 【卡顿恢复后强行对齐人声】设备停顿时 MIDI 的渲染位置停了、而人声解码与位置记账已追平，
-					// 于是出现『报告位置一致、实际内容落后』—— 按位置判定的漂移同步看不见它，只有 seek 会丢
-					// 弃待播帧。真机现象：断/连蓝牙后 MIDI 比人声快，seek 一下就正常。这里主动补一次重对齐。
-					RealignVocalToMidiPosition();
+				// 【卡顿恢复后强行对齐人声】设备停顿时 MIDI 的渲染位置停了、而人声解码与位置记账已追平，
+					// 于是出现『报告位置一致、实际内容落后』，按位置判定的漂移同步看不见它；
+					// 这里主动补一次重对齐。
+				RealignVocalToMidiPosition();
 			}
 			_watchdogStallFrames = 0;
 		}
@@ -1253,7 +1255,7 @@ public partial class MeltySynthPlayer : Node
 	public void stop() => StopCore(stopDevice: true);
 
 	/// <summary>换曲专用软停：语义与 stop() 完全一致，但不关音频流。
-	/// 关流再开流（ma_bridge_stop → ma_bridge_start）在真机上是 100ms 量级的固定开销，
+	/// 关流再开流（ma_bridge_stop → ma_bridge_start）有固定开销，
 	/// 换曲只是要一段「回调不碰 sequencer」的静默窗，用渲染静默门就能拿到同样的保证。</summary>
 	private void StopForSongSwap() => StopCore(stopDevice: false);
 
@@ -1368,10 +1370,8 @@ public partial class MeltySynthPlayer : Node
 
 	public void seek_ms(double positionMs)
 	{
-		// 【越界钳制】把进度拖到超过曲长，会把 sequencer 推到"末尾之外"：之后既没有声音、
-		// 也永远不会闩上曲终标志（真机日志：`media command: seek (212657ms)`，而当时那首只有
-		// 101151ms —— 212657 ≈ 0.78 × 271700，即系统侧量程还是**上一首**的时长）。
-		// 表现为"后台拖一下就没动静，也不换歌"。钳到"结束前 100ms"，让正常曲终/换曲逻辑照常发生。
+		// 超出曲长的 seek 会让 sequencer 停在末尾之外，既不发声也不触发曲终；
+		// 钳到"结束前 100ms"让正常曲终/换曲逻辑照常发生。
 		double seekDurationMs = _midiFile != null ? _midiFile.Length.TotalMilliseconds : 0.0;
 		if (positionMs > 0.0 && seekDurationMs > 0.0 && positionMs > seekDurationMs - 100.0)
 		{
@@ -1480,9 +1480,8 @@ public partial class MeltySynthPlayer : Node
 
 		// 【已知长度就先判越界】mp3/wav 能拿到真实长度（native 已换算到设备采样率）；
 		// ogg 走 GetVocalLengthForClampMs（native 报 -1，但"自然唱完时学到"的长度能补上）。
-		// 越界意味着"这个位置之后人声没有内容"（伴奏尾奏比人声长 / 人声只覆盖前半段）——
-		// 正常情形，不该出声，更不该把这次注定失败的 seek 下发下去：push 模式下越界 seek
-		// 要先把剩余文件一路解码到 EOF 才知道（实测某 121s 人声 seek 到 178s：35ms 白解一遍）。
+		// 越界意味着该位置之后人声没有内容（伴奏尾奏更长 / 人声只覆盖前半段），
+		// 跳过这次注定失败的 seek：push 模式下越界判定需先把剩余文件解码到 EOF。
 		double vocalLengthMs = GetVocalLengthForClampMs();
 		if (vocalLengthMs > 0.0 && vocalPos > vocalLengthMs)
 		{
@@ -1492,9 +1491,7 @@ public partial class MeltySynthPlayer : Node
 
 		if (!ma.SeekVocal(vocalPos))
 		{
-			// 失败一次不急着放弃（可能是偶发）；连续失败说明这个目标根本定位不了 ——
-			// ogg 越界在下层是"解码到 EOF 才发现"，每试一次都要付这个代价，
-			// 而漂移同步每 1.5s 就会再来一次（真机日志里那串递增的失败正是它）。
+			// 连续失败说明目标无法定位，暂停后续定位尝试，避免重复解码到 EOF。
 			if (ma.VocalSeekFailStreak >= VocalSeekFailStreakLimit)
 			{
 				SuspendVocalPositioning("decoder seek failed", vocalPos, vocalLengthMs);
@@ -3300,6 +3297,17 @@ public partial class MeltySynthPlayer : Node
 			// 同 play()：兜底撤掉可能残留的换曲静默门
 			EndSongSwapSilence();
 			_audioOutput?.Play();
+			// 暂停期间音频栈/端点可能已失效，旧流 ma_bridge_start 会直接失败；
+			// 此时就地整桥重建并拉起新流，避免恢复后一直静音。
+			if (_audioOutput != null && _audioOutput.AudioStartFailed)
+			{
+				ThreadSafeLog.Print("[MeltySynthPlayer] resume(): audio start failed, rebuilding bridge");
+				RecreateAudioOutputBridge();
+				if (_audioOutput != null && !_audioOutput.IsPlaying)
+				{
+					_audioOutput.Play();
+				}
+			}
 
 			// 续播：把暂停瞬间仍在响的音符重新触发（经管道，乐器覆盖等仍生效），
 			// 其后续 NoteOff 会由原序列器按时发出自然收尾。音源已切换（代际不符）则不重发。
@@ -3349,6 +3357,30 @@ public partial class MeltySynthPlayer : Node
 	public bool get_audio_output_healthy()
 	{
 		return _audioOutput != null && _audioOutput.IsPlaying && !_audioOutput.AudioStartFailed;
+	}
+
+	/// <summary>暂停期间只修复音频设备而不恢复传输播放：重建后保持暂停态，
+	/// 修好后发 audio_device_recovered 供上层决定何时继续。设备健康时返回 true。</summary>
+	public bool repair_audio_output_while_paused()
+	{
+		if (_audioOutput == null)
+		{
+			EnsureAudioInitialized();
+			return _audioOutput != null && !_audioOutput.AudioStartFailed;
+		}
+		// 暂停态下设备本来就是故意停着的，只有明确的失效标记才需要重建
+		if (!_audioOutput.AudioStartFailed)
+		{
+			return true;
+		}
+		ThreadSafeLog.Print("[MeltySynthPlayer] repairing paused audio output");
+		RecreateAudioOutputBridge(resumeOutput: false);
+		var ok = _audioOutput != null && !_audioOutput.AudioStartFailed;
+		if (ok)
+		{
+			EmitSignal(SignalName.audio_device_recovered, true);
+		}
+		return ok;
 	}
 
 	// ===================== 私有辅助方法 =====================
@@ -3682,9 +3714,7 @@ public partial class MeltySynthPlayer : Node
 		using var stream = OpenFileAsStream(path);
 		_soundFont = new SoundFont(stream);
 		// BlockSize=256 与回调周期对齐（Android 256帧@48k≈5.33ms/回调）。
-		// 此前 512 让整个块渲染集中在"每两次回调中的一次"（突发 5.5-6.2ms > 预算），
-		// 导致设备缓冲周期性欠载；256 把渲染量均摊到每次回调（约 2.8-3.2ms），
-		// 不增加延迟、不改复音数，事件触发粒度也细化到回调边界（与人声消费帧对齐）。
+		// 256 帧与回调周期对齐，把渲染量均摊到每次回调，降低设备缓冲欠载风险。
 		var settings = new SynthesizerSettings(_sampleRate)
 		{
 			MaximumPolyphony = max_polyphony,
@@ -3952,8 +3982,7 @@ public partial class MeltySynthPlayer : Node
 	/// <summary>
 	/// 把已加载的人声按**当前 MIDI 渲染位置**重新定位（丢弃待播帧）。
 	/// 用于音频设备停顿 / 路由切换之后：那时 MIDI 位置停了、人声的位置记账却追平了，
-	/// 于是『位置一致但内容落后』，按位置判定的漂移同步发现不了，只能靠一次重定位对齐
-	/// （真机现象：切蓝牙后 MIDI 比人声快，seek 一下即恢复正常）。
+	/// 于是『位置一致但内容落后』，按位置判定的漂移同步发现不了，只能靠一次重定位对齐。
 	/// </summary>
 	public void RealignVocalToMidiPosition()
 	{

@@ -378,7 +378,6 @@ public partial class MeltySynthPlayer
 			/// 是否已装载人声解码器。**判"有没有人声"必须用它，不能用 GetVocalLengthMs() &gt; 0**：
 			/// native 对 .ogg 刻意把总帧数置 0（stb_vorbis 报的是重采样前的源帧数，换算成设备率会错），
 			/// 于是 GetVocalLengthMs() 对 ogg 恒返回 -1 —— 而本项目的人声几乎都是 ogg。
-			/// 之前多处用长度判"有人声"，等于把这些逻辑对人声整个关掉了。
 			/// </summary>
 			public double GetVocalLengthMs()
 			{
@@ -556,7 +555,7 @@ public void ResetEndOfSequence()
 
 		/// <summary>
 		/// 起播后补一次"与拖动进度条等价"的原地 seek：拖动路径会走 MIDI seek
-		/// （跳过 seek 静音帧 + 人声重定位），实测该状态才是听觉对齐的。
+		/// （跳过 seek 静音帧 + 人声重定位），与该状态的听觉对齐一致。
 		/// 按帧数计时而非 GDScript 侧计时：切后台后 Godot 主循环停摆，
 		/// GDScript 的 _process / Timer 都不再运行，只有音频回调照常推进。
 		/// </summary>
@@ -759,13 +758,8 @@ public void ResetEndOfSequence()
 				var qPeriod = MiniaudioNative.ma_bridge_get_period_size(_bridgeHandle, out actualPeriod, out actualCount);
 				if (qPeriod == MiniaudioNative.Result.Ok && actualPeriod > 0)
 				{
-					// _decodeFrames 不上调到 actualPeriod, 保持小批量渲染以降低 RingBuffer 稳态延迟.
-					// 之前的 underrun 根因是 Thread.Sleep(1) (Windows 定时器 1-15ms),
-					// 现在 SpinWait 唤醒延迟 <0.1ms, 渲染线程生产速率远高于回调消耗速率,
-					// 即使 _decodeFrames < actualPeriod 也不会 underrun.
-					//
-					// 渲染线程是 SpinWait 循环, 只要总生产速率 >= 消耗速率即可, 与每次生产量无关.
-					// 小批量渲染 (如 128 帧) 让 RingBuffer 填充更平滑, 稳态延迟更低.
+					// _decodeFrames 不上调到 actualPeriod，保持小批量渲染以降低 RingBuffer 稳态延迟。
+					// 渲染线程用 SpinWait 循环，生产速率高于回调消耗速率，小批量填充更平滑。
 					ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] Decode frames: {_decodeFrames} (actualPeriod={actualPeriod}, not adjusted up)");
 				}
 
@@ -960,7 +954,6 @@ public void ResetEndOfSequence()
 						AudioStartFailed = true;
 						return;
 					}
-					AudioStartFailed = false;
 					_playing = true;
 					_lastCallbackEntryTicks = Stopwatch.GetTimestamp();
 
@@ -984,8 +977,7 @@ public void ResetEndOfSequence()
 				_playing = false;
 				// 清掉停顿检测基准：设备停着的这段时长不是停顿（下次 Play() 会重新取基准）
 				_lastCallbackEntryTicks = 0;
-				// 停设备不代表流失效；下一次 Play() 会重新尝试并如实置位
-				AudioStartFailed = false;
+
 			}
 
 			public void Update()
@@ -996,9 +988,29 @@ public void ResetEndOfSequence()
 				{
 					ThreadSafeLog.Print(log);
 				}
+				// 音频栈彻底停摆时不会有回调进来，只能在主线程按回调时间戳判定存活。
+				// 设备已启动却超过 1s 无回调，视为失效：只有下一轮真正收到回调后才清除。
+				if (_playing && _lastCallbackEntryTicks > 0)
+				{
+					double sinceMs = (Stopwatch.GetTimestamp() - _lastCallbackEntryTicks) * 1000.0 / Stopwatch.Frequency;
+					if (sinceMs >= 1000.0)
+					{
+						AudioStartFailed = true;
+					}
+				}
 			}
 
 			public bool IsPlaying => _playing;
+			/// <summary>设备已启动但回调长时间未到（音频栈停摆）。</summary>
+			public bool IsCallbackStalled => AudioStartFailed;
+
+			public void MarkCallbackStalled()
+			{
+				if (_playing)
+				{
+					AudioStartFailed = true;
+				}
+			}
 
 			/// <summary>换曲静默门：true 期间设备保持运行、回调只出衰减静音。
 			/// 语义等价于「关设备的静默期」，但不付 ma_bridge_stop/start 的关流开流代价。
@@ -1112,11 +1124,8 @@ public void ResetEndOfSequence()
 			/// 并把已消费帧瞬时前推（位置记账随之与设备时钟一致），O(1)、不动解码器、
 			/// 不做 O(消息数) 的状态重建、不打断在响的声部。
 			///
-			/// 【为什么从 skip_frames 换成 realign】skip 只是排一个 pending 计数，其丢弃量被
-			/// 输出槽位封顶（每回调 ≤ frameCount），位置推进被迫按 1x 实时速率走 —— 与墙钟同速，
-			/// 净闭合为零（实测 Δlag ≈ 0）。那样每次停顿都会在位置记账上留下一个**永久偏差**，
-			/// 随后主线程的 TickVocalSync 会拿它当"漂移"去纠正，而绝对 seek 的自身耗时会再造一个
-			/// 同量级偏差 → 形成自持的昂贵 seek 循环。realign 瞬时闭合，从源头断掉这条链。
+			/// skip 的丢弃量被输出槽位封顶，位置推进只能按实时速率走，停顿偏差会留到
+			/// 主线程漂移同步里反复 seek；realign 在 O(1) 内瞬时闭合位置和内容。
 			/// 渲染帧驱动的模式（use_system_stopwatch 关闭）里两边都随渲染帧
 			/// 走，停顿后天然对齐，故只在系统时钟模式下动手。
 			/// </summary>
@@ -1144,10 +1153,7 @@ public void ResetEndOfSequence()
 					wantFrames = (uint)(appliedMs * VocalSampleRate / 1000.0);
 					if (wantFrames > 0)
 					{
-						// 【改用 realign 而非 skip_frames】停顿注入的滞后必须【瞬时】闭合：
-						// skip 的位置推进被输出槽位封顶，只能按实时速率走，净闭合为零
-						//（实测 Δlag ≈ 0），于是每次停顿都会留下一个永久偏差 —— 正是主线程
-						// 漂移循环被"武装"的来源。realign 在 O(1) 内把位置与内容同时对齐。
+						// 停顿注入的滞后必须瞬时闭合，realign 可在 O(1) 内同时对齐位置与内容。
 						appliedFrames = RealignVocalFrames(wantFrames);
 						realigned = appliedFrames > 0;
 					}
@@ -1184,6 +1190,11 @@ public void ResetEndOfSequence()
 			{
 				// 设备停顿检测：基准时间戳必须在最前面更新（早退分支也不能漏）
 				double stallGapMs = MeasureCallbackGap(framesRequested);
+				// 回调恢复：确认设备真正产出帧后再清除主线程标出的停摆状态
+				if (framesRequested > 0)
+				{
+					AudioStartFailed = false;
+				}
 
 				// 防御性: 若 native 回调请求量超过 _outputBuffer 容量, 截断避免越界
 				if (framesRequested > MAX_DECODE_FRAMES)
@@ -1345,8 +1356,7 @@ public void ResetEndOfSequence()
 				}
 
 				double elapsedMs = _perfStopwatch.Elapsed.TotalMilliseconds;
-				// 【修复】budget 即回调周期（frames/sampleRate），此前误乘 0.5 把
-				// 256帧@48k 的 5.33ms 预算算成 2.67ms，制造大量伪慢回调误报。
+				// budget 即回调周期（frames/sampleRate）。
 				double budgetMs = (double)framesRequested / _sampleRate * 1000.0;
 				if (elapsedMs > budgetMs)
 				{
