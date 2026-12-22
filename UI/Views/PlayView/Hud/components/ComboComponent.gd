@@ -20,8 +20,8 @@ func get_variants() -> Array:
 
 func default_params() -> Dictionary:
 	return {
-		"font_size": 48,
-		"text_size": 42,
+		"font_size": 44,
+		"text_size": 28,
 		"text": "COMBO",
 		"anim": 1,
 		"anim_amplitude": 0.25,
@@ -56,11 +56,12 @@ func _build_content() -> void:
 	box.add_theme_constant_override("separation", 0)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.alignment = BoxContainer.ALIGNMENT_BEGIN
-	_num = _make_label(str(maxi(_cur, 0)), maxi(1, int(get_param("font_size", 48))))
-	_txt = _make_label(String(get_param("text", "COMBO")), maxi(1, int(get_param("text_size", 42))))
+	_num = _make_label(str(maxi(_cur, 0)), maxi(1, int(get_param("font_size", 44))))
+	_txt = _make_label(String(get_param("text", "COMBO")), maxi(1, int(get_param("text_size", 28))))
+	_txt.add_theme_color_override("font_color", HUD_TEXT_DIM)
 	if bool(get_param("shadow", false)) or v == 3:
-		_num.add_theme_color_override("font_shadow_color", Color(1, 1, 1, 0.35))
-		_num.add_theme_constant_override("shadow_outline_size", 18)
+		_num.add_theme_color_override("font_shadow_color", Color(1, 1, 1, 0.16))
+		_num.add_theme_constant_override("shadow_outline_size", 10)
 	match v:
 		1:
 			box.add_child(_num)

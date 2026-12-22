@@ -18,8 +18,8 @@ func get_variants() -> Array:
 
 func default_params() -> Dictionary:
 	return {
-		"font_size": 72,
-		"label_size": 36,
+		"font_size": 64,
+		"label_size": 24,
 		"label_text": "SCORE",
 		"grouping": false,
 		"min_digits": 0,
@@ -50,9 +50,10 @@ func _build_content() -> void:
 	box.alignment = BoxContainer.ALIGNMENT_BEGIN
 	if v == 1:
 		var lab := _make_label(String(get_param("label_text", "SCORE")),
-			maxi(1, int(get_param("label_size", 36))), HORIZONTAL_ALIGNMENT_RIGHT)
+			maxi(1, int(get_param("label_size", 24))), HORIZONTAL_ALIGNMENT_RIGHT)
+		lab.add_theme_color_override("font_color", HUD_TEXT_DIM)
 		box.add_child(lab)
-	_num = _make_label("0", maxi(1, int(get_param("font_size", 72))), HORIZONTAL_ALIGNMENT_RIGHT)
+	_num = _make_label("0", maxi(1, int(get_param("font_size", 64))), HORIZONTAL_ALIGNMENT_RIGHT)
 	if v == 2:
 		_num.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
 		_num.add_theme_constant_override("shadow_outline_size", 14)

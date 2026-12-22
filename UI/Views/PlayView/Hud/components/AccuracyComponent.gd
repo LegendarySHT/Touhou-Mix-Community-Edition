@@ -18,7 +18,7 @@ func get_variants() -> Array:
 
 func default_params() -> Dictionary:
 	return {
-		"font_size": 64,
+		"font_size": 56,
 		"decimals": 2,
 		"prefix": "ACC",
 		"suffix": "%",
@@ -40,13 +40,14 @@ func get_param_schema() -> Array:
 
 func _build_content() -> void:
 	var v := get_variant()
-	var fs := maxi(1, int(get_param("font_size", 64)))
+	var fs := maxi(1, int(get_param("font_size", 56)))
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 0)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if v == 2:
 		_label = _make_label(String(get_param("prefix", "ACC")), maxi(1, int(fs * 0.5)),
 			HORIZONTAL_ALIGNMENT_RIGHT)
+		_label.add_theme_color_override("font_color", HUD_TEXT_DIM)
 		box.add_child(_label)
 	_num = _make_label(_compose(1.0), fs, HORIZONTAL_ALIGNMENT_RIGHT)
 	box.add_child(_num)

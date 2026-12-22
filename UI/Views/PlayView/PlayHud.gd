@@ -18,7 +18,7 @@ signal pause_requested
 
 @onready var progress_bar: ProgressBar = %TopProgressBar
 
-const PROGRESS_BAR_IDLE_COLOR: Color = Color.BLACK
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 
 ## 判定色（与 ScoreView / recordListItem 保持一致）
 const color_map = {
@@ -434,6 +434,18 @@ func _apply_judge_ui() -> void:
 
 # ==================== 进度条分段 ====================
 
+## 进度条尚未命中判定的区段颜色：跟随主题主色
+func _progress_idle_color() -> Color:
+	var c := GlassStyle.accent_source("violet")
+	return Color(c.r, c.g, c.b, 0.82)
+
+
+## 主题切换时刷新各 HUD 组件的主题色
+func apply_theme() -> void:
+	for c in get_components():
+		if c != null:
+			c.on_theme_changed()
+
 func _on_progress_bar_value_changed(value: float) -> void:
 	if get_parent().is_pause:
 		return
@@ -443,7 +455,7 @@ func _on_progress_bar_value_changed(value: float) -> void:
 		_current_rect = ColorRect.new()
 
 		_current_rect.anchor_left = anchor_l if anchor_l < 0.002 else anchor_l - 0.001
-		_current_rect.color = PROGRESS_BAR_IDLE_COLOR if not _last_rect else _last_rect.color
+		_current_rect.color = _progress_idle_color() if not _last_rect else _last_rect.color
 		_current_rect.size.y = progress_bar.size.y
 
 		_last_rect = _current_rect

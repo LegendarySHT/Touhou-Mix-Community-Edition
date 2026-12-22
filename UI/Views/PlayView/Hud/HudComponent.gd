@@ -1,9 +1,15 @@
 class_name HudComponent
 extends Control
 
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+
 ## HUD 组件基类。
 ## 只负责三件事：按「锚点 + 偏移 + 缩放」摆放自己、按布局参数构建视觉、消费展示数据。
 ## 子类实现 _build_content() 与 on_state()，不直接读写 PlayHud 内部状态。
+
+## 舞台/HUD 固定浅色文字：打歌背景可能是任意封面或主题渐变，统一用深色描边/阴影保证可读
+const HUD_TEXT := Color("#D8DCE6")
+const HUD_TEXT_DIM := Color("#94A0B8")
 
 ## 组件内部动作（暂停按钮等）回传给 PlayHud
 @warning_ignore("unused_signal")
@@ -274,15 +280,73 @@ func _kill_tweens() -> void:
 	_tweens.clear()
 
 
+## 主题切换时由 PlayHud 统一调用；需要按主题重算颜色的组件覆盖
+func on_theme_changed() -> void:
+	pass
+
+
 func _make_label(text: String, font_size: int,
 		align: int = HORIZONTAL_ALIGNMENT_CENTER) -> Label:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", font_size)
+	# HUD 字号由 HUD 编辑器参数与布局缩放单独管理，不随全局 UI 缩放变化
+	GlassStyle.apply_font(l, "title", font_size, false)
+	l.add_theme_color_override("font_color", HUD_TEXT)
+	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.40))
+	l.add_theme_constant_override("shadow_outline_size", 3)
+	l.add_theme_constant_override("shadow_offset_x", 0)
+	l.add_theme_constant_override("shadow_offset_y", 1)
 	l.horizontal_alignment = align as HorizontalAlignment
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return l
+
+
+## 舞台半透明暗色玻璃样式盒：边框取主题强调色，供 HUD 背景块/暂停等控件复用
+func _stage_glass_box(accent_key: String = "violet", corner: float = 4.0,
+		pad_x: float = 12.0, pad_y: float = 8.0) -> StyleBoxFlat:
+	var ac := GlassStyle.accent_source(accent_key)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.031, 0.035, 0.051, 0.58)
+	sb.border_color = Color(ac.r, ac.g, ac.b, 0.45)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(int(round(corner)))
+	sb.content_margin_left = pad_x
+	sb.content_margin_right = pad_x
+	sb.content_margin_top = pad_y
+	sb.content_margin_bottom = pad_y
+	sb.shadow_color = Color(0, 0, 0, 0.35)
+	sb.shadow_size = 8
+	return sb
+
+
+## 舞台玻璃按钮样式（固定暗色玻璃 + 浅色图标文字，悬浮/按压边框使用主题强调色）
+func _apply_stage_glass_button(btn: Button, accent_key: String = "violet") -> void:
+	if btn == null:
+		return
+	var ac := GlassStyle.accent_source(accent_key)
+	var normal := _stage_glass_box(accent_key, 4.0, 8.0, 6.0)
+	var hover := _stage_glass_box(accent_key, 4.0, 8.0, 6.0)
+	hover.bg_color = Color(0.031, 0.035, 0.051, 0.72)
+	hover.border_color = Color(ac.r, ac.g, ac.b, 0.85)
+	var pressed := _stage_glass_box(accent_key, 4.0, 8.0, 6.0)
+	pressed.bg_color = Color(ac.r, ac.g, ac.b, 0.34)
+	pressed.border_color = Color(ac.r, ac.g, ac.b, 0.92)
+	var focus := StyleBoxFlat.new()
+	focus.bg_color = Color(0, 0, 0, 0)
+	focus.border_color = Color(ac.r, ac.g, ac.b, 0.9)
+	focus.set_border_width_all(2)
+	focus.set_corner_radius_all(4)
+	btn.flat = false
+	btn.add_theme_stylebox_override("normal", normal)
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("pressed", pressed)
+	btn.add_theme_stylebox_override("focus", focus)
+	btn.add_theme_color_override("icon_normal_color", HUD_TEXT)
+	btn.add_theme_color_override("font_color", HUD_TEXT)
+	for state in ["hover", "pressed", "focus"]:
+		btn.add_theme_color_override("icon_%s_color" % state, HUD_TEXT)
+		btn.add_theme_color_override("font_%s_color" % state, HUD_TEXT)
 
 
 ## 半粗略的等宽数字盒：数字位数变化时避免整体左右跳动

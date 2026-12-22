@@ -126,12 +126,25 @@ func _apply_stage_theme() -> void:
 	theme = t
 
 func _enter_tree() -> void:
+	# 打歌 HUD 与暂停界面保持 1x 固定尺寸，不随界面缩放变化
+	set_meta(&"ui_scale_exempt", true)
 	# 舞台固定使用浅色文字/图标（与外观模式无关）。
 	# 必须在 _enter_tree 里挂：子节点（含 TextScrollHelper 自绘滚动文字）的 _ready 先于本节点 _ready 执行，
 	# 若拖到 _ready 才设置，子节点会先按主主题（浅色模式下是深字）解析并缓存文字色，导致黑底上出现深字。
 	_apply_stage_theme()
 
+## 主题刷新：同步 HUD 与 HUD 编辑器的主题样式（暂停菜单沿用舞台自身的暗色遮罩）
+func apply_theme() -> void:
+	if not is_inside_tree():
+		return
+	if %Hud != null:
+		%Hud.apply_theme()
+	if _hud_editor != null and _hud_editor.has_method("apply_theme"):
+		_hud_editor.call("apply_theme")
+
 func _on_view_ready() -> void:
+	# 打歌期间背景改用静态同色调渐变，省掉全屏实时渐变着色开销
+	bg.set_realtime_motion(false)
 	# 从配置加载键盘和轨道相关的参数
 	_load_lane_parameters()
 	_load_debug_display_setting()

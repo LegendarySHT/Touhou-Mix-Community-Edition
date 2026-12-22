@@ -25,7 +25,7 @@ func get_variants() -> Array:
 
 func default_params() -> Dictionary:
 	return {
-		"font_size": 72,
+		"font_size": 64,
 		"random_rotation": 5.0,
 		"pulse_scale": 1.1,
 		"in_duration": 0.1,
@@ -53,19 +53,18 @@ func get_param_schema() -> Array:
 
 
 func _build_content() -> void:
-	var fs := maxi(1, int(get_param("font_size", 72)))
+	var fs := maxi(1, int(get_param("font_size", 64)))
 	_num = _make_label(_cur_text, fs)
+	GlassStyle.apply_font(_num, "display", fs, false)
 	if bool(get_param("bold", true)):
 		var fv := FontVariation.new()
-		var base := get_theme_default_font()
-		if base != null:
-			fv.base_font = base
-			fv.variation_embolden = 0.5
-			_num.add_theme_font_override("font", fv)
+		fv.base_font = GlassStyle.font("display", fs)
+		fv.variation_embolden = 0.4
+		_num.add_theme_font_override("font", fv)
 	match get_variant():
 		1:
-			_num.add_theme_color_override("font_shadow_color", Color(1, 1, 1, 0.45))
-			_num.add_theme_constant_override("shadow_outline_size", 24)
+			_num.add_theme_color_override("font_shadow_color", Color(1, 1, 1, 0.20))
+			_num.add_theme_constant_override("shadow_outline_size", 14)
 		2:
 			_num.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 			_num.add_theme_constant_override("outline_size", 10)

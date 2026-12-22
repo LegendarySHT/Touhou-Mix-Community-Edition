@@ -3,6 +3,7 @@ extends HudComponent
 ## 自定义固定文本：内容、字号、颜色全部由参数指定，不消费任何展示数据。
 
 var _label: Label = null
+var _bg_sb: StyleBoxFlat = null
 
 
 func get_variants() -> Array:
@@ -16,8 +17,8 @@ func get_variants() -> Array:
 func default_params() -> Dictionary:
 	return {
 		"text": "自定义文本",
-		"font_size": 40,
-		"color": "#F2F5FB",
+		"font_size": 32,
+		"color": "#DCE0EA",
 		"outline_size": 8,
 		"bg_alpha": 0.35,
 		"align": 1,
@@ -52,7 +53,7 @@ func _color() -> Color:
 func _build_content() -> void:
 	var v := get_variant()
 	var c := _color()
-	_label = _make_label(String(get_param("text", "")), maxi(1, int(get_param("font_size", 40))), _align())
+	_label = _make_label(String(get_param("text", "")), maxi(1, int(get_param("font_size", 32))), _align())
 	_label.add_theme_color_override("font_color", c)
 	if v == 1:
 		_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
@@ -62,15 +63,35 @@ func _build_content() -> void:
 	elif v == 2:
 		var pc := PanelContainer.new()
 		pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		# 运行时创建的容器没有 tscn 可挂样式盒，只能节点私有覆盖；底色取组件参数色
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(c.r, c.g, c.b, clampf(float(get_param("bg_alpha", 0.35)), 0.0, 1.0))
-		sb.set_corner_radius_all(10)
-		sb.set_content_margin_all(14)
-		pc.add_theme_stylebox_override("panel", sb)
+		# 运行时创建的背景块使用半透明暗色玻璃样式盒，边框跟随主题强调色
+		_bg_sb = _stage_glass_box("violet", 4.0, 12.0, 8.0)
+		_style_bg_sb()
+		pc.add_theme_stylebox_override("panel", _bg_sb)
 		pc.add_child(_label)
 		add_child(pc)
 		_content = pc
 	else:
 		add_child(_label)
 		_content = _label
+
+
+func _style_bg_sb() -> void:
+	if _bg_sb == null:
+		return
+	var a := clampf(float(get_param("bg_alpha", 0.35)), 0.0, 1.0)
+	if a <= 0.01:
+		_bg_sb.bg_color = Color(0, 0, 0, 0)
+		_bg_sb.border_color = Color(0, 0, 0, 0)
+		_bg_sb.shadow_color = Color(0, 0, 0, 0)
+		_bg_sb.shadow_size = 0
+		return
+	var ac := GlassStyle.accent_source("violet")
+	_bg_sb.bg_color = Color(0.031, 0.035, 0.051, clampf(0.30 + a * 0.45, 0.30, 0.75))
+	_bg_sb.border_color = Color(ac.r, ac.g, ac.b, 0.35 + a * 0.25)
+	_bg_sb.shadow_color = Color(0, 0, 0, 0.35)
+	_bg_sb.shadow_size = 8
+
+
+func on_theme_changed() -> void:
+	if _bg_sb != null:
+		_style_bg_sb()

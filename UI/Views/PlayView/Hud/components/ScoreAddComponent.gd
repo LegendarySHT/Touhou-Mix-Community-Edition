@@ -17,7 +17,7 @@ func get_variants() -> Array:
 
 func default_params() -> Dictionary:
 	return {
-		"font_size": 48,
+		"font_size": 40,
 		"pulse_scale": 1.1,
 		"pulse_duration": 0.1,
 		"hold_time": 0.0,
@@ -38,7 +38,7 @@ func get_param_schema() -> Array:
 
 
 func _build_content() -> void:
-	_num = _make_label(_format(0), maxi(1, int(get_param("font_size", 48))),
+	_num = _make_label(_format(0), maxi(1, int(get_param("font_size", 40))),
 		HORIZONTAL_ALIGNMENT_RIGHT)
 	_num.modulate.a = 0.0
 	add_child(_num)
