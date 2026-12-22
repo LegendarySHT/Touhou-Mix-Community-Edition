@@ -628,7 +628,8 @@ func _check_updates_on_startup() -> void:
 	await get_tree().process_frame
 	if not is_inside_tree():
 		return
-	ServiceHub.version.update_check_finished.connect(_on_startup_update_finished, CONNECT_ONE_SHOT)
+	if not ServiceHub.version.update_check_finished.is_connected(_on_startup_update_finished):
+		ServiceHub.version.update_check_finished.connect(_on_startup_update_finished, CONNECT_ONE_SHOT)
 	ServiceHub.version.check_for_updates()
 
 func _on_startup_update_finished(result: Dictionary) -> void:
