@@ -26,7 +26,7 @@ var _glow_tex: Texture2D = null       # 程序预烘焙的白色 glow 纹理
 var _glow_enabled: bool = false
 var _glow_intensity: float = 1.0
 var _glow_size: float = 20.0
-# 加色混合子层（PlayView.tscn 预挂节点：GlowLayer.gd，z_index=-1 保证在音符之下、背景之上）
+# 加色混合子层（PlayView.tscn 预挂节点：GlowLayer.gd，树序位于光柱之后、音符之前）
 # 皮肤预览复用本节点时不挂 GlowLayer，故按唯一名查并允许为空
 var _glow_layer: GlowLayer = null
 
@@ -304,7 +304,7 @@ func _bake_glow_texture() -> void:
 			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, clampf(glow, 0.0, 1.0)))
 	_glow_tex = ImageTexture.create_from_image(img)
 
-## 绑定 tscn 预挂的 GlowLayer 节点（节点结构在 PlayView.tscn 声明：z_index=-1、ADD 混合材质）
+## 绑定 tscn 预挂的 GlowLayer 节点（节点结构在 PlayView.tscn 声明：树序位于光柱之后、音符之前，ADD 混合材质）
 ## 此处只注入 _drawer 引用（GlowLayer._draw 直接读本节点字段，避免数据同步）并同步可见性
 func _setup_glow_layer() -> void:
 	if _glow_layer == null:
