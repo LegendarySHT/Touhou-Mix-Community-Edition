@@ -73,6 +73,14 @@ func refresh() -> void:
 	_measure_and_scroll()
 
 
+## 外部锁定并更新文字颜色（供不使用主题令牌的自定义配色使用）
+func set_locked_color(color: Color) -> void:
+	_locked_color = true
+	_locked_text_color = color
+	text_color = color
+	queue_redraw()
+
+
 func _ready() -> void:
 	# 让引擎 get_minimum_size 返回宽度 1（不因文本撑大节点），高度取字体高度
 	clip_text = true
@@ -124,7 +132,9 @@ func _exit_tree() -> void:
 		ThemeMGR.unregister_theme_applier(self)
 	if _resized_callable.is_valid() and resized.is_connected(_resized_callable):
 		resized.disconnect(_resized_callable)
-	ServiceHub.textScroll.unregister(self)
+	var scroll_mgr := ServiceHub.textScroll
+	if scroll_mgr:
+		scroll_mgr.unregister(self)
 
 
 ## 尺寸变化时重算滚动
@@ -151,14 +161,18 @@ func _measure_and_scroll() -> void:
 	# 文字未溢出（含两端填充）：不滚动，避免刚好能塞下却顶着左边
 	if _text_width + 2 * end_padding <= size.x:
 		_overflow = false
-		ServiceHub.textScroll.unregister(self)
+		var scroll_mgr := ServiceHub.textScroll
+		if scroll_mgr:
+			scroll_mgr.unregister(self)
 		queue_redraw()
 		return
 
 	_overflow = true
 	# 起点和终点各留 end_padding，避免文字贴边
 	var max_offset := _text_width - size.x + 2 * end_padding
-	ServiceHub.textScroll.register(self, max_offset)
+	var mgr := ServiceHub.textScroll
+	if mgr:
+		mgr.register(self, max_offset)
 
 
 ## 应用统一时钟计算出的偏移；视口外仅更新状态，不触发绘制
