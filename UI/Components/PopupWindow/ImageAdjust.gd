@@ -15,12 +15,20 @@ const IMG_TYPE_SOLID: int = 3
 const IMG_TYPE_COVER: int = 4
 
 const _PREVIEW_BG_BLUR_SHADER_PATH := "res://UI/Views/PlayView/Shaders/BackgroundBlur.gdshader"
+const ShaderGradientBackgroundScript := preload("res://UI/Components/ShaderGradientBackground.gd")
 
 ## 预览用的带 mipmap 封面副本（shader 的 textureLod 依赖 mipmap）
 var _preview_mip_texture: Texture2D = null
 var _preview_mip_key: Texture2D = null
+## 跟随主题时的实时渐变预览子节点
+var _preview_shader_bg: Control = null
 
 func _ready() -> void:
+	_preview_shader_bg = ShaderGradientBackgroundScript.new()
+	_preview_shader_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_preview_shader_bg.visible = false
+	%ImagePreviewTexture.add_child(_preview_shader_bg)
+	_preview_shader_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	%StartColorPicker.color_changed.connect(_on_color_picker_changed.bind(%StartColorHex))
 	%StartColorHex.text_changed.connect(_on_hex_color_changed.bind(%StartColorPicker))
 	%EndColorPicker.color_changed.connect(_on_color_picker_changed.bind(%EndColorHex))
@@ -176,10 +184,14 @@ func _update_image_preview() -> void:
 	# 默认清除模糊 shader，仅 cover 分支重新设置
 	%ImagePreviewTexture.material = null
 	%ImagePreviewTexture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	if _preview_shader_bg != null:
+		_preview_shader_bg.visible = false
 	match img_type:
 		IMG_TYPE_DEFAULT:
-			# 跟随主题：直接预览主题衍生的默认背景
-			%ImagePreviewTexture.texture = ThemeMGR.get_default_background_texture()
+			# 跟随主题：用实时 Shader Gradient 预览装置
+			%ImagePreviewTexture.texture = null
+			if _preview_shader_bg != null:
+				_preview_shader_bg.visible = true
 			%ImagePreviewTexture.stretch_mode = TextureRect.STRETCH_SCALE
 			%ImagePreviewTexture.modulate = Color.WHITE
 		IMG_TYPE_IMAGE:

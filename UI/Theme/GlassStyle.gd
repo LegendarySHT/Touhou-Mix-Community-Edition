@@ -1,5 +1,5 @@
 extends RefCounted
-## Shader Gradient 风格全局样式工具：配色令牌、系统无衬线字体、毛玻璃材质与样式盒。
+## Shader Gradient 风格全局样式工具：跟随主题色的配色令牌、系统无衬线字体、毛玻璃材质与样式盒。
 
 const GLASS_SHADER := preload("res://UI/Theme/GlassPanel.gdshader")
 
@@ -19,6 +19,9 @@ const FONT_FAMILIES: Array[String] = [
 
 static var _font_cache: Dictionary = {}
 static var _base_cache: Dictionary = {}
+## 已通过 apply_font 套用字体的控件（WeakRef），切换 UI 缩放档位时统一重算
+static var _scaled_font_nodes: Dictionary = {}
+static var _scaled_font_prune_count: int = 0
 
 ## 当前是否浅色外观
 static func is_light() -> bool:
@@ -52,31 +55,153 @@ static func status_text_color(tone: String = "neutral") -> Color:
 		_:
 			return text_primary()
 
-## 强调色填充（用于按钮、进度条、色条）
-static func accent_fill(key: String = "violet") -> Color:
-	var light := is_light()
-	match key:
-		"cyan":
-			return Color("#0891B2") if light else CYAN
-		"pink":
-			return Color("#DB2777") if light else PINK
-		_:
-			return Color("#5B3FE0") if light else VIOLET
+## 当前主题主强调色（ThemeMGR 未就绪时退回 Shader Gradient 默认紫色）
+static func _theme_primary() -> Color:
+	if ThemeMGR != null:
+		var primary: Color = ThemeMGR.get_color("primary")
+		if primary.a > 0.0:
+			return primary
+	return VIOLET
 
-## 强调色文字（在玻璃底上保证可读）
-static func accent_text(key: String = "violet") -> Color:
-	var light := is_light()
+## 主题邻近强调色源色：violet=主色，cyan=向冷色偏移，pink=向暖色偏移
+static func accent_source(key: String = "violet") -> Color:
+	var primary := _theme_primary()
+	var h := primary.h
+	var s := primary.s
+	var v := primary.v
 	match key:
 		"cyan":
-			return Color("#0E7490") if light else Color("#67E8F9")
+			return Color.from_hsv(fposmod(h - 0.08, 1.0), clampf(maxf(s, 0.55), 0.45, 0.85), clampf(maxf(v, 0.78), 0.78, 0.95))
 		"pink":
-			return Color("#BE185D") if light else Color("#F9A8D4")
+			return Color.from_hsv(fposmod(h + 0.10, 1.0), clampf(maxf(s * 0.85, 0.45), 0.40, 0.82), clampf(maxf(v, 0.82), 0.82, 0.96))
 		_:
-			return Color("#5B3FE0") if light else Color("#B4A3FF")
+			return Color.from_hsv(h, clampf(s, 0.25, 0.90), clampf(maxf(v, 0.72), 0.72, 0.98))
+
+## 强调色填充（用于按钮、进度条、色条），跟随主题主色衍生
+static func accent_fill(key: String = "violet") -> Color:
+	var c := accent_source(key)
+	if is_light():
+		return Color.from_hsv(c.h, clampf(maxf(c.s, 0.45), 0.35, 0.88), clampf(c.v * 0.70, 0.38, 0.70))
+	return c
+
+## 强调色文字（在玻璃底上保证可读），跟随主题主色衍生
+static func accent_text(key: String = "violet") -> Color:
+	var c := accent_source(key)
+	if is_light():
+		return Color.from_hsv(c.h, clampf(maxf(c.s * 0.9, 0.40), 0.35, 0.85), 0.42)
+	return Color.from_hsv(c.h, clampf(c.s * 0.85, 0.25, 0.90), maxf(c.v, 0.86))
+
+## 大号粗体展示文字色：浅色下使用主题色压暗后的深色，避免纯黑粗笔画显得生硬
+static func display_text_color() -> Color:
+	if not is_light():
+		return text_primary()
+	var primary := _theme_primary()
+	return Color.from_hsv(primary.h, clampf(maxf(primary.s * 0.72, 0.28), 0.28, 0.62), 0.30)
+
+## 跟随主题色的渐变背景调色板（背景、主色、冷/暖邻近色、叠加模式与静态回退强度）
+static func gradient_palette() -> Dictionary:
+	var light := is_light()
+	var primary := accent_source("violet")
+	var cool := accent_source("cyan")
+	var warm := accent_source("pink")
+	var base: Color
+	if ThemeMGR != null:
+		var h := primary.h
+		var s := primary.s
+		if light:
+			base = Color.from_hsv(h, clampf(s * 0.22, 0.03, 0.16), 0.95)
+		else:
+			base = Color.from_hsv(h, clampf(s * 0.45, 0.12, 0.50), 0.055)
+	else:
+		base = LIGHT_BASE if light else CANVAS_BLACK
+	return {
+		"bg": base,
+		"primary": primary,
+		"cool": cool,
+		"warm": warm,
+		"additive": 0.0 if light else 1.0,
+		"fallback_strength": 0.42 if light else 1.0,
+	}
+
+## 当前 UI 缩放系数（ThemeMGR 未就绪时退回 1.0）
+static func ui_scale() -> float:
+	if ThemeMGR != null and ThemeMGR.has_method("get_ui_scale_factor"):
+		return ThemeMGR.get_ui_scale_factor()
+	return 1.0
+
+## 玻璃描边色（浅色深线 / 深色亮线）
+static func border_soft(light: bool) -> Color:
+	return Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.16)
+
+static func border_medium(light: bool) -> Color:
+	return Color(0.05, 0.06, 0.1, 0.18) if light else Color(1, 1, 1, 0.18)
+
+## 通用玻璃样式盒：填充 + 1px 描边 + 可选柔和阴影
+static func glass_box(bg: Color, border: Color, radius: float = 4.0, shadow_size: int = 0) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(int(round(radius)))
+	if shadow_size > 0:
+		sb.shadow_color = Color(0, 0, 0, 0.14) if is_light() else Color(0, 0, 0, 0.30)
+		sb.shadow_size = shadow_size
+	return sb
+
+## 焦点描边样式盒（只画边框）
+static func focus_box(color: Color, width: int = 2, radius: float = 4.0) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.draw_center = false
+	sb.border_color = color
+	sb.set_border_width_all(width)
+	sb.set_corner_radius_all(int(round(radius)))
+	return sb
+
+## 输入框玻璃样式盒：state 支持 normal/hover/pressed/focus/disabled/read_only
+static func input_box(state: String = "normal", radius: float = 4.0,
+		pad_left: float = 12.0, pad_right: float = 12.0, pad_v: float = 6.0,
+		padding_scale: float = 1.0) -> StyleBoxFlat:
+	var light := is_light()
+	var accent := accent_fill("violet")
+	var fill := Color(1, 1, 1, 0.46) if light else Color(1, 1, 1, 0.07)
+	var border := border_medium(light)
+	var border_width := 1
+	match state:
+		"hover":
+			fill = Color(1, 1, 1, 0.58) if light else Color(1, 1, 1, 0.11)
+			border = Color(accent.r, accent.g, accent.b, 0.55)
+		"pressed":
+			fill = Color(accent.r, accent.g, accent.b, 0.24 if light else 0.30)
+			border = Color(accent.r, accent.g, accent.b, 0.85)
+		"focus":
+			fill = Color(1, 1, 1, 0.55) if light else Color(1, 1, 1, 0.10)
+			border = Color(accent.r, accent.g, accent.b, 0.92)
+			border_width = 2
+		"disabled", "read_only":
+			fill = Color(0.5, 0.5, 0.55, 0.10)
+			border = Color(0.5, 0.5, 0.55, 0.16)
+	var sb := glass_box(fill, border, radius)
+	sb.set_border_width_all(border_width)
+	var s := maxf(padding_scale, 0.01)
+	sb.content_margin_left = roundf(pad_left * s)
+	sb.content_margin_right = roundf(pad_right * s)
+	sb.content_margin_top = roundf(pad_v * s)
+	sb.content_margin_bottom = roundf(pad_v * s)
+	return sb
+
+## 按当前 UI 缩放档位换算字号（桌面 1.0x 原样返回）
+static func scale_font_size(size: int) -> int:
+	if ThemeMGR != null and ThemeMGR.has_method("scale_font_size"):
+		return ThemeMGR.scale_font_size(size)
+	return size
 
 ## 字体：regular / medium / semibold / display（紧凑大字）/ title（紧凑标题）/ label（宽字距标签）
+## 传入字号会按当前 UI 缩放档位换算后再生成（tracking 同步缩放）
 static func font(kind: String, size: int = 16) -> Font:
-	var key := "%s:%d" % [kind, size]
+	return _font_for(kind, scale_font_size(size))
+
+static func _font_for(kind: String, actual_size: int) -> Font:
+	var key := "%s:%d" % [kind, actual_size]
 	if _font_cache.has(key):
 		return _font_cache[key]
 	var base := _base_font(kind)
@@ -85,17 +210,17 @@ static func font(kind: String, size: int = 16) -> Font:
 		"display":
 			var fv := FontVariation.new()
 			fv.base_font = base
-			fv.spacing_glyph = -maxi(1, int(round(float(size) * 0.025)))
+			fv.spacing_glyph = -maxi(1, int(round(float(actual_size) * 0.025)))
 			f = fv
 		"title":
 			var fv := FontVariation.new()
 			fv.base_font = base
-			fv.spacing_glyph = -maxi(1, int(round(float(size) * 0.015)))
+			fv.spacing_glyph = -maxi(1, int(round(float(actual_size) * 0.015)))
 			f = fv
 		"label":
 			var fv := FontVariation.new()
 			fv.base_font = base
-			fv.spacing_glyph = maxi(1, int(round(float(size) * 0.12)))
+			fv.spacing_glyph = maxi(1, int(round(float(actual_size) * 0.12)))
 			f = fv
 	_font_cache[key] = f
 	return f
@@ -119,12 +244,54 @@ static func _base_font(kind: String) -> SystemFont:
 	_base_cache[kind] = sf
 	return sf
 
-## 给控件写入字体与字号
-static func apply_font(control: Control, kind: String, size: int) -> void:
+## 给控件写入字体与字号；use_scale=false 用于固定尺寸组件（不随 UI 缩放档位变化）
+static func apply_font(control: Control, kind: String, size: int, use_scale: bool = true) -> void:
 	if control == null:
 		return
-	control.add_theme_font_override("font", font(kind, size))
-	control.add_theme_font_size_override("font_size", size)
+	if use_scale and ThemeMGR != null and ThemeMGR.has_method("is_ui_scale_exempt") \
+			and ThemeMGR.is_ui_scale_exempt(control):
+		use_scale = false
+	control.set_meta(&"ui_scale_font_skip", true)
+	control.set_meta(&"glass_font_kind", kind)
+	control.set_meta(&"glass_font_size", size)
+	control.set_meta(&"glass_font_scale", use_scale)
+	var id := control.get_instance_id()
+	if use_scale:
+		_scaled_font_nodes[id] = weakref(control)
+		_scaled_font_prune_count += 1
+		if _scaled_font_prune_count >= 128:
+			_scaled_font_prune_count = 0
+			_prune_scaled_font_nodes()
+		_apply_scaled_font(control, kind, size)
+	else:
+		_scaled_font_nodes.erase(id)
+		control.add_theme_font_override("font", _font_for(kind, size))
+		control.add_theme_font_size_override("font_size", size)
+
+static func _apply_scaled_font(control: Control, kind: String, size: int) -> void:
+	var actual := scale_font_size(size)
+	control.add_theme_font_override("font", _font_for(kind, actual))
+	control.add_theme_font_size_override("font_size", actual)
+
+static func _prune_scaled_font_nodes() -> void:
+	for id in _scaled_font_nodes.keys():
+		var ref: WeakRef = _scaled_font_nodes[id]
+		if ref == null or ref.get_ref() == null:
+			_scaled_font_nodes.erase(id)
+
+## 切换 UI 缩放档位后重刷所有经 apply_font 设置过的控件字体
+static func refresh_scaled_fonts() -> void:
+	for id in _scaled_font_nodes.keys():
+		var ref: WeakRef = _scaled_font_nodes[id]
+		var control: Control = null
+		if ref != null:
+			control = ref.get_ref() as Control
+		if control == null or not is_instance_valid(control):
+			_scaled_font_nodes.erase(id)
+			continue
+		if control.has_meta(&"glass_font_kind") and control.has_meta(&"glass_font_size"):
+			_apply_scaled_font(control, String(control.get_meta(&"glass_font_kind")),
+				int(control.get_meta(&"glass_font_size")))
 
 ## 给控件挂毛玻璃材质（只作用于控件自身的 StyleBox 绘制，不会影响子节点内容）
 ## variant: band / panel / card / bare；accent_key 非空时在底部绘制 2px 强调线
@@ -155,7 +322,9 @@ static func configure_glass(control: Control, variant: String = "panel", accent_
 			# 头像底：玻璃填充 + 较亮描边
 			mat.set_shader_parameter("tint", Color(1, 1, 1, 0.38) if light else Color(0.031, 0.035, 0.051, 0.36))
 			mat.set_shader_parameter("fill", Color(1, 1, 1, 0.22) if light else Color(1, 1, 1, 0.08))
-			mat.set_shader_parameter("border_color", Color(0.36, 0.25, 0.88, 0.55) if light else Color(0.71, 0.64, 1.0, 0.5))
+			var bare_border := accent_text("violet")
+			bare_border.a = 0.55 if light else 0.5
+			mat.set_shader_parameter("border_color", bare_border)
 			mat.set_shader_parameter("radius", 4.0)
 			mat.set_shader_parameter("blur_lod", 2.0)
 		"card":
@@ -236,20 +405,15 @@ static func apply_violet_button(button: Button) -> void:
 	hover.shadow_color = Color(base.r, base.g, base.b, 0.42)
 	hover.shadow_size = 18
 	var pressed := _make_button_box(base.darkened(0.12), 4.0)
-	var focus := StyleBoxFlat.new()
-	focus.bg_color = Color(0, 0, 0, 0)
-	focus.border_color = Color(1, 1, 1, 0.75)
-	focus.set_border_width_all(2)
-	focus.set_corner_radius_all(4)
+	var focus := focus_box(Color(1, 1, 1, 0.75))
 	button.flat = false
 	button.add_theme_stylebox_override("normal", normal)
 	button.add_theme_stylebox_override("hover", hover)
 	button.add_theme_stylebox_override("pressed", pressed)
 	button.add_theme_stylebox_override("focus", focus)
-	button.add_theme_color_override("icon_normal_color", Color.WHITE)
-	button.add_theme_color_override("icon_hover_color", Color.WHITE)
-	button.add_theme_color_override("icon_pressed_color", Color.WHITE)
-	button.add_theme_color_override("icon_focus_color", Color.WHITE)
+	for color_item in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color",
+			"font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		button.add_theme_color_override(color_item, Color.WHITE)
 
 ## 次要/幽灵按钮：半透明玻璃底 + 细描边，悬浮时描边转为强调色
 static func apply_ghost_button(button: Button) -> void:
@@ -267,11 +431,7 @@ static func apply_ghost_button(button: Button) -> void:
 	var pressed := _make_button_box(Color(1, 1, 1, 0.34) if light else Color(1, 1, 1, 0.05), 4.0)
 	pressed.border_color = hover.darkened(0.15)
 	pressed.set_border_width_all(1)
-	var focus := StyleBoxFlat.new()
-	focus.bg_color = Color(0, 0, 0, 0)
-	focus.border_color = hover
-	focus.set_border_width_all(2)
-	focus.set_corner_radius_all(4)
+	var focus := focus_box(hover)
 	button.flat = false
 	button.add_theme_stylebox_override("normal", normal)
 	button.add_theme_stylebox_override("hover", hovered)

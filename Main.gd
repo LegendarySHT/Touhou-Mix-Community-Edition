@@ -295,6 +295,8 @@ func _initialize_core_systems() -> void:
 		if ThemeMGR and ThemeMGR.is_loaded():
 			GLogger.info("ThemeManager initialized with theme: %s (appearance=%s)" %
 				[ThemeMGR.get_theme_name(), ThemeMGR.get_appearance()], "Main")
+			# UI 缩放需在读配置后应用；ThemeMGR 是早于 core 段的 autoload，不能在 _ready 里读配置
+			ThemeMGR.apply_configured_ui_scale()
 	hub.register(config_def)
 
 	# ---- 轻量内容管理器（原薄 autoload）：改为 core 阶段实例化，经静态 instance 访问 ----
@@ -489,9 +491,10 @@ func _play_corner_buttons_entrance() -> void:
 	var rb := get_node_or_null("RBBtn") as Control
 	if lt == null or rb == null:
 		return
-	# 离屏起点需与 Main.tscn 中设置的 offset_transform_position 保持一致
-	var lt_from := Vector2(-600, -1600)
-	var rb_from := Vector2(800, 2000)
+	# 离屏起点与 Main.tscn 中设置的 offset_transform_position 保持同一基准，按 UI 缩放同步放大
+	var scale_factor: float = ThemeMGR.get_ui_scale_factor() if ThemeMGR != null else 1.0
+	var lt_from := Vector2(-600, -1600) * scale_factor
+	var rb_from := Vector2(800, 2000) * scale_factor
 	if AniMGR != null:
 		AniMGR.animate_fade_slide_in(lt, lt_from, AnimationManager.DURATION_SLOW)
 		AniMGR.animate_fade_slide_in(rb, rb_from, AnimationManager.DURATION_SLOW)

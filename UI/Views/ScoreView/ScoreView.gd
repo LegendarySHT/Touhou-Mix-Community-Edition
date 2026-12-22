@@ -139,8 +139,9 @@ func apply_theme() -> void:
 	_apply_rank_info_style()
 	GlassStyle.apply_difficulty_style(%Difficulty)
 
-	# 成绩与大字层
-	%ScoreText.add_theme_color_override("font_color", primary)
+	# 成绩与大字层：浅色下用主题色压暗的深色，避免粗黑笔画显得生硬
+	var display_color := GlassStyle.display_text_color()
+	%ScoreText.add_theme_color_override("font_color", display_color)
 	%ScoreText.add_theme_color_override("font_shadow_color",
 		Color(0, 0, 0, 0.14) if light else Color(0, 0, 0, 0.5))
 	%PpText.add_theme_color_override("font_color", GlassStyle.accent_text("violet"))
@@ -149,9 +150,9 @@ func apply_theme() -> void:
 	%AccuracyText.add_theme_color_override("font_outline_color",
 		Color(0.086, 0.09, 0.114, 0.26) if light else Color(1, 1, 1, 0.30))
 	_apply_accuracy_gradient(light)
-	%RankText.add_theme_color_override("font_color", primary)
+	%RankText.add_theme_color_override("font_color", display_color)
 	%RankText.add_theme_color_override("font_shadow_color",
-		Color(0, 0, 0, 0.18) if light else Color(0, 0, 0, 0.45))
+		Color(0, 0, 0, 0.16) if light else Color(0, 0, 0, 0.45))
 
 	# 玩家等级面板
 	%Name.add_theme_color_override("font_color", primary)
@@ -202,9 +203,17 @@ func _apply_accuracy_gradient(light: bool) -> void:
 		return
 	var gradient := Gradient.new()
 	if light:
-		gradient.colors = PackedColorArray([GlassStyle.text_primary(), Color("#5B3FE0"), Color("#0891B2")])
+		gradient.colors = PackedColorArray([
+			GlassStyle.display_text_color(),
+			GlassStyle.accent_fill("violet"),
+			GlassStyle.accent_fill("cyan"),
+		])
 	else:
-		gradient.colors = PackedColorArray([Color("#EDEEF2"), Color("#B4A3FF"), Color("#67E8F9")])
+		gradient.colors = PackedColorArray([
+			GlassStyle.text_primary(),
+			GlassStyle.accent_text("violet"),
+			GlassStyle.accent_text("cyan"),
+		])
 	gradient.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
 	var tex := GradientTexture2D.new()
 	tex.gradient = gradient

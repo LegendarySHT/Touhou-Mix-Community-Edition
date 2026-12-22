@@ -508,10 +508,10 @@ button_pressed = true
 [node name="LTBtn" type="Button" parent="." unique_id=427482582]
 unique_name_in_owner = true
 layout_mode = 0
-offset_left = 23.999994
-offset_top = -75.999985
-offset_right = 233.52328
-offset_bottom = 586.7093
+offset_left = 24.0
+offset_top = -76.0
+offset_right = 184.0
+offset_bottom = 404.0
 rotation = 0.34906584
 offset_transform_enabled = true
 offset_transform_position = Vector2(-600, -1600)
@@ -527,30 +527,30 @@ script = ExtResource("23_mxvw5")
 [node name="NetConnLag" type="Label" parent="LTBtn" unique_id=413405156]
 unique_name_in_owner = true
 layout_mode = 0
-offset_left = 100.00001
-offset_top = 260.00003
-offset_right = 200.0
-offset_bottom = 332.99997
+offset_left = 70.0
+offset_top = 196.0
+offset_right = 150.0
+offset_bottom = 260.0
 rotation = -0.34906584
-theme_override_font_sizes/font_size = 30
+theme_override_font_sizes/font_size = 22
 text = "9999
 ms"
 
 [node name="LTBtnIcons" type="VBoxContainer" parent="LTBtn" unique_id=757212644]
 unique_name_in_owner = true
 layout_mode = 0
-offset_left = 30.000023
-offset_top = -380.00003
-offset_right = 200.00003
-offset_bottom = 670.0
+offset_left = 30.0
+offset_top = -270.0
+offset_right = 160.0
+offset_bottom = 514.0
 grow_horizontal = 2
 grow_vertical = 2
 offset_transform_enabled = true
 mouse_filter = 2
-theme_override_constants/separation = 315
+theme_override_constants/separation = 236
 
 [node name="Retry" type="TextureRect" parent="LTBtn/LTBtnIcons" unique_id=1400113552]
-custom_minimum_size = Vector2(140, 140)
+custom_minimum_size = Vector2(104, 104)
 layout_mode = 2
 offset_transform_enabled = true
 offset_transform_rotation = -0.34906584
@@ -559,7 +559,7 @@ texture = SubResource("AtlasTexture_s6epo")
 stretch_mode = 5
 
 [node name="Setting" type="TextureRect" parent="LTBtn/LTBtnIcons" unique_id=1593430758]
-custom_minimum_size = Vector2(140, 140)
+custom_minimum_size = Vector2(104, 104)
 layout_mode = 2
 offset_transform_enabled = true
 offset_transform_rotation = -0.34906584
@@ -570,7 +570,7 @@ stretch_mode = 5
 metadata/_edit_lock_ = true
 
 [node name="Res" type="TextureRect" parent="LTBtn/LTBtnIcons" unique_id=771736228]
-custom_minimum_size = Vector2(140, 140)
+custom_minimum_size = Vector2(104, 104)
 layout_mode = 2
 offset_transform_enabled = true
 offset_transform_rotation = -0.34906584
@@ -593,14 +593,14 @@ anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -253.0
-offset_top = -468.0
-offset_right = 24.0
-offset_bottom = 173.0
+offset_left = -182.0
+offset_top = -337.0
+offset_right = 17.0
+offset_bottom = 125.0
 grow_horizontal = 0
 grow_vertical = 0
 rotation = 0.5235988
-pivot_offset = Vector2(266.30273, 475.3533)
+pivot_offset = Vector2(192.0, 342.0)
 offset_transform_enabled = true
 offset_transform_position = Vector2(800, 2000)
 focus_mode = 0
@@ -617,18 +617,18 @@ script = ExtResource("7_sqvbp")
 [node name="RTBtnIcons" type="VBoxContainer" parent="RBBtn" unique_id=571032761]
 unique_name_in_owner = true
 layout_mode = 0
-offset_left = 9.0
-offset_top = 350.0
-offset_right = 189.0
-offset_bottom = 1390.0
+offset_left = 11.0
+offset_top = 257.0
+offset_right = 131.0
+offset_bottom = 977.0
 grow_horizontal = 2
 grow_vertical = 2
 offset_transform_enabled = true
 mouse_filter = 2
-theme_override_constants/separation = 250
+theme_override_constants/separation = 180
 
 [node name="Store" type="TextureRect" parent="RBBtn/RTBtnIcons" unique_id=449703424]
-custom_minimum_size = Vector2(180, 180)
+custom_minimum_size = Vector2(120, 120)
 layout_mode = 2
 offset_transform_enabled = true
 offset_transform_rotation = -0.5235988
@@ -638,7 +638,7 @@ expand_mode = 1
 stretch_mode = 5
 
 [node name="Back" type="TextureRect" parent="RBBtn/RTBtnIcons" unique_id=1406446878]
-custom_minimum_size = Vector2(180, 180)
+custom_minimum_size = Vector2(120, 120)
 layout_mode = 2
 offset_transform_enabled = true
 offset_transform_rotation = -0.5235988
@@ -648,7 +648,7 @@ expand_mode = 1
 stretch_mode = 5
 
 [node name="Chara" type="TextureRect" parent="RBBtn/RTBtnIcons" unique_id=1842346566]
-custom_minimum_size = Vector2(180, 180)
+custom_minimum_size = Vector2(120, 120)
 layout_mode = 2
 offset_transform_enabled = true
 offset_transform_rotation = -0.5235988

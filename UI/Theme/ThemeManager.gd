@@ -15,6 +15,8 @@ extends Node
 
 # MainTheme.tres 里 PopupMenu/icons/submenu 的 SVG 描线原色（灰）。重着色时按它做 color_map 的键。
 const SUBMENU_ARROW_SRC_COLOR := "#b2b2b2"
+## GlassStyle 字体同样随 UI 缩放档位刷新（该脚本未声明 class_name，需显式 preload）
+const GLASS_STYLE := preload("res://UI/Theme/GlassStyle.gd")
 
 func _ready() -> void:
 	add_to_group("singleton")
@@ -28,6 +30,7 @@ func _ready() -> void:
 	add_child(_save_timer)
 	if EvtBus:
 		EvtBus.theme_changed.connect(_on_theme_changed)
+		EvtBus.config_changed.connect(_on_ui_scale_config_changed)
 	# 监听 UI 状态变化，触发主背景交叉淡入淡出
 	if UiStatMGR:
 		UiStatMGR.state_changed.connect(_on_state_changed_for_bg)
@@ -63,6 +66,9 @@ var _presets: Dictionary = {}
 var _common: Dictionary = {}
 # 外观模式：dark（深色，默认）/ light（浅色）。独立于预设（强调色），可任意组合。
 var _appearance: String = "dark"
+# UI 缩放模式：0=1.0x（桌面默认），1=1.5x（手机推荐）
+# 冷启动由 Main 在读配置后调 apply_configured_ui_scale() 注入（ThemeMGR 是早于 core 段的 autoload）
+var _ui_scale_mode: int = 0
 # 主题目 Theme 资源缓存（首次刷新时 load，之后复用同一实例，改色即全局生效）
 var _main_theme: Theme = null
 var _theme_name: String = "default"
@@ -355,6 +361,322 @@ func get_font_size(key: String, default: int = 32) -> int:
 	GLogger.warning("Font size key not found: %s" % key, "ThemeManager")
 	return default
 
+# ============ UI 缩放 ============
+#
+# 只缩放字号、控件内边距与触摸目标，不缩放整个画布：基准 1920×1080 + canvas_items/expand，
+# 全局 content_scale_factor 会连同固定偏移布局一起放大导致错位。
+# 桌面档（1.0x）保持 MainTheme.tres 现行几何；触摸档在此基础上放大字号/内边距，
+# 并给关键按钮的 StyleBox 垂直内边距兜底，抬高按钮热区。
+# 所有改动作用于运行时 Theme 资源实例；基准值在首次应用前从资源读取缓存，反复切档幂等。
+
+const UI_SCALE_DESKTOP := 0
+## 各档位的全局缩放系数（0=1.0x，1=1.5x）
+const UI_SCALE_FACTORS: Array[float] = [1.0, 1.5]
+## 触摸档按钮垂直内边距下限（设计像素）
+const UI_SCALE_MIN_BUTTON_MARGIN_V := 14.0
+## 触摸档点击目标下限基准（设计像素，按缩放系数换算）
+const UI_SCALE_TOUCH_TARGET_BASE := 46.0
+
+## 需要随缩放的字号项（theme item 名 → control 类型）
+const UI_SCALE_FONT_ITEMS: Array = [
+	["font_size", "Button"],
+	["font_size", "CheckBox"],
+	["font_size", "Label"],
+	["font_size", "LineEdit"],
+	["font_size", "OptionButton"],
+	["font_size", "PopupMenu"],
+	["font_size", "TabContainer"],
+	["font_size", "TextEdit"],
+	["normal_font_size", "RichTextLabel"],
+	["bold_font_size", "RichTextLabel"],
+	["italics_font_size", "RichTextLabel"],
+	["bold_italics_font_size", "RichTextLabel"],
+]
+
+## 参与内边距缩放的 StyleBox：类型 → 状态列表
+const UI_SCALE_STYLE_ITEMS: Dictionary = {
+	"Button": ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"],
+	"ButtonFlat": ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"],
+	"ButtonTab": ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"],
+	"OptionButton": ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"],
+	"LineEdit": ["normal", "focus", "read_only"],
+	"LineEditDeep": ["normal", "focus", "read_only"],
+	"LineEditSearch": ["normal", "focus", "read_only"],
+	"TabContainer": ["panel", "tab_selected", "tab_unselected", "tab_hovered"],
+	"PopupMenu": ["panel"],
+}
+
+## 几何基准缓存：theme 项 → 原值；切档永远从基准算
+var _ui_scale_font_baseline: Dictionary = {}
+var _ui_scale_margin_baseline: Dictionary = {}
+## 场景内 theme_override_font_sizes 基准：node instance_id → {item_name: 原值}
+var _ui_scale_node_font_baselines: Dictionary = {}
+## 场景内按钮 custom_minimum_size 基准：node instance_id → Vector2
+var _ui_scale_node_size_baselines: Dictionary = {}
+## 已写入的缩放尺寸：node instance_id → {x, y}，用于判断节点尺寸是否被运行时代码改过
+var _ui_scale_node_size_applied: Dictionary = {}
+## 子树遍历去重标记（一次遍历中同一节点只处理一次）
+var _ui_scale_visited: Dictionary = {}
+## 注销节流计数：定期清理已销毁子节点的缩放基准缓存
+var _ui_scale_prune_tick: int = 0
+
+func get_ui_scale_mode() -> int:
+	return _ui_scale_mode
+
+func is_touch_ui() -> bool:
+	return _ui_scale_mode != UI_SCALE_DESKTOP
+
+## 当前 UI 缩放系数（1.0 / 1.5 / 2.0）
+func get_ui_scale_factor() -> float:
+	return _current_font_factor()
+
+## 场景层取缩放后的像素尺寸（设计像素）。桌面档原样返回。
+func scaled(px: float) -> int:
+	return int(round(px * _current_font_factor()))
+
+## 缩放设计字号；供 GlassStyle 等直接以设计字号绘制的组件调用
+func scale_font_size(base: int) -> int:
+	return _scaled_font_size(base)
+
+func _current_font_factor() -> float:
+	var idx := clampi(_ui_scale_mode, 0, UI_SCALE_FACTORS.size() - 1)
+	return UI_SCALE_FACTORS[idx]
+
+func _current_margin_factor() -> float:
+	if _ui_scale_mode == UI_SCALE_DESKTOP:
+		return 1.0
+	return 1.0 + (_current_font_factor() - 1.0) * 0.9
+
+func _scaled_font_size(base: int) -> int:
+	if _ui_scale_mode == UI_SCALE_DESKTOP:
+		return base
+	return maxi(1, int(round(base * _current_font_factor())))
+
+func _touch_target_min() -> float:
+	if _ui_scale_mode == UI_SCALE_DESKTOP:
+		return 0.0
+	return round(UI_SCALE_TOUCH_TARGET_BASE * _current_font_factor())
+
+func _on_ui_scale_config_changed(key: String, value: Variant) -> void:
+	if key == "ui_scale_mode":
+		set_ui_scale(int(value))
+	elif key == "*":
+		apply_configured_ui_scale()
+
+## 冷启动应用：由 Main 在配置预加载后调用。移动端若用户配置里没有显式设置该项，
+## 默认给触摸档（平台默认只是初始值，用户显式选过就以用户值为准）。
+func apply_configured_ui_scale() -> void:
+	var cfg := ServiceHub.config
+	if cfg == null:
+		return
+	var mode := cfg.get_int("ui_scale_mode", UI_SCALE_DESKTOP)
+	if OS.has_feature("mobile") and not _user_config_has_key("ui_scale_mode"):
+		mode = 1
+	set_ui_scale(mode)
+
+func _user_config_has_key(key: String) -> bool:
+	var cfg := ServiceHub.config
+	if not cfg or not FileAccess.file_exists(ConfigManager.USER_CONFIG_PATH):
+		return false
+	var user_cfg: Dictionary = cfg.load_config(ConfigManager.USER_CONFIG_PATH)
+	for section in user_cfg.keys():
+		var sec: Variant = user_cfg[section]
+		if sec is Dictionary and (sec as Dictionary).has(key):
+			return true
+	return false
+
+## 切换 UI 缩放档位，应用后复用现有主题广播链刷新所有视图。同档重复调用直接返回。
+func set_ui_scale(mode: int) -> void:
+	mode = clampi(mode, 0, UI_SCALE_FACTORS.size() - 1)
+	var changed := mode != _ui_scale_mode
+	_ui_scale_mode = mode
+	if not _loaded:
+		return
+	if not changed:
+		return
+	_apply_ui_scale_to_themes()
+	# 场景里的字号/尺寸 override 绕过主题层，必须随档位重算
+	_apply_scene_font_overrides()
+	GLASS_STYLE.refresh_scaled_fonts()
+	GLogger.info("UI 缩放模式已切换: %.1fx" % _current_font_factor(), "ThemeManager")
+	refresh_theme_only()
+
+## 把当前档位的字号与内边距写入共享 Theme 资源。
+## 用 set_block_signals + 末尾一次 emit_changed，避免每项写入都触发整树主题传播。
+func _apply_ui_scale_to_themes() -> void:
+	if _main_theme == null:
+		_main_theme = load(MAIN_THEME_PATH) as Theme
+	if not _main_theme:
+		return
+	_main_theme.set_block_signals(true)
+	_apply_font_scales(_main_theme)
+	_apply_margin_scales(_main_theme)
+	_main_theme.set_block_signals(false)
+	_main_theme.emit_changed()
+	# 共享按钮 Theme 与弹窗 Theme 的 StyleBox 内边距同样跟随档位
+	_scale_shared_btn_theme(load(SHARED_LIST_BTN_THEME_PATH) as Theme)
+	_scale_shared_btn_theme(load(SHARED_R12_BTN_THEME_PATH) as Theme)
+	_scale_shared_btn_theme(load(POPUP_THEME_PATH) as Theme)
+
+func _apply_font_scales(thm: Theme) -> void:
+	for spec in UI_SCALE_FONT_ITEMS:
+		var item: String = String(spec[0])
+		var type: String = String(spec[1])
+		if not thm.has_theme_item(Theme.DATA_TYPE_FONT_SIZE, item, type):
+			continue
+		var key: String = type + "/" + item
+		if not _ui_scale_font_baseline.has(key):
+			_ui_scale_font_baseline[key] = thm.get_font_size(item, type)
+		thm.set_font_size(item, type, _scaled_font_size(int(_ui_scale_font_baseline[key])))
+
+func _apply_margin_scales(thm: Theme) -> void:
+	# 多种控件类型共用同一 StyleBox 实例；按实例去重，避免把已缩放值当基准再次放大
+	var seen: Dictionary = {}
+	for type_variant in UI_SCALE_STYLE_ITEMS.keys():
+		var type: String = String(type_variant)
+		for state_variant in UI_SCALE_STYLE_ITEMS[type]:
+			var state: String = String(state_variant)
+			var sb: StyleBox = thm.get_stylebox(state, type)
+			if not (sb is StyleBoxFlat):
+				continue
+			var flat := sb as StyleBoxFlat
+			var sb_id := flat.get_instance_id()
+			if seen.has(sb_id):
+				continue
+			seen[sb_id] = true
+			var is_button: bool = type.begins_with("Button") or type == "OptionButton"
+			for prop_variant in ["content_margin_left", "content_margin_top", "content_margin_right", "content_margin_bottom"]:
+				var prop: String = String(prop_variant)
+				var key: String = str(sb_id) + "/" + prop
+				if not _ui_scale_margin_baseline.has(key):
+					_ui_scale_margin_baseline[key] = flat.get(prop)
+				var base: float = float(_ui_scale_margin_baseline[key])
+				var value: float = base * _current_margin_factor()
+				if _ui_scale_mode != UI_SCALE_DESKTOP and is_button \
+						and (prop.ends_with("top") or prop.ends_with("bottom")):
+					value = maxf(value, UI_SCALE_MIN_BUTTON_MARGIN_V * _current_font_factor())
+				flat.set(prop, value)
+
+func _scale_shared_btn_theme(thm: Theme) -> void:
+	if not thm:
+		return
+	thm.set_block_signals(true)
+	for type_variant in ["Button", "ButtonPrimary", "ButtonClose"]:
+		var type: String = String(type_variant)
+		for state_variant in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
+			var state: String = String(state_variant)
+			var sb: StyleBox = thm.get_stylebox(state, type)
+			if not (sb is StyleBoxFlat):
+				continue
+			var flat := sb as StyleBoxFlat
+			for prop_variant in ["content_margin_left", "content_margin_top", "content_margin_right", "content_margin_bottom"]:
+				var prop: String = String(prop_variant)
+				var key: String = str(thm.get_instance_id()) + "/" + type + "/" + state + "/" + prop
+				if not _ui_scale_margin_baseline.has(key):
+					_ui_scale_margin_baseline[key] = flat.get(prop)
+				var base: float = float(_ui_scale_margin_baseline[key])
+				var value: float = base * _current_margin_factor()
+				if _ui_scale_mode != UI_SCALE_DESKTOP and (prop.ends_with("top") or prop.ends_with("bottom")):
+					value = maxf(value, UI_SCALE_MIN_BUTTON_MARGIN_V * _current_font_factor())
+				flat.set(prop, value)
+	thm.set_block_signals(false)
+	thm.emit_changed()
+
+## 对所有已注册 applier 子树里的字号 override 按当前档位重算
+func _apply_scene_font_overrides() -> void:
+	_ui_scale_visited.clear()
+	for id in _theme_appliers.keys():
+		var applier: Node = _theme_appliers[id]
+		if is_instance_valid(applier):
+			_scale_font_overrides_recursive(applier)
+	_ui_scale_visited.clear()
+
+## 新注册的节点（懒加载视图/动态列表项）若当前已是触摸档，立即缩放其字号 override
+func _apply_scene_font_overrides_for(node: Node) -> void:
+	_ui_scale_visited.clear()
+	_scale_font_overrides_recursive(node)
+	_ui_scale_visited.clear()
+
+## 节点及其祖先带 ui_scale_exempt 标记时，整棵子树不参与 UI 缩放（字号/尺寸/字体全部保持 1x）
+func is_ui_scale_exempt(node: Node) -> bool:
+	var cur := node
+	while cur != null:
+		if cur.has_meta(&"ui_scale_exempt"):
+			return true
+		cur = cur.get_parent()
+	return false
+
+func _scale_font_overrides_recursive(node: Node) -> void:
+	if not is_instance_valid(node):
+		return
+	if is_ui_scale_exempt(node):
+		return
+	var id := node.get_instance_id()
+	if _ui_scale_visited.has(id):
+		return
+	_ui_scale_visited[id] = true
+	if node is Control:
+		var ctl := node as Control
+		# GlassStyle 管理的控件由 GlassStyle 自己按同一系数刷新，避免二次缩放
+		if not ctl.has_meta(&"ui_scale_font_skip"):
+			var baseline: Dictionary = _ui_scale_node_font_baselines.get(id, {})
+			for p in ctl.get_property_list():
+				var pname: String = String(p["name"])
+				if not pname.begins_with("theme_override_font_sizes/"):
+					continue
+				if (int(p["usage"]) & PROPERTY_USAGE_CHECKED) == 0:
+					continue
+				var item: String = pname.substr("theme_override_font_sizes/".length())
+				if not baseline.has(item):
+					baseline[item] = int(ctl.get(pname))
+				var value: int = _scaled_font_size(int(baseline[item]))
+				if int(ctl.get(pname)) != value:
+					ctl.set(pname, value)
+			if not baseline.is_empty():
+				_ui_scale_node_font_baselines[id] = baseline
+		# 交互控件的尺寸随缩放档位放大：只管理场景里写死的小尺寸（按钮/输入框/图标按钮）；
+		# 大卡片和运行时会展开/收起的项保持运行时尺寸，避免主题刷新时把动画改过的尺寸重置回去
+		var is_click_target := ctl is Button or ctl is OptionButton or ctl is CheckButton \
+				or ctl is CheckBox or ctl is TextureButton
+		if is_click_target and not ctl.has_meta(&"ui_scale_touch_target_skip"):
+			if not _ui_scale_node_size_baselines.has(id):
+				_ui_scale_node_size_baselines[id] = ctl.custom_minimum_size
+			var base_size: Vector2 = _ui_scale_node_size_baselines[id]
+			var factor := _current_font_factor()
+			var touch_min := _touch_target_min()
+			var manage_x: bool = base_size.x > 0.0 and base_size.x <= 96.0
+			var manage_y: bool = base_size.y > 0.0 and base_size.y <= 96.0
+			var cur: Vector2 = ctl.custom_minimum_size
+			var target: Vector2 = cur
+			var applied: Dictionary = _ui_scale_node_size_applied.get(id, {})
+			if manage_x:
+				var x_applied: float = float((applied.get("x", base_size.x)) as float)
+				if is_equal_approx(cur.x, x_applied):
+					target.x = maxf(base_size.x * factor, touch_min) if _ui_scale_mode != UI_SCALE_DESKTOP \
+						else base_size.x
+			if manage_y:
+				var y_applied: float = float((applied.get("y", base_size.y)) as float)
+				if is_equal_approx(cur.y, y_applied):
+					target.y = maxf(base_size.y * factor, touch_min) if _ui_scale_mode != UI_SCALE_DESKTOP \
+						else base_size.y
+			if manage_x or manage_y:
+				if not cur.is_equal_approx(target):
+					ctl.custom_minimum_size = target
+				applied["x"] = target.x if manage_x else cur.x
+				applied["y"] = target.y if manage_y else cur.y
+				_ui_scale_node_size_applied[id] = applied
+			# 小图标上限跟随缩放（只改场景里写死的 icon_max_width 小图标）
+			if not ctl.has_meta(&"ui_scale_icon_base"):
+				var raw_icon = ctl.get("theme_override_constants/icon_max_width")
+				ctl.set_meta(&"ui_scale_icon_base", int(raw_icon) if raw_icon != null else -1)
+			var icon_base := int(ctl.get_meta(&"ui_scale_icon_base"))
+			if icon_base > 0 and icon_base <= 96:
+				var icon_target := int(round(icon_base * factor)) if _ui_scale_mode != UI_SCALE_DESKTOP else icon_base
+				if int(ctl.get("theme_override_constants/icon_max_width")) != icon_target:
+					ctl.set("theme_override_constants/icon_max_width", icon_target)
+	for child in node.get_children():
+		_scale_font_overrides_recursive(child)
+
 # ============ 背景管理 ============
 #
 # 分工：
@@ -365,10 +687,6 @@ func get_font_size(key: String, default: int = 32) -> int:
 
 ## 已注册的背景节点（instance_id → ViewBackground）
 var _background_nodes: Dictionary[int, Node] = {}
-## 默认背景纹理（多个页面共用一张，主题色/深浅色变了才重建）
-var _default_bg_tex: GradientTexture2D = null
-var _default_bg_key: String = ""
-
 func get_view_background(view_name: String) -> Dictionary:
 	var bg: Dictionary = {}
 	var prefix := "bg_" + view_name + "_"
@@ -408,7 +726,7 @@ func refresh_all_backgrounds() -> void:
 	for id in stale:
 		_background_nodes.erase(id)
 
-# ---- 默认背景（未设置颜色的页面用） ----
+# ---- 默认背景色（未设置颜色的页面用，背景纹理由 ShaderGradientBackground 实时着色器绘制） ----
 
 ## 默认背景两端颜色：
 ##   深色 → 近黑的板面底 → 主题强调色暗部（一眼看出当前主题色，又不抢内容）
@@ -424,29 +742,10 @@ func get_default_background_color() -> Color:
 	var cols := get_default_background_colors()
 	return (cols[0] + cols[1]) * 0.5
 
-## 默认背景的颜色指纹（背景节点判断要不要重建纹理用）
+## 默认背景的颜色指纹（背景节点判断是否跟随主题色刷新）
 func get_default_background_key() -> String:
 	var cols := get_default_background_colors()
 	return cols[0].to_html() + cols[1].to_html()
-
-## 默认背景纹理：竖直渐变，所有未配置颜色的页面共用这一张
-func get_default_background_texture() -> Texture2D:
-	var cols := get_default_background_colors()
-	var key := get_default_background_key()
-	if _default_bg_tex != null and key == _default_bg_key:
-		return _default_bg_tex
-	_default_bg_key = key
-	var gradient := Gradient.new()
-	gradient.set_color(0, cols[0])
-	gradient.set_color(1, cols[1])
-	var tex := GradientTexture2D.new()
-	tex.gradient = gradient
-	tex.width = 256
-	tex.height = 256
-	tex.fill_from = Vector2(0.0, 0.0)
-	tex.fill_to = Vector2(0.0, 1.0)
-	_default_bg_tex = tex
-	return tex
 
 ## 获取已缓存的背景图（不触发磁盘 IO）；未缓存返回 null
 func get_cached_background_image(file_name: String) -> Texture2D:
@@ -859,11 +1158,30 @@ var _theme_appliers: Dictionary[int, Node] = {}
 func register_theme_applier(node: Node) -> void:
 	if node:
 		_theme_appliers[node.get_instance_id()] = node
+		# 触摸档下懒加载视图/动态列表项要立即跟上字号缩放，不等下一次切档
+		if _ui_scale_mode != UI_SCALE_DESKTOP and is_instance_valid(node):
+			_apply_scene_font_overrides_for(node)
 
 ## 注销主题应用者（视图/组件 _exit_tree 时调用，防止 refresh 时访问已释放节点）
 func unregister_theme_applier(node: Node) -> void:
 	if node:
-		_theme_appliers.erase(node.get_instance_id())
+		var id := node.get_instance_id()
+		_theme_appliers.erase(id)
+		# 动态列表项频繁注册/注销，清理基准缓存防止无限增长
+		_ui_scale_node_font_baselines.erase(id)
+		_ui_scale_node_size_baselines.erase(id)
+		_ui_scale_node_size_applied.erase(id)
+		_ui_scale_prune_tick += 1
+		if _ui_scale_prune_tick >= 64:
+			_ui_scale_prune_tick = 0
+			_prune_ui_scale_node_caches()
+
+func _prune_ui_scale_node_caches() -> void:
+	for cache in [_ui_scale_node_font_baselines, _ui_scale_node_size_baselines, _ui_scale_node_size_applied]:
+		var dict: Dictionary = cache
+		for id in dict.keys():
+			if instance_from_id(id) == null:
+				dict.erase(id)
 
 ## 刷新主题色（同时刷新由主题衍生的默认背景）
 ## 仅刷新调色板、Theme 资源，并广播通知所有已注册应用者各自更新内部样式；
@@ -988,14 +1306,46 @@ func _get_bg_view_name_for_state(state: int) -> String:
 		_:
 			return ""
 
+## 主背景节点是否被独立背景页面隐藏（暂停实时渐变绘制与刷新）
+var _main_bg_hidden: bool = false
+
 ## state_changed 回调：触发主背景交叉淡入淡出
 func _on_state_changed_for_bg(_old_state: int, new_state: int) -> void:
 	var target_view := _get_bg_view_name_for_state(new_state)
 	if target_view.is_empty():
-		return  # PLAY_VIEW/SCORE_VIEW/STORE_VIEW 等有独立背景节点，不切主背景
+		# PLAY_VIEW/SCORE_VIEW/STORE_VIEW 自身有不透明背景，隐藏主背景避免其渐变着色器空跑；
+		# 其它没有独立背景的页面（Profile/Chara/MusicPlayer）需要恢复主背景
+		_set_main_bg_hidden(new_state in [UIStateManager.UIState.PLAY_VIEW,
+			UIStateManager.UIState.SCORE_VIEW, UIStateManager.UIState.STORE_VIEW])
+		return
+	if _main_bg_hidden:
+		_set_main_bg_hidden(false)
+		if target_view != _current_main_bg_view:
+			_switch_main_bg(target_view)
+		return
 	if target_view == _current_main_bg_view:
 		return  # 同组内不切换（如 main 组内 AlbumView↔SongView）
 	_switch_main_bg(target_view)
+
+func _set_main_bg_hidden(hidden: bool) -> void:
+	if not _active_bg or not _inactive_bg:
+		return
+	if _main_bg_hidden == hidden:
+		return
+	_main_bg_hidden = hidden
+	if _bg_switch_tween and _bg_switch_tween.is_valid():
+		_bg_switch_tween.kill()
+		_bg_switch_tween = null
+	if hidden:
+		_active_bg.visible = false
+		_inactive_bg.visible = false
+		_active_bg.modulate.a = 1.0
+		_inactive_bg.modulate.a = 0.0
+	else:
+		_active_bg.visible = true
+		_active_bg.modulate.a = 1.0
+		_inactive_bg.visible = false
+		_inactive_bg.modulate.a = 0.0
 
 ## 交叉淡入淡出切换主背景到 target_view
 func _switch_main_bg(target_view: String) -> void:
@@ -1356,13 +1706,13 @@ func _refresh_theme_colors_impl(thm: Theme) -> void:
 	_set_theme_stylebox(thm, "TooltipPanel", "panel", surface_high, border, Color(0, 0, 0, 0.28))
 	tmp.set_color("font_color", "TooltipLabel", get_color("text_primary"))
 	# 触屏上 tooltip 由长按触发，字号比正文小一档，避免挡住内容
-	tmp.set_font_size("font_size", "TooltipLabel", int(get_font_size("body", 32) * 0.8))
+	tmp.set_font_size("font_size", "TooltipLabel", _scaled_font_size(int(get_font_size("body", 32) * 0.8)))
 
 	# 取色器（ColorPicker 弹窗）：默认样式是深灰方角 + 细碎控件，手机上好点的只有色板与滑条。
 	_style_color_picker(tmp)
 
 	# Tree
-	tmp.set_font_size("font_size", "Tree", get_font_size("body", 32))
+	tmp.set_font_size("font_size", "Tree", _scaled_font_size(get_font_size("body", 32)))
 
 	thm.merge_with(tmp)
 
