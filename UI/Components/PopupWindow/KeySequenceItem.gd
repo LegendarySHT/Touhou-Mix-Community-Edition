@@ -57,9 +57,9 @@ func _get_drag_data(_at_pos: Vector2) -> Variant:
 	# 创建预览 Label 跟随光标；描边保证在深浅两种底色上都读得清
 	var preview := Label.new()
 	preview.text = text
-	preview.add_theme_font_size_override("font_size", 32)
+	preview.add_theme_font_size_override("font_size", 20)
 	preview.add_theme_color_override("font_color", ThemeMGR.get_color("text_primary"))
-	preview.add_theme_constant_override("outline_size", 6)
+	preview.add_theme_constant_override("outline_size", 4)
 	preview.add_theme_color_override("font_outline_color", ThemeMGR.get_color("surface"))
 	preview.modulate.a = PREVIEW_ALPHA
 	_drag_preview = preview

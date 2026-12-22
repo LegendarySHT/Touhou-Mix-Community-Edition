@@ -15,6 +15,7 @@ extends Control
 
 const OnlineCache := preload("res://Core/OnlineContentCache.gd")
 const StoreIconsLib := preload("res://UI/Views/StoreView/StoreIcons.gd")
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 
 signal download_requested(item: Dictionary)
 ## 即将跳转 MIDI_VIEW 时通知宿主（跳转本身由本页完成）
@@ -482,7 +483,7 @@ func _clear_rank_list() -> void:
 func _add_rank_message(text: String) -> void:
 	var label := Label.new()
 	label.text = text
-	label.add_theme_font_size_override("font_size", 20)
+	GlassStyle.apply_font(label, "regular", 17)
 	var is_light := ThemeMGR != null and ThemeMGR.get_appearance() == "light"
 	label.add_theme_color_override("font_color",
 		ThemeMGR.get_color("text_secondary") if is_light else (ThemeMGR.get_color("text_dim") if ThemeMGR else Color(0.6, 0.65, 0.72)))
@@ -494,8 +495,8 @@ func _add_rank_row(rank: int, player: String, score: int, grade: String) -> void
 
 	var rank_label := Label.new()
 	rank_label.text = "%d" % rank
-	rank_label.custom_minimum_size = Vector2(24, 0)
-	rank_label.add_theme_font_size_override("font_size", 22)
+	rank_label.custom_minimum_size = Vector2(22, 0)
+	GlassStyle.apply_font(rank_label, "medium", 17)
 	var rank_color := ThemeMGR.get_color("text_dim") if ThemeMGR else Color(0.6, 0.65, 0.72)
 	if ThemeMGR:
 		if rank == 1:
@@ -512,14 +513,14 @@ func _add_rank_row(rank: int, player: String, score: int, grade: String) -> void
 	name_label.text = player
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.clip_text = true
-	name_label.add_theme_font_size_override("font_size", 20)
+	GlassStyle.apply_font(name_label, "regular", 17)
 	name_label.add_theme_color_override("font_color",
 		ThemeMGR.get_color("text_secondary") if ThemeMGR else Color(0.8, 0.84, 0.9))
 	row.add_child(name_label)
 
 	var score_label := Label.new()
 	score_label.text = StoreIconsLib.format_score(score)
-	score_label.add_theme_font_size_override("font_size", 20)
+	GlassStyle.apply_font(score_label, "medium", 17)
 	score_label.add_theme_color_override("font_color",
 		ThemeMGR.get_color("text_primary") if ThemeMGR else Color.WHITE)
 	row.add_child(score_label)
@@ -527,7 +528,7 @@ func _add_rank_row(rank: int, player: String, score: int, grade: String) -> void
 	if not grade.is_empty():
 		var grade_label := Label.new()
 		grade_label.text = grade
-		grade_label.add_theme_font_size_override("font_size", 20)
+		GlassStyle.apply_font(grade_label, "medium", 17)
 		grade_label.add_theme_color_override("font_color", rank_color)
 		row.add_child(grade_label)
 
@@ -539,7 +540,7 @@ func _add_info_row(key: String, value: String) -> void:
 	var key_label := Label.new()
 	key_label.text = key
 	key_label.custom_minimum_size = Vector2(56, 0)
-	key_label.add_theme_font_size_override("font_size", 20)
+	GlassStyle.apply_font(key_label, "regular", 17)
 	var is_light := ThemeMGR != null and ThemeMGR.get_appearance() == "light"
 	key_label.add_theme_color_override("font_color",
 		ThemeMGR.get_color("text_secondary") if is_light else (ThemeMGR.get_color("text_dim") if ThemeMGR else Color(0.6, 0.65, 0.72)))
@@ -548,7 +549,7 @@ func _add_info_row(key: String, value: String) -> void:
 	value_label.text = value
 	value_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	value_label.clip_text = true
-	value_label.add_theme_font_size_override("font_size", 20)
+	GlassStyle.apply_font(value_label, "regular", 17)
 	value_label.add_theme_color_override("font_color",
 		ThemeMGR.get_color("text_primary") if is_light else (ThemeMGR.get_color("text_secondary") if ThemeMGR else Color(0.8, 0.84, 0.9)))
 	row.add_child(value_label)
@@ -674,20 +675,22 @@ func _open_midi_view() -> void:
 func apply_theme() -> void:
 	if not ThemeMGR:
 		return
-	var surface_low := ThemeMGR.get_color("surface_low")
-	var surface_high := ThemeMGR.get_color("surface_high")
-	var border := ThemeMGR.get_color("border")
 	var primary := ThemeMGR.get_color("primary")
-	var is_light := ThemeMGR.get_appearance() == "light"
+	var is_light := GlassStyle.is_light()
 	var muted_text := ThemeMGR.get_color("text_secondary") if is_light else ThemeMGR.get_color("text_dim")
+	var glass_border := Color(0.05, 0.06, 0.1, 0.16) if is_light else Color(1, 1, 1, 0.16)
 
 	var cover_sb: StyleBoxFlat = %CoverWrap.get_theme_stylebox("panel")
-	cover_sb.bg_color = surface_high if is_light else surface_low
-	cover_sb.border_color = border
+	cover_sb.bg_color = Color(1, 1, 1, 0.50) if is_light else Color(0.031, 0.035, 0.051, 0.50)
+	cover_sb.border_color = glass_border
+	cover_sb.set_border_width_all(1)
+	cover_sb.set_corner_radius_all(4)
 
 	var rank_sb: StyleBoxFlat = %RankBox.get_theme_stylebox("panel")
-	rank_sb.bg_color = surface_low
-	rank_sb.border_color = ThemeMGR.get_color("border_soft")
+	rank_sb.bg_color = Color(1, 1, 1, 0.46) if is_light else Color(0.031, 0.035, 0.051, 0.46)
+	rank_sb.border_color = Color(GlassStyle.accent_fill("violet"), 0.45)
+	rank_sb.set_border_width_all(1)
+	rank_sb.set_corner_radius_all(4)
 
 	# Sub / SizeLabel / DownloadsCount / PlaysCount 走 LabelMuted 变体、
 	# RankTitle 走 LabelAccent 变体（字色在主题里按明暗模式统一给）

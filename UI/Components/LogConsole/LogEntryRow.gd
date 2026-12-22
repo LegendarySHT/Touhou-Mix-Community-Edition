@@ -9,6 +9,7 @@
 extends PanelContainer
 
 const Icons := preload("res://UI/Components/LogConsole/LogConsoleIcons.gd")
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 
 ## 展开态变化（供面板记住哪些行是展开的）
 signal expansion_changed
@@ -357,3 +358,9 @@ func apply_theme_colors(text_color: Color, muted_color: Color, row_bg: Color,
 		stack_box.bg_color = stack_bg
 	_stack_label.add_theme_color_override("font_color", stack_text)
 	_detail_label.add_theme_color_override("font_color", muted_color)
+	GlassStyle.apply_font(_level_label, "label", 12)
+	GlassStyle.apply_font(_time_label, "regular", 15)
+	GlassStyle.apply_font(_source_label, "regular", 15)
+	GlassStyle.apply_font(_message_label, "regular", 17)
+	GlassStyle.apply_font(_detail_label, "regular", 15)
+	GlassStyle.apply_font(_stack_label, "regular", 14)

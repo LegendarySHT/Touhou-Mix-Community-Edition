@@ -1,6 +1,8 @@
 extends Control
 class_name Shortcut_Menu
 
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+
 static var instance:Shortcut_Menu
 
 # 收藏夹列表项场景
@@ -35,6 +37,83 @@ func _ready() -> void:
 	EvtBus.favorite_list_deleted.connect(_refresh_favor_list)
 	EvtBus.favorite_list_renamed.connect(_refresh_favor_list)
 	EvtBus.favorite_midi_changed.connect(_refresh_favor_list)
+	if ThemeMGR:
+		ThemeMGR.register_theme_applier(self)
+		apply_theme()
+
+func _exit_tree() -> void:
+	if ThemeMGR:
+		ThemeMGR.unregister_theme_applier(self)
+
+## 应用主题：快捷菜单面板与搜索框改为毛玻璃样式
+func apply_theme() -> void:
+	if ThemeMGR == null:
+		return
+	var light := GlassStyle.is_light()
+	var accent := GlassStyle.accent_fill("violet")
+	var bg_raw: StyleBox = %BgPanel.get_theme_stylebox("panel")
+	if bg_raw is StyleBoxFlat:
+		var sb := bg_raw as StyleBoxFlat
+		sb.bg_color = Color(1, 1, 1, 0.82) if light else Color(0.031, 0.035, 0.051, 0.84)
+		sb.border_color = Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.16)
+		sb.set_border_width_all(1)
+		sb.set_corner_radius_all(4)
+		sb.shadow_color = Color(0, 0, 0, 0.18) if light else Color(0, 0, 0, 0.42)
+		sb.shadow_size = 20
+	var input := %SearchEdit as LineEdit
+	input.add_theme_stylebox_override("normal", _menu_input_box(light, false))
+	input.add_theme_stylebox_override("focus", _menu_input_box(light, true))
+	input.add_theme_stylebox_override("read_only", _menu_input_box(light, false))
+	input.add_theme_color_override("font_color", GlassStyle.text_primary())
+	input.add_theme_color_override("font_placeholder_color", GlassStyle.text_dim())
+	input.add_theme_color_override("caret_color", GlassStyle.accent_text("violet"))
+	input.add_theme_color_override("selection_color", Color(accent, 0.28))
+	GlassStyle.apply_font(input, "medium", 20)
+	var create_edit := %NameEdit as LineEdit
+	create_edit.add_theme_stylebox_override("normal", _menu_input_box(light, false))
+	create_edit.add_theme_stylebox_override("focus", _menu_input_box(light, true))
+	create_edit.add_theme_color_override("font_color", GlassStyle.text_primary())
+	create_edit.add_theme_color_override("font_placeholder_color", GlassStyle.text_dim())
+	GlassStyle.apply_font(create_edit, "medium", 18)
+	var primary_color := ThemeMGR.get_color("primary")
+	var surface := ThemeMGR.get_color("surface_high")
+	var surface_hover := ThemeMGR.get_color("surface_hover")
+	var border_color := ThemeMGR.get_color("border")
+	for tab_btn in [%SortTabBtn, %FavorListTabBtn]:
+		var b := tab_btn as Button
+		var border := b.get_node_or_null("Border") as PanelContainer
+		if border:
+			var bsb := border.get_theme_stylebox("panel")
+			if bsb is StyleBoxFlat:
+				(bsb as StyleBoxFlat).border_color = Color(1, 1, 1, 0.16) if not light else Color(0.05, 0.06, 0.1, 0.16)
+				(bsb as StyleBoxFlat).set_corner_radius_all(4)
+				(bsb as StyleBoxFlat).shadow_color = Color(0, 0, 0, 0.18) if light else Color(0, 0, 0, 0.36)
+				(bsb as StyleBoxFlat).shadow_size = 8
+		# 按钮样式与 Border 统一为 4px 圆角，避免选中态/阴影轮廓圆角不一致
+		b.add_theme_stylebox_override("normal", _tab_box(surface, border_color))
+		b.add_theme_stylebox_override("hover", _tab_box(surface_hover, primary_color))
+		b.add_theme_stylebox_override("pressed", _tab_box(primary_color.darkened(0.15), primary_color.lightened(0.1)))
+		b.add_theme_stylebox_override("hover_pressed", _tab_box(primary_color.darkened(0.25), primary_color))
+		b.add_theme_stylebox_override("focus", _tab_box(Color(0, 0, 0, 0), primary_color))
+		GlassStyle.apply_font(tab_btn, "medium", 16)
+		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			tab_btn.add_theme_color_override(state, GlassStyle.text_primary())
+	var line := %SortPage.get_node_or_null("Line") as ColorRect
+	if line:
+		line.color = Color(1, 1, 1, 0.12) if not light else Color(0.05, 0.06, 0.1, 0.14)
+	_apply_scaled_tab_layout()
+
+func _tab_box(bg: Color, border: Color) -> StyleBoxFlat:
+	var sb := GlassStyle.glass_box(bg, border, 4.0)
+	sb.content_margin_left = 0.0
+	sb.content_margin_top = 0.0
+	sb.content_margin_right = 0.0
+	sb.content_margin_bottom = 0.0
+	return sb
+
+
+func _menu_input_box(_light: bool, focused: bool) -> StyleBoxFlat:
+	return GlassStyle.input_box("focus" if focused else "normal")
 
 func _on_focus_enter(btn: Button):
 	if btn.button_pressed:
@@ -65,9 +144,50 @@ func _on_state_changed(old_state: UIStateManager.UIState, new_state: UIStateMana
 		if EvtBus.current_search_query != "" and not %SortTabBtn.button_pressed:
 			%SortTabBtn.button_pressed = true
 
-## 展开态面板高度（含顶部 120 的标签条）与收起态只剩标签条的高度。
-const PANEL_H_OPEN := 825.0
+## 展开态面板高度（含顶部标签条）与收起态只剩标签条的高度（1x 基准）。
+const PANEL_H_OPEN := 800.0
 const PANEL_H_BAR := 120.0
+## 标签条按钮基础尺寸与展开时增加的宽度（1x 基准）：两个标签未展开时同尺寸正方形
+const SORT_TAB_BASE := Vector2(120.0, 120.0)
+const FAVOR_TAB_BASE := Vector2(120.0, 120.0)
+const TAB_EXPAND_EXTRA := 260.0
+
+
+func _ui_scale() -> float:
+	# 快捷菜单保持 1x 固定尺寸，不跟随界面缩放
+	return 1.0
+
+
+func _tab_base(btn: Button) -> Vector2:
+	return SORT_TAB_BASE if btn == %SortTabBtn else FAVOR_TAB_BASE
+
+
+## 展开态面板高度（1x 单位，按缩放后的可视高度上限收敛，避免超出屏幕）
+func _open_panel_height() -> float:
+	var f := maxf(_ui_scale(), 0.01)
+	var max_h := maxf(PANEL_H_BAR, (get_viewport_rect().size.y - offset_top - 12.0) / f)
+	return minf(PANEL_H_OPEN, max_h)
+
+
+## 根节点统一等比缩放，内部布局保持 1x 基准
+func _apply_scaled_tab_layout() -> void:
+	pivot_offset_ratio = Vector2(0.5, 0.0)
+	scale = Vector2.ONE
+	var btns := %Btns as HBoxContainer
+	btns.custom_minimum_size.y = PANEL_H_BAR
+	btns.offset_bottom = PANEL_H_BAR
+	btns.add_theme_constant_override("separation", 28)
+	(%Clip as Control).offset_top = PANEL_H_BAR + 4.0
+	for btn in [%SortTabBtn, %FavorListTabBtn] as Array[Button]:
+		var b: Button = btn
+		b.set_meta(&"ui_scale_touch_target_skip", true)
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var base := _tab_base(b)
+		var pressed := b.button_pressed
+		b.custom_minimum_size = Vector2(base.x + (TAB_EXPAND_EXTRA if pressed else 0.0), base.y)
+		b.add_theme_constant_override("icon_max_width", 96)
+	var closing: bool = not (%SortTabBtn as Button).button_pressed and not (%FavorListTabBtn as Button).button_pressed
+	offset_bottom = offset_top + (PANEL_H_BAR if closing else _open_panel_height())
 
 ## 展开状态可能在同一帧里连续变化（互斥标签先取消再按下），合并成一次处理：
 ## 否则中间的「两个标签都没按下」会被当成全部收起，面板缩回只剩标签条
@@ -94,12 +214,16 @@ func _apply_menu_state() -> void:
 	tween.set_trans(Tween.TRANS_QUINT)
 	tween.set_parallel(true)
 
+	var extra := TAB_EXPAND_EXTRA
+	var sort_base := _tab_base(%SortTabBtn)
+	var favor_base := _tab_base(%FavorListTabBtn)
 	tween.tween_property(%SortTabBtn, "custom_minimum_size",
-		Vector2(120 + 310 * (1 if sort_pressed else 0), 120), 0.45)
+		Vector2(sort_base.x + (extra if sort_pressed else 0.0), sort_base.y), 0.45)
 	tween.tween_property(%FavorListTabBtn, "custom_minimum_size",
-		Vector2(120 + 310 * (1 if favor_pressed else 0), 120), 0.45)
+		Vector2(favor_base.x + (extra if favor_pressed else 0.0), favor_base.y), 0.45)
 	# 高度按当前 offset_top 算：面板在 Main 里是"距顶 75"定位的，写死绝对值会错位
-	tween.tween_property(self, "offset_bottom", offset_top + (PANEL_H_BAR if closing else PANEL_H_OPEN), 0.35)
+	tween.tween_property(self, "offset_bottom",
+		offset_top + (PANEL_H_BAR if closing else _open_panel_height()), 0.35)
 	tween.tween_property(%BgPanel, "self_modulate:a", 0.0 if closing else 1.0, 0.45)
 	if closing:
 		tween.chain().tween_callback(func() -> void:

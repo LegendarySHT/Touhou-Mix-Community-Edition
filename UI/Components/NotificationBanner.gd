@@ -6,6 +6,8 @@
 ##   EvtBus.notify("已保存", func(): print("clicked"))
 extends PanelContainer
 
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+
 ## 点击横幅（回调之外额外广播，便于埋点/联动）
 signal clicked(text: String)
 ## 一条通知完整走完（出场上滑结束）
@@ -23,7 +25,7 @@ const SLIDE_MARGIN := 16.0
 ## 横幅最大宽度（占视口比例），超出按省略号截断
 const MAX_WIDTH_RATIO := 0.8
 ## 按钮高亮圆角与各态不透明度
-const BTN_CORNER_RADIUS := 18
+const BTN_CORNER_RADIUS := 4
 const BTN_STATE_ALPHA := {"hover": 0.06, "pressed": 0.12, "hover_pressed": 0.08}
 
 ## 场景里配置的默认图标
@@ -42,6 +44,11 @@ func _ready() -> void:
 	_default_icon = %NotiBannerBtn.icon
 	visible = false
 	offset_transform_position = Vector2.ZERO
+	custom_minimum_size = Vector2(0, 48)
+	%NotiBannerBtn.add_theme_constant_override("h_separation", 10)
+	%NotiBannerBtn.add_theme_constant_override("icon_max_width", 24)
+	%NotiBannerBtn.expand_icon = true
+	%NotiBannerBtn.mouse_filter = Control.MOUSE_FILTER_STOP
 	%NotiBannerBtn.pressed.connect(_on_btn_pressed)
 	%NotiBannerBtn.mouse_entered.connect(_pause_tween)
 	%NotiBannerBtn.mouse_exited.connect(_resume_tween)
@@ -73,15 +80,31 @@ func clear() -> void:
 	_queue.clear()
 	dismiss()
 
-## 主题刷新
+## 主题刷新：毛玻璃横幅底 + 统一字体尺寸
 func apply_theme() -> void:
+	var light := GlassStyle.is_light()
 	var panel: StyleBoxFlat = get_theme_stylebox("panel")
-	panel.bg_color = ThemeMGR.get_color("surface_high")
-	panel.border_color = ThemeMGR.get_color("border")
+	panel.bg_color = Color(1, 1, 1, 0.82) if light else Color(0.031, 0.035, 0.051, 0.84)
+	panel.border_color = Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.16)
 	panel.set_border_width_all(1)
-	%NotiBannerBtn.add_theme_color_override("font_hover_color", ThemeMGR.get_color("text_primary"))
-	%NotiBannerBtn.add_theme_color_override("font_pressed_color", ThemeMGR.get_color("primary_light"))
-	%NotiBannerBtn.add_theme_color_override("font_focus_color", ThemeMGR.get_color("text_primary"))
+	panel.set_corner_radius_all(4)
+	panel.content_margin_left = 12.0
+	panel.content_margin_right = 12.0
+	panel.content_margin_top = 4.0
+	panel.content_margin_bottom = 4.0
+	panel.shadow_color = Color(0, 0, 0, 0.16) if light else Color(0, 0, 0, 0.35)
+	panel.shadow_size = 10
+	var primary := GlassStyle.text_primary()
+	var accent := GlassStyle.accent_text("violet")
+	var btn := %NotiBannerBtn as Button
+	GlassStyle.apply_font(btn, "medium", 18)
+	btn.add_theme_color_override("font_color", primary)
+	btn.add_theme_color_override("font_hover_color", accent)
+	btn.add_theme_color_override("font_pressed_color", accent)
+	btn.add_theme_color_override("font_focus_color", primary)
+	btn.add_theme_color_override("icon_normal_color", GlassStyle.accent_fill("violet"))
+	btn.add_theme_color_override("icon_hover_color", accent)
+	btn.add_theme_color_override("icon_pressed_color", accent)
 
 # ========== 内部 ==========
 

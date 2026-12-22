@@ -2,6 +2,8 @@ extends Control
 
 class_name PlayerInfoPanel
 
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+
 # ========== 状态 ==========
 # LOGGED_OUT:          未登录 mini 收起，只显示 Tip/Label
 # LOGGED_IN:           已登录收起，显示 Avatar + Data
@@ -15,7 +17,7 @@ const SKEW_COLLAPSED := 0.55
 const SKEW_EXPANDED := 0.268
 const TIP_WIDTH_LOGGED_OUT := 100.0
 const TIP_WIDTH_LOGGED_IN := 0.0
-const MINI_COLLAPSE_OFFSET := Vector2(-370, -200)
+const MINI_COLLAPSE_OFFSET := Vector2(-300, -200)
 const COLLAPSE_OFFSET := Vector2(-850, -200)
 const EXPAND_OFFSET := Vector2(-1050, -680)
 const ANIM_DURATION := 0.35
@@ -57,6 +59,31 @@ func _ready() -> void:
 		_animate_to_state(State.LOGGED_IN)
 	else:
 		_animate_to_state(State.LOGGED_OUT)
+	if ThemeMGR:
+		ThemeMGR.register_theme_applier(self)
+		apply_theme()
+
+func _exit_tree() -> void:
+	if ThemeMGR:
+		ThemeMGR.unregister_theme_applier(self)
+
+## 应用主题色：面板按钮改为跟随主题的斜切毛玻璃底
+func apply_theme() -> void:
+	if ThemeMGR == null:
+		return
+	var light := GlassStyle.is_light()
+	var accent := GlassStyle.accent_fill("violet")
+	for state in ["normal", "hover", "pressed"]:
+		var raw: StyleBox = %InfoPanelBtn.get_theme_stylebox(state)
+		if not (raw is StyleBoxFlat):
+			continue
+		var sb := raw as StyleBoxFlat
+		sb.bg_color = Color(1, 1, 1, 0.74) if light else Color(0.031, 0.035, 0.051, 0.74)
+		sb.border_color = accent if state == "pressed" else (Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.16))
+		sb.set_border_width_all(1)
+		sb.set_corner_radius_all(4)
+		sb.shadow_color = Color(0, 0, 0, 0.16) if light else Color(0, 0, 0, 0.35)
+		sb.shadow_size = 18
 
 ## 认证状态变化回调：根据登录态切换 UI 状态
 func _on_auth_changed(user_data: Variant) -> void:

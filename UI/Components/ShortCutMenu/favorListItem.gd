@@ -7,6 +7,8 @@ extends Button
 
 class_name FavorListItem
 
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+
 enum Mode { BROWSE, MANAGE }
 
 ## 列表项点击（BROWSE 模式）
@@ -52,16 +54,29 @@ func _ready() -> void:
 func apply_theme() -> void:
 	if not ThemeMGR:
 		return
-	var sl := ThemeMGR.get_color("surface_low")
-	var shv := ThemeMGR.get_color("surface_hover")
-	var p := ThemeMGR.get_color("primary")
-	var border := ThemeMGR.get_color("border")
-	var bg_map := {"normal": sl, "hover": shv, "pressed": p, "focus": shv}
-	var border_map := {"normal": border, "hover": border, "pressed": p, "focus": p}
+	var light := GlassStyle.is_light()
+	var accent := GlassStyle.accent_fill("violet")
+	var bg_normal := Color(1, 1, 1, 0.42) if light else Color(1, 1, 1, 0.06)
+	var bg_hover := Color(1, 1, 1, 0.58) if light else Color(1, 1, 1, 0.11)
+	var bg_pressed := Color(accent.r, accent.g, accent.b, 0.18 if light else 0.22)
+	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.15)
+	var bg_map := {"normal": bg_normal, "hover": bg_hover, "pressed": bg_pressed, "focus": bg_hover}
+	var border_map := {"normal": border, "hover": accent, "pressed": accent, "focus": accent}
 	for state in bg_map:
-		var sb := get_theme_stylebox(state)
-		sb.bg_color = bg_map[state]
-		sb.border_color = border_map[state]
+		var raw: StyleBox = get_theme_stylebox(state)
+		if raw is StyleBoxFlat:
+			var sb := raw as StyleBoxFlat
+			sb.bg_color = bg_map[state]
+			sb.border_color = border_map[state]
+			sb.set_border_width_all(1)
+			sb.set_corner_radius_all(4)
+	var name_color := GlassStyle.text_primary()
+	var count_color := GlassStyle.text_dim()
+	name_label.add_theme_color_override("font_color", name_color)
+	midi_count_label.add_theme_color_override("font_color", count_color)
+	GlassStyle.apply_font(name_label, "medium", 20)
+	GlassStyle.apply_font(name_edit, "medium", 18)
+	GlassStyle.apply_font(midi_count_label, "regular", 14)
 
 func _exit_tree() -> void:
 	if ThemeMGR:

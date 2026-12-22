@@ -8,6 +8,7 @@ class_name PlayerInfoContent
 
 ## 新脚本一律 preload 后按常量调用，不依赖 .godot/global_script_class_cache.cfg
 const OnlineCache := preload("res://Core/OnlineContentCache.gd")
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 
 signal login_submitted()
 signal logout_submitted()
@@ -110,11 +111,76 @@ func _bind_profile_view() -> void:
 ## 跟随主题色的部分：头像外圈描边 +「前往网页注册」链接按钮字色。
 ## 圆角本身由 ImgRoundCorner shader 做，与主题无关。
 func apply_theme() -> void:
-	var ring: Color = ThemeMGR.get_color("primary") \
-		if ThemeMGR.get_appearance() == "light" else ThemeMGR.get_color("primary_light")
+	var ring: Color = GlassStyle.accent_fill("violet") if GlassStyle.is_light() else GlassStyle.accent_text("violet")
 	_set_border_keep_alpha(%MiniAvatar, ring)
 	_set_border_keep_alpha(%ProfileAvatarPanel, ring)
 	_apply_register_link_theme()
+	_style_player_controls(self)
+
+## 统一玩家面板内的字体与玻璃控件样式（幂等）
+func _style_player_controls(root: Node) -> void:
+	for child in root.get_children():
+		if child is Control:
+			_style_player_control(child as Control)
+		_style_player_controls(child)
+
+func _style_player_control(node: Control) -> void:
+	var light := GlassStyle.is_light()
+	if node is Label or node is BaseButton or node is LineEdit:
+		var orig := 0
+		if node.has_meta("_sg_orig_fs"):
+			orig = int(node.get_meta("_sg_orig_fs"))
+		else:
+			orig = node.get_theme_font_size("font_size")
+			node.set_meta("_sg_orig_fs", orig)
+		var target := orig
+		match orig:
+			36: target = 24
+			32: target = 18
+			30: target = 20
+			28: target = 18
+			26: target = 16
+			24: target = 18
+			22: target = 17
+			20: target = 17
+			_: target = clampi(orig, 14, 22)
+		GlassStyle.apply_font(node, "medium" if node is BaseButton or node is LineEdit else "regular", target)
+	if node is LineEdit:
+		var edit := node as LineEdit
+		edit.add_theme_stylebox_override("normal", _player_input_box(light, false))
+		edit.add_theme_stylebox_override("focus", _player_input_box(light, true))
+		edit.add_theme_stylebox_override("read_only", _player_input_box(light, false))
+		edit.add_theme_color_override("font_color", GlassStyle.text_primary())
+		edit.add_theme_color_override("font_placeholder_color", GlassStyle.text_dim())
+		edit.add_theme_color_override("caret_color", GlassStyle.accent_text("violet"))
+		edit.add_theme_color_override("selection_color", Color(GlassStyle.accent_fill("violet"), 0.28))
+		if edit.custom_minimum_size.y > 48.0 or edit.custom_minimum_size.y <= 0.0:
+			edit.set_meta(&"ui_scale_touch_target_skip", true)
+			edit.custom_minimum_size = Vector2(edit.custom_minimum_size.x,
+				float(ThemeMGR.scaled(46.0)) if ThemeMGR != null else 46.0)
+	elif node is Button:
+		var btn := node as Button
+		if btn == %RegisterBtn:
+			pass
+		elif btn == %SubmitBtn:
+			GlassStyle.apply_violet_button(btn)
+			btn.set_meta(&"ui_scale_touch_target_skip", true)
+			btn.custom_minimum_size = Vector2(btn.custom_minimum_size.x,
+				float(ThemeMGR.scaled(48.0)) if ThemeMGR != null else 48.0)
+		else:
+			GlassStyle.apply_ghost_button(btn)
+			if btn.custom_minimum_size.y > 46.0 or btn.custom_minimum_size.y <= 0.0:
+				btn.set_meta(&"ui_scale_touch_target_skip", true)
+				btn.custom_minimum_size = Vector2(btn.custom_minimum_size.x,
+					float(ThemeMGR.scaled(44.0)) if ThemeMGR != null else 44.0)
+	elif node is Panel:
+		var raw: StyleBox = node.get_theme_stylebox("panel")
+		if raw is StyleBoxFlat:
+			var sb := raw as StyleBoxFlat
+			sb.set_corner_radius_all(4)
+
+func _player_input_box(_light: bool, focused: bool) -> StyleBoxFlat:
+	return GlassStyle.input_box("focus" if focused else "normal")
 
 ## 「前往网页注册」链接按钮的字色：浅色底用 primary_dark（深一档），
 ## 深色底用 primary_light；hover/pressed 在此基础上做明暗反馈。
@@ -124,6 +190,7 @@ func _apply_register_link_theme() -> void:
 		if is_light else ThemeMGR.get_color("primary_light")
 	var hover: Color = base.darkened(0.18) if is_light else base.lightened(0.22)
 	var pressed: Color = base.darkened(0.32) if is_light else base.darkened(0.08)
+	GlassStyle.apply_font(%RegisterBtn, "medium", 16)
 	%RegisterBtn.add_theme_color_override("font_color", base)
 	%RegisterBtn.add_theme_color_override("font_hover_color", hover)
 	%RegisterBtn.add_theme_color_override("font_pressed_color", pressed)
@@ -482,7 +549,10 @@ func _reset_login_form() -> void:
 ## 统一写 ErrorText：红色表示失败，蓝色表示提示。两处都不是"错误"的场景别再各写一套。
 func _show_hint(text: String, is_error: bool) -> void:
 	%ErrorText.text = text
-	%ErrorText.add_theme_color_override("font_color", HINT_COLOR if not is_error else Color(1, 0.3, 0.3, 1.0))
+	var hint_color := ThemeMGR.get_color("danger") if is_error else GlassStyle.accent_text("cyan")
+	if ThemeMGR == null:
+		hint_color = HINT_COLOR if not is_error else Color(1, 0.3, 0.3, 1.0)
+	%ErrorText.add_theme_color_override("font_color", hint_color)
 
 func _on_submit_btn_pressed() -> void:
 	if _submitting:

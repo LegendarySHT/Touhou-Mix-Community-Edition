@@ -7,6 +7,7 @@
 ## 入口：桌面 F12 / Esc、移动端顶部双指下滑（三指会被部分系统截屏手势抢先消费）。
 extends Control
 
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 const ModelLib := preload("res://UI/Components/LogConsole/LogConsoleModel.gd")
 const EntryRowScene := preload("res://UI/Components/LogConsole/LogEntryRow.tscn")
 const Icons := preload("res://UI/Components/LogConsole/LogConsoleIcons.gd")
@@ -169,16 +170,16 @@ func _stack_text_color() -> Color:
 		return _colors.text_primary
 	return _colors.text_secondary
 
-func _box(color: Color, border: Color = Color.TRANSPARENT, radius: int = 10, shadow: bool = false) -> StyleBoxFlat:
+func _box(color: Color, border: Color = Color.TRANSPARENT, radius: int = 4, shadow: bool = false) -> StyleBoxFlat:
 	var box := StyleBoxFlat.new()
 	box.bg_color = color
 	box.border_color = border
 	box.set_border_width_all(1 if border.a > 0.0 else 0)
-	box.set_corner_radius_all(radius)
+	box.set_corner_radius_all(mini(radius, 4))
 	if shadow:
-		box.shadow_color = Color(0, 0, 0, 0.5)
-		box.shadow_size = 24
-		box.shadow_offset = Vector2(0, 8)
+		box.shadow_color = Color(0, 0, 0, 0.2 if ThemeMGR.get_appearance() == "light" else 0.45)
+		box.shadow_size = 20
+		box.shadow_offset = Vector2(0, 6)
 	return box
 
 ## 主题刷新：只改颜色与样式盒，不动任何布局尺寸
@@ -188,15 +189,13 @@ func apply_theme() -> void:
 	_cache_colors()
 	var light := ThemeMGR.get_appearance() == "light"
 
+	var border_col := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.16)
 	_panel.add_theme_stylebox_override("panel", _box(
-		_tint(_colors.surface, 0.99),
-		_tint(_colors.primary_light if not light else _colors.primary_dark, 0.50), 16, true))
-	# 深色下 surface_high 与 surface 几乎同亮度，标题栏改用纯亮度差表达层级
-	# （叠透明度会让面板透出背后的游戏画面、文字发糊）
-	var header_bg: Color = _colors.surface_high if not light else _tint(_colors.surface_low, 0.42)
-	_header.add_theme_stylebox_override("panel", _box(header_bg, Color.TRANSPARENT, 0))
+		Color(1, 1, 1, 0.86) if light else Color(0.031, 0.035, 0.051, 0.88), border_col, 4, true))
+	_header.add_theme_stylebox_override("panel", _box(
+		Color(0.05, 0.06, 0.1, 0.04) if light else Color(1, 1, 1, 0.04), Color.TRANSPARENT, 0))
 	_body_panel.add_theme_stylebox_override("panel", _box(
-		_colors.surface_low if not light else _tint(_colors.surface_low, 0.78), _colors.border_soft, 10))
+		Color(1, 1, 1, 0.48) if light else Color(0.031, 0.035, 0.051, 0.46), border_col, 4))
 
 	var dim_color: Color = _colors.text_dim
 	_title_label.add_theme_color_override("font_color", _colors.text_primary)
@@ -204,11 +203,11 @@ func apply_theme() -> void:
 	_badge_label.add_theme_color_override("font_color",
 		_colors.primary_dark if light else _colors.primary_light)
 	_badge_label.add_theme_stylebox_override("normal",
-		_box(_tint(_colors.primary, 0.10), Color.TRANSPARENT, 4))
+		_box(_tint(_colors.primary, 0.14), _tint(_colors.primary, 0.35), 4))
 	_status_label.add_theme_color_override("font_color", _colors.text_secondary)
 	_shortcut_label.add_theme_color_override("font_color", dim_color)
 	_shortcut_label.add_theme_stylebox_override("normal",
-		_box(_colors.surface_high if not light else _tint(_colors.surface_low, 0.72), _colors.border, 5))
+		_box(Color(1, 1, 1, 0.08) if not light else Color(1, 1, 1, 0.42), border_col, 4))
 	_session_label.add_theme_color_override("font_color", dim_color)
 	_result_label.add_theme_color_override("font_color", _colors.text_secondary)
 	_empty_title.add_theme_color_override("font_color", _colors.text_secondary)
@@ -232,10 +231,41 @@ func apply_theme() -> void:
 			var alpha: float = (0.16 if active else 0.05) if not light else (0.22 if active else 0.0)
 			var border_alpha: float = 0.70 if active else 0.28
 			btn.add_theme_stylebox_override(state,
-				_box(_tint(tone, alpha), _tint(tone, border_alpha), 8))
-
+				_box(_tint(tone, alpha), _tint(tone, border_alpha), 4))
+	_apply_log_console_fonts_and_inputs(light)
 	_refresh_counts()
 	_rebuild_list()
+
+## 字体与输入/按钮玻璃样式：统一日志面板的尺寸与层级
+func _apply_log_console_fonts_and_inputs(light: bool) -> void:
+	GlassStyle.apply_font(_title_label, "title", 20)
+	GlassStyle.apply_font(_subtitle_label, "regular", 14)
+	GlassStyle.apply_font(_badge_label, "label", 12)
+	GlassStyle.apply_font(_status_label, "medium", 15)
+	GlassStyle.apply_font(_shortcut_label, "label", 13)
+	GlassStyle.apply_font(_session_label, "regular", 13)
+	GlassStyle.apply_font(_result_label, "regular", 15)
+	GlassStyle.apply_font(_pending_label, "medium", 14)
+	GlassStyle.apply_font(_empty_title, "medium", 18)
+	GlassStyle.apply_font(_empty_hint, "regular", 14)
+	GlassStyle.apply_font(_search, "medium", 16)
+	GlassStyle.apply_font(_follow_btn, "medium", 15)
+	for btn in _filter_buttons:
+		GlassStyle.apply_font(btn, "medium", 14)
+	for btn in [_close_btn, _follow_btn, _reset_btn, _reload_btn, _copy_btn, _clear_btn]:
+		GlassStyle.apply_ghost_button(btn)
+		GlassStyle.apply_font(btn, "medium", 15)
+	# 搜索框毛玻璃样式
+	_search.add_theme_stylebox_override("normal", _input_box(light, false))
+	_search.add_theme_stylebox_override("focus", _input_box(light, true))
+	_search.add_theme_stylebox_override("read_only", _input_box(light, false))
+	_search.add_theme_color_override("font_color", GlassStyle.text_primary())
+	_search.add_theme_color_override("font_placeholder_color", GlassStyle.text_dim())
+	_search.add_theme_color_override("caret_color", GlassStyle.accent_text("violet"))
+	_search.add_theme_color_override("selection_color", Color(GlassStyle.accent_fill("violet"), 0.28))
+
+func _input_box(_light: bool, focused: bool) -> StyleBoxFlat:
+	return GlassStyle.input_box("focus" if focused else "normal", 4.0, 10.0, 10.0, 6.0)
 
 # ===== 数据 =====
 
@@ -345,8 +375,10 @@ func _create_row(entry: Dictionary) -> Control:
 	row.copy_requested.connect(_copy_entry)
 	_list.add_child(row)
 	row.set_column_visibility(_panel_width >= WIDTH_HIDE_TIME, _panel_width >= WIDTH_HIDE_SOURCE)
+	var light := ThemeMGR.get_appearance() == "light"
 	row.apply_theme_colors(_colors.text_primary, _colors.text_secondary,
-		_colors.surface_high, _stack_bg(), _stack_text_color())
+		Color(1, 1, 1, 0.34) if light else Color(1, 1, 1, 0.045),
+		_stack_bg(), _stack_text_color())
 	return row
 
 ## 列表更新后的公共收尾：空状态、计数、空态文案

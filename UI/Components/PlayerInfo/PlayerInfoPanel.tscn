@@ -8,22 +8,43 @@
 [ext_resource type="Script" uid="uid://kvvwetb1qkcl" path="res://UI/Components/TextScrollHelper.gd" id="6_au6ng"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_3ccbu"]
+bg_color = Color(0.031, 0.035, 0.051, 0.74)
 skew = Vector2(0.268, 0)
-border_width_left = 2
-border_width_top = 2
-border_color = Color(0.3569, 0.549, 1, 0.7)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 0.16)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_vi5kq"]
+bg_color = Color(0.031, 0.035, 0.051, 0.74)
 skew = Vector2(0.268, 0)
-border_width_left = 2
-border_width_top = 2
-border_color = Color(0.3569, 0.549, 1, 0.7)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 0.16)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_5mkgo"]
+bg_color = Color(0.031, 0.035, 0.051, 0.74)
 skew = Vector2(0.268, 0)
-border_width_left = 2
-border_width_top = 2
-border_color = Color(0.3569, 0.549, 1, 0.7)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 0.16)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 
 [sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_3y6u5"]
 
@@ -34,10 +55,10 @@ border_width_top = 2
 border_width_right = 2
 border_width_bottom = 2
 border_color = Color(0.576, 0.706, 1, 0.9)
-corner_radius_top_left = 12
-corner_radius_top_right = 12
-corner_radius_bottom_right = 12
-corner_radius_bottom_left = 12
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 expand_margin_left = 2.0
 expand_margin_top = 2.0
 expand_margin_right = 2.0
@@ -47,7 +68,7 @@ shadow_size = 10
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_2c5n8"]
 shader = ExtResource("4_3xusd")
-shader_parameter/corner_radius = 12.0
+shader_parameter/corner_radius = 4.0
 shader_parameter/rect_size = Vector2(150, 150)
 shader_parameter/uv_rect = Vector4(0, 0, 1, 1)
 
@@ -55,7 +76,7 @@ shader_parameter/uv_rect = Vector4(0, 0, 1, 1)
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_yverd"]
 shader = ExtResource("4_3xusd")
-shader_parameter/corner_radius = 12.0
+shader_parameter/corner_radius = 4.0
 shader_parameter/rect_size = Vector2(200, 200)
 shader_parameter/uv_rect = Vector4(0, 0, 1, 1)
 
@@ -201,21 +222,21 @@ alignment = 1
 [node name="MiniName" type="Label" parent="InfoPanelBtn/Tabs/MiniInfo/MiniData" unique_id=1734657356]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_font_sizes/font_size = 30
+theme_override_font_sizes/font_size = 20
 text = "Anonymous Player"
 vertical_alignment = 2
 
 [node name="MiniLevel" type="Label" parent="InfoPanelBtn/Tabs/MiniInfo/MiniData" unique_id=903112923]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_font_sizes/font_size = 30
+theme_override_font_sizes/font_size = 20
 text = "Lv256"
 vertical_alignment = 2
 
 [node name="MiniPp" type="Label" parent="InfoPanelBtn/Tabs/MiniInfo/MiniData" unique_id=1534731856]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_font_sizes/font_size = 30
+theme_override_font_sizes/font_size = 20
 text = "114514 pp"
 vertical_alignment = 2
 
@@ -246,25 +267,25 @@ alignment = 1
 
 [node name="AccountText" type="Label" parent="InfoPanelBtn/Tabs/LogInPage/LogInSkew/LogInForm" unique_id=1898126385]
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 18
 text = "帐号"
 
 [node name="AccountEdit" type="LineEdit" parent="InfoPanelBtn/Tabs/LogInPage/LogInSkew/LogInForm" unique_id=1403549710]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 46)
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 18
 
 [node name="PasswordText" type="Label" parent="InfoPanelBtn/Tabs/LogInPage/LogInSkew/LogInForm" unique_id=467309134]
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 18
 text = "密码"
 
 [node name="PwdEdit" type="LineEdit" parent="InfoPanelBtn/Tabs/LogInPage/LogInSkew/LogInForm" unique_id=2078018352]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 46)
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 18
 secret = true
 
 [node name="FormSpacer" type="Control" parent="InfoPanelBtn/Tabs/LogInPage/LogInSkew/LogInForm" unique_id=698337203]
@@ -274,24 +295,24 @@ mouse_filter = 2
 
 [node name="SubmitBtn" type="Button" parent="InfoPanelBtn/Tabs/LogInPage/LogInSkew/LogInForm" unique_id=1493588095]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 70)
+custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
-theme_override_font_sizes/font_size = 28
+theme_override_font_sizes/font_size = 18
 text = "登录"
 
 [node name="ErrorText" type="Label" parent="InfoPanelBtn/Tabs/LogInPage/LogInSkew/LogInForm" unique_id=1289395384]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.3, 0.3, 1)
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 18
 horizontal_alignment = 1
 autowrap_mode = 3
 
 [node name="RegisterBtn" type="Button" parent="InfoPanelBtn/Tabs/LogInPage/LogInSkew/LogInForm" unique_id=2045075451]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 52)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
-theme_override_font_sizes/font_size = 26
+theme_override_font_sizes/font_size = 16
 theme_override_styles/normal = SubResource("StyleBoxEmpty_link")
 theme_override_styles/pressed = SubResource("StyleBoxEmpty_link")
 theme_override_styles/hover = SubResource("StyleBoxEmpty_link")
@@ -340,7 +361,7 @@ theme_override_constants/separation = 8
 alignment = 1
 
 [node name="Control" type="HBoxContainer" parent="InfoPanelBtn/Tabs/Summary/ProfileAvatarPanel/NameLevelBox" unique_id=1457840789]
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 46)
 layout_mode = 2
 size_flags_vertical = 4
 mouse_filter = 2
@@ -348,10 +369,10 @@ theme_override_constants/separation = 30
 
 [node name="ProfileName" type="Label" parent="InfoPanelBtn/Tabs/Summary/ProfileAvatarPanel/NameLevelBox/Control" unique_id=1139186740]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 46)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 36
+theme_override_font_sizes/font_size = 18
 text = "Anonymous Player"
 vertical_alignment = 1
 script = ExtResource("6_au6ng")
@@ -360,7 +381,7 @@ script = ExtResource("6_au6ng")
 unique_name_in_owner = true
 custom_minimum_size = Vector2(100, 0)
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 18
 text = "Unranked"
 horizontal_alignment = 2
 vertical_alignment = 1
@@ -381,7 +402,7 @@ custom_minimum_size = Vector2(350, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 18
 theme_override_styles/normal = SubResource("StyleBoxFlat_3y6u5")
 text = "个人简介"
 horizontal_alignment = 1
@@ -396,7 +417,7 @@ theme_override_constants/separation = 0
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 28
+theme_override_font_sizes/font_size = 18
 theme_override_styles/normal = SubResource("StyleBoxFlat_3y6u5")
 text = "Level 1"
 horizontal_alignment = 1
@@ -405,7 +426,7 @@ horizontal_alignment = 1
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 28
+theme_override_font_sizes/font_size = 18
 theme_override_styles/normal = SubResource("StyleBoxFlat_3y6u5")
 text = "0 pp"
 horizontal_alignment = 1
@@ -426,7 +447,7 @@ columns = 2
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 18
 text = "Total Plays: 0"
 horizontal_alignment = 1
 
@@ -434,7 +455,7 @@ horizontal_alignment = 1
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 18
 text = "Accuracy: 0.00%"
 horizontal_alignment = 1
 
@@ -442,7 +463,7 @@ horizontal_alignment = 1
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 18
 theme_override_styles/normal = SubResource("StyleBoxFlat_b1c4s")
 text = "Max Combo: 0"
 horizontal_alignment = 1
@@ -451,32 +472,32 @@ horizontal_alignment = 1
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 18
 theme_override_styles/normal = SubResource("StyleBoxFlat_b1c4s")
 text = "Play Time: 0h"
 horizontal_alignment = 1
 
 [node name="ExpandBtn" type="Button" parent="InfoPanelBtn/Tabs/Summary" unique_id=742963081]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(220, 45)
+custom_minimum_size = Vector2(220, 44)
 layout_mode = 2
 size_flags_horizontal = 0
 offset_transform_enabled = true
 offset_transform_position = Vector2(60, 0)
 offset_transform_position_ratio = Vector2(0, 0.5)
 offset_transform_visual_only = false
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 18
 text = "展开详情"
 
 [node name="LogoutBtn" type="Button" parent="InfoPanelBtn/Tabs/Summary" unique_id=1561299761]
-custom_minimum_size = Vector2(220, 45)
+custom_minimum_size = Vector2(220, 44)
 layout_mode = 2
 size_flags_horizontal = 0
 offset_transform_enabled = true
 offset_transform_position = Vector2(210, -15)
 offset_transform_position_ratio = Vector2(1, -0.5)
 offset_transform_visual_only = false
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 18
 text = "退出登录"
 
 [connection signal="gui_input" from="ExpandPanelShader" to="." method="_on_shader_overlay_gui_input"]
