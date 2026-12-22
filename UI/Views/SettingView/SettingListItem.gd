@@ -1,6 +1,8 @@
 extends ListItemBase
 class_name SettingItem
 
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+
 var item_value_line_edit: String = "res://UI/Views/SettingView/ValueLineEdit.tscn"
 var item_value_color: String = "res://UI/Views/SettingView/ValueColor.tscn"
 var item_value_option: String = "res://UI/Views/SettingView/ValueOption.tscn"
@@ -26,6 +28,121 @@ var setting_list: Node = null
 # 添加信号，用于通知值改变
 signal value_changed(id: String, value: Variant)
 signal option_popup_about_to_show(id: String)
+
+func _ready() -> void:
+	if ThemeMGR:
+		ThemeMGR.register_theme_applier(self)
+	apply_theme()
+
+
+## 按当前明暗外观刷新标签与值控件的毛玻璃样式
+func apply_theme() -> void:
+	var name_label := get_node_or_null("Name") as Label
+	if name_label:
+		GlassStyle.apply_font(name_label, "semibold", 28)
+		name_label.add_theme_color_override("font_color", GlassStyle.text_primary())
+	var desc_label := get_node_or_null("Desc") as Label
+	if desc_label:
+		GlassStyle.apply_font(desc_label, "regular", 17)
+		desc_label.add_theme_color_override("font_color", GlassStyle.text_secondary())
+	if value_node == null or not is_instance_valid(value_node):
+		return
+	match value_type:
+		ValueType.TYPE_OPTION:
+			_style_option(value_node as OptionButton)
+		ValueType.TYPE_LINE_EDIT:
+			_style_line_edit(value_node.get_node_or_null("LineEdit") as LineEdit)
+			var unit := value_node.get_node_or_null("Label") as Label
+			if unit:
+				GlassStyle.apply_font(unit, "medium", 20)
+				unit.add_theme_color_override("font_color", GlassStyle.text_secondary())
+		ValueType.TYPE_COLOR:
+			_style_line_edit(value_node.get_node_or_null("HexColor") as LineEdit)
+			_style_color_picker(value_node.get_node_or_null("ColorPickerButton") as ColorPickerButton)
+		ValueType.TYPE_BUTTON:
+			_style_value_button(value_node as Button)
+
+
+## 输入类控件玻璃底样式盒
+func _glass_input_box(state: String = "normal", radius: int = 4, right_margin: float = 12.0) -> StyleBoxFlat:
+	return GlassStyle.input_box(state, float(radius), 12.0, right_margin, 6.0)
+
+
+## 取色按钮只画边框，保留中间色块本身
+func _glass_picker_box(state: String = "normal") -> StyleBoxFlat:
+	var sb := _glass_input_box(state, 4, 0.0)
+	sb.draw_center = false
+	sb.content_margin_left = 2.0
+	sb.content_margin_right = 2.0
+	sb.content_margin_top = 2.0
+	sb.content_margin_bottom = 2.0
+	return sb
+
+
+func _style_option(opt: OptionButton) -> void:
+	if opt == null:
+		return
+	var primary := GlassStyle.text_primary()
+	var accent_text := GlassStyle.accent_text("violet")
+	GlassStyle.apply_font(opt, "medium", 22)
+	opt.add_theme_stylebox_override("normal", _glass_input_box("normal", 4, 34.0))
+	opt.add_theme_stylebox_override("hover", _glass_input_box("hover", 4, 34.0))
+	opt.add_theme_stylebox_override("pressed", _glass_input_box("pressed", 4, 34.0))
+	opt.add_theme_stylebox_override("focus", _glass_input_box("focus", 4, 34.0))
+	opt.add_theme_stylebox_override("disabled", _glass_input_box("disabled", 4, 34.0))
+	opt.add_theme_color_override("font_color", primary)
+	opt.add_theme_color_override("font_hover_color", primary)
+	opt.add_theme_color_override("font_pressed_color", accent_text)
+	opt.add_theme_color_override("font_hover_pressed_color", accent_text)
+	opt.add_theme_color_override("font_focus_color", primary)
+	opt.add_theme_color_override("font_disabled_color", GlassStyle.text_dim())
+
+
+func _style_line_edit(edit: LineEdit) -> void:
+	if edit == null:
+		return
+	var primary := GlassStyle.text_primary()
+	var accent := GlassStyle.accent_fill("violet")
+	GlassStyle.apply_font(edit, "medium", 22)
+	edit.add_theme_stylebox_override("normal", _glass_input_box("normal"))
+	edit.add_theme_stylebox_override("focus", _glass_input_box("focus"))
+	edit.add_theme_stylebox_override("read_only", _glass_input_box("read_only"))
+	edit.add_theme_color_override("font_color", primary)
+	edit.add_theme_color_override("font_placeholder_color", GlassStyle.text_dim())
+	edit.add_theme_color_override("font_uneditable_color", GlassStyle.text_dim())
+	edit.add_theme_color_override("caret_color", accent)
+	edit.add_theme_color_override("selection_color", Color(accent.r, accent.g, accent.b, 0.30))
+	edit.add_theme_color_override("font_selected_color", primary)
+
+
+func _style_color_picker(btn: ColorPickerButton) -> void:
+	if btn == null:
+		return
+	btn.add_theme_stylebox_override("normal", _glass_picker_box("normal"))
+	btn.add_theme_stylebox_override("hover", _glass_picker_box("hover"))
+	btn.add_theme_stylebox_override("pressed", _glass_picker_box("pressed"))
+	btn.add_theme_stylebox_override("focus", _glass_picker_box("focus"))
+	btn.add_theme_stylebox_override("disabled", _glass_picker_box("disabled"))
+
+
+func _style_value_button(btn: Button) -> void:
+	if btn == null:
+		return
+	var primary := GlassStyle.text_primary()
+	var accent_text := GlassStyle.accent_text("violet")
+	GlassStyle.apply_font(btn, "medium", 22)
+	btn.add_theme_stylebox_override("normal", _glass_input_box("normal"))
+	btn.add_theme_stylebox_override("hover", _glass_input_box("hover"))
+	btn.add_theme_stylebox_override("pressed", _glass_input_box("pressed"))
+	btn.add_theme_stylebox_override("hover_pressed", _glass_input_box("pressed"))
+	btn.add_theme_stylebox_override("focus", _glass_input_box("focus"))
+	btn.add_theme_stylebox_override("disabled", _glass_input_box("disabled"))
+	btn.add_theme_color_override("font_color", accent_text)
+	btn.add_theme_color_override("font_hover_color", primary)
+	btn.add_theme_color_override("font_pressed_color", primary)
+	btn.add_theme_color_override("font_hover_pressed_color", primary)
+	btn.add_theme_color_override("font_focus_color", accent_text)
+	btn.add_theme_color_override("font_disabled_color", GlassStyle.text_dim())
 
 func setup_item(ID: String, content: String, desc: String, valueType: ValueType, initial_value: Variant = null, on_click_method: String = "", options_provider_method: String = "") -> Control:
 	self.id = ID
@@ -93,6 +210,7 @@ func setup_item(ID: String, content: String, desc: String, valueType: ValueType,
 	# 设置初始值（TYPE_OPTION 已在 _refresh_options_from_provider 内选中，避免覆盖）
 	if initial_value != null and valueType != ValueType.TYPE_OPTION:
 		set_value(initial_value)
+	apply_theme()
 
 	return v_node
 
@@ -290,5 +408,7 @@ func set_enabled(enabled: bool) -> void:
 
 # 清理函数
 func _exit_tree() -> void:
+	if ThemeMGR:
+		ThemeMGR.unregister_theme_applier(self)
 	if value_node:
 		value_node.queue_free()

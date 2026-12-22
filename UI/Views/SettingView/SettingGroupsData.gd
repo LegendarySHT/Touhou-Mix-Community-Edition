@@ -800,6 +800,18 @@ static func get_setting_groups() -> Array:
 				"options_provider": "_provide_appearance_options"
 			},
 			{
+				"id": "ui_scale_mode",
+				"name_en": "UI Scale",
+				"name_zh": "界面缩放",
+				"description": "调整界面字号、控件与触摸目标；手机端建议使用 1.5x",
+				"type": "TYPE_OPTION",
+				"apply_mode": "immediate",
+				"options": [
+					{"text_en": "1.0x (Default)", "text_zh": "1.0x（默认）"},
+					{"text_en": "1.5x (Mobile)", "text_zh": "1.5x（手机）"}
+				]
+			},
+			{
 				"id": "main_background",
 				"name_en": "Main Background",
 				"name_zh": "主界面背景",

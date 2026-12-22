@@ -12,6 +12,7 @@ class_name SettingsMapper
 static var mappings: Dictionary = {
 	# ========== 常规设置（General）==========
 	"show_advanced_settings": {"key": "show_advanced_settings", "value_type": "int"},
+	"ui_scale_mode": {"key": "ui_scale_mode", "value_type": "int"},
 	"display_debug_info": {"key": "display_debug_info", "value_type": "int"},
 	"enable_log_console": {"key": "enable_log_console", "value_type": "int"},
 	"language": {"key": "language", "value_type": "int"},
@@ -197,6 +198,8 @@ static func ini_to_settings(config: Dictionary) -> Dictionary:
 static func validate_value(setting_id: String, value: Variant) -> bool:
 	# 基本验证规则
 	match setting_id:
+		"ui_scale_mode":
+			return int(value) >= 0 and int(value) <= 1
 		"lane_count":
 			return int(value) > 0 and int(value) <= 24
 		"audio_sync_threshold":

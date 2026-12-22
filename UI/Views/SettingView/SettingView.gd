@@ -2,6 +2,8 @@ extends ViewBase
 
 class_name SettingView
 
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+
 # 焦点管理器引用了这个
 @onready var short_cut_btns = %ShortCutBtns
 
@@ -101,17 +103,258 @@ func _focus_default() -> Control:
 	return short_cut_btns.get_child(0) if short_cut_btns.get_child_count() > 0 else null
 
 ## 应用主题色（由 ThemeManager 广播调用 + _ready 首次自调）
-## SettingList 的 value_button 主题；ShortCut 导航按钮的 focus 直接复用共享 Theme 的 focus StyleBox
-## （ThemeManager 在 _refresh_theme_colors 里就地改其边框色，不再逐按钮 duplicate 覆盖）
 func apply_theme() -> void:
-	%SettingList.apply_button_theme(ThemeMGR.get_color("primary"))
+	%SettingList.apply_button_theme(GlassStyle.accent_fill("violet"))
+	_style_nav_buttons()
+	_style_setting_list()
+	_style_about_page()
 
-	# 关于页面板：比 TabContainer 内容底(surface)再后退一档——
-	# 暗色模式更深、浅色模式更浅，统一取 surface_low（该 token 在两种模式下都更远离 surface：
-	# 暗色 V 更低、浅色 V 更高）。几何与 alpha 沿用 tscn 的 StyleBoxFlat_xkn3i，仅改 RGB。
-	var sb := (%AboutPage as Panel).get_theme_stylebox("panel")
-	var c := ThemeMGR.get_color("surface_low")
-	sb.bg_color = Color(c.r, c.g, c.b, sb.bg_color.a)
+
+## 毛玻璃样式盒：用于设置页的导航按钮、面板与输入控件
+func _make_glass_box(state: String = "normal", radius: int = 4, with_shadow: bool = true) -> StyleBoxFlat:
+	var light := GlassStyle.is_light()
+	var accent := GlassStyle.accent_fill("violet")
+	var fill := Color(1, 1, 1, 0.44) if light else Color(1, 1, 1, 0.07)
+	var border := Color(0.05, 0.06, 0.1, 0.22) if light else Color(1, 1, 1, 0.16)
+	var shadow := Color(0, 0, 0, 0.16) if light else Color(0, 0, 0, 0.32)
+	var border_width := 1
+	match state:
+		"hover":
+			fill = Color(1, 1, 1, 0.58) if light else Color(1, 1, 1, 0.11)
+			border = Color(accent.r, accent.g, accent.b, 0.55)
+		"pressed":
+			fill = Color(accent.r, accent.g, accent.b, 0.24 if light else 0.30)
+			border = Color(accent.r, accent.g, accent.b, 0.85)
+		"disabled":
+			fill = Color(0.5, 0.5, 0.55, 0.10)
+			border = Color(0.5, 0.5, 0.55, 0.16)
+			shadow = Color(0, 0, 0, 0)
+		"focus":
+			fill = Color(0, 0, 0, 0)
+			border = Color(accent.r, accent.g, accent.b, 0.95)
+			border_width = 2
+			shadow = Color(0, 0, 0, 0)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = fill
+	sb.border_color = border
+	sb.set_border_width_all(border_width)
+	sb.set_corner_radius_all(radius)
+	if state != "focus":
+		sb.content_margin_left = 14.0
+		sb.content_margin_right = 14.0
+		sb.content_margin_top = 6.0
+		sb.content_margin_bottom = 6.0
+	sb.shadow_color = shadow
+	sb.shadow_size = 8 if with_shadow and state == "normal" else 0
+	return sb
+
+
+## 左侧分组导航按钮：半透明玻璃标签，选中态使用主题强调色淡染与描边
+func _style_nav_buttons() -> void:
+	if short_cut_btns == null:
+		return
+	var primary := GlassStyle.text_primary()
+	var accent_text := GlassStyle.accent_text("violet")
+	for btn in short_cut_btns.get_children():
+		if not (btn is Button):
+			continue
+		var b := btn as Button
+		GlassStyle.apply_font(b, "medium", 24)
+		b.add_theme_stylebox_override("normal", _make_glass_box("normal"))
+		b.add_theme_stylebox_override("hover", _make_glass_box("hover"))
+		b.add_theme_stylebox_override("pressed", _make_glass_box("pressed"))
+		b.add_theme_stylebox_override("hover_pressed", _make_glass_box("pressed"))
+		b.add_theme_stylebox_override("focus", _make_glass_box("focus"))
+		b.add_theme_stylebox_override("disabled", _make_glass_box("disabled"))
+		b.add_theme_color_override("font_color", primary)
+		b.add_theme_color_override("font_hover_color", primary)
+		b.add_theme_color_override("font_pressed_color", accent_text)
+		b.add_theme_color_override("font_hover_pressed_color", accent_text)
+		b.add_theme_color_override("font_focus_color", primary)
+
+
+## 设置列表容器：半透明玻璃面板
+func _style_setting_list() -> void:
+	var light := GlassStyle.is_light()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(1, 1, 1, 0.50) if light else Color(0.031, 0.035, 0.051, 0.52)
+	sb.border_color = Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.14)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(4)
+	sb.shadow_color = Color(0, 0, 0, 0.16) if light else Color(0, 0, 0, 0.35)
+	sb.shadow_size = 16
+	sb.content_margin_left = 24.0
+	sb.content_margin_right = 56.0
+	sb.content_margin_top = 12.0
+	sb.content_margin_bottom = 12.0
+	%SettingList.add_theme_stylebox_override("panel", sb)
+
+
+## 关于页：玻璃面板 + 紧凑头部 + 玻璃标签页与按钮
+func _style_about_page() -> void:
+	if %AboutPage == null:
+		return
+	var light := GlassStyle.is_light()
+	var primary := GlassStyle.text_primary()
+	var secondary := GlassStyle.text_secondary()
+	var accent_text := GlassStyle.accent_text("violet")
+	var accent := GlassStyle.accent_fill("violet")
+	var panel := StyleBoxFlat.new()
+	panel.bg_color = Color(1, 1, 1, 0.50) if light else Color(0.031, 0.035, 0.051, 0.52)
+	panel.border_color = Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.14)
+	panel.set_border_width_all(1)
+	panel.set_corner_radius_all(4)
+	panel.shadow_color = Color(0, 0, 0, 0.16) if light else Color(0, 0, 0, 0.35)
+	panel.shadow_size = 16
+	%AboutPage.add_theme_stylebox_override("panel", panel)
+
+	# 头部：标题 / 版本
+	var name_label := %AboutPage.get_node_or_null("Project/Info/Name") as Label
+	if name_label:
+		GlassStyle.apply_font(name_label, "semibold", 32)
+		name_label.add_theme_color_override("font_color", primary)
+	var version_label := %AboutPage.get_node_or_null("Project/Info/Version") as Label
+	if version_label:
+		GlassStyle.apply_font(version_label, "regular", 22)
+		version_label.add_theme_color_override("font_color", secondary)
+	var line := %AboutPage.get_node_or_null("Line") as PanelContainer
+	if line:
+		var line_sb := StyleBoxFlat.new()
+		line_sb.bg_color = Color(accent.r, accent.g, accent.b, 0.45)
+		line.add_theme_stylebox_override("panel", line_sb)
+
+	# 标签页
+	var tabs := %AboutPage.get_node_or_null("TabContainer") as TabContainer
+	if tabs:
+		tabs.add_theme_font_override("font", GlassStyle.font("medium", 18))
+		tabs.add_theme_font_size_override("font_size", GlassStyle.scale_font_size(18))
+		tabs.add_theme_color_override("font_selected_color", accent_text)
+		tabs.add_theme_color_override("font_unselected_color", secondary)
+		tabs.add_theme_color_override("font_hovered_color", primary)
+		tabs.add_theme_stylebox_override("panel", _make_glass_box("normal", 4, false))
+		tabs.add_theme_stylebox_override("tab_selected", _make_glass_box("pressed", 4, false))
+		tabs.add_theme_stylebox_override("tab_unselected", _make_glass_box("normal", 4, false))
+		tabs.add_theme_stylebox_override("tab_hovered", _make_glass_box("hover", 4, false))
+		tabs.add_theme_stylebox_override("tab_focus", _make_glass_box("focus", 4, false))
+		tabs.add_theme_stylebox_override("tab_disabled", _make_glass_box("disabled", 4, false))
+
+	# 更新操作按钮
+	for btn in [%AutoUpdateBtn, %ManualUpdateBtn, %DownloadUpdateBtn]:
+		if btn is Button:
+			var b := btn as Button
+			GlassStyle.apply_font(b, "medium", 18)
+			b.add_theme_stylebox_override("normal", _make_glass_box("normal"))
+			b.add_theme_stylebox_override("hover", _make_glass_box("hover"))
+			b.add_theme_stylebox_override("pressed", _make_glass_box("pressed"))
+			b.add_theme_stylebox_override("hover_pressed", _make_glass_box("pressed"))
+			b.add_theme_stylebox_override("focus", _make_glass_box("focus"))
+			b.add_theme_stylebox_override("disabled", _make_glass_box("disabled"))
+			b.add_theme_color_override("font_color", primary)
+			b.add_theme_color_override("font_hover_color", primary)
+			b.add_theme_color_override("font_pressed_color", accent_text)
+			b.add_theme_color_override("font_hover_pressed_color", accent_text)
+			b.add_theme_color_override("font_focus_color", primary)
+			b.add_theme_color_override("font_disabled_color", GlassStyle.text_dim())
+
+	if %UpdateStatusText:
+		GlassStyle.apply_font(%UpdateStatusText, "regular", 18)
+		%UpdateStatusText.add_theme_color_override("font_color", secondary)
+
+	var rt_normal := GlassStyle.scale_font_size(17)
+	var rt_bold := GlassStyle.scale_font_size(18)
+	for rt in [%AboutProjectText, %LicenseText, %VersionHistoryText]:
+		if rt is RichTextLabel:
+			var label := rt as RichTextLabel
+			label.add_theme_font_override("normal_font", GlassStyle.font("regular", 17))
+			label.add_theme_font_override("bold_font", GlassStyle.font("semibold", 18))
+			label.add_theme_font_size_override("normal_font_size", rt_normal)
+			label.add_theme_font_size_override("bold_font_size", rt_bold)
+			label.add_theme_color_override("default_color", primary)
+	_apply_about_scale()
+
+
+## 关于页 RichTextLabel 的 BBCode 固定字号标签按当前 UI 缩放换算
+func _scale_bbcode_fonts(text: String) -> String:
+	var re := RegEx.new()
+	re.compile("\\[font_size=(\\d+)\\]")
+	var sizes: Dictionary = {}
+	for m in re.search_all(text):
+		var n := int(m.get_string(1))
+		if not sizes.has(n):
+			sizes[n] = GlassStyle.scale_font_size(n)
+	var out := text
+	for n in sizes.keys():
+		out = out.replace("[font_size=%d]" % int(n), "[font_size=%d]" % int(sizes[n]))
+	return out
+
+
+## 关于页头部/标签页/富文本边距随 UI 缩放调整，文字内容随字号换行保持可读
+func _apply_about_scale() -> void:
+	var f: float = GlassStyle.ui_scale()
+	var about := %AboutPage
+	var project := about.get_node_or_null("Project") as Control
+	if project != null:
+		project.offset_left = -roundf(60.0 * f)
+		project.offset_top = roundf(18.0 * f)
+		project.offset_right = 0.0
+		project.offset_bottom = roundf((18.0 + 156.0) * f)
+		project.custom_minimum_size.y = roundf(156.0 * f)
+	var icon: Control = null
+	if project != null:
+		icon = project.get_node_or_null("Icon") as Control
+	if icon != null:
+		icon.custom_minimum_size = Vector2(120.0, 120.0) * f
+	var info: VBoxContainer = null
+	if project != null:
+		info = project.get_node_or_null("Info") as VBoxContainer
+	if info != null:
+		info.custom_minimum_size.x = roundf(600.0 * f)
+		info.add_theme_constant_override("separation", int(round(14.0 * f)))
+	var line := about.get_node_or_null("Line") as Control
+	if line != null:
+		line.offset_top = roundf(182.0 * f)
+		line.offset_right = -roundf(90.0 * f)
+		line.offset_bottom = line.offset_top + roundf(2.0 * f)
+	var tabs := about.get_node_or_null("TabContainer") as Control
+	if tabs != null:
+		tabs.offset_left = roundf(10.0 * f)
+		tabs.offset_top = roundf(194.0 * f)
+		tabs.offset_right = -roundf(100.0 * f)
+		for page_name in ["About", "License"]:
+			var page := tabs.get_node_or_null(page_name) as Control
+			if page == null:
+				continue
+			var margin := page.get_node_or_null("Margin") as MarginContainer
+			if margin != null:
+				margin.add_theme_constant_override("margin_left", int(round(20.0 * f)))
+				margin.add_theme_constant_override("margin_top", int(round(14.0 * f)))
+				margin.add_theme_constant_override("margin_right", int(round(20.0 * f)))
+				margin.add_theme_constant_override("margin_bottom", int(round(18.0 * f)))
+	var history: Control = null
+	if tabs != null:
+		history = tabs.get_node_or_null("History") as Control
+	if history != null:
+		var update := history.get_node_or_null("Update") as Control
+		if update != null:
+			update.offset_left = roundf(16.0 * f)
+			update.offset_top = roundf(12.0 * f)
+			update.offset_right = -roundf(16.0 * f)
+			update.custom_minimum_size.y = roundf(44.0 * f)
+			(update as HBoxContainer).add_theme_constant_override("separation", int(round(12.0 * f)))
+		var content := history.get_node_or_null("Content") as Control
+		if content != null:
+			content.offset_left = roundf(16.0 * f)
+			content.offset_top = roundf(64.0 * f)
+			content.offset_right = -roundf(16.0 * f)
+			content.offset_bottom = -roundf(16.0 * f)
+			var hmargin := content.get_node_or_null("Margin") as MarginContainer
+			if hmargin != null:
+				var mv := int(round(8.0 * f))
+				for side in ["margin_left", "margin_top", "margin_right", "margin_bottom"]:
+					hmargin.add_theme_constant_override(side, mv)
+	%AboutProjectText.text = _scale_bbcode_fonts(_about_project_bbcode())
+	%LicenseText.text = _scale_bbcode_fonts(_license_bbcode())
+	%VersionHistoryText.text = _scale_bbcode_fonts(_history_bbcode())
 
 ## 出场：导航栏/设置列表左滑 + 整页淡出。有未保存改动则先落盘。
 ## save_config_to_file 内部已做 soundfont 回退 + 同步应用，磁盘写入与通知推迟到下一帧，
@@ -180,6 +423,9 @@ func _load_config_from_file() -> void:
 
 	# 转换 INI 格式为 SettingList 格式
 	var settings_dict = SettingsMapper.ini_to_settings(ini_config)
+	# 移动端未显式配置时运行时默认使用更高缩放，设置页显示实际生效档位
+	if ThemeMGR and settings_dict.has("ui_scale_mode"):
+		settings_dict["ui_scale_mode"] = str(ThemeMGR.get_ui_scale_mode())
 
 	# 加载到 SettingList（内部会触发 options_provider 自动填充下拉选项、应用可见性等）
 	%SettingList.load_settings(settings_dict)
@@ -477,15 +723,15 @@ func _license_bbcode() -> String:
 func _setup_about_content() -> void:
 	# 关于项目
 	_bind_link_signal(%AboutProjectText)
-	%AboutProjectText.text = _about_project_bbcode()
+	%AboutProjectText.text = _scale_bbcode_fonts(_about_project_bbcode())
 
 	# 许可证（项目许可 / 第三方致谢 / 内置资源 / 立绘规约 / 原项目 / 原作声明，内容内嵌不读文件）
 	_bind_link_signal(%LicenseText)
-	%LicenseText.text = _license_bbcode()
+	%LicenseText.text = _scale_bbcode_fonts(_license_bbcode())
 
 	# 版本历史
 	_bind_link_signal(%VersionHistoryText)
-	%VersionHistoryText.text = _history_bbcode()
+	%VersionHistoryText.text = _scale_bbcode_fonts(_history_bbcode())
 
 	# 检查更新
 	if %ManualUpdateBtn and not %ManualUpdateBtn.pressed.is_connected(_on_manual_update_pressed):

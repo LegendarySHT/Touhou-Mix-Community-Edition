@@ -5,22 +5,22 @@
 
 [sub_resource type="StyleBoxFlat" id="SB_flat"]
 bg_color = Color(0, 0, 0, 0)
-corner_radius_top_left = 8
-corner_radius_top_right = 8
-corner_radius_bottom_right = 8
-corner_radius_bottom_left = 8
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 
 [sub_resource type="StyleBoxFlat" id="SB_flat_hover"]
-bg_color = Color(0.3, 0.16, 0.19, 0.5)
-corner_radius_top_left = 8
-corner_radius_top_right = 8
-corner_radius_bottom_right = 8
-corner_radius_bottom_left = 8
+bg_color = Color(1, 1, 1, 0.10)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 
 [node name="ResourcePendingRow" type="Button" unique_id=1717002660]
-custom_minimum_size = Vector2(0, 44)
+custom_minimum_size = Vector2(0, 40)
 offset_right = 600.0
-offset_bottom = 44.0
+offset_bottom = 40.0
 focus_mode = 0
 mouse_filter = 1
 mouse_default_cursor_shape = 2
@@ -33,14 +33,14 @@ layout_mode = 1
 anchors_preset = -1
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 16.0
-offset_top = 4.0
-offset_right = -55.0
-offset_bottom = -4.0
+offset_left = 12.0
+offset_top = 3.0
+offset_right = -48.0
+offset_bottom = -3.0
 grow_horizontal = 2
 grow_vertical = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 20
+theme_override_font_sizes/font_size = 18
 text = "谱面名称"
 vertical_alignment = 1
 clip_text = true
@@ -49,17 +49,17 @@ end_padding = 0.0
 
 [node name="RemoveBtn" type="Button" parent="." unique_id=163936424]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(40, 40)
+custom_minimum_size = Vector2(36, 36)
 layout_mode = 1
 anchors_preset = -1
 anchor_left = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_right = -10.0
+offset_right = -8.0
 grow_horizontal = 0
 grow_vertical = 2
 mouse_default_cursor_shape = 2
-theme_override_constants/icon_max_width = 20
+theme_override_constants/icon_max_width = 18
 theme_override_styles/normal = SubResource("SB_flat")
 theme_override_styles/pressed = SubResource("SB_flat_hover")
 theme_override_styles/hover = SubResource("SB_flat_hover")

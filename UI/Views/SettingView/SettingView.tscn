@@ -16,6 +16,24 @@ bg_color = Color(1, 1, 1, 1)
 
 [sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_2rkhg"]
 
+[sub_resource type="StyleBoxFlat" id="SB_settinglist_glass"]
+content_margin_left = 24.0
+content_margin_top = 12.0
+content_margin_right = 56.0
+content_margin_bottom = 12.0
+bg_color = Color(0.031, 0.035, 0.051, 0.5)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 0.14)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+shadow_color = Color(0, 0, 0, 0.35)
+shadow_size = 16
+
 [node name="SettingView" type="Control" unique_id=151413608]
 layout_mode = 3
 anchors_preset = 15
@@ -34,63 +52,64 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/separation = 160
+theme_override_constants/separation = 60
 
 [node name="ShortCutBtns" type="VBoxContainer" parent="SettingView" unique_id=1510637142]
 unique_name_in_owner = true
 z_index = 2
-custom_minimum_size = Vector2(200, 0)
+custom_minimum_size = Vector2(180, 0)
 layout_mode = 2
 offset_transform_enabled = true
-offset_transform_position = Vector2(50, 0)
+offset_transform_position = Vector2(40, 0)
 offset_transform_visual_only = false
 focus_mode = 1
+theme_override_constants/separation = 8
 alignment = 1
 
 [node name="Btn1" type="Button" parent="SettingView/ShortCutBtns" unique_id=156541801]
-custom_minimum_size = Vector2(0, 120)
+custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 toggle_mode = true
 button_group = SubResource("ButtonGroup_tf36t")
 text = "常规"
 
 [node name="Btn2" type="Button" parent="SettingView/ShortCutBtns" unique_id=1013103172]
-custom_minimum_size = Vector2(0, 120)
+custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 toggle_mode = true
 button_group = SubResource("ButtonGroup_tf36t")
 text = "音频"
 
 [node name="Btn3" type="Button" parent="SettingView/ShortCutBtns" unique_id=619785561]
-custom_minimum_size = Vector2(0, 120)
+custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 toggle_mode = true
 button_group = SubResource("ButtonGroup_tf36t")
 text = "生成"
 
 [node name="Btn4" type="Button" parent="SettingView/ShortCutBtns" unique_id=1115311117]
-custom_minimum_size = Vector2(0, 120)
+custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 toggle_mode = true
 button_group = SubResource("ButtonGroup_tf36t")
 text = "演奏"
 
 [node name="Btn5" type="Button" parent="SettingView/ShortCutBtns" unique_id=1128822496]
-custom_minimum_size = Vector2(0, 120)
+custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 toggle_mode = true
 button_group = SubResource("ButtonGroup_tf36t")
 text = "外观"
 
 [node name="Btn6" type="Button" parent="SettingView/ShortCutBtns" unique_id=1692895041]
-custom_minimum_size = Vector2(0, 120)
+custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 toggle_mode = true
 button_group = SubResource("ButtonGroup_tf36t")
 text = "界面"
 
 [node name="Btn7" type="Button" parent="SettingView/ShortCutBtns" unique_id=1566842465]
-custom_minimum_size = Vector2(0, 120)
+custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 toggle_mode = true
 button_group = SubResource("ButtonGroup_tf36t")
@@ -108,6 +127,7 @@ offset_transform_enabled = true
 mouse_filter = 0
 follow_focus = true
 horizontal_scroll_mode = 0
+theme_override_styles/panel = SubResource("SB_settinglist_glass")
 script = ExtResource("2_3x48f")
 container_path = NodePath("GridC")
 list_item_class = "res://UI/Views/SettingView/SettingListItem.tscn"
@@ -117,10 +137,10 @@ propagate_maximum_size = false
 layout_mode = 2
 size_flags_horizontal = 3
 offset_transform_enabled = true
-offset_transform_position = Vector2(-100, 0)
+offset_transform_position = Vector2(0, 0)
 offset_transform_visual_only = false
-theme_override_constants/h_separation = 60
-theme_override_constants/v_separation = 20
+theme_override_constants/h_separation = 28
+theme_override_constants/v_separation = 14
 columns = 2
 
 [node name="AboutPage" type="Panel" parent="SettingView" unique_id=702840665]
@@ -135,21 +155,20 @@ offset_transform_enabled = true
 theme_override_styles/panel = SubResource("StyleBoxFlat_xkn3i")
 
 [node name="Project" type="HBoxContainer" parent="SettingView/AboutPage" unique_id=392165728]
-custom_minimum_size = Vector2(0, 250)
+custom_minimum_size = Vector2(0, 156)
 layout_mode = 1
 anchors_preset = -1
 anchor_right = 1.0
-offset_left = -100.0
-offset_top = 25.0
-offset_bottom = 250.0
+offset_left = -60.0
+offset_top = 18.0
+offset_right = 0.0
+offset_bottom = 174.0
 grow_horizontal = 2
 alignment = 1
 
 [node name="Icon" type="TextureRect" parent="SettingView/AboutPage/Project" unique_id=2089133608]
-custom_minimum_size = Vector2(250, 250)
+custom_minimum_size = Vector2(120, 120)
 layout_mode = 2
-offset_transform_enabled = true
-offset_transform_scale = Vector2(1.5, 1.5)
 mouse_filter = 2
 texture = ExtResource("3_s6epo")
 expand_mode = 1
@@ -158,28 +177,28 @@ stretch_mode = 5
 [node name="Info" type="VBoxContainer" parent="SettingView/AboutPage/Project" unique_id=166152430]
 custom_minimum_size = Vector2(600, 0)
 layout_mode = 2
-theme_override_constants/separation = 30
+theme_override_constants/separation = 14
 alignment = 1
 
 [node name="Name" type="Label" parent="SettingView/AboutPage/Project/Info" unique_id=504147345]
 layout_mode = 2
-theme_override_font_sizes/font_size = 45
+theme_override_font_sizes/font_size = 32
 text = "Touhou Mix Community Edition"
 
 [node name="Version" type="Label" parent="SettingView/AboutPage/Project/Info" unique_id=740686161]
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 22
 text = "版本信息未获取"
 horizontal_alignment = 2
 
 [node name="Line" type="PanelContainer" parent="SettingView/AboutPage" unique_id=1810988007]
-custom_minimum_size = Vector2(0, 4)
+custom_minimum_size = Vector2(0, 2)
 layout_mode = 1
 anchors_preset = -1
 anchor_right = 1.0
-offset_top = 300.0
-offset_right = -100.0
-offset_bottom = 4.0
+offset_top = 182.0
+offset_right = -90.0
+offset_bottom = 2.0
 grow_horizontal = 2
 size_flags_horizontal = 4
 mouse_filter = 2
@@ -193,11 +212,11 @@ anchors_preset = -1
 anchor_right = 1.0
 anchor_bottom = 1.0
 offset_left = 10.0
-offset_top = 310.0
-offset_right = -110.0
+offset_top = 194.0
+offset_right = -100.0
 focus_mode = 3
 mouse_filter = 0
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 current_tab = 0
 tab_0/title = "关于项目"
 tab_1/title = "许可证"
@@ -212,10 +231,10 @@ metadata/_tab_name = "关于项目"
 [node name="Margin" type="MarginContainer" parent="SettingView/AboutPage/TabContainer/About" unique_id=919635480]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_constants/margin_left = 24
-theme_override_constants/margin_top = 16
-theme_override_constants/margin_right = 24
-theme_override_constants/margin_bottom = 24
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_top = 14
+theme_override_constants/margin_right = 20
+theme_override_constants/margin_bottom = 18
 
 [node name="AboutProjectText" type="RichTextLabel" parent="SettingView/AboutPage/TabContainer/About/Margin" unique_id=919635479]
 unique_name_in_owner = true
@@ -235,10 +254,10 @@ metadata/_tab_name = "许可证"
 [node name="Margin" type="MarginContainer" parent="SettingView/AboutPage/TabContainer/License" unique_id=1468964410]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_constants/margin_left = 24
-theme_override_constants/margin_top = 16
-theme_override_constants/margin_right = 24
-theme_override_constants/margin_bottom = 24
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_top = 14
+theme_override_constants/margin_right = 20
+theme_override_constants/margin_bottom = 18
 
 [node name="LicenseText" type="RichTextLabel" parent="SettingView/AboutPage/TabContainer/License/Margin" unique_id=1219638257]
 unique_name_in_owner = true
@@ -257,45 +276,45 @@ metadata/_tab_index = 2
 metadata/_tab_name = "版本历史"
 
 [node name="Update" type="HBoxContainer" parent="SettingView/AboutPage/TabContainer/History" unique_id=892804860]
-custom_minimum_size = Vector2(0, 50)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 1
 anchors_preset = -1
 anchor_right = 1.0
-offset_left = 10.0
-offset_top = 10.0
-offset_right = -10.0
+offset_left = 16.0
+offset_top = 12.0
+offset_right = -16.0
 grow_horizontal = 2
-theme_override_constants/separation = 25
+theme_override_constants/separation = 12
 alignment = 2
 
 [node name="UpdateStatusText" type="Label" parent="SettingView/AboutPage/TabContainer/History/Update" unique_id=892804861]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 18
 vertical_alignment = 1
 
 [node name="AutoUpdateBtn" type="Button" parent="SettingView/AboutPage/TabContainer/History/Update" unique_id=1877191385]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(120, 0)
+custom_minimum_size = Vector2(96, 40)
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 18
 toggle_mode = true
 text = "启动时自动检查"
 
 [node name="ManualUpdateBtn" type="Button" parent="SettingView/AboutPage/TabContainer/History/Update" unique_id=1792173923]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(120, 0)
+custom_minimum_size = Vector2(96, 40)
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 18
 text = "手动检查更新"
 
 [node name="DownloadUpdateBtn" type="Button" parent="SettingView/AboutPage/TabContainer/History/Update" unique_id=1731450288]
 unique_name_in_owner = true
 visible = false
-custom_minimum_size = Vector2(120, 0)
+custom_minimum_size = Vector2(96, 40)
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 18
 text = "前往下载"
 
 [node name="Content" type="ScrollContainer" parent="SettingView/AboutPage/TabContainer/History" unique_id=793487029]
@@ -304,7 +323,7 @@ anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 offset_left = 16.0
-offset_top = 70.0
+offset_top = 64.0
 offset_right = -16.0
 offset_bottom = -16.0
 grow_horizontal = 2

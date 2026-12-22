@@ -1,14 +1,12 @@
 [gd_scene format=3 uid="uid://dqfuc8qy1qhb7"]
 
 [sub_resource type="StyleBoxLine" id="StyleBoxLine_m3shx"]
-color = Color(0.7330055, 0.7330054, 0.73300564, 1)
-grow_begin = 50.0
-grow_end = 60.0
-thickness = 2
+color = Color(0.55, 0.58, 0.68, 0.22)
+thickness = 1
 
 [node name="Seperator" type="HSeparator" unique_id=499412332]
-custom_minimum_size = Vector2(0, 150)
+custom_minimum_size = Vector2(0, 34)
 offset_right = 3.0
-offset_bottom = 150.0
+offset_bottom = 34.0
 mouse_filter = 1
 theme_override_styles/separator = SubResource("StyleBoxLine_m3shx")

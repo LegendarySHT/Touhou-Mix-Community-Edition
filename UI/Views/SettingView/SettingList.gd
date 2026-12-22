@@ -5,6 +5,7 @@ var item_separator: String = "res://UI/Views/SettingView/Seperator.tscn"
 var setting_items: Dictionary = {}  # 存储所有设置项，键为id，值为SettingItem
 
 const OnlineCache := preload("res://Core/OnlineContentCache.gd")
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 const VALUE_BUTTON_SCENE := preload("res://UI/Views/SettingView/ValueButton.tscn")
 var _value_button_instance: Button = null
 
@@ -1241,14 +1242,24 @@ func _apply_note_color_dependency_state() -> void:
 ## 注意：必须直接操作按钮自带 Theme 资源的 StyleBox（而非 Control.get_theme_stylebox）——
 ## 临时刻件未入树时 get_theme_stylebox 会沿引擎默认主题链解析，既不生效也触发
 ## "Viewport Texture must be set to use it" 报错；theme.get_stylebox 才是共享引用改色的正确入口
-func apply_button_theme(color: Color) -> void:
+func apply_button_theme(_color: Color) -> void:
 	if not _value_button_instance:
 		return
 	var button_theme: Theme = _value_button_instance.theme
-	button_theme.get_stylebox("normal", "Button").bg_color = color
-	button_theme.get_stylebox("pressed", "Button").bg_color = color.darkened(0.25)
-	button_theme.get_stylebox("hover", "Button").bg_color = color.lightened(0.15)
-	button_theme.get_stylebox("focus", "Button").border_color = color
+	var light := GlassStyle.is_light()
+	var accent := GlassStyle.accent_fill("violet")
+	var glass := Color(1, 1, 1, 0.45) if light else Color(1, 1, 1, 0.07)
+	var normal := button_theme.get_stylebox("normal", "Button")
+	var hover := button_theme.get_stylebox("hover", "Button")
+	var pressed := button_theme.get_stylebox("pressed", "Button")
+	var focus := button_theme.get_stylebox("focus", "Button")
+	normal.bg_color = glass
+	normal.border_color = Color(accent.r, accent.g, accent.b, 0.45)
+	hover.bg_color = Color(accent.r, accent.g, accent.b, 0.18)
+	hover.border_color = Color(accent.r, accent.g, accent.b, 0.65)
+	pressed.bg_color = Color(accent.r, accent.g, accent.b, 0.28)
+	pressed.border_color = Color(accent.r, accent.g, accent.b, 0.85)
+	focus.border_color = accent
 
 ## 供 SettingListItem.setup_item 调用：从场景直接 instantiate 出 TYPE_BUTTON 的 value_node
 func make_value_button() -> Button:
