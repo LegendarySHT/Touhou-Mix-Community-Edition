@@ -58,7 +58,7 @@ func clear_preview() -> void:
 func get_box_size() -> Vector2:
 	if size.x > 0 and size.y > 0:
 		return size
-	return Vector2(350, 350)
+	return Vector2(320, 320)
 
 func _draw() -> void:
 	if source_image != null and _source_tex != null:

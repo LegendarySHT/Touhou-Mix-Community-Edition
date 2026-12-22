@@ -60,28 +60,28 @@ shadow_color = Color(0, 0, 0, 0.5)
 shadow_offset = Vector2(0, 4)
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_j02sm"]
-bg_color = Color(0.0941, 0.1176, 0.1686, 0.85)
+bg_color = Color(0.486, 0.361, 1, 0.85)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
 border_color = Color(0.3569, 0.549, 1, 0.7)
-corner_radius_top_left = 12
-corner_radius_top_right = 12
-corner_radius_bottom_right = 12
-corner_radius_bottom_left = 12
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_yuy5i"]
-bg_color = Color(0.0353, 0.0471, 0.0745, 0.85)
+bg_color = Color(0.031, 0.035, 0.051, 0.55)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
 border_color = Color(0.1216, 0.149, 0.2039, 1)
-corner_radius_top_left = 12
-corner_radius_top_right = 12
-corner_radius_bottom_right = 12
-corner_radius_bottom_left = 12
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 corner_detail = 5
 
 [node name="CharaView" type="Control" unique_id=2022291714]
@@ -96,12 +96,12 @@ view_layer = 2
 
 [node name="CharaViewTitle" type="Label" parent="." unique_id=1008770526]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 96)
 layout_mode = 1
 anchors_preset = 10
 anchor_right = 1.0
-offset_bottom = 91.0
 grow_horizontal = 2
-theme_override_font_sizes/font_size = 80
+theme_override_font_sizes/font_size = 60
 theme_override_styles/normal = SubResource("StyleBoxFlat_2xvos")
 text = "角色列表"
 
@@ -118,7 +118,7 @@ grow_vertical = 2
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 3
-theme_override_constants/separation = 20
+theme_override_constants/separation = 16
 
 [node name="Chara" parent="CharaList/CharaListRow" unique_id=1092599467 instance=ExtResource("2_xna20")]
 layout_mode = 2
@@ -166,6 +166,7 @@ expand_mode = 4
 stretch_mode = 5
 
 [node name="MeshDot" type="TextureRect" parent="CharaInfoBtn/CharaInfoPanel" unique_id=178940303]
+unique_name_in_owner = true
 material = SubResource("ShaderMaterial_iygje")
 custom_minimum_size = Vector2(0, 400)
 layout_mode = 1
@@ -258,22 +259,22 @@ text = "立绘 xxx"
 
 [node name="SelectBtn" type="Button" parent="CharaInfoBtn" unique_id=219925961]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(200, 90)
+custom_minimum_size = Vector2(160, 48)
 layout_mode = 1
 anchors_preset = -1
 anchor_left = 1.0
 anchor_top = 0.5
 anchor_right = 1.0
 anchor_bottom = 0.5
-offset_left = -200.0
-offset_top = 500.0
-offset_right = -250.0
-offset_bottom = 45.0
+offset_left = -220.0
+offset_top = 380.0
+offset_right = -60.0
+offset_bottom = 432.0
 grow_horizontal = 0
-grow_vertical = 2
+grow_vertical = 0
 offset_transform_enabled = true
 focus_mode = 0
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 theme_override_styles/normal = SubResource("StyleBoxFlat_j02sm")
 theme_override_styles/disabled = SubResource("StyleBoxFlat_yuy5i")
 text = "选择"

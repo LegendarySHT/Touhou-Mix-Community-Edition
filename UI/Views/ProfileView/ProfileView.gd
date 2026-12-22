@@ -12,6 +12,21 @@ signal avatar_uploaded(url: String)
 # 评级构成环的脚本类型：直接用路径引用，免得依赖全局类名缓存
 const GRADE_RING := preload("res://UI/Views/ProfileView/ProfileGradeRing.gd")
 const OnlineCache := preload("res://Core/OnlineContentCache.gd")
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+
+## 大号展示文字规则：节点名 -> [字体类型, 字号]
+const DISPLAY_FONT_RULES := {
+	"ProfileNameText": ["display", 32],
+	"ProfilePPText": ["display", 34],
+	"ProfileLevelText": ["medium", 24],
+	"RankTotalValue": ["display", 34],
+	"RankPastValue": ["display", 34],
+	"RankPast2Value": ["display", 34],
+	"GradeRingDominant": ["display", 42],
+	"CharaInfoName": ["title", 28],
+	"CharaInfoAuthor": ["medium", 18],
+	"CollectProgress": ["semibold", 20],
+}
 
 # 被 PlayerInfoPanel 直接访问（pv.page_content.modulate.a）
 @onready var page_content: TabContainer = %PageContent
@@ -132,7 +147,15 @@ var _drafts_loaded: bool = false
 ## 正在操作的草稿 hash（下载/删除期间禁用该行按钮）
 var _draft_busy_hash: String = ""
 
+func _enter_tree() -> void:
+	# 整个个人资料页保持 1x 固定尺寸，不跟随界面缩放
+	set_meta(&"ui_scale_exempt", true)
+
+
 func _on_view_ready() -> void:
+	_mark_fixed_grade_headers()
+	if not %HistoryPanel.resized.is_connected(_update_history_tabs_offset):
+		%HistoryPanel.resized.connect(_update_history_tabs_offset)
 	%ProfileBtn.pressed.connect(_on_navi_profile_pressed)
 	%HistoryBtn.pressed.connect(_on_navi_history_pressed)
 	%EditBtn.pressed.connect(_on_navi_edit_pressed)
@@ -172,7 +195,8 @@ func _on_view_ready() -> void:
 	%CharaCardBorder.gui_input.connect(_on_card_border_gui_input)
 	# 角色展示：初始加载当前人物，并监听切换（选中角色后刷新）
 	_load_chara_display()
-	EvtBus.config_changed.connect(_on_config_changed)
+	if not EvtBus.config_changed.is_connected(_on_config_changed):
+		EvtBus.config_changed.connect(_on_config_changed)
 	# 排名缓存失效源：成绩上传 / 网络状态 / 登录态变化。随后到来的资料刷新会重新拉取年度名次
 	if not EvtBus.score_uploaded.is_connected(_on_rank_score_uploaded):
 		EvtBus.score_uploaded.connect(_on_rank_score_uploaded)
@@ -191,8 +215,25 @@ func _on_view_ready() -> void:
 	# FileSystemManager 由 Main._ready 创建（晚于本节点 _ready），故延迟一帧再连扫描完成信号，
 	# 保证启动扫描完成后能按最终选中的角色加载一次
 	call_deferred("_connect_scan_ready")
+	_update_history_tabs_offset.call_deferred()
 
-	_setup_focus_tabs()
+
+## 评级统计顶栏是固定尺寸组件，文字不随 UI 缩放变化，避免撑大顶栏
+func _mark_fixed_grade_headers() -> void:
+	var panel := %HistoryPanel.get_node_or_null("TopBar/HistoryStatsPanel") as Node
+	if panel == null:
+		return
+	for child in panel.find_children("*", "Label", true, false):
+		(child as Control).set_meta(&"ui_scale_font_skip", true)
+
+
+## 历史列表起点跟随顶栏实际高度，避免顶栏缩放后与列表内容重叠
+func _update_history_tabs_offset() -> void:
+	if %HistoryPanel == null or %HistoryTabs == null:
+		return
+	var top_h := maxf(%HistoryPanel.size.y, %HistoryPanel.get_combined_minimum_size().y)
+	%HistoryTabs.offset_top = top_h + 12.0
+
 
 ## 顶部导航按钮是资料页的标签栏：Tab / Shift+Tab 切换三页，页内控件交给方向键
 func _setup_focus_tabs() -> void:
@@ -274,46 +315,305 @@ func _play_enter() -> Tween:
 # ========== 主题色应用 ==========
 
 func apply_theme() -> void:
-	var p: Color = ThemeMGR.get_color("primary")
-	var surface: Color = ThemeMGR.get_color("surface")
-	var surface_high: Color = ThemeMGR.get_color("surface_high")
-	var surface_hover: Color = ThemeMGR.get_color("surface_hover")
-	var border: Color = ThemeMGR.get_color("border")
-	var accent_border: Color = Color(p.r, p.g, p.b, 0.6)
-
-	# 页面底色为 InfoPanelBtn 的 surface；下面几块卡片统一用 PanelCard 变体，颜色由主题负责
-	_set_panel(%CharaInfoPanel, surface_high, accent_border)   # 角色立绘旁的信息栏
-	_set_panel(%ProfileHeaderPanel, surface_high, border)      # 头像 / 昵称 / 等级头部
-	_set_panel(%RankTotal, surface_high, accent_border)        # 总排名卡片
-	# Navi 面板
-	_set_panel(%Navi, surface, border)                         # 底栏与页面底色一致
-	# History 顶部面板
-	_set_panel_border(%HistoryPanel, border)
-	# Navi 底栏三个按钮共用同一组 StyleBox，改 %ProfileBtn 即同步全部：
-	#   normal  → 与所在底栏面板同色（surface），平时与底栏融为一体
-	#   pressed → 与内容面板同色（surface_high，选中项并入内容区；浅色模式下即「略微变暗」）
-	#   hover_pressed → 保持与 pressed 同色，避免选中项 hover 时闪回普通态
-	_set_btn(%ProfileBtn, "normal", surface, border)
-	_set_btn(%ProfileBtn, "pressed", surface_high, border)
-	_set_btn(%ProfileBtn, "hover", surface_hover, accent_border)
-	_set_btn(%ProfileBtn, "hover_pressed", surface_high, border)
-	_set_btn(%ProfileBtn, "focus", surface, p)
-	# History TopBtns
-	_set_btn_border(%RecentPlayBtn, "pressed", p)
-	_set_btn_border(%RecentPlayBtn, "hover", p)
-	# MostPlay hover 用单独 StyleBox
-	_set_btn_border(%MostPlayBtn, "hover", p)
-	# 圆角头像 / 角色卡的外圈细描边：tscn 里硬编码成淡蓝 #93B4FF（= primary_light 的初值），
-	# 换主题色后仍是蓝的。这里按外观模式取强调色：深色用 primary_light（亮，暗底上才看得见），
-	# 浅色用 primary（深，浅底上才看得见）。
-	# 共 3 个空心描边 StyleBox：资料页大头像 / 编辑页头像预览框 / 角色展示卡。
-	_set_panel_border_keep_alpha(%ProfileAvatarBorder, _avatar_ring_color())
-	_set_panel_border_keep_alpha(avatar_preview, _avatar_ring_color())
-	_set_panel_border_keep_alpha(%CharaCardBorder, _avatar_ring_color())
-	# 环图扇段、图例圆点、草稿行的文字色都取自主题，换主题后按当前数据重绘
+	if not ThemeMGR:
+		return
+	_apply_glass_panels()
+	_apply_avatar_theme()
+	_apply_navi_theme()
+	_apply_history_theme()
+	_apply_page_fonts()
 	_render_grade_mix()
 	_render_judgment_mix()
 	_render_drafts()
+
+
+## 主卡片面板：毛玻璃材质 + 收敛圆角与内边距；共享 PanelCard 样式盒先复制为本地覆盖，避免改动全局主题资源
+func _apply_glass_panels() -> void:
+	var entries: Array = [
+		[%CharaInfoPanel, "card"],
+		[%ProfileHeaderPanel, "panel"],
+		[%StatsPanel, "card"],
+		[%GradePanel, "card"],
+		[%JudgmentPanel, "card"],
+		[%HistoryPanel, "card"],
+	]
+	var history_stats: Node = %HistoryPanel.get_node_or_null("TopBar/HistoryStatsPanel")
+	if history_stats != null:
+		entries.append([history_stats, "card"])
+	var edit_root: Node = %PageContent.get_node_or_null("Edit")
+	if edit_root != null:
+		for card_name in ["AvatarCard", "NicknameCard", "DescCard", "PasswordCard", "DraftCard"]:
+			var card := _find_descendant_named(edit_root, card_name)
+			if card != null:
+				entries.append([card, "card"])
+	for entry in entries:
+		var node := entry[0] as Control
+		if node == null:
+			continue
+		_prepare_glass_stylebox(node)
+		GlassStyle.configure_glass(node, String(entry[1]))
+	# 年度排名卡片：底部语义强调线区分总榜/往届
+	_prepare_glass_stylebox(%RankTotal)
+	GlassStyle.configure_glass(%RankTotal, "card", "violet")
+	_prepare_glass_stylebox(%RankPast)
+	GlassStyle.configure_glass(%RankPast, "card", "cyan")
+	_prepare_glass_stylebox(%RankPast2)
+	GlassStyle.configure_glass(%RankPast2, "card", "pink")
+	# 数据概览小格：本地半透明玻璃底 + 1px 描边
+	var grid: Node = %StatsPanel.get_node_or_null("Box/StatGrid")
+	if grid != null:
+		for tile in grid.get_children():
+			if tile is Panel and String(tile.name).begins_with("StatTile"):
+				_apply_glass_tile(tile as Control)
+
+
+func _prepare_glass_stylebox(node: Control) -> void:
+	var sb := node.get_theme_stylebox("panel") as StyleBoxFlat
+	if sb == null:
+		return
+	if not node.has_theme_stylebox_override("panel"):
+		sb = sb.duplicate() as StyleBoxFlat
+		node.add_theme_stylebox_override("panel", sb)
+	sb.set_corner_radius_all(4)
+	sb.shadow_size = 12
+	sb.shadow_color = Color(0, 0, 0, 0.14) if GlassStyle.is_light() else Color(0, 0, 0, 0.34)
+	match String(node.name):
+		"CharaInfoPanel":
+			sb.content_margin_left = 16.0
+			sb.content_margin_right = 16.0
+			sb.content_margin_top = 16.0
+			sb.content_margin_bottom = 16.0
+		"ProfileHeaderPanel":
+			sb.content_margin_left = 24.0
+			sb.content_margin_right = 24.0
+			sb.content_margin_top = 20.0
+			sb.content_margin_bottom = 20.0
+		"HistoryPanel":
+			sb.content_margin_left = 24.0
+			sb.content_margin_right = 24.0
+			sb.content_margin_top = 8.0
+			sb.content_margin_bottom = 8.0
+		"HistoryStatsPanel":
+			sb.content_margin_left = 16.0
+			sb.content_margin_right = 16.0
+			sb.content_margin_top = 6.0
+			sb.content_margin_bottom = 6.0
+		"RankTotal", "RankPast", "RankPast2":
+			sb.content_margin_left = 14.0
+			sb.content_margin_right = 14.0
+			sb.content_margin_top = 10.0
+			sb.content_margin_bottom = 10.0
+		_:
+			pass
+
+
+func _apply_glass_tile(tile: Control) -> void:
+	var light := GlassStyle.is_light()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(1, 1, 1, 0.42) if light else Color(1, 1, 1, 0.07)
+	sb.border_color = Color(0.05, 0.06, 0.1, 0.12) if light else Color(1, 1, 1, 0.13)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(4)
+	tile.add_theme_stylebox_override("panel", sb)
+
+
+func _find_descendant_named(root: Node, target_name: String) -> Control:
+	for child in root.get_children():
+		if child is Control and String(child.name) == target_name:
+			return child as Control
+		var found := _find_descendant_named(child, target_name)
+		if found != null:
+			return found
+	return null
+
+
+## 头像/角色展示边框：细 1px 主题色描边 + 克制圆角
+func _apply_avatar_theme() -> void:
+	var light := GlassStyle.is_light()
+	var ring := _avatar_ring_color()
+	for node in [%CharaCardBorder, %ProfileAvatarBorder, avatar_preview]:
+		if node == null:
+			continue
+		var sb := node.get_theme_stylebox("panel") as StyleBoxFlat
+		if sb == null:
+			continue
+		sb.set_corner_radius_all(4)
+		sb.set_border_width_all(1)
+		sb.border_color = Color(ring.r, ring.g, ring.b, 0.8 if light else 0.9)
+		sb.shadow_size = 8
+		sb.shadow_color = Color(0, 0, 0, 0.14) if light else Color(0, 0, 0, 0.30)
+	# 头像圆形裁剪 shader 的圆角也收敛
+	var avatar_mat := %ProfileAvatar.material as ShaderMaterial
+	if avatar_mat != null:
+		avatar_mat.set_shader_parameter("corner_radius", 4.0)
+
+
+## 底部导航：半透明玻璃底栏 + 主题色选中态
+func _apply_navi_theme() -> void:
+	var light := GlassStyle.is_light()
+	var accent := GlassStyle.accent_fill("violet")
+	var accent_text := GlassStyle.accent_text("violet")
+	var panel_sb := %Navi.get_theme_stylebox("panel") as StyleBoxFlat
+	if panel_sb != null:
+		panel_sb.bg_color = Color(1, 1, 1, 0.58) if light else Color(0.031, 0.035, 0.051, 0.58)
+		panel_sb.border_color = Color(0.05, 0.06, 0.1, 0.14) if light else Color(1, 1, 1, 0.15)
+		panel_sb.set_border_width_all(0)
+		panel_sb.border_width_top = 1
+		panel_sb.set_corner_radius_all(4)
+		panel_sb.shadow_color = Color(0, 0, 0, 0.16) if light else Color(0, 0, 0, 0.38)
+		panel_sb.shadow_size = 12
+	var normal := %ProfileBtn.get_theme_stylebox("normal") as StyleBoxFlat
+	if normal != null:
+		normal.bg_color = Color(1, 1, 1, 0.22) if light else Color(1, 1, 1, 0.04)
+		normal.set_border_width_all(0)
+		normal.set_corner_radius_all(4)
+	var pressed := %ProfileBtn.get_theme_stylebox("pressed") as StyleBoxFlat
+	if pressed != null:
+		pressed.bg_color = Color(accent.r, accent.g, accent.b, 0.18 if light else 0.22)
+		pressed.border_color = Color(accent.r, accent.g, accent.b, 0.65)
+		pressed.set_border_width_all(0)
+		pressed.border_width_bottom = 2
+		pressed.set_corner_radius_all(4)
+	var hover := %ProfileBtn.get_theme_stylebox("hover") as StyleBoxFlat
+	if hover != null:
+		hover.bg_color = Color(accent.r, accent.g, accent.b, 0.10 if light else 0.12)
+		hover.border_color = Color(accent.r, accent.g, accent.b, 0.45)
+		hover.set_border_width_all(0)
+		hover.border_width_bottom = 1
+		hover.set_corner_radius_all(4)
+	var hover_pressed := %ProfileBtn.get_theme_stylebox("hover_pressed") as StyleBoxFlat
+	if hover_pressed != null:
+		hover_pressed.bg_color = Color(accent.r, accent.g, accent.b, 0.18 if light else 0.22)
+		hover_pressed.border_color = Color(accent.r, accent.g, accent.b, 0.65)
+		hover_pressed.set_border_width_all(0)
+		hover_pressed.border_width_bottom = 2
+		hover_pressed.set_corner_radius_all(4)
+	var focus := %ProfileBtn.get_theme_stylebox("focus") as StyleBoxFlat
+	if focus != null:
+		focus.bg_color = Color(0, 0, 0, 0)
+		focus.border_color = Color(accent.r, accent.g, accent.b, 0.8)
+		focus.set_border_width_all(2)
+		focus.set_corner_radius_all(4)
+	for btn in [%ProfileBtn, %HistoryBtn, %EditBtn]:
+		if btn != null:
+			btn.add_theme_color_override("icon_normal_color", GlassStyle.text_secondary())
+			btn.add_theme_color_override("icon_pressed_color", accent_text)
+			btn.add_theme_color_override("icon_hover_color", accent_text)
+
+
+## 历史页顶部筛选按钮：统一为半透明玻璃胶囊按钮
+func _apply_history_theme() -> void:
+	var light := GlassStyle.is_light()
+	var accent := GlassStyle.accent_fill("violet")
+	var accent_text := GlassStyle.accent_text("violet")
+	var normal := _make_state_box(Color(1, 1, 1, 0.28) if light else Color(1, 1, 1, 0.05),
+		Color(0.05, 0.06, 0.1, 0.14) if light else Color(1, 1, 1, 0.14))
+	var pressed := _make_state_box(Color(accent.r, accent.g, accent.b, 0.20),
+		Color(accent.r, accent.g, accent.b, 0.65))
+	var hover := _make_state_box(Color(accent.r, accent.g, accent.b, 0.10),
+		Color(accent.r, accent.g, accent.b, 0.45))
+	var focus := StyleBoxFlat.new()
+	focus.bg_color = Color(0, 0, 0, 0)
+	focus.border_color = Color(accent.r, accent.g, accent.b, 0.8)
+	focus.set_border_width_all(2)
+	focus.set_corner_radius_all(4)
+	for btn in [%RecentPlayBtn, %BestPlayBtn, %MostPlayBtn]:
+		if btn == null:
+			continue
+		btn.custom_minimum_size = Vector2(140, 44)
+		btn.add_theme_stylebox_override("normal", normal)
+		btn.add_theme_stylebox_override("pressed", pressed)
+		btn.add_theme_stylebox_override("hover", hover)
+		btn.add_theme_stylebox_override("hover_pressed", pressed)
+		btn.add_theme_stylebox_override("focus", focus)
+		var idle_color := GlassStyle.text_secondary()
+		var active_color := accent_text if light else GlassStyle.text_primary()
+		btn.add_theme_color_override("font_color", idle_color)
+		btn.add_theme_color_override("font_hover_color", GlassStyle.text_primary())
+		btn.add_theme_color_override("font_pressed_color", active_color)
+		btn.add_theme_color_override("font_hover_pressed_color", active_color)
+		btn.add_theme_color_override("font_focus_color", GlassStyle.text_primary())
+
+
+func _make_state_box(bg: Color, border: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(4)
+	sb.content_margin_left = 16.0
+	sb.content_margin_right = 16.0
+	sb.content_margin_top = 6.0
+	sb.content_margin_bottom = 6.0
+	return sb
+
+
+## 静态页面字体统一：按节点角色套用 GlassStyle 字体，并收敛过大字号
+func _apply_page_fonts() -> void:
+	_apply_fonts_recursive(%PageContent)
+	_apply_fonts_recursive(%Navi)
+
+
+func _apply_fonts_recursive(node: Node) -> void:
+	if node != %PageContent and node.has_method("apply_theme"):
+		return
+	if node is Label:
+		var label := node as Label
+		var label_name := String(label.name)
+		if DISPLAY_FONT_RULES.has(label_name):
+			var rule: Array = DISPLAY_FONT_RULES[label_name]
+			GlassStyle.apply_font(label, String(rule[0]), int(rule[1]))
+			if label_name in ["ProfileNameText", "RankTotalValue", "RankPastValue", "RankPast2Value", "GradeRingDominant"]:
+				label.add_theme_color_override("font_color", GlassStyle.display_text_color())
+			elif label_name in ["ProfilePPText", "CollectProgress"]:
+				label.add_theme_color_override("font_color", GlassStyle.accent_text("violet"))
+		elif label_name == "GradeHeaderCaption":
+			GlassStyle.apply_font(label, "semibold", 32, false)
+			label.add_theme_color_override("font_color", GlassStyle.text_primary())
+		elif label_name.begins_with("GradeCount"):
+			GlassStyle.apply_font(label, "semibold", 22, false)
+			label.add_theme_color_override("font_color", GlassStyle.text_primary())
+		elif label_name == "HistoryPp":
+			GlassStyle.apply_font(label, "semibold", 22, false)
+			label.add_theme_color_override("font_color", GlassStyle.accent_text("violet"))
+		elif label_name.begins_with("Stat") and not label_name.ends_with("Caption"):
+			GlassStyle.apply_font(label, "semibold", 26)
+		elif label_name == "Title":
+			GlassStyle.apply_font(label, "semibold", 22)
+		else:
+			var size := label.get_theme_font_size("font_size")
+			if size <= 0:
+				size = 16
+			if label.theme_type_variation == &"LabelAccent":
+				GlassStyle.apply_font(label, "label", maxi(size, 15))
+			elif label.theme_type_variation == &"LabelSecondary" or label.theme_type_variation == &"LabelMuted":
+				GlassStyle.apply_font(label, "medium", maxi(size, 15))
+			else:
+				size = maxi(size, 15)
+				var kind := "semibold" if size >= 26 else ("medium" if size >= 18 else "regular")
+				GlassStyle.apply_font(label, kind, size)
+	elif node is Button:
+		var btn := node as Button
+		var size := btn.get_theme_font_size("font_size")
+		if size <= 0:
+			size = 18
+		size = clampi(size, 16, 20)
+		var kind := "semibold" if btn.theme_type_variation == &"ButtonPrimary" else "medium"
+		GlassStyle.apply_font(btn, kind, size)
+	elif node is LineEdit or node is TextEdit:
+		var input := node as Control
+		var size := maxi(input.get_theme_font_size("font_size"), 18)
+		GlassStyle.apply_font(input, "regular", size)
+	elif node is RichTextLabel:
+		var rtl := node as RichTextLabel
+		rtl.add_theme_font_override("normal_font", GlassStyle.font("regular", 20))
+		rtl.add_theme_font_override("bold_font", GlassStyle.font("semibold", 20))
+		rtl.add_theme_font_size_override("normal_font_size", 20)
+		rtl.add_theme_font_size_override("bold_font_size", 20)
+		rtl.add_theme_color_override("default_color", GlassStyle.text_primary())
+	for child in node.get_children():
+		_apply_fonts_recursive(child)
+
 
 ## 设置面板 bg + border
 func _set_panel(node: Control, bg: Color, border: Color) -> void:
@@ -773,7 +1073,8 @@ func _grade_color(grade: String) -> Color:
 func _make_text(text: String, font_size: int, color: Color, min_width: float) -> Label:
 	var label := Label.new()
 	label.text = text
-	label.add_theme_font_size_override("font_size", font_size)
+	var kind := "label" if font_size <= 15 else "medium"
+	GlassStyle.apply_font(label, kind, maxi(font_size, 14))
 	label.add_theme_color_override("font_color", color)
 	if min_width > 0.0:
 		label.custom_minimum_size = Vector2(min_width, 0)
@@ -781,23 +1082,20 @@ func _make_text(text: String, font_size: int, color: Color, min_width: float) ->
 
 ## 无数据时的提示行
 func _make_hint(text: String) -> Label:
-	var label := _make_text(text, 15, ThemeMGR.get_color("text_dim"), 0.0)
+	var label := _make_text(text, 16, ThemeMGR.get_color("text_dim"), 0.0)
 	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	return label
 
-## 图例前的小圆点：ColorRect 只能画方块，这里用小面板拿圆角
+## 图例前的小圆点：ColorRect 只能画方块，这里用小面板拿克制圆角
 func _make_dot(color: Color) -> Control:
 	var dot := Panel.new()
-	dot.custom_minimum_size = Vector2(9, 9)
+	dot.custom_minimum_size = Vector2(8, 8)
 	dot.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = color
-	sb.corner_radius_top_left = 5
-	sb.corner_radius_top_right = 5
-	sb.corner_radius_bottom_right = 5
-	sb.corner_radius_bottom_left = 5
+	sb.set_corner_radius_all(2)
 	dot.add_theme_stylebox_override("panel", sb)
 	return dot
 
@@ -873,12 +1171,13 @@ func _draft_hint_text() -> String:
 func _make_draft_row(draft: Dictionary, index: int) -> PanelContainer:
 	var row := PanelContainer.new()
 	row.theme_type_variation = &"PanelRecordRow"
+	GlassStyle.configure_glass(row, "card")
 
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 16)
-	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_top", 10)
 	margin.add_theme_constant_override("margin_right", 12)
-	margin.add_theme_constant_override("margin_bottom", 12)
+	margin.add_theme_constant_override("margin_bottom", 10)
 	row.add_child(margin)
 
 	var box := HBoxContainer.new()
@@ -898,33 +1197,31 @@ func _make_draft_row(draft: Dictionary, index: int) -> PanelContainer:
 	title_btn.flat = true
 	title_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	title_btn.text = _draft_title(draft)
-	title_btn.add_theme_font_size_override("font_size", 20)
-	title_btn.add_theme_color_override("font_color", ThemeMGR.get_color("text_primary"))
-	title_btn.add_theme_color_override("font_hover_color", ThemeMGR.get_color("primary"))
+	GlassStyle.apply_font(title_btn, "semibold", 20)
+	title_btn.add_theme_color_override("font_color", GlassStyle.text_primary())
+	title_btn.add_theme_color_override("font_hover_color", GlassStyle.accent_text("violet"))
+	title_btn.add_theme_color_override("font_focus_color", GlassStyle.accent_text("violet"))
 	title_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	title_btn.clip_text = true
 	title_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	title_btn.tooltip_text = "打开该谱面" if on_disk else "下载该草稿到本地"
 	title_btn.pressed.connect(_on_draft_open_pressed.bind(index))
 	text.add_child(title_btn)
-	text.add_child(_make_text(_draft_subtitle(draft, on_disk), 14,
-		ThemeMGR.get_color("text_dim"), 0.0))
+	text.add_child(_make_text(_draft_subtitle(draft, on_disk), 15,
+		GlassStyle.text_dim(), 0.0))
 	box.add_child(text)
 
 	var action := Button.new()
-	action.custom_minimum_size = Vector2(76, 40)
+	action.custom_minimum_size = Vector2(84, 40)
 	action.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	action.add_theme_font_size_override("font_size", 18)
 	action.theme_type_variation = &"ButtonFlat"
 	action.text = "删除" if on_disk else "下载"
+	var action_accent := ThemeMGR.get_color("danger") if on_disk else GlassStyle.accent_text("violet")
+	_style_draft_action(action, action_accent)
 	if on_disk:
 		# 撤销服务端草稿：本地文件不动，要删曲包去 MidiView
-		action.add_theme_color_override("font_color", ThemeMGR.get_color("text_secondary"))
-		action.add_theme_color_override("font_hover_color", ThemeMGR.get_color("danger"))
 		action.tooltip_text = "撤销已上传的草稿（不会删除本地谱面）"
 	else:
-		action.add_theme_color_override("font_color", ThemeMGR.get_color("primary"))
-		action.add_theme_color_override("font_hover_color", ThemeMGR.get_color("primary_light"))
 		action.tooltip_text = "把这份草稿下载到本地曲库"
 	if not _draft_busy_hash.is_empty() and _draft_busy_hash == hash_str:
 		action.disabled = true
@@ -932,6 +1229,32 @@ func _make_draft_row(draft: Dictionary, index: int) -> PanelContainer:
 	action.pressed.connect(_on_draft_action_pressed.bind(index))
 	box.add_child(action)
 	return row
+
+
+## 草稿行操作按钮：半透明主题色玻璃描边按钮
+func _style_draft_action(btn: Button, accent: Color) -> void:
+	var light := GlassStyle.is_light()
+	var normal := _make_state_box(Color(accent.r, accent.g, accent.b, 0.14 if not light else 0.10),
+		Color(accent.r, accent.g, accent.b, 0.55))
+	normal.content_margin_left = 12.0
+	normal.content_margin_right = 12.0
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = Color(accent.r, accent.g, accent.b, 0.24)
+	hover.border_color = accent
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = Color(accent.r, accent.g, accent.b, 0.30)
+	var focus := StyleBoxFlat.new()
+	focus.bg_color = Color(0, 0, 0, 0)
+	focus.border_color = accent
+	focus.set_border_width_all(2)
+	focus.set_corner_radius_all(4)
+	btn.add_theme_stylebox_override("normal", normal)
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("pressed", pressed)
+	btn.add_theme_stylebox_override("focus", focus)
+	for color_name in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+		btn.add_theme_color_override(StringName(color_name), accent)
+	GlassStyle.apply_font(btn, "semibold", 16)
 
 ## 草稿标题：优先 title，回退 hash 前缀（脏数据兜底）
 func _draft_title(draft: Dictionary) -> String:
