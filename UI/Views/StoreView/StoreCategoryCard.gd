@@ -207,9 +207,9 @@ func _style_download_button(variant: StringName) -> void:
 	var hover_border := Color(accent.r, accent.g, accent.b, 0.9)
 	var normal := _glass_box(Color(accent.r, accent.g, accent.b, 0.22 if light else 0.20), border, false)
 	var hover := _glass_box(Color(accent.r, accent.g, accent.b, 0.34 if light else 0.32), hover_border, false)
-	var pressed := _glass_box(Color(accent.r, accent.g, accent.b, 0.44), hover_border, false)
+	var pressed_style := _glass_box(Color(accent.r, accent.g, accent.b, 0.44), hover_border, false)
 	var f: float = GlassStyle.ui_scale()
-	for sb in [normal, hover, pressed]:
+	for sb in [normal, hover, pressed_style]:
 		sb.content_margin_left = roundf(12.0 * f)
 		sb.content_margin_right = roundf(12.0 * f)
 		sb.content_margin_top = roundf(12.0 * f)
@@ -217,8 +217,8 @@ func _style_download_button(variant: StringName) -> void:
 	var btn := %DownloadBtn
 	btn.add_theme_stylebox_override("normal", normal)
 	btn.add_theme_stylebox_override("hover", hover)
-	btn.add_theme_stylebox_override("pressed", pressed)
-	btn.add_theme_stylebox_override("hover_pressed", pressed)
+	btn.add_theme_stylebox_override("pressed", pressed_style)
+	btn.add_theme_stylebox_override("hover_pressed", pressed_style)
 	btn.add_theme_stylebox_override("focus", _focus_box(accent))
 	var icon_col := GlassStyle.accent_text(key)
 	btn.add_theme_color_override("icon_normal_color", icon_col)

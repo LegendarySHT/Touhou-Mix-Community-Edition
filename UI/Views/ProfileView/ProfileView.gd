@@ -581,29 +581,29 @@ func _apply_fonts_recursive(node: Node) -> void:
 		elif label_name == "Title":
 			GlassStyle.apply_font(label, "semibold", 22)
 		else:
-			var size := label.get_theme_font_size("font_size")
-			if size <= 0:
-				size = 16
+			var font_size := label.get_theme_font_size("font_size")
+			if font_size <= 0:
+				font_size = 16
 			if label.theme_type_variation == &"LabelAccent":
-				GlassStyle.apply_font(label, "label", maxi(size, 15))
+				GlassStyle.apply_font(label, "label", maxi(font_size, 15))
 			elif label.theme_type_variation == &"LabelSecondary" or label.theme_type_variation == &"LabelMuted":
-				GlassStyle.apply_font(label, "medium", maxi(size, 15))
+				GlassStyle.apply_font(label, "medium", maxi(font_size, 15))
 			else:
-				size = maxi(size, 15)
-				var kind := "semibold" if size >= 26 else ("medium" if size >= 18 else "regular")
-				GlassStyle.apply_font(label, kind, size)
+				font_size = maxi(font_size, 15)
+				var kind := "semibold" if font_size >= 26 else ("medium" if font_size >= 18 else "regular")
+				GlassStyle.apply_font(label, kind, font_size)
 	elif node is Button:
 		var btn := node as Button
-		var size := btn.get_theme_font_size("font_size")
-		if size <= 0:
-			size = 18
-		size = clampi(size, 16, 20)
+		var font_size := btn.get_theme_font_size("font_size")
+		if font_size <= 0:
+			font_size = 18
+		font_size = clampi(font_size, 16, 20)
 		var kind := "semibold" if btn.theme_type_variation == &"ButtonPrimary" else "medium"
-		GlassStyle.apply_font(btn, kind, size)
+		GlassStyle.apply_font(btn, kind, font_size)
 	elif node is LineEdit or node is TextEdit:
 		var input := node as Control
-		var size := maxi(input.get_theme_font_size("font_size"), 18)
-		GlassStyle.apply_font(input, "regular", size)
+		var font_size := maxi(input.get_theme_font_size("font_size"), 18)
+		GlassStyle.apply_font(input, "regular", font_size)
 	elif node is RichTextLabel:
 		var rtl := node as RichTextLabel
 		rtl.add_theme_font_override("normal_font", GlassStyle.font("regular", 20))

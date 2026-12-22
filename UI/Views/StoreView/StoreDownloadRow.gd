@@ -57,9 +57,9 @@ func _apply_row_style() -> void:
 	var hover := normal.duplicate() as StyleBoxFlat
 	hover.bg_color = hover_bg
 	hover.border_color = hover_border
-	var pressed := normal.duplicate() as StyleBoxFlat
-	pressed.bg_color = pressed_bg
-	pressed.border_color = hover_border
+	var pressed_style := normal.duplicate() as StyleBoxFlat
+	pressed_style.bg_color = pressed_bg
+	pressed_style.border_color = hover_border
 	var focus := StyleBoxFlat.new()
 	focus.draw_center = false
 	focus.border_color = accent
@@ -67,8 +67,8 @@ func _apply_row_style() -> void:
 	focus.set_corner_radius_all(4)
 	add_theme_stylebox_override("normal", normal)
 	add_theme_stylebox_override("hover", hover)
-	add_theme_stylebox_override("pressed", pressed)
-	add_theme_stylebox_override("hover_pressed", pressed)
+	add_theme_stylebox_override("pressed", pressed_style)
+	add_theme_stylebox_override("hover_pressed", pressed_style)
 	add_theme_stylebox_override("disabled", normal)
 	add_theme_stylebox_override("focus", focus)
 

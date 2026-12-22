@@ -31,8 +31,8 @@ func before_each() -> void:
 
 func after_each() -> void:
 	# 清临时文件与目录（测试自己建的东西自己收）
-	for name in ["a.jpg", "b.jpg"]:
-		var p := TMP_DIR.path_join(name)
+	for file_name in ["a.jpg", "b.jpg"]:
+		var p := TMP_DIR.path_join(file_name)
 		if FileAccess.file_exists(p):
 			DirAccess.remove_absolute(p)
 	if DirAccess.dir_exists_absolute(TMP_DIR):
@@ -43,8 +43,8 @@ func after_each() -> void:
 
 
 ## 在 user:// 下造一个真实存在的封面文件（default_cover_if_missing 会 stat 它）
-func _make_cover(name: String) -> String:
-	var p := TMP_DIR.path_join(name)
+func _make_cover(cover_name: String) -> String:
+	var p := TMP_DIR.path_join(cover_name)
 	var f := FileAccess.open(p, FileAccess.WRITE)
 	assert_not_null(f, "必须能创建临时封面文件：%s" % p)
 	if f == null:

@@ -139,7 +139,6 @@ func apply_theme() -> void:
 ## 按 UI 缩放档位调整左侧边栏、数据面板与底部三个主按钮的高度/比例
 func _apply_ui_scale_layout() -> void:
 	var f := _ui_scale()
-	var hs := _left_height_scale()
 	# InfoWindow 基准高度固定为 400（与 MidiListItem 展开高度一致）；仅在展开简介时纵向拉伸
 	var info_fixed := %InfoWindow as Control
 	info_fixed.size_flags_vertical = Control.SIZE_EXPAND_FILL if showing_info else Control.SIZE_FILL
@@ -234,7 +233,6 @@ func _style_individual_nodes() -> void:
 	var light := GlassStyle.is_light()
 	var primary := GlassStyle.text_primary()
 	var secondary := GlassStyle.text_secondary()
-	var dim := GlassStyle.text_dim()
 	var accent := GlassStyle.accent_fill("violet")
 	var accent_border := Color(accent.r, accent.g, accent.b, 0.55)
 	var glass_bg := Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.48)

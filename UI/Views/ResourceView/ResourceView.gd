@@ -1240,7 +1240,6 @@ func apply_theme() -> void:
 	var accent := GlassStyle.accent_fill("violet")
 	var accent_text := GlassStyle.accent_text("violet")
 	var glass_fill := Color(1, 1, 1, 0.56) if light else Color(0.031, 0.035, 0.051, 0.62)
-	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.14)
 	var shadow := Color(0, 0, 0, 0.14) if light else Color(0, 0, 0, 0.32)
 
 	# 顶栏：全宽毛玻璃面板 + 主题色底边

@@ -115,8 +115,8 @@ func _style_row_button(btn: Button) -> void:
 	var pressed_bg := Color(accent.r, accent.g, accent.b, 0.22 if light else 0.24)
 	var normal := _glass_box(normal_bg, border)
 	var hover := _glass_box(hover_bg, hover_border)
-	var pressed := _glass_box(pressed_bg, hover_border)
-	for sb in [normal, hover, pressed]:
+	var pressed_style := _glass_box(pressed_bg, hover_border)
+	for sb in [normal, hover, pressed_style]:
 		sb.content_margin_left = 8.0
 		sb.content_margin_right = 8.0
 		sb.content_margin_top = 2.0
@@ -124,8 +124,8 @@ func _style_row_button(btn: Button) -> void:
 	var focus := GlassStyle.focus_box(accent)
 	btn.add_theme_stylebox_override("normal", normal)
 	btn.add_theme_stylebox_override("hover", hover)
-	btn.add_theme_stylebox_override("pressed", pressed)
-	btn.add_theme_stylebox_override("hover_pressed", pressed)
+	btn.add_theme_stylebox_override("pressed", pressed_style)
+	btn.add_theme_stylebox_override("hover_pressed", pressed_style)
 	btn.add_theme_stylebox_override("focus", focus)
 	btn.add_theme_color_override("font_color", GlassStyle.text_secondary())
 	btn.add_theme_color_override("font_hover_color", GlassStyle.text_primary())
@@ -140,8 +140,8 @@ func apply_theme() -> void:
 	var hover_border := Color(accent.r, accent.g, accent.b, 0.75)
 	var normal := _glass_box(Color(1, 1, 1, 0.30) if light else Color(0.031, 0.035, 0.051, 0.26), border)
 	var hover := _glass_box(Color(1, 1, 1, 0.46) if light else Color(0.031, 0.035, 0.051, 0.38), hover_border)
-	var pressed := _glass_box(Color(accent.r, accent.g, accent.b, 0.22 if light else 0.24), hover_border)
-	for sb in [normal, hover, pressed]:
+	var pressed_style := _glass_box(Color(accent.r, accent.g, accent.b, 0.22 if light else 0.24), hover_border)
+	for sb in [normal, hover, pressed_style]:
 		sb.content_margin_left = 10.0
 		sb.content_margin_right = 10.0
 		sb.content_margin_top = 4.0
@@ -149,8 +149,8 @@ func apply_theme() -> void:
 	var focus := GlassStyle.focus_box(accent)
 	add_theme_stylebox_override("normal", normal)
 	add_theme_stylebox_override("hover", hover)
-	add_theme_stylebox_override("pressed", pressed)
-	add_theme_stylebox_override("hover_pressed", pressed)
+	add_theme_stylebox_override("pressed", pressed_style)
+	add_theme_stylebox_override("hover_pressed", pressed_style)
 	add_theme_stylebox_override("focus", focus)
 	%TitleText.call("set_locked_color", GlassStyle.text_primary())
 	%TitleText.add_theme_color_override("font_color", GlassStyle.text_primary())

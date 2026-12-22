@@ -149,7 +149,6 @@ func _style_button(btn: Button) -> void:
 
 func apply_theme() -> void:
 	var light := GlassStyle.is_light()
-	var accent := GlassStyle.accent_fill("violet")
 	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.15)
 	add_theme_stylebox_override("panel",
 		_glass_box(Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.48), border, 20))

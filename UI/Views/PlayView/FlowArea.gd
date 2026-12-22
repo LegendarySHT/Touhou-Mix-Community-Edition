@@ -1134,7 +1134,7 @@ func set_glow_params(intensity: float, size_val: float) -> void:
 	_note_drawer.set_glow_params(glow_intensity, glow_size)
 
 func _init_note_pool() -> void:
-	"""初始化 NoteBatchDrawer（PlayView.tscn 场景节点，此处仅同步运行状态）"""
+	# 初始化 NoteBatchDrawer（PlayView.tscn 场景节点，此处仅同步运行状态）
 	_note_drawer.set_note_width(note_visual_width)
 	_note_drawer.set_glow_enabled(_is_glow_enabled)
 	_note_drawer.set_glow_params(glow_intensity, glow_size)

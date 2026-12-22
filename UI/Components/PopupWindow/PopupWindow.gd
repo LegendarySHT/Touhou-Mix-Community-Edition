@@ -463,8 +463,8 @@ func _style_popup_panel(node: Control, light: bool) -> void:
 	if not (raw is StyleBoxFlat):
 		return
 	var sb := raw as StyleBoxFlat
-	var min_size := node.custom_minimum_size
-	if (min_size.x > 0.0 and min_size.x <= 8.0) or (min_size.y > 0.0 and min_size.y <= 8.0):
+	var node_min_size := node.custom_minimum_size
+	if (node_min_size.x > 0.0 and node_min_size.x <= 8.0) or (node_min_size.y > 0.0 and node_min_size.y <= 8.0):
 		return
 	if sb.bg_color.a <= 0.001 and sb.border_width_left == 0 and sb.border_width_top == 0:
 		return
@@ -497,7 +497,6 @@ func _style_line_edit(edit: LineEdit, light: bool) -> void:
 		Color(GlassStyle.accent_fill("violet"), 0.28))
 
 func _style_option_button(opt: OptionButton, light: bool) -> void:
-	var accent := GlassStyle.accent_fill("violet")
 	var normal := _glass_input_box(light, false)
 	var hover := _glass_option_box(light, "hover")
 	var pressed := _glass_option_box(light, "pressed")

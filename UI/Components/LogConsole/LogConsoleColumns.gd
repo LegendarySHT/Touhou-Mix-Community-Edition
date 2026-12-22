@@ -76,7 +76,7 @@ static func cell_label(holder: Control, text: String, font_size: int, color: Col
 	label.add_theme_color_override("font_color", color)
 	if variation != &"":
 		label.theme_type_variation = variation
-	label.horizontal_alignment = align
+	label.horizontal_alignment = align as HorizontalAlignment
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE

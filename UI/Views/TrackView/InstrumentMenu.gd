@@ -71,8 +71,8 @@ func apply_theme() -> void:
 			_apply_popup_theme(sub as PopupMenu)
 
 
-func _apply_popup_theme(popup: PopupMenu) -> void:
-	if popup == null:
+func _apply_popup_theme(menu: PopupMenu) -> void:
+	if menu == null:
 		return
 	var light := GlassStyle.is_light()
 	var primary := GlassStyle.text_primary()
@@ -90,7 +90,7 @@ func _apply_popup_theme(popup: PopupMenu) -> void:
 	panel.shadow_color = Color(0, 0, 0, 0.18) if light else Color(0, 0, 0, 0.42)
 	panel.shadow_size = 14
 	panel.shadow_offset = Vector2(0, 4)
-	popup.add_theme_stylebox_override("panel", panel)
+	menu.add_theme_stylebox_override("panel", panel)
 	var hover := StyleBoxFlat.new()
 	hover.bg_color = Color(accent.r, accent.g, accent.b, 0.20 if light else 0.26)
 	hover.set_corner_radius_all(4)
@@ -98,15 +98,15 @@ func _apply_popup_theme(popup: PopupMenu) -> void:
 	hover.content_margin_right = 6.0
 	hover.content_margin_top = 4.0
 	hover.content_margin_bottom = 4.0
-	popup.add_theme_stylebox_override("hover", hover)
-	popup.add_theme_font_override("font", GlassStyle.font("regular", 16))
-	popup.add_theme_font_size_override("font_size", 16)
-	popup.add_theme_color_override("font_color", primary)
-	popup.add_theme_color_override("font_hover_color", primary)
-	popup.add_theme_color_override("font_disabled_color", GlassStyle.text_dim())
-	popup.add_theme_color_override("font_accelerator_color", GlassStyle.text_secondary())
-	popup.add_theme_constant_override("v_separation", 6)
-	popup.add_theme_constant_override("h_separation", 8)
+	menu.add_theme_stylebox_override("hover", hover)
+	menu.add_theme_font_override("font", GlassStyle.font("regular", 16))
+	menu.add_theme_font_size_override("font_size", 16)
+	menu.add_theme_color_override("font_color", primary)
+	menu.add_theme_color_override("font_hover_color", primary)
+	menu.add_theme_color_override("font_disabled_color", GlassStyle.text_dim())
+	menu.add_theme_color_override("font_accelerator_color", GlassStyle.text_secondary())
+	menu.add_theme_constant_override("v_separation", 6)
+	menu.add_theme_constant_override("h_separation", 8)
 
 
 ## 主菜单内部的 ScrollContainer：引擎在构造期建好内部控件，但为了不依赖这个时机，
