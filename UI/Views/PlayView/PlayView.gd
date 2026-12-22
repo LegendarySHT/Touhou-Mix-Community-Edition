@@ -1302,6 +1302,11 @@ func _on_game_finished() -> void:
 	play_result.late_count = snap["late_count"]
 	play_result.perfect_timing_counts = snap.get("perfect_timing_counts",
 		PackedInt32Array([0, 0, 0, 0, 0]))
+	play_result.timing_mean_ms = snap.get("timing_mean_ms", 0.0)
+	play_result.timing_stddev_ms = snap.get("timing_stddev_ms", 0.0)
+	play_result.timing_offset_count = snap.get("timing_offset_count", 0)
+	play_result.timing_histogram = snap.get("timing_histogram",
+		PackedInt32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]))
 
 	# 进入结算界面（资源清理已统一由 _on_state_changed 处理）
 	await get_tree().create_timer(1).timeout

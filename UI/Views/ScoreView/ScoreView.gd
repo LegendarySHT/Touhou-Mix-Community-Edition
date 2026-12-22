@@ -2,10 +2,20 @@ extends ViewBase
 
 class_name ScoreView
 
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+
+## 难度预设显示名（下标即 difficulty id：0=Easy,1=Normal,2=Hard,3=Lunatic,4=Custom）
+const DIFFICULTY_NAMES: Array[String] = ["Easy", "Normal", "Hard", "Lunatic", "Custom"]
+const DIFFICULTY_CFG_KEY: String = "difficulty"
+## 在线排名查询的排行榜条数上限
+const RANK_FETCH_LIMIT: int = 100
+
 # 待上传/重试的成绩数据
 var _upload_midi: MidiData = null
 var _upload_snapshot: Dictionary = {}
 var _upload_tween: Tween = null
+# 上传状态提示的语气（neutral / accent / success / error）
+var _upload_tone: String = "neutral"
 # 是否已因上传成功弹出玩家等级面板（避免入场动画覆盖已弹出的面板）
 var _level_panel_shown: bool = false
 # 页面入场动画是否已播放完毕（上传成功后需等它播完再弹等级面板）
@@ -14,6 +24,12 @@ var _entry_animation_done: bool = false
 var _manual_pending: bool = false
 # 上传代次：每次 set_display 递增，用于丢弃上一次未完成上传的回调结果
 var _upload_generation: int = 0
+# 排名查询代次：每次新查询/清理递增，丢弃过期排行榜响应
+var _rank_fetch_seq: int = 0
+# 当前展示的排名键（0 表示隐藏）；用于判断是否需要重播入场动画
+var _rank_last_key: int = 0
+# 排名提示的入场动画
+var _rank_tween: Tween = null
 
 class ScoreData:
 	## 由 ScoreCalculator 填充的最终数据（纯数据容器，不含计算逻辑）
@@ -33,6 +49,11 @@ class ScoreData:
 	var late_count: int = 0
 	## Perfect 按 10ms 分档的命中数，仅用于底部构成条细分着色
 	var perfect_timing_counts: PackedInt32Array = PackedInt32Array([0, 0, 0, 0, 0])
+	## 时间偏移统计（毫秒，正值 = Early，负值 = Late）
+	var timing_mean_ms: float = 0.0
+	var timing_stddev_ms: float = 0.0
+	var timing_offset_count: int = 0
+	var timing_histogram: PackedInt32Array = PackedInt32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 
 	## 评级 - 委托 ScoreCalculator（唯一计分真源）
 	func get_rank() -> String:
@@ -56,6 +77,11 @@ class ScoreData:
 	func get_pp() -> String:
 		return "%0.2fpp" % performance_point
 
+func _enter_tree() -> void:
+	# 结算页保持 1x 固定字号与布局，避免放大后大号数字/面板溢出
+	set_meta(&"ui_scale_exempt", true)
+
+
 func _on_view_ready() -> void:
 	UiStatMGR.state_changed.connect(_on_state_changed)
 	_play_exit()  # 实例化即复位为未入场态
@@ -67,35 +93,289 @@ func _on_view_ready() -> void:
 	%UploadState.mouse_filter = Control.MOUSE_FILTER_STOP
 	%UploadState.gui_input.connect(_on_upload_state_gui_input)
 
+	_apply_fonts()
+	_update_difficulty()
+
+## 统一套用 Shader Gradient 风格的系统无衬线字体与层级字号
+func _apply_fonts() -> void:
+	GlassStyle.apply_font(%ScoreText, "display", 72)
+	GlassStyle.apply_font(%PpText, "medium", 38)
+	GlassStyle.apply_font(%AccuracyText, "display", 250)
+	GlassStyle.apply_font(%RankText, "display", 350)
+	GlassStyle.apply_font(%Album, "medium", 22)
+	GlassStyle.apply_font(%Song, "semibold", 34)
+	GlassStyle.apply_font(%MidiName, "medium", 26)
+	GlassStyle.apply_font(%MidiAuthor, "regular", 24)
+	GlassStyle.apply_font(%Difficulty, "label", 18)
+	GlassStyle.apply_font(%Name, "medium", 28)
+	GlassStyle.apply_font(%Level, "semibold", 28)
+	GlassStyle.apply_font(%LevelPp, "medium", 22)
+	GlassStyle.apply_font(%UploadState, "medium", 21)
+	GlassStyle.apply_font(%RankInfo, "medium", 18)
+	GlassStyle.apply_font(%AutoMode, "label", 18)
+	GlassStyle.apply_font(%AllPerfect, "label", 18)
+	GlassStyle.apply_font(%FullCombo, "label", 18)
+
 ## 应用主题色（由 ThemeManager 广播调用 + _ready 首次自调）
 func apply_theme() -> void:
-	var surface := ThemeMGR.get_color("surface")
-	var surface_high := ThemeMGR.get_color("surface_high")
-	# 底部信息条 — 中性凸起面（保留 tscn 预设的 alpha/圆角）
-	ThemeMGR._style_panel_set_bg_color(%BottomPanel, surface_high)
-	# 歌曲信息卡
-	ThemeMGR._style_panel_set_bg_color(%SongInfoPanel, surface)
-	# 等级进度 / 头像面板
-	ThemeMGR._style_panel_set_bg_color(%LevelingProgressPanel, surface_high)
-	# 旗帜胶囊：拿语义色做描边 + 同色淡染底，随深浅色自动翻转
-	_apply_flag_style(%AutoMode, "danger")
-	_apply_flag_style(%AllPerfect, "primary")
-	_apply_flag_style(%FullCombo, "info")
-	# 文字/图标颜色一律保持 .tscn 原样，不做任何随模式改写（用户要求：该白的还是白的）
+	var light := GlassStyle.is_light()
+	var primary := GlassStyle.text_primary()
+	var secondary := GlassStyle.text_secondary()
+	var dim := GlassStyle.text_dim()
+	_apply_scrim(light)
+	# 面板：毛玻璃填充，替换原本的纯色底
+	%ScorePanel.add_theme_stylebox_override("panel", GlassStyle.make_band_stylebox())
+	GlassStyle.configure_glass(%BottomPanel, "panel")
+	GlassStyle.configure_glass(%AvatarPanel, "bare")
+	# 等级面板保留项目原有的斜切造型，用原生半透明玻璃条
+	%LevelingProgressPanel.add_theme_stylebox_override("panel", GlassStyle.make_skew_strip())
+	%LevelExpBar.add_theme_stylebox_override("background", GlassStyle.make_progress_track())
+	%LevelExpBar.add_theme_stylebox_override("fill", GlassStyle.make_progress_fill())
+	# 旗帜胶囊：半透明玻璃底 + 语义强调色描边
+	_apply_flag_style(%AutoMode, "pink")
+	_apply_flag_style(%AllPerfect, "violet")
+	_apply_flag_style(%FullCombo, "cyan")
+	_apply_upload_state_style()
+	_apply_rank_info_style()
+	GlassStyle.apply_difficulty_style(%Difficulty)
+
+	# 成绩与大字层
+	%ScoreText.add_theme_color_override("font_color", primary)
+	%ScoreText.add_theme_color_override("font_shadow_color",
+		Color(0, 0, 0, 0.14) if light else Color(0, 0, 0, 0.5))
+	%PpText.add_theme_color_override("font_color", GlassStyle.accent_text("violet"))
+	%PpText.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0))
+	%AccuracyText.add_theme_color_override("font_color", Color(0, 0, 0, 0))
+	%AccuracyText.add_theme_color_override("font_outline_color",
+		Color(0.086, 0.09, 0.114, 0.26) if light else Color(1, 1, 1, 0.30))
+	_apply_accuracy_gradient(light)
+	%RankText.add_theme_color_override("font_color", primary)
+	%RankText.add_theme_color_override("font_shadow_color",
+		Color(0, 0, 0, 0.18) if light else Color(0, 0, 0, 0.45))
+
+	# 玩家等级面板
+	%Name.add_theme_color_override("font_color", primary)
+	%Level.add_theme_color_override("font_color", GlassStyle.accent_text("violet"))
+	%LevelPp.add_theme_color_override("font_color", secondary)
+
+	# 歌曲信息滚动文字
+	_call_scroll_color(%Album, GlassStyle.accent_text("violet"))
+	_call_scroll_color(%Song, primary)
+	_call_scroll_color(%MidiName, secondary)
+	_call_scroll_color(%MidiAuthor, dim)
+	%Difficulty.add_theme_color_override("font_color", GlassStyle.accent_text("violet"))
+
+func _call_scroll_color(label: Control, color: Color) -> void:
+	if label.has_method("set_locked_color"):
+		label.call("set_locked_color", color)
+
+## 可读性遮罩：文字区域压暗（浅色下提亮），避免直接压在渐变场上
+func _apply_scrim(light: bool) -> void:
+	var gradient := Gradient.new()
+	if light:
+		gradient.colors = PackedColorArray([
+			Color(0.93, 0.935, 0.95, 0.70),
+			Color(0.93, 0.935, 0.95, 0.30),
+			Color(0.93, 0.935, 0.95, 0.16),
+			Color(0.93, 0.935, 0.95, 0.42),
+		])
+	else:
+		gradient.colors = PackedColorArray([
+			Color(0.031, 0.035, 0.051, 0.50),
+			Color(0.031, 0.035, 0.051, 0.20),
+			Color(0.031, 0.035, 0.051, 0.06),
+			Color(0.031, 0.035, 0.051, 0.26),
+		])
+	gradient.offsets = PackedFloat32Array([0.0, 0.42, 0.68, 1.0])
+	var tex := GradientTexture2D.new()
+	tex.gradient = gradient
+	tex.width = 8
+	tex.height = 256
+	tex.fill_from = Vector2(0.0, 0.0)
+	tex.fill_to = Vector2(0.0, 1.0)
+	%Scrim.texture = tex
+
+## 准确率大字填充渐变：随明暗外观切换白/紫/青渐变
+func _apply_accuracy_gradient(light: bool) -> void:
+	var fill := %AccuracyText.get_child(0) as TextureRect
+	if fill == null:
+		return
+	var gradient := Gradient.new()
+	if light:
+		gradient.colors = PackedColorArray([GlassStyle.text_primary(), Color("#5B3FE0"), Color("#0891B2")])
+	else:
+		gradient.colors = PackedColorArray([Color("#EDEEF2"), Color("#B4A3FF"), Color("#67E8F9")])
+	gradient.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
+	var tex := GradientTexture2D.new()
+	tex.gradient = gradient
+	tex.fill_to = Vector2(1.0, 0.517)
+	fill.texture = tex
+
+## 旗帜样式盒
+func _apply_flag_style(label: Label, accent_key: String) -> void:
+	if label == null:
+		return
+	GlassStyle.apply_label_glass(label, accent_key, 4.0, 16.0, 5.0)
+
+## 上传状态提示：纯文字显示，仅按语气调整文字颜色
+func _apply_upload_state_style() -> void:
+	if %UploadState == null:
+		return
+	%UploadState.add_theme_color_override("font_color", GlassStyle.status_text_color(_upload_tone))
+
+## 更新上传状态文本与语气：neutral / accent / success / error
+func _set_upload_state(text: String, tone: String = "neutral") -> void:
+	_upload_tone = tone
+	%UploadState.text = text
+	_apply_upload_state_style()
+
+## 在线排名提示样式：纯文字强调色，随主题刷新
+func _apply_rank_info_style() -> void:
+	if %RankInfo == null:
+		return
+	%RankInfo.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	%RankInfo.add_theme_color_override("font_color", GlassStyle.accent_text("violet"))
+
+## 是否处于在线模式（关闭线上模式时不显示在线排名）
+func _is_online_mode_enabled() -> bool:
+	return ServiceHub.net != null \
+		and ServiceHub.net.connect_state != NetManager.ConnectState.OFFLINE_MODE
+
+## 隐藏在线排名提示并终止其动画/丢弃在途查询
+func _hide_rank_info() -> void:
+	_kill_rank_tween()
+	_rank_fetch_seq += 1
+	_rank_last_key = 0
+	if %RankInfo != null:
+		%RankInfo.visible = false
+		%RankInfo.modulate.a = 1.0
+		%RankInfo.offset_transform_position = Vector2.ZERO
+
+## 终止排名入场动画
+func _kill_rank_tween() -> void:
+	if _rank_tween:
+		_rank_tween.kill()
+		_rank_tween = null
+
+## 查询并展示当前成绩的在线排名（只在上传成功后调用，失败静默保持隐藏）
+func _fetch_score_rank(midi: MidiData, snapshot: Dictionary, gen: int) -> void:
+	if midi == null or midi.file_hash.is_empty():
+		return
+	if not _is_online_mode_enabled() or ServiceHub.score == null:
+		return
+	if str(snapshot.get("rank", "")) == "W":
+		_hide_rank_info()
+		return
+	_rank_fetch_seq += 1
+	var seq := _rank_fetch_seq
+	var result: Dictionary = await ServiceHub.score.get_leaderboard(
+		midi.file_hash, RANK_FETCH_LIMIT, 0)
+	if not is_inside_tree() or gen != _upload_generation or seq != _rank_fetch_seq:
+		return
+	if not result.get("ok", false):
+		return
+	var data = result.get("data")
+	if not data is Dictionary:
+		return
+	var scores = data.get("scores", [])
+	if not scores is Array or scores.is_empty():
+		_hide_rank_info()
+		return
+	var rank_info := _resolve_rank_from_leaderboard(scores, snapshot)
+	if not rank_info.get("valid", false):
+		_hide_rank_info()
+		return
+	# 等待整页入场动画完成后再显示，避免提前弹出
+	while not _entry_animation_done:
+		await get_tree().process_frame
+		if not is_inside_tree() or gen != _upload_generation or seq != _rank_fetch_seq:
+			return
+	var rank_key: int = int(rank_info.get("key", 0))
+	var txt := String(rank_info.get("text", ""))
+	if txt.is_empty():
+		_hide_rank_info()
+		return
+	%RankInfo.text = txt
+	if _rank_last_key == rank_key and %RankInfo.visible:
+		return
+	_rank_last_key = rank_key
+	_animate_rank_info()
+
+## 从排行榜缓存/响应条目中解析当前成绩名次
+## 返回 {valid, key, text}；key 用于判断名次是否变化（0 表示超出榜单只显示下限）
+func _resolve_rank_from_leaderboard(scores: Array, snapshot: Dictionary) -> Dictionary:
+	var my_score := int(snapshot.get("total_score", 0))
+	var my_pp := float(snapshot.get("pp", 0.0))
+	var my_acc := float(snapshot.get("accuracy", 0.0))
+	var username := ""
+	if ServiceHub.auth != null and ServiceHub.auth.is_logged_in \
+			and ServiceHub.auth.current_user != null:
+		username = str(ServiceHub.auth.current_user.get("username", ""))
+	var device_id := ""
+	if ServiceHub.score != null:
+		device_id = ServiceHub.score.get_device_id()
+	var valid_entries: Array[Dictionary] = []
+	for i in scores.size():
+		var entry = scores[i]
+		if not entry is Dictionary:
+			continue
+		var s: Dictionary = entry
+		valid_entries.append(s)
+		# 优先按账号名匹配，其次按设备标识，最后按成绩数值兜底
+		var matched := false
+		if not username.is_empty() and str(s.get("username", "")) == username:
+			matched = true
+		elif not device_id.is_empty() and str(s.get("deviceId", "")) == device_id:
+			matched = true
+		elif int(s.get("totalScore", -1)) == my_score \
+				and absf(float(s.get("pp", 0.0)) - my_pp) < 0.005 \
+				and absf(float(s.get("accuracy", 0.0)) - my_acc) < 0.001:
+			matched = true
+		if matched:
+			var rank := valid_entries.size()
+			return {"valid": true, "key": rank, "text": "歌曲排名 #%d" % rank}
+	var total_returned := valid_entries.size()
+	if total_returned <= 0:
+		return {"valid": false}
+	# 未直接命中条目时按榜单顺序推算：仅当能给出明确名次（榜内插入位）或超出上限下限时显示
+	var ahead := 0
+	for s in valid_entries:
+		var s_pp := float(s.get("pp", 0.0))
+		var s_score := int(s.get("totalScore", 0))
+		if s_pp > my_pp + 0.0001 \
+				or (absf(s_pp - my_pp) <= 0.0001 and s_score > my_score):
+			ahead += 1
+	if ahead < total_returned:
+		var rank := ahead + 1
+		return {"valid": true, "key": rank, "text": "歌曲排名 #%d" % rank}
+	if total_returned >= RANK_FETCH_LIMIT:
+		return {"valid": true, "key": -1, "text": "歌曲排名 %d+" % RANK_FETCH_LIMIT}
+	return {"valid": false}
+
+## 排名提示入场：从右侧滑入淡入
+func _animate_rank_info() -> void:
+	_kill_rank_tween()
+	%RankInfo.visible = true
+	%RankInfo.modulate.a = 0.0
+	%RankInfo.offset_transform_enabled = true
+	%RankInfo.offset_transform_position = Vector2(80, 0)
+	_rank_tween = create_tween()
+	_rank_tween.set_parallel(true)
+	_rank_tween.set_trans(Tween.TRANS_CUBIC)
+	_rank_tween.set_ease(Tween.EASE_OUT)
+	_rank_tween.tween_property(%RankInfo, "modulate:a", 1.0, 0.28)
+	_rank_tween.tween_property(%RankInfo, "offset_transform_position", Vector2.ZERO, 0.28)
+
+## 难度标签：读取当前游玩难度配置
+func _update_difficulty() -> void:
+	var difficulty_id := 1
+	if ServiceHub.config != null:
+		difficulty_id = ServiceHub.config.get_int(DIFFICULTY_CFG_KEY, 1)
+	if difficulty_id >= 0 and difficulty_id < DIFFICULTY_NAMES.size():
+		%Difficulty.text = DIFFICULTY_NAMES[difficulty_id]
 
 func _on_view_exit() -> void:
 	_disconnect_stats_refreshed()
-
-## 旗帜胶囊着色：强调色描边 + 同色淡染底。文字保持 tscn 原样（已由全局主题给 text_primary）
-func _apply_flag_style(label: Label, color_key: String) -> void:
-	if not ThemeMGR.has_local_stylebox(label, "normal"):
-		return
-	var accent := ThemeMGR.get_color(color_key)
-	var sb := label.get_theme_stylebox("normal") as StyleBoxFlat
-	if sb == null:
-		return
-	sb.bg_color = Color(accent.r, accent.g, accent.b, 0.16)
-	sb.border_color = Color(accent.r, accent.g, accent.b, 0.55)
 
 ## 连接 PlayerInfoContent 的 stats_refreshed 信号
 func _connect_stats_refreshed() -> void:
@@ -133,9 +413,11 @@ func _cleanup() -> void:
 	if _upload_tween:
 		_upload_tween.kill()
 		_upload_tween = null
+	_kill_rank_tween()
+	_rank_fetch_seq += 1
 
 func set_display(result: ScoreData, midi: MidiData = null, is_auto: bool = false):
-	# 判定数据（判定构成 / 连击 / 偏移统一交给统计面板绘制）
+	# 判定数据（判定构成 / 连击 / 偏移统计与直方图统一交给统计面板绘制）
 	%StatsPanel.set_result(
 		PackedInt32Array([
 			result.count.Perfect, result.count.Great, result.count.Good,
@@ -143,18 +425,23 @@ func set_display(result: ScoreData, midi: MidiData = null, is_auto: bool = false
 		]),
 		result.perfect_timing_counts,
 		result.early_count, result.late_count,
-		result.max_combo, result.total_notes)
+		result.max_combo, result.total_notes,
+		result.timing_mean_ms, result.timing_stddev_ms,
+		result.timing_offset_count, result.timing_histogram)
 
-	%RankText.text = result.get_rank()
+	var rank_text := result.get_rank()
+	%RankText.text = rank_text
+	GlassStyle.apply_font(%RankText, "display", 350 if rank_text.length() <= 2 else 270)
 	%AccuracyText.text = result.get_accuracy()
-	%ScoreText.text = result.get_formated_score()
+	_set_score_text(result.get_formated_score())
 	%PpText.text = result.get_pp()
 
 	# 立绘：按评级切换人物表情
-	_update_chara_art(result.get_rank())
+	_update_chara_art(rank_text)
 
 	# 歌曲信息（专辑/歌名/Midi名/Midi作者/难度）
 	_update_song_info(midi)
+	_update_difficulty()
 
 	# 旗帜（AUTO / AP / FC）
 	_update_flags(result, is_auto)
@@ -166,15 +453,29 @@ func set_display(result: ScoreData, midi: MidiData = null, is_auto: bool = false
 
 	# 自动模式不尝试上传成绩，隐藏上传状态提示
 	%UploadState.visible = not is_auto
+	# 新的一局重置排名提示
+	_hide_rank_info()
 	# 新的一局，重置玩家等级面板弹出标志与入场动画状态
 	_level_panel_shown = false
 	_entry_animation_done = false
 	# 新一局：递增上传代次，使上一次未完成上传的回调结果失效
 	_upload_generation += 1
 
+## 分数位数偏长时降一档字号，避免撑出成绩横带
+func _set_score_text(text: String) -> void:
+	%ScoreText.text = text
+	var fs := 72
+	if text.length() > 13:
+		fs = 40
+	elif text.length() > 11:
+		fs = 48
+	elif text.length() > 9:
+		fs = 58
+	GlassStyle.apply_font(%ScoreText, "display", fs)
+
 ## 按评级合成并切换人物立绘（人物未就绪或合成失败时静默跳过，保留原立绘）
 func _update_chara_art(rank_str: String) -> void:
-	if ServiceHub.chara.charas_index.is_empty():
+	if ServiceHub.chara == null or ServiceHub.chara.charas_index.is_empty():
 		return
 	var tex := ServiceHub.chara.get_current_portrait_by_rank(rank_str)
 	if tex:
@@ -184,7 +485,8 @@ func _update_chara_art(rank_str: String) -> void:
 func _update_song_info(midi: MidiData) -> void:
 	if midi == null:
 		return
-	%SongCover.texture = ServiceHub.fs.get_cover_by_midiData(midi)
+	if ServiceHub.fs != null:
+		%SongCover.texture = ServiceHub.fs.get_cover_by_midiData(midi)
 	%Album.set_scroll_text(midi.album_name if not midi.album_name.is_empty() else midi.artist_name)
 	%Song.set_scroll_text(midi.song_name)
 	%MidiName.set_scroll_text(midi.name)
@@ -372,10 +674,11 @@ func request_upload(midi: MidiData, snapshot: Dictionary) -> void:
 		if ServiceHub.net != null and ServiceHub.net.connect_state != NetManager.ConnectState.OFFLINE_MODE:
 			_manual_pending = true
 			_show_upload_slide()
-			%UploadState.text = "点击此处上传成绩"
+			_set_upload_state("点击此处上传成绩", "accent")
 			%RetryBtn.visible = false
 		else:
 			%UploadState.visible = false
+			_hide_rank_info()
 
 ## 是否自动上传成绩（读配置，默认开启）
 func _is_auto_upload_enabled() -> bool:
@@ -407,8 +710,10 @@ func _show_upload_slide() -> void:
 ## 服务端没有该 MIDI 时属于正常的在线不收录场景，不向玩家展示失败状态。
 func _hide_upload_state() -> void:
 	_manual_pending = false
+	_upload_tone = "neutral"
 	%RetryBtn.visible = false
 	%UploadState.visible = false
+	_hide_rank_info()
 	if _upload_tween:
 		_upload_tween.kill()
 		_upload_tween = null
@@ -420,6 +725,7 @@ func _do_upload_score() -> void:
 	if midi == null or midi.file_hash.is_empty():
 		# 无有效成绩，不展示上传状态
 		%UploadState.visible = false
+		_hide_rank_info()
 		return
 	# 本地成绩记录（无论上传成败都保留）
 	if ServiceHub.score:
@@ -428,14 +734,16 @@ func _do_upload_score() -> void:
 	# （连接失败也尝试上传，从而展示失败提示与重试按钮）
 	if ServiceHub.net == null or ServiceHub.net.connect_state == NetManager.ConnectState.OFFLINE_MODE:
 		%UploadState.visible = false
+		_hide_rank_info()
 		return
 	if ServiceHub.score == null:
 		_show_upload_slide()
-		%UploadState.text = "成绩上传失败"
+		_set_upload_state("成绩上传失败", "error")
 		%RetryBtn.visible = true
+		_hide_rank_info()
 		return
 	_show_upload_slide()
-	%UploadState.text = "正在上传成绩..."
+	_set_upload_state("正在上传成绩...", "accent")
 	%RetryBtn.visible = false
 	var gen := _upload_generation
 	var result = await ServiceHub.score.upload_score(midi, _upload_snapshot)
@@ -445,31 +753,35 @@ func _do_upload_score() -> void:
 	if result.get("ok", false):
 		# 通知个人信息页刷新统计
 		EvtBus.score_uploaded.emit(midi.file_hash)
-		%UploadState.text = "成绩上传成功"
+		_set_upload_state("成绩上传成功", "success")
 		%RetryBtn.visible = false
+		# 上传成功后再查询并展示当前在线排名
+		_fetch_score_rank(midi, _upload_snapshot, gen)
 		# 上传成功后再弹出玩家等级面板
 		_show_level_panel_on_upload_success()
 	elif result.get("skipped", false):
 		GLogger.info("Score upload skipped: %s (midi=%s)" % [
 			str(result.get("error", "")), midi.file_hash], "ScoreView")
 		EvtBus.score_upload_failed.emit(midi.file_hash)
+		_hide_rank_info()
 		if str(result.get("error", "")) == "draft_chart":
 			# 草稿谱面的成绩按设计不上传：这是正常行为，不是失败，不给重试按钮
-			%UploadState.text = "草稿谱面的成绩不上传，正式发布后才会记录"
+			_set_upload_state("草稿谱面的成绩不上传，正式发布后才会记录", "neutral")
 			%RetryBtn.visible = false
 		else:
 			# 谱面不在服务端收录范围，属于正常不收录，但仍给出提示避免手动上传时无声反馈
-			%UploadState.text = "成绩上传失败：服务端未收录该谱面"
+			_set_upload_state("成绩上传失败：服务端未收录该谱面", "neutral")
 			%RetryBtn.visible = false
 	else:
 		EvtBus.score_upload_failed.emit(midi.file_hash)
+		_hide_rank_info()
 		var err := str(result.get("error", "上传异常"))
 		if err == "not_logged_in":
-			%UploadState.text = "登录已断开，请重新登录后再上传成绩"
+			_set_upload_state("登录已断开，请重新登录后再上传成绩", "error")
 		elif err == "token_refresh_failed":
-			%UploadState.text = "登录已过期，请重新登录后再上传成绩"
+			_set_upload_state("登录已过期，请重新登录后再上传成绩", "error")
 		else:
-			%UploadState.text = "成绩上传失败：%s" % err
+			_set_upload_state("成绩上传失败：%s" % err, "error")
 		%RetryBtn.visible = true
 
 func _on_score_sync_retry_btn_pressed() -> void:
