@@ -22,11 +22,13 @@ const RepeatMode := PlaybackTypesLib.RepeatMode
 const LibraryLayerScript := preload("res://UI/Views/MusicPlayerView/LibraryLayer.gd")
 const PlaylistPanelScript := preload("res://UI/Views/MusicPlayerView/PlaylistPanel.gd")
 const NoteRollViewScript := preload("res://UI/Views/MusicPlayerView/NoteRollView.gd")
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 
 ## 进度条拖动中，避免被 _process 回写打断
 var _progress_dragging: bool = false
 
 func _on_view_ready() -> void:
+	_apply_fonts()
 	UiStatMGR.state_changed.connect(_on_ui_state_changed)
 	# _process 只在播放器页启用，进入/离开由 state_changed 驱动，避免常驻每帧空转
 	set_process(false)
@@ -165,14 +167,33 @@ func _activate_page() -> void:
 
 ## 接入主题色：页面背景 / 底栏。曲库层的样式在 LibraryLayer.apply_theme。
 ## tscn 里的颜色只是占位，运行时以主题 token 为准。
+func _apply_fonts() -> void:
+	GlassStyle.apply_font(%SongTitleText, "semibold", 26)
+	GlassStyle.apply_font(%SongArtistText, "regular", 20)
+	GlassStyle.apply_font(%CurrentTimeText, "medium", 19)
+	GlassStyle.apply_font(%TotalTimeText, "medium", 19)
+	GlassStyle.apply_font(%MidiVolLabel, "medium", 17)
+	GlassStyle.apply_font(%VocalVolLabel, "medium", 17)
+
 func apply_theme() -> void:
-	if ThemeMGR == null:
-		return
 	# 本页不再有独立的 Bg 底色矩形：底色交给全局背景（与其它视图一致），
 	# 免得在这里多一个"要跟着主题走"的色块，也少一处要维护的背景设置。
-	var sb: StyleBoxFlat = (%BottomBar as Panel).get_theme_stylebox("panel")
-	sb.bg_color = ThemeMGR.get_color("surface_low", sb.bg_color)
-	sb.border_color = ThemeMGR.get_color("border_soft", sb.border_color)
+	var light := GlassStyle.is_light()
+	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.15)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.46)
+	sb.border_color = border
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(4)
+	sb.shadow_color = Color(0, 0, 0, 0.14) if light else Color(0, 0, 0, 0.32)
+	sb.shadow_size = 16
+	%BottomBar.add_theme_stylebox_override("panel", sb)
+	%SongTitleText.call("set_locked_color", GlassStyle.text_primary())
+	%SongArtistText.call("set_locked_color", GlassStyle.text_secondary())
+	%CurrentTimeText.add_theme_color_override("font_color", GlassStyle.text_primary())
+	%TotalTimeText.add_theme_color_override("font_color", GlassStyle.text_secondary())
+	%MidiVolLabel.add_theme_color_override("font_color", GlassStyle.text_secondary())
+	%VocalVolLabel.add_theme_color_override("font_color", GlassStyle.text_secondary())
 	_apply_icon_tints()
 
 ## 出场：整页缩放淡出
@@ -441,17 +462,13 @@ func _on_playlist_toggled(on: bool) -> void:
 
 ## 图标贴图是白色描线，浅色模式下会消失在浅底上，需按主题翻成常规文字色
 func _icon_color() -> Color:
-	if ThemeMGR == null:
-		return Color.WHITE
-	return ThemeMGR.get_color("text_primary", Color.WHITE)
+	return GlassStyle.text_primary()
 
 ## TextureButton 没有 icon_*_color 主题项（只有 StyleBox），贴图不会被主题染色，
 ## 只能逐节点 self_modulate 接入主题。
 func _apply_icon_tints() -> void:
 	var normal := _icon_color()
-	var dim := normal
-	if ThemeMGR != null:
-		dim = ThemeMGR.get_color("text_dim", normal)
+	var dim := GlassStyle.text_dim()
 	for b in [%BackBtn, %TrackViewBtn, %StageSwitchBtn, %PrevBtn, %PlayPauseBtn, %NextBtn, %RepeatBtn]:
 		b.self_modulate = normal
 	%EqualizerBtn.self_modulate = dim
@@ -459,9 +476,7 @@ func _apply_icon_tints() -> void:
 
 func _refresh_panel_btn_tint() -> void:
 	var off := _icon_color()
-	var on := off
-	if ThemeMGR != null:
-		on = ThemeMGR.get_color("primary", off)
+	var on := GlassStyle.accent_fill("violet")
 	for b in [%VolumeBtn, %LibraryBtn, %PlaylistBtn]:
 		b.self_modulate = on if b.button_pressed else off
 

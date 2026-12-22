@@ -4,24 +4,24 @@
 [ext_resource type="Script" uid="uid://kvvwetb1qkcl" path="res://UI/Components/TextScrollHelper.gd" id="2_3hfq4"]
 
 [node name="PlaylistItem" type="Button" unique_id=515357210]
-custom_minimum_size = Vector2(0, 50)
+custom_minimum_size = Vector2(0, 46)
 offset_right = 394.0
-offset_bottom = 50.0
+offset_bottom = 46.0
 mouse_filter = 1
 toggle_mode = true
 script = ExtResource("1_item")
 
 [node name="DragBtn" type="Button" parent="." unique_id=725974266]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(50, 0)
+custom_minimum_size = Vector2(40, 0)
 layout_mode = 1
 anchors_preset = 9
 anchor_bottom = 1.0
-offset_right = 52.0
+offset_right = 44.0
 grow_vertical = 2
 size_flags_horizontal = 0
 size_flags_vertical = 4
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 24
 text = "≡"
 
 [node name="TitleText" type="Label" parent="." unique_id=880093056]
@@ -30,10 +30,10 @@ layout_mode = 1
 anchors_preset = -1
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 60.0
-offset_top = 8.0
-offset_right = -60.0
-offset_bottom = -8.0
+offset_left = 48.0
+offset_top = 4.0
+offset_right = -48.0
+offset_bottom = -4.0
 size_flags_horizontal = 3
 text = "歌名"
 vertical_alignment = 1
@@ -43,15 +43,15 @@ end_padding = 10.0
 
 [node name="RemoveBtn" type="Button" parent="." unique_id=2014382139]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(50, 0)
+custom_minimum_size = Vector2(40, 0)
 layout_mode = 1
 anchors_preset = 11
 anchor_left = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -38.0
+offset_left = -44.0
 grow_horizontal = 0
 grow_vertical = 2
 size_flags_vertical = 4
-theme_override_font_sizes/font_size = 30
+theme_override_font_sizes/font_size = 22
 text = "✕"

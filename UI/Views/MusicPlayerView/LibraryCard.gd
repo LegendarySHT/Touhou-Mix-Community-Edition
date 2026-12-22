@@ -1,6 +1,7 @@
 extends Panel
 ## 曲库网格中的单首歌曲卡片：左封面 / 中信息 / 右上中下三个操作按钮
 
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 const COVER_ITEM_PREFIX := "music_player_card_"
 
 ## 数据索引（排序结果数组下标），供页面做节点池窗口对齐
@@ -23,6 +24,10 @@ var _has_ready: bool = false
 
 func _ready() -> void:
 	_has_ready = true
+	_apply_fonts()
+	if ThemeMGR:
+		ThemeMGR.register_theme_applier(self)
+	apply_theme()
 	%NextBtn.pressed.connect(func(): play_next_requested.emit(item))
 	%AddBtn.pressed.connect(func(): add_to_playlist_requested.emit(item))
 	%FavBtn.pressed.connect(_on_fav_pressed)
@@ -78,6 +83,8 @@ func _cover_path_of(midi_item: Dictionary) -> String:
 		String(midi_item.get("id", "")))
 
 func _exit_tree() -> void:
+	if ThemeMGR:
+		ThemeMGR.unregister_theme_applier(self)
 	CoverLoader.cancel(COVER_ITEM_PREFIX + str(get_instance_id()))
 
 ## 后台内存回收用（见 Core/MemoryGC.gd）：放掉封面纹理引用，并作废在途请求。
@@ -91,3 +98,89 @@ func release_cover_state() -> void:
 
 func _on_fav_pressed() -> void:
 	add_to_favorite_requested.emit(item)
+
+
+## 卡片字体与配色：毛玻璃卡片 + 统一字号层级
+func _apply_fonts() -> void:
+	GlassStyle.apply_font(%SongText, "semibold", 26)
+	GlassStyle.apply_font(%ArtistText, "medium", 20)
+	GlassStyle.apply_font(%AlbumText, "regular", 17)
+	GlassStyle.apply_font(%MidiNameText, "medium", 18)
+	GlassStyle.apply_font(%MidiAuthorText, "regular", 16)
+
+func _glass_box(bg: Color, border: Color, shadow_size: int = 0) -> StyleBoxFlat:
+	return GlassStyle.glass_box(bg, border, 4.0, shadow_size)
+
+func _style_action_button(btn: Button) -> void:
+	var light := GlassStyle.is_light()
+	var accent := GlassStyle.accent_fill("violet")
+	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.15)
+	var hover_border := Color(accent.r, accent.g, accent.b, 0.8)
+	var normal := _glass_box(Color(1, 1, 1, 0.34) if light else Color(0.031, 0.035, 0.051, 0.30), border)
+	var hover := _glass_box(Color(1, 1, 1, 0.50) if light else Color(0.031, 0.035, 0.051, 0.42), hover_border)
+	var pressed := _glass_box(Color(accent.r, accent.g, accent.b, 0.22 if light else 0.24), hover_border)
+	for sb in [normal, hover, pressed]:
+		sb.content_margin_left = 12.0
+		sb.content_margin_right = 12.0
+		sb.content_margin_top = 8.0
+		sb.content_margin_bottom = 8.0
+	var focus := StyleBoxFlat.new()
+	focus.draw_center = false
+	focus.border_color = accent
+	focus.set_border_width_all(2)
+	focus.set_corner_radius_all(4)
+	btn.add_theme_stylebox_override("normal", normal)
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("pressed", pressed)
+	btn.add_theme_stylebox_override("hover_pressed", pressed)
+	btn.add_theme_stylebox_override("disabled", normal)
+	btn.add_theme_stylebox_override("focus", focus)
+	var icon_col := GlassStyle.accent_text("violet")
+	btn.add_theme_color_override("icon_normal_color", icon_col)
+	btn.add_theme_color_override("icon_hover_color", icon_col)
+	btn.add_theme_color_override("icon_pressed_color", icon_col)
+	btn.add_theme_color_override("icon_focus_color", icon_col)
+	btn.add_theme_color_override("icon_disabled_color", GlassStyle.text_dim())
+
+func apply_theme() -> void:
+	if not _has_ready:
+		return
+	var light := GlassStyle.is_light()
+	var primary := GlassStyle.text_primary()
+	var secondary := GlassStyle.text_secondary()
+	var dim := GlassStyle.text_dim()
+	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.15)
+	add_theme_stylebox_override("panel",
+		_glass_box(Color(1, 1, 1, 0.42) if light else Color(0.031, 0.035, 0.051, 0.34), border, 10))
+	%SongText.call("set_locked_color", primary)
+	%ArtistText.call("set_locked_color", secondary)
+	%AlbumText.call("set_locked_color", secondary)
+	%MidiNameText.call("set_locked_color", secondary)
+	%MidiAuthorText.call("set_locked_color", dim)
+	for btn in [%NextBtn, %AddBtn, %FavBtn]:
+		_style_action_button(btn as Button)
+	_apply_ui_scale_layout()
+
+
+## 卡片高度、封面与内部间距随 UI 缩放等比放大
+func _apply_ui_scale_layout() -> void:
+	var f: float = GlassStyle.ui_scale()
+	custom_minimum_size = Vector2(roundf(600.0 * f), roundf(204.0 * f))
+	var cover := %CoverImage as Control
+	cover.custom_minimum_size = Vector2(176.0, 176.0) * f
+	cover.custom_maximum_size = Vector2(-1.0, roundf(176.0 * f))
+	cover.offset_right = roundf(176.0 * f)
+	var info := get_node_or_null("Info") as Control
+	if info != null:
+		info.offset_left = roundf(188.0 * f)
+		info.offset_top = roundf(16.0 * f)
+		info.offset_right = -roundf(68.0 * f)
+		info.offset_bottom = -roundf(16.0 * f)
+	var btns := get_node_or_null("Btns") as Control
+	if btns != null:
+		btns.offset_left = -roundf(64.0 * f)
+		btns.add_theme_constant_override("separation", int(round(8.0 * f)))
+	for b in [%NextBtn, %AddBtn, %FavBtn]:
+		var btn := b as Button
+		btn.set_meta(&"ui_scale_touch_target_skip", true)
+		btn.custom_minimum_size = Vector2(52.0, 44.0) * f

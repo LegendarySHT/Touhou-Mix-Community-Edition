@@ -1,5 +1,7 @@
 extends Button
 
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+
 ## 播放列表中的一行：点击播放 + 移除；排序拖拽由列表容器统一处理
 ##
 ## 本体是 Button（toggle_mode）：点击 = 播放该首，button_pressed 由面板按 playlist_index 同步。
@@ -24,6 +26,12 @@ var _row_accum: float = 0.0
 var _suppress_press: bool = false
 
 func _ready() -> void:
+	GlassStyle.apply_font(%TitleText, "medium", 20)
+	GlassStyle.apply_font(%DragBtn, "regular", 24)
+	GlassStyle.apply_font(%RemoveBtn, "regular", 22)
+	if ThemeMGR:
+		ThemeMGR.register_theme_applier(self)
+	apply_theme()
 	pressed.connect(_on_pressed)
 	%RemoveBtn.pressed.connect(func(): remove_requested.emit(index))
 	# 拖动把手是 STOP（点它不触发"播放该首"），把它的拖拽事件转交列表处理；
@@ -87,3 +95,65 @@ func _on_row_input(event: InputEvent) -> void:
 			_row_accum += mm.relative.y
 			if absf(_row_accum) > DRAG_THRESHOLD:
 				_suppress_press = true
+
+
+func _exit_tree() -> void:
+	if ThemeMGR:
+		ThemeMGR.unregister_theme_applier(self)
+
+func _glass_box(bg: Color, border: Color) -> StyleBoxFlat:
+	return GlassStyle.glass_box(bg, border, 4.0)
+
+func _style_row_button(btn: Button) -> void:
+	var light := GlassStyle.is_light()
+	var accent := GlassStyle.accent_fill("violet")
+	var accent_text := GlassStyle.accent_text("violet")
+	var border := Color(0.05, 0.06, 0.1, 0.14) if light else Color(1, 1, 1, 0.12)
+	var hover_border := Color(accent.r, accent.g, accent.b, 0.75)
+	var normal_bg := Color(1, 1, 1, 0.28) if light else Color(0.031, 0.035, 0.051, 0.24)
+	var hover_bg := Color(1, 1, 1, 0.45) if light else Color(0.031, 0.035, 0.051, 0.36)
+	var pressed_bg := Color(accent.r, accent.g, accent.b, 0.22 if light else 0.24)
+	var normal := _glass_box(normal_bg, border)
+	var hover := _glass_box(hover_bg, hover_border)
+	var pressed := _glass_box(pressed_bg, hover_border)
+	for sb in [normal, hover, pressed]:
+		sb.content_margin_left = 8.0
+		sb.content_margin_right = 8.0
+		sb.content_margin_top = 2.0
+		sb.content_margin_bottom = 2.0
+	var focus := GlassStyle.focus_box(accent)
+	btn.add_theme_stylebox_override("normal", normal)
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("pressed", pressed)
+	btn.add_theme_stylebox_override("hover_pressed", pressed)
+	btn.add_theme_stylebox_override("focus", focus)
+	btn.add_theme_color_override("font_color", GlassStyle.text_secondary())
+	btn.add_theme_color_override("font_hover_color", GlassStyle.text_primary())
+	btn.add_theme_color_override("font_pressed_color", accent_text)
+	btn.add_theme_color_override("font_focus_color", GlassStyle.text_primary())
+
+func apply_theme() -> void:
+	var light := GlassStyle.is_light()
+	var accent := GlassStyle.accent_fill("violet")
+	var accent_text := GlassStyle.accent_text("violet")
+	var border := Color(0.05, 0.06, 0.1, 0.14) if light else Color(1, 1, 1, 0.12)
+	var hover_border := Color(accent.r, accent.g, accent.b, 0.75)
+	var normal := _glass_box(Color(1, 1, 1, 0.30) if light else Color(0.031, 0.035, 0.051, 0.26), border)
+	var hover := _glass_box(Color(1, 1, 1, 0.46) if light else Color(0.031, 0.035, 0.051, 0.38), hover_border)
+	var pressed := _glass_box(Color(accent.r, accent.g, accent.b, 0.22 if light else 0.24), hover_border)
+	for sb in [normal, hover, pressed]:
+		sb.content_margin_left = 10.0
+		sb.content_margin_right = 10.0
+		sb.content_margin_top = 4.0
+		sb.content_margin_bottom = 4.0
+	var focus := GlassStyle.focus_box(accent)
+	add_theme_stylebox_override("normal", normal)
+	add_theme_stylebox_override("hover", hover)
+	add_theme_stylebox_override("pressed", pressed)
+	add_theme_stylebox_override("hover_pressed", pressed)
+	add_theme_stylebox_override("focus", focus)
+	%TitleText.call("set_locked_color", GlassStyle.text_primary())
+	%TitleText.add_theme_color_override("font_color", GlassStyle.text_primary())
+	%TitleText.add_theme_color_override("font_pressed_color", accent_text)
+	_style_row_button(%DragBtn)
+	_style_row_button(%RemoveBtn)

@@ -23,9 +23,9 @@ atlas = ExtResource("5_set2")
 region = Rect2(160, 320, 80, 80)
 
 [node name="StoreSongCard" type="Button" unique_id=2140883703]
-custom_minimum_size = Vector2(600, 250)
+custom_minimum_size = Vector2(600, 204)
 offset_right = 600.0
-offset_bottom = 250.0
+offset_bottom = 204.0
 mouse_filter = 1
 mouse_default_cursor_shape = 2
 theme_type_variation = &"ButtonCardLarge"
@@ -36,18 +36,18 @@ layout_mode = 1
 anchors_preset = -1
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 14.0
-offset_top = 14.0
-offset_right = -14.0
-offset_bottom = -14.0
+offset_left = 12.0
+offset_top = 12.0
+offset_right = -12.0
+offset_bottom = -12.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-theme_override_constants/separation = 18
+theme_override_constants/separation = 14
 
 [node name="CoverWrap" type="Panel" parent="HBox" unique_id=952050055]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(218, 218)
+custom_minimum_size = Vector2(176, 176)
 layout_mode = 2
 size_flags_horizontal = 0
 size_flags_vertical = 4
@@ -66,22 +66,22 @@ mouse_filter = 2
 expand_mode = 1
 stretch_mode = 6
 script = ExtResource("3_round")
-corner_radius = 14.0
+corner_radius = 4.0
 
 [node name="Placeholder" type="TextureRect" parent="HBox/CoverWrap" unique_id=381031407]
 unique_name_in_owner = true
 modulate = Color(1, 1, 1, 0.4)
-custom_minimum_size = Vector2(86, 86)
+custom_minimum_size = Vector2(72, 72)
 layout_mode = 1
 anchors_preset = 8
 anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -43.0
-offset_top = -43.0
-offset_right = 43.0
-offset_bottom = 43.0
+offset_left = -36.0
+offset_top = -36.0
+offset_right = 36.0
+offset_bottom = 36.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
@@ -93,14 +93,14 @@ stretch_mode = 5
 unique_name_in_owner = true
 visible = false
 layout_mode = 0
-offset_left = 12.0
-offset_top = 186.0
-offset_right = 206.0
-offset_bottom = 212.0
+offset_left = 10.0
+offset_top = 146.0
+offset_right = 166.0
+offset_bottom = 170.0
 theme_override_colors/font_color = Color(1, 1, 1, 0.92)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 0.75)
-theme_override_constants/outline_size = 6
-theme_override_font_sizes/font_size = 20
+theme_override_constants/outline_size = 4
+theme_override_font_sizes/font_size = 16
 text = "有人声 3:05"
 horizontal_alignment = 2
 
@@ -108,13 +108,13 @@ horizontal_alignment = 2
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 4
-theme_override_constants/separation = 3
+theme_override_constants/separation = 2
 
 [node name="Title" type="Label" parent="HBox/Info" unique_id=710123146]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 34
+theme_override_font_sizes/font_size = 28
 text = "Midi Name"
 clip_text = true
 script = ExtResource("2_scroll")
@@ -124,7 +124,7 @@ end_padding = 0.0
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 23
+theme_override_font_sizes/font_size = 20
 text = "Midi Author"
 clip_text = true
 script = ExtResource("2_scroll")
@@ -135,7 +135,7 @@ end_padding = 0.0
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 21
+theme_override_font_sizes/font_size = 18
 text = "曲名 · 专辑"
 clip_text = true
 script = ExtResource("2_scroll")
@@ -152,7 +152,7 @@ mouse_filter = 2
 unique_name_in_owner = true
 layout_mode = 2
 mouse_filter = 2
-theme_override_constants/separation = 16
+theme_override_constants/separation = 12
 
 [node name="Downloads" type="HBoxContainer" parent="HBox/Info/Stats" unique_id=1253298490]
 unique_name_in_owner = true
@@ -161,7 +161,7 @@ mouse_filter = 2
 theme_override_constants/separation = 4
 
 [node name="Icon" type="TextureRect" parent="HBox/Info/Stats/Downloads" unique_id=731037946]
-custom_minimum_size = Vector2(20, 20)
+custom_minimum_size = Vector2(18, 18)
 layout_mode = 2
 size_flags_vertical = 4
 mouse_filter = 2
@@ -173,7 +173,7 @@ stretch_mode = 5
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"LabelMuted"
-theme_override_font_sizes/font_size = 20
+theme_override_font_sizes/font_size = 17
 text = "0"
 
 [node name="Plays" type="HBoxContainer" parent="HBox/Info/Stats" unique_id=909176750]
@@ -183,7 +183,7 @@ mouse_filter = 2
 theme_override_constants/separation = 4
 
 [node name="Icon" type="TextureRect" parent="HBox/Info/Stats/Plays" unique_id=1190285574]
-custom_minimum_size = Vector2(20, 20)
+custom_minimum_size = Vector2(18, 18)
 layout_mode = 2
 size_flags_vertical = 4
 mouse_filter = 2
@@ -195,7 +195,7 @@ stretch_mode = 5
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"LabelMuted"
-theme_override_font_sizes/font_size = 20
+theme_override_font_sizes/font_size = 17
 text = "0"
 
 [node name="Likes" type="HBoxContainer" parent="HBox/Info/Stats" unique_id=41642359]
@@ -205,7 +205,7 @@ mouse_filter = 2
 theme_override_constants/separation = 4
 
 [node name="Icon" type="TextureRect" parent="HBox/Info/Stats/Likes" unique_id=268074058]
-custom_minimum_size = Vector2(20, 20)
+custom_minimum_size = Vector2(18, 18)
 layout_mode = 2
 size_flags_vertical = 4
 mouse_filter = 2
@@ -217,14 +217,14 @@ stretch_mode = 5
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"LabelMuted"
-theme_override_font_sizes/font_size = 20
+theme_override_font_sizes/font_size = 17
 text = "0"
 
 [node name="Uploader" type="Label" parent="HBox/Info" unique_id=157239218]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 20
+theme_override_font_sizes/font_size = 17
 text = "由 xxxx 上传"
 clip_text = true
 script = ExtResource("2_scroll")
@@ -232,7 +232,7 @@ theme_color_key = "text_secondary"
 end_padding = 0.0
 
 [node name="RightCol" type="VBoxContainer" parent="HBox" unique_id=113777054]
-custom_minimum_size = Vector2(106, 0)
+custom_minimum_size = Vector2(84, 0)
 layout_mode = 2
 size_flags_horizontal = 4
 theme_override_constants/separation = 8
@@ -240,22 +240,22 @@ alignment = 1
 
 [node name="DownloadBtn" type="Button" parent="HBox/RightCol" unique_id=176756795]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(94, 94)
+custom_minimum_size = Vector2(72, 72)
 layout_mode = 2
 size_flags_horizontal = 4
 mouse_default_cursor_shape = 2
 theme_type_variation = &"ButtonDownloadIdle"
-theme_override_constants/icon_max_width = 52
+theme_override_constants/icon_max_width = 38
 icon = SubResource("Atlas_downloads")
 icon_alignment = 1
 expand_icon = true
 
 [node name="StateLabel" type="Label" parent="HBox/RightCol" unique_id=2108821367]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(106, 0)
+custom_minimum_size = Vector2(84, 0)
 layout_mode = 2
 size_flags_horizontal = 4
-theme_override_font_sizes/font_size = 20
+theme_override_font_sizes/font_size = 17
 text = "下载"
 horizontal_alignment = 1
 clip_text = true

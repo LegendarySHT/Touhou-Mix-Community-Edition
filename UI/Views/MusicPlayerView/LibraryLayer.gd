@@ -11,11 +11,12 @@ signal closed
 const CARD_SCENE := preload("res://UI/Views/MusicPlayerView/LibraryCard.tscn")
 ## 通用虚拟化列表（与 DelView/播放列表/SortedMidi 共用）。preload 而非全局类名，避免类缓存问题
 const VirtualListLib := preload("res://UI/Components/VirtualList.gd")
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 ## 网格列数
 const LIBRARY_COLUMNS := 3
 ## 行间距 / 列间距
-const LIBRARY_ROW_GAP := 25.0
-const LIBRARY_COL_GAP := 20.0
+const LIBRARY_ROW_GAP := 20.0
+const LIBRARY_COL_GAP := 16.0
 ## 视窗上下各多绑几行卡片（滑得快时不留白）
 const LIBRARY_MARGIN_ROWS := 2
 ## 每帧最多 instantiate 几张卡（3 的倍数 = 整行）。
@@ -46,16 +47,90 @@ var _last_sort_sig := ""
 var _open: bool = false
 
 func _ready() -> void:
+	_apply_fonts()
 	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 	EvtBus.sort_finished.connect(_on_library_items_ready)
 	if not visible:
 		ServiceHub.textScroll.suspend_page(self)
 
+func _exit_tree() -> void:
+	if ThemeMGR:
+		ThemeMGR.unregister_theme_applier(self)
+
+func _apply_fonts() -> void:
+	GlassStyle.apply_font(%SearchEdit, "medium", 21)
+	for b in [%BatchAddBtn, %BatchFavBtn]:
+		GlassStyle.apply_font(b as Button, "medium", 20)
+	GlassStyle.apply_font(%LibraryEmpty, "regular", 22)
+
+func _glass_box(bg: Color, border: Color, shadow_size: int = 0) -> StyleBoxFlat:
+	return GlassStyle.glass_box(bg, border, 4.0, shadow_size)
+
+func _style_glass_button(btn: Button) -> void:
+	var light := GlassStyle.is_light()
+	var accent := GlassStyle.accent_fill("violet")
+	var accent_text := GlassStyle.accent_text("violet")
+	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.15)
+	var hover_border := Color(accent.r, accent.g, accent.b, 0.78)
+	var normal := _glass_box(Color(1, 1, 1, 0.34) if light else Color(0.031, 0.035, 0.051, 0.32), border)
+	var hover := _glass_box(Color(1, 1, 1, 0.50) if light else Color(0.031, 0.035, 0.051, 0.42), hover_border)
+	var pressed := _glass_box(Color(accent.r, accent.g, accent.b, 0.22 if light else 0.24), hover_border)
+	for sb in [normal, hover, pressed]:
+		sb.content_margin_left = 12.0
+		sb.content_margin_right = 12.0
+		sb.content_margin_top = 12.0
+		sb.content_margin_bottom = 12.0
+	var focus := StyleBoxFlat.new()
+	focus.draw_center = false
+	focus.border_color = accent
+	focus.set_border_width_all(2)
+	focus.set_corner_radius_all(4)
+	btn.add_theme_stylebox_override("normal", normal)
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("pressed", pressed)
+	btn.add_theme_stylebox_override("hover_pressed", pressed)
+	btn.add_theme_stylebox_override("focus", focus)
+	btn.add_theme_color_override("font_color", GlassStyle.text_primary())
+	btn.add_theme_color_override("font_hover_color", GlassStyle.text_primary())
+	btn.add_theme_color_override("font_pressed_color", accent_text)
+	btn.add_theme_color_override("font_focus_color", GlassStyle.text_primary())
+	btn.add_theme_color_override("icon_normal_color", GlassStyle.text_secondary())
+	btn.add_theme_color_override("icon_hover_color", GlassStyle.text_primary())
+	btn.add_theme_color_override("icon_pressed_color", accent_text)
+	btn.add_theme_color_override("icon_focus_color", GlassStyle.text_primary())
+
 func apply_theme() -> void:
 	if ThemeMGR == null:
 		return
-	%SearchIcon.self_modulate = ThemeMGR.get_color("text_primary", Color.WHITE)
+	var light := GlassStyle.is_light()
+	var accent := GlassStyle.accent_fill("violet")
+	var border := Color(0.05, 0.06, 0.1, 0.18) if light else Color(1, 1, 1, 0.16)
+	var input_bg := Color(1, 1, 1, 0.42) if light else Color(0.031, 0.035, 0.051, 0.36)
+	var normal := _glass_box(input_bg, border)
+	var focus := _glass_box(input_bg, Color(accent.r, accent.g, accent.b, 0.78))
+	for sb in [normal, focus]:
+		sb.content_margin_left = 14.0
+		sb.content_margin_right = 44.0
+		sb.content_margin_top = 6.0
+		sb.content_margin_bottom = 6.0
+	%SearchEdit.add_theme_stylebox_override("normal", normal)
+	%SearchEdit.add_theme_stylebox_override("focus", focus)
+	%SearchEdit.add_theme_stylebox_override("read_only", normal)
+	%SearchEdit.add_theme_color_override("font_color", GlassStyle.text_primary())
+	%SearchEdit.add_theme_color_override("font_placeholder_color", GlassStyle.text_dim())
+	%SearchEdit.add_theme_color_override("caret_color", accent)
+	%SearchEdit.add_theme_color_override("selection_color", Color(accent.r, accent.g, accent.b, 0.35))
+	%SearchIcon.self_modulate = GlassStyle.text_secondary()
+	for b in [%FilterStatusBtn, %FilterDataBtn, %SortOrderBtn, %BatchAddBtn, %BatchFavBtn]:
+		_style_glass_button(b as Button)
+	%LibraryEmpty.add_theme_color_override("font_color", GlassStyle.text_secondary())
+	# 缩放档位切换时同步行/列间距并重排池项
+	if _vlist != null:
+		var f := GlassStyle.ui_scale()
+		_vlist.row_gap = roundf(LIBRARY_ROW_GAP * f)
+		_vlist.col_gap = roundf(LIBRARY_COL_GAP * f)
+		_vlist.remeasure()
 
 ## 卡片池：本层完全懒加载 —— 首次 open() 才建，且按帧摊开（见 LIBRARY_GROW_BUDGET）。
 ## 进播放器页时不再预载：那会在用户没看曲库的时候白建一屏卡片 + 白解码一屏封面。
@@ -64,12 +139,14 @@ func _ensure_library_pool() -> void:
 		return
 	_vlist = VirtualListLib.new()
 	_vlist.columns = LIBRARY_COLUMNS
-	_vlist.row_gap = LIBRARY_ROW_GAP
-	_vlist.col_gap = LIBRARY_COL_GAP
+	var f := GlassStyle.ui_scale()
+	_vlist.row_gap = roundf(LIBRARY_ROW_GAP * f)
+	_vlist.col_gap = roundf(LIBRARY_COL_GAP * f)
 	_vlist.margin_rows = LIBRARY_MARGIN_ROWS
 	_vlist.grow_budget = LIBRARY_GROW_BUDGET
 	_vlist.on_row_ready = _on_card_ready
 	_vlist.on_row_bind = _on_card_bind
+	_vlist.auto_remeasure_on_scale = false
 	_vlist.setup(%LibraryScroll, %LibraryListContent, CARD_SCENE)
 
 ## 后台内存回收用（见 Core/MemoryGC.gd）：把卡片池里所有封面纹理放掉。
