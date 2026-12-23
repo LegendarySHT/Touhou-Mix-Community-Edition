@@ -276,17 +276,23 @@ func _setup_static_options(setting_item: SettingItem, setting_data: Dictionary, 
 			if easing_options[i].name.to_upper() == initial_value.to_upper():
 				default_index = i
 				break
-	elif initial_value is String and initial_value.is_valid_int():
-		default_index = int(initial_value)
 	elif initial_value is String:
 		var matched_index = -1
-		for i in range(setting_data.get("options", []).size()):
-			var option_data = setting_data.get("options", [])[i]
-			if option_data.has("value") and str(option_data["value"]).to_lower() == initial_value.to_lower():
+		var option_values: Array = setting_data.get("option_values", [])
+		for i in range(option_values.size()):
+			if str(option_values[i]).to_lower() == initial_value.to_lower():
 				matched_index = i
 				break
+		if matched_index < 0:
+			for i in range(setting_data.get("options", []).size()):
+				var option_data = setting_data.get("options", [])[i]
+				if option_data.has("value") and str(option_data["value"]).to_lower() == initial_value.to_lower():
+					matched_index = i
+					break
 		if matched_index >= 0:
 			default_index = matched_index
+		elif initial_value.is_valid_int():
+			default_index = int(initial_value)
 		else:
 			var idx = option_texts.find(initial_value)
 			default_index = idx if idx >= 0 else 0
@@ -367,6 +373,17 @@ func _convert_setting_value(id: String, value: Variant) -> Variant:
 		if actual_name.ends_with(".sf2"):
 			actual_name = actual_name.get_basename()
 		return actual_name
+	# 声明了 option_values 的选项：索引→配置实际值
+	if not setting_data.is_empty() and setting_data.get("type", "") == "TYPE_OPTION":
+		var option_values: Array = setting_data.get("option_values", [])
+		if not option_values.is_empty():
+			if value is int:
+				if value >= 0 and value < option_values.size():
+					return option_values[value]
+				return null
+			if value is String and option_values.has(value):
+				return value
+
 	# 其他走 SettingsMapper 类型转换
 	if SettingsMapper.mappings.has(id):
 		var info = SettingsMapper.mappings[id]

@@ -83,6 +83,7 @@ static func get_setting_groups() -> Array:
 			{
 				"id": "album_sort_method",
 				"advanced": true,
+				"apply_mode": "immediate",
 				"name_en": "Album Sort Method",
 				"name_zh": "专辑排序方式",
 				"description": "选择专辑列表的默认排序方式",
@@ -96,6 +97,7 @@ static func get_setting_groups() -> Array:
 			{
 				"id": "album_sort_direction",
 				"advanced": true,
+				"apply_mode": "immediate",
 				"name_en": "Album Sort Direction",
 				"name_zh": "专辑排序方向",
 				"description": "选择专辑列表的正序或倒序排列",

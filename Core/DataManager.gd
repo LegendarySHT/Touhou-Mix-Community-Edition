@@ -141,8 +141,10 @@ func get_sorted_albums() -> Array:
 	if ChartDB == null or not ChartDB.IsOpen():
 		return []
 	var method_str := ServiceHub.config.get_string("album_sort_method", "creation_time")
+	# 兼容旧版本设置页写入的选项索引
+	method_str = "download_time" if method_str in ["download_time", "1"] else "creation_time"
 	var dir_str := ServiceHub.config.get_string("album_sort_direction", "asc")
-	var direction := 0 if dir_str == "asc" else 1
+	var direction := 0 if dir_str in ["asc", "0"] else 1
 	var albums: Array = ChartDB.GetSortedAlbumItems(method_str, direction)
 	GLogger.info("专辑投影返回 %d 个（C# 排序 %s %s）" % [albums.size(), method_str, dir_str], "DataMGR")
 	return albums

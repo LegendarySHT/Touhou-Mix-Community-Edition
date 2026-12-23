@@ -181,15 +181,13 @@ static func ini_to_settings(config: Dictionary) -> Dictionary:
 				"string":
 					result[setting_id] = str(value)
 	
-	# 特殊处理：Browse 设置从字符串值转换为选项索引（顺序: creation_time=0, download_time=1）
+	# 专辑排序统一为配置实际值，兼容旧版本写入的选项索引
 	if result.has("album_sort_method"):
-		if result["album_sort_method"] == "download_time":
-			result["album_sort_method"] = "1"
-		else:
-			result["album_sort_method"] = "0"
-	
+		var method_val := str(result["album_sort_method"])
+		result["album_sort_method"] = "download_time" if method_val in ["download_time", "1"] else "creation_time"
 	if result.has("album_sort_direction"):
-		result["album_sort_direction"] = "0" if result["album_sort_direction"] == "asc" else "1"
+		var dir_val := str(result["album_sort_direction"])
+		result["album_sort_direction"] = "asc" if dir_val in ["asc", "0"] else "desc"
 
 	return result
 

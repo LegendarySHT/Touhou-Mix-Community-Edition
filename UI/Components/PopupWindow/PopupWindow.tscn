@@ -652,7 +652,7 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 expand_mode = 1
-stretch_mode = 0
+stretch_mode = 5
 
 [node name="NoteBlockGlow" type="TextureRect" parent="Window/WindowBG/Tabs/NoteSkinAdjust/CubeAspect/NotePreviewPanel/NotePreviewRow/NoteShapeColumn/NoteBlock" unique_id=209157114]
 unique_name_in_owner = true
@@ -691,7 +691,7 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 expand_mode = 1
-stretch_mode = 0
+stretch_mode = 5
 
 [node name="NoteSlideGlow" type="TextureRect" parent="Window/WindowBG/Tabs/NoteSkinAdjust/CubeAspect/NotePreviewPanel/NotePreviewRow/NoteShapeColumn/NoteSlide" unique_id=1286016111]
 unique_name_in_owner = true
