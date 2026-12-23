@@ -126,8 +126,6 @@ func _apply_stage_theme() -> void:
 	theme = t
 
 func _enter_tree() -> void:
-	# 打歌 HUD 与暂停界面保持 1x 固定尺寸，不随界面缩放变化
-	set_meta(&"ui_scale_exempt", true)
 	# 舞台固定使用浅色文字/图标（与外观模式无关）。
 	# 必须在 _enter_tree 里挂：子节点（含 TextScrollHelper 自绘滚动文字）的 _ready 先于本节点 _ready 执行，
 	# 若拖到 _ready 才设置，子节点会先按主主题（浅色模式下是深字）解析并缓存文字色，导致黑底上出现深字。

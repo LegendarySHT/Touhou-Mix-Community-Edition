@@ -155,24 +155,18 @@ func _style_player_control(node: Control) -> void:
 		edit.add_theme_color_override("caret_color", GlassStyle.accent_text("violet"))
 		edit.add_theme_color_override("selection_color", Color(GlassStyle.accent_fill("violet"), 0.28))
 		if edit.custom_minimum_size.y > 48.0 or edit.custom_minimum_size.y <= 0.0:
-			edit.set_meta(&"ui_scale_touch_target_skip", true)
-			edit.custom_minimum_size = Vector2(edit.custom_minimum_size.x,
-				float(ThemeMGR.scaled(46.0)) if ThemeMGR != null else 46.0)
+			edit.custom_minimum_size = Vector2(edit.custom_minimum_size.x, 46.0)
 	elif node is Button:
 		var btn := node as Button
 		if btn == %RegisterBtn:
 			pass
 		elif btn == %SubmitBtn:
 			GlassStyle.apply_violet_button(btn)
-			btn.set_meta(&"ui_scale_touch_target_skip", true)
-			btn.custom_minimum_size = Vector2(btn.custom_minimum_size.x,
-				float(ThemeMGR.scaled(48.0)) if ThemeMGR != null else 48.0)
+			btn.custom_minimum_size = Vector2(btn.custom_minimum_size.x, 48.0)
 		else:
 			GlassStyle.apply_ghost_button(btn)
 			if btn.custom_minimum_size.y > 46.0 or btn.custom_minimum_size.y <= 0.0:
-				btn.set_meta(&"ui_scale_touch_target_skip", true)
-				btn.custom_minimum_size = Vector2(btn.custom_minimum_size.x,
-					float(ThemeMGR.scaled(44.0)) if ThemeMGR != null else 44.0)
+				btn.custom_minimum_size = Vector2(btn.custom_minimum_size.x, 44.0)
 	elif node is Panel:
 		var raw: StyleBox = node.get_theme_stylebox("panel")
 		if raw is StyleBoxFlat:

@@ -35,8 +35,6 @@ var _badge_sb: StyleBoxFlat = null
 signal _init_fin
 
 func _ready() -> void:
-	# 歌曲卡片保持 1x 固定行高与长宽比，不随界面缩放变化
-	set_meta(&"ui_scale_exempt", true)
 	# SongListItem 不使用视差滚动（封面静态显示）
 	_parallax_enabled = false
 	# 给基类 cover_texture 赋值，启用封面加载/释放机制

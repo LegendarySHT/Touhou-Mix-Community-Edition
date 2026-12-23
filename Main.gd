@@ -14,7 +14,7 @@ var engine_log_bridge = null
 var _is_reloading_settings: bool = false
 ## 存储根恢复/解析的返回值，供随后 FS 全量重扫与配置提交使用（跨 on_started 闭包共享）
 var _storage_resolve: Dictionary = {}
-# 随机选专辑按钮的 1.0x 基准布局（尺寸超过 ThemeManager 自动缩放阈值，需手动跟随界面缩放）
+# 随机选专辑按钮的设计基准布局
 const RANDOM_SELECT_BTN_SIZE := 110.0
 const RANDOM_SELECT_BTN_OFFSET_LEFT := 62.5
 const RANDOM_SELECT_BTN_OFFSET_RIGHT := 172.5
@@ -299,7 +299,7 @@ func _initialize_core_systems() -> void:
 		if ThemeMGR and ThemeMGR.is_loaded():
 			GLogger.info("ThemeManager initialized with theme: %s (appearance=%s)" %
 				[ThemeMGR.get_theme_name(), ThemeMGR.get_appearance()], "Main")
-			# UI 缩放需在读配置后应用；ThemeMGR 是早于 core 段的 autoload，不能在 _ready 里读配置
+			# UI 缩放档位需在读配置后应用；ThemeMGR 是早于 core 段的 autoload，不能在 _ready 里读配置
 			ThemeMGR.apply_configured_ui_scale()
 	hub.register(config_def)
 
@@ -491,16 +491,15 @@ func apply_theme() -> void:
 
 	_apply_random_select_btn_scale()
 
-## 随机选专辑按钮跟随界面缩放
+## 随机选专辑按钮使用设计基准尺寸与偏移
 func _apply_random_select_btn_scale() -> void:
 	var btn := GlobalNodes.random_select_btn
 	if btn == null:
 		return
-	var f: float = ThemeMGR.get_ui_scale_factor() if ThemeMGR != null else 1.0
-	btn.custom_minimum_size = Vector2.ONE * RANDOM_SELECT_BTN_SIZE * f
-	btn.offset_left = RANDOM_SELECT_BTN_OFFSET_LEFT * f
-	btn.offset_top = -RANDOM_SELECT_BTN_SIZE * f
-	btn.offset_right = RANDOM_SELECT_BTN_OFFSET_RIGHT * f
+	btn.custom_minimum_size = Vector2.ONE * RANDOM_SELECT_BTN_SIZE
+	btn.offset_left = RANDOM_SELECT_BTN_OFFSET_LEFT
+	btn.offset_top = -RANDOM_SELECT_BTN_SIZE
+	btn.offset_right = RANDOM_SELECT_BTN_OFFSET_RIGHT
 	btn.offset_bottom = 0.0
 
 ## 左上(LT_Btn)/右下(RB_Btn)导航按钮入场动画
@@ -509,10 +508,9 @@ func _play_corner_buttons_entrance() -> void:
 	var rb := get_node_or_null("RBBtn") as Control
 	if lt == null or rb == null:
 		return
-	# 离屏起点与 Main.tscn 中设置的 offset_transform_position 保持同一基准，按 UI 缩放同步放大
-	var scale_factor: float = ThemeMGR.get_ui_scale_factor() if ThemeMGR != null else 1.0
-	var lt_from := Vector2(-600, -1600) * scale_factor
-	var rb_from := Vector2(800, 2000) * scale_factor
+	# 离屏起点与 Main.tscn 中设置的 offset_transform_position 保持同一基准
+	var lt_from := Vector2(-600, -1600)
+	var rb_from := Vector2(800, 2000)
 	if AniMGR != null:
 		AniMGR.animate_fade_slide_in(lt, lt_from, AnimationManager.DURATION_SLOW)
 		AniMGR.animate_fade_slide_in(rb, rb_from, AnimationManager.DURATION_SLOW)

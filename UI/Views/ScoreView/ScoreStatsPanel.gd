@@ -230,9 +230,8 @@ func _set_font_size(label: Label, font_size: int) -> void:
 	if not is_instance_valid(label):
 		return
 	label.set_meta(&"glass_font_size", font_size)
-	var actual: int = GlassStyle.scale_font_size(font_size)
-	if label.get_theme_font_size("font_size") != actual:
-		label.add_theme_font_size_override("font_size", actual)
+	if label.get_theme_font_size("font_size") != font_size:
+		label.add_theme_font_size_override("font_size", font_size)
 
 
 ## 入场动效：数字由 0 滚到终值，判定构成条、计量条与分布图从零生长

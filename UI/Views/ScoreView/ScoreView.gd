@@ -77,11 +77,6 @@ class ScoreData:
 	func get_pp() -> String:
 		return "%0.2fpp" % performance_point
 
-func _enter_tree() -> void:
-	# 结算页保持 1x 固定字号与布局，避免放大后大号数字/面板溢出
-	set_meta(&"ui_scale_exempt", true)
-
-
 func _on_view_ready() -> void:
 	UiStatMGR.state_changed.connect(_on_state_changed)
 	_play_exit()  # 实例化即复位为未入场态

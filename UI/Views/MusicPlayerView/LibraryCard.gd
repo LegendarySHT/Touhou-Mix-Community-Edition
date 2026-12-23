@@ -159,28 +159,26 @@ func apply_theme() -> void:
 	%MidiAuthorText.call("set_locked_color", dim)
 	for btn in [%NextBtn, %AddBtn, %FavBtn]:
 		_style_action_button(btn as Button)
-	_apply_ui_scale_layout()
+	_apply_layout()
 
 
-## 卡片高度、封面与内部间距随 UI 缩放等比放大
-func _apply_ui_scale_layout() -> void:
-	var f: float = GlassStyle.ui_scale()
-	custom_minimum_size = Vector2(roundf(600.0 * f), roundf(204.0 * f))
+## 卡片高度、封面与内部间距使用设计基准尺寸
+func _apply_layout() -> void:
+	custom_minimum_size = Vector2(600.0, 204.0)
 	var cover := %CoverImage as Control
-	cover.custom_minimum_size = Vector2(176.0, 176.0) * f
-	cover.custom_maximum_size = Vector2(-1.0, roundf(176.0 * f))
-	cover.offset_right = roundf(176.0 * f)
+	cover.custom_minimum_size = Vector2(176.0, 176.0)
+	cover.custom_maximum_size = Vector2(-1.0, 176.0)
+	cover.offset_right = 176.0
 	var info := get_node_or_null("Info") as Control
 	if info != null:
-		info.offset_left = roundf(188.0 * f)
-		info.offset_top = roundf(16.0 * f)
-		info.offset_right = -roundf(68.0 * f)
-		info.offset_bottom = -roundf(16.0 * f)
+		info.offset_left = 188.0
+		info.offset_top = 16.0
+		info.offset_right = -68.0
+		info.offset_bottom = -16.0
 	var btns := get_node_or_null("Btns") as Control
 	if btns != null:
-		btns.offset_left = -roundf(64.0 * f)
-		btns.add_theme_constant_override("separation", int(round(8.0 * f)))
+		btns.offset_left = -64.0
+		btns.add_theme_constant_override("separation", 8)
 	for b in [%NextBtn, %AddBtn, %FavBtn]:
 		var btn := b as Button
-		btn.set_meta(&"ui_scale_touch_target_skip", true)
-		btn.custom_minimum_size = Vector2(52.0, 44.0) * f
+		btn.custom_minimum_size = Vector2(52.0, 44.0)

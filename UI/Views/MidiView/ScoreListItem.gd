@@ -76,7 +76,7 @@ func apply_theme() -> void:
 	var settings: LabelSettings = %ScoreRank.label_settings
 	if settings:
 		settings.font = GlassStyle.font("display", 30)
-		settings.font_size = GlassStyle.scale_font_size(30)
+		settings.font_size = 30
 		settings.font_color = accent_text
 	%Avatar.set("corner_radius", 4.0)
 	if %Name.has_method("refresh"):
@@ -95,17 +95,16 @@ func _make_box(bg: Color, border: Color) -> StyleBoxFlat:
 	sb.shadow_offset = Vector2(0, 3)
 	return sb
 
-## 根据当前面板宽度与 UI 缩放档位更新各子组件尺寸（缩放 pivot 由 tscn 配置，各子节点独立缩放）
+## 根据当前面板宽度更新各子组件尺寸（缩放 pivot 由 tscn 配置，各子节点独立缩放）
 func _update_scale() -> void:
 	var sc := _compute_scale(size.x)
 	var settings: LabelSettings = %ScoreRank.label_settings
 	if settings:
-		settings.font_size = GlassStyle.scale_font_size(30)
+		settings.font_size = 30
 	for child in [%Rank, %PP, %PPUnit, %Score, %Acc, %ScoreRank, %Name, %Perfect, %Great, %Good, %Bad, %Miss, %MaxCombo]:
 		child.scale = Vector2.ONE * sc
-	# 头像通过最小尺寸参与 HBox 排布，同时跟随 UI 缩放档位与面板宽度缩放
-	var ui_factor: float = GlassStyle.ui_scale()
-	var avatar_px := roundf(64.0 * ui_factor * sc)
+	# 头像通过最小尺寸参与 HBox 排布，同时跟随面板宽度缩放
+	var avatar_px := roundf(64.0 * sc)
 	var avatar := %Avatar as Control
 	avatar.custom_minimum_size = Vector2(avatar_px, avatar_px)
 	avatar.scale = Vector2.ONE

@@ -145,7 +145,7 @@ func _setup_icons() -> void:
 
 func _setup_song_vlist() -> void:
 	_song_vlist = VirtualListLib.new()
-	_configure_card_vlist(_song_vlist, _ui_scale())
+	_configure_card_vlist(_song_vlist)
 	_song_vlist.margin_rows = CARD_MARGIN_ROWS
 	_song_vlist.on_row_ready = _on_card_ready
 	_song_vlist.on_row_bind = _bind_song_card
@@ -423,10 +423,9 @@ func _update_tab_underline(instant: bool) -> void:
 	var btn := _tab_buttons[clampi(_current_tab, 0, _tab_buttons.size() - 1)]
 	if btn.size.x <= 0.0 or %TopBarPanel.size.y <= 0.0:
 		return
-	var f := _ui_scale()
 	var bar_pos: Vector2 = btn.global_position - %TopBarPanel.global_position
-	var target_pos := Vector2(bar_pos.x + 8.0 * f, %TopBarPanel.size.y - 4.0 * f)
-	var target_size := Vector2(maxf(btn.size.x - 16.0 * f, 16.0 * f), 4.0 * f)
+	var target_pos := Vector2(bar_pos.x + 8.0, %TopBarPanel.size.y - 4.0)
+	var target_size := Vector2(maxf(btn.size.x - 16.0, 16.0), 4.0)
 	if instant:
 		%TabUnderlinePanel.position = target_pos
 		%TabUnderlinePanel.size = target_size
@@ -909,7 +908,7 @@ func _ensure_resource_vlist(tab: int) -> void:
 	var scroll := _resource_scrolls[tab]
 	var content := _resource_lists[tab]
 	var vl := VirtualListLib.new()
-	_configure_card_vlist(vl, _ui_scale())
+	_configure_card_vlist(vl)
 	vl.margin_rows = CARD_MARGIN_ROWS
 	vl.on_row_ready = _on_card_ready
 	vl.on_row_bind = func(node, idx: int) -> void: _bind_resource_card(node, idx, tab)
@@ -1123,28 +1122,24 @@ func _particle_preview_texture(pack_key: String, data: Dictionary) -> Texture2D:
 #  焦点 / 主题
 # ══════════════════════════════════════════════════════
 
-func _ui_scale() -> float:
-	return GlassStyle.ui_scale()
-
-
-## 按可用宽度与缩放档位计算卡片网格列数/间距（保持 600:120 的长宽比）
-func _card_grid_metrics(f: float) -> Dictionary:
-	var avail := maxf(get_viewport_rect().size.x - 56.0 * f, 240.0)
-	var card_w := 600.0 * f
-	var col_gap := CARD_COL_GAP * f
+## 按可用宽度计算卡片网格列数/间距（保持 600:120 的长宽比）
+func _card_grid_metrics() -> Dictionary:
+	var avail := maxf(get_viewport_rect().size.x - 56.0, 240.0)
+	var card_w := 600.0
+	var col_gap := CARD_COL_GAP
 	var cols := clampi(int(floor((avail + col_gap) / (card_w + col_gap))), 1, 3)
 	return {
 		"columns": cols,
 		"col_gap": col_gap,
-		"row_gap": CARD_ROW_GAP * f,
+		"row_gap": CARD_ROW_GAP,
 	}
 
 
-func _configure_card_vlist(vl: VirtualListLib, f: float) -> void:
+func _configure_card_vlist(vl: VirtualListLib) -> void:
 	if vl == null:
 		return
 	vl.auto_remeasure_on_scale = false
-	var m := _card_grid_metrics(f)
+	var m := _card_grid_metrics()
 	var cols := int(m["columns"])
 	vl.columns = cols
 	vl.row_gap = float(m["row_gap"])
@@ -1154,78 +1149,76 @@ func _configure_card_vlist(vl: VirtualListLib, f: float) -> void:
 
 
 func _pending_collapsed_h() -> float:
-	return roundf(PENDING_COLLAPSED_H * _ui_scale())
+	return PENDING_COLLAPSED_H
 
 
 func _pending_expanded_h() -> float:
-	var f := _ui_scale()
 	var page := get_node_or_null("Pages/SongsPage") as Control
 	var page_h: float = page.size.y if page != null and page.size.y > 0.0 else get_viewport_rect().size.y
-	return minf(roundf(PENDING_EXPANDED_H * f), maxf(_pending_collapsed_h(), page_h - 8.0))
+	return minf(PENDING_EXPANDED_H, maxf(_pending_collapsed_h(), page_h - 8.0))
 
 
-var _ui_scale_sig: String = ""
+var _layout_sig: String = ""
 
 
-## 顶栏、待操作抽屉与卡片网格随 UI 缩放档位等比放大
-func _apply_ui_scale_layout(f: float) -> void:
+## 应用顶栏、待操作抽屉与卡片网格布局
+func _apply_layout() -> void:
 	# 顶栏高度与内边距
-	var top_h := roundf(92.0 * f)
+	var top_h := 92.0
 	var topbar := %TopBarPanel as Control
 	topbar.custom_minimum_size.y = top_h
 	topbar.offset_bottom = top_h
 	var row := topbar.get_node("Row") as HBoxContainer
-	row.offset_left = roundf(32.0 * f)
-	row.offset_top = roundf(12.0 * f)
-	row.offset_right = -roundf(32.0 * f)
-	row.offset_bottom = -roundf(10.0 * f)
-	row.add_theme_constant_override("separation", int(round(16.0 * f)))
+	row.offset_left = 32.0
+	row.offset_top = 12.0
+	row.offset_right = -32.0
+	row.offset_bottom = -10.0
+	row.add_theme_constant_override("separation", 16)
 	var toolbar := row.get_node("Toolbar") as HBoxContainer
-	toolbar.add_theme_constant_override("separation", int(round(16.0 * f)))
+	toolbar.add_theme_constant_override("separation", 16)
 	var search := %SearchEdit as LineEdit
-	search.custom_minimum_size = Vector2(roundf(240.0 * f), roundf(52.0 * f))
+	search.custom_minimum_size = Vector2(240.0, 52.0)
 	var search_icon := %SearchIcon as Control
-	search_icon.offset_left = -roundf(40.0 * f)
-	search_icon.offset_top = roundf(14.0 * f)
-	search_icon.offset_right = -roundf(14.0 * f)
-	search_icon.offset_bottom = -roundf(14.0 * f)
-	(%CountText as Control).custom_minimum_size.x = roundf(120.0 * f)
+	search_icon.offset_left = -40.0
+	search_icon.offset_top = 14.0
+	search_icon.offset_right = -14.0
+	search_icon.offset_bottom = -14.0
+	(%CountText as Control).custom_minimum_size.x = 120.0
 	var tabbar := row.get_node("TabBar") as HBoxContainer
-	tabbar.add_theme_constant_override("separation", int(round(6.0 * f)))
+	tabbar.add_theme_constant_override("separation", 6)
 	for btn in _tab_buttons:
 		var b := btn as Button
-		b.set_meta(&"ui_scale_touch_target_skip", true)
-		b.custom_minimum_size.y = roundf(52.0 * f)
-		b.add_theme_constant_override("h_separation", int(round(8.0 * f)))
-		b.add_theme_constant_override("icon_max_width", int(round(26.0 * f)))
+		b.custom_minimum_size.y = 52.0
+		b.add_theme_constant_override("h_separation", 8)
+		b.add_theme_constant_override("icon_max_width", 26)
 	# 页签内容区与底部待操作抽屉
 	var pages := _page_tabs as Control
-	pages.offset_left = roundf(28.0 * f)
-	pages.offset_top = roundf(102.0 * f)
-	pages.offset_right = -roundf(28.0 * f)
-	pages.offset_bottom = -roundf(8.0 * f)
-	(%SongsScroll as Control).offset_bottom = -roundf(160.0 * f)
+	pages.offset_left = 28.0
+	pages.offset_top = 102.0
+	pages.offset_right = -28.0
+	pages.offset_bottom = -8.0
+	(%SongsScroll as Control).offset_bottom = -160.0
 	var pending := %PendingBarPanel as PanelContainer
-	pending.custom_minimum_size.y = roundf(132.0 * f)
+	pending.custom_minimum_size.y = 132.0
 	var pvbox := pending.get_node("VBox") as VBoxContainer
-	pvbox.add_theme_constant_override("separation", int(round(8.0 * f)))
+	pvbox.add_theme_constant_override("separation", 8)
 	var phead := pvbox.get_node("Head") as Control
-	phead.custom_minimum_size.y = roundf(40.0 * f)
-	(phead as HBoxContainer).add_theme_constant_override("separation", int(round(12.0 * f)))
+	phead.custom_minimum_size.y = 40.0
+	(phead as HBoxContainer).add_theme_constant_override("separation", 12)
 	var pactions := pvbox.get_node("Actions") as Control
-	pactions.custom_minimum_size.y = roundf(44.0 * f)
-	var metrics := _card_grid_metrics(f)
-	var sig := "%d|%.2f|%s" % [int(metrics["columns"]), f, str(get_viewport_rect().size.x)]
-	if sig != _ui_scale_sig:
-		_ui_scale_sig = sig
-		_configure_card_vlist(_song_vlist, f)
+	pactions.custom_minimum_size.y = 44.0
+	var metrics := _card_grid_metrics()
+	var sig := "%d|%s" % [int(metrics["columns"]), str(get_viewport_rect().size.x)]
+	if sig != _layout_sig:
+		_layout_sig = sig
+		_configure_card_vlist(_song_vlist)
 		if _song_vlist != null:
 			_song_vlist.remeasure()
 		for vl in _resource_vlists.values():
-			_configure_card_vlist(vl, f)
+			_configure_card_vlist(vl)
 			vl.remeasure()
 		if _pending_vlist != null:
-			_pending_vlist.row_gap = roundf(2.0 * f)
+			_pending_vlist.row_gap = 2.0
 			_pending_vlist.remeasure()
 	call_deferred("_update_tab_underline", true)
 
@@ -1286,11 +1279,10 @@ func apply_theme() -> void:
 	pending_sb.set_corner_radius_all(4)
 	pending_sb.shadow_color = shadow
 	pending_sb.shadow_size = 14
-	var f := _ui_scale()
-	pending_sb.content_margin_left = roundf(16.0 * f)
-	pending_sb.content_margin_right = roundf(16.0 * f)
-	pending_sb.content_margin_top = roundf(12.0 * f)
-	pending_sb.content_margin_bottom = roundf(14.0 * f)
+	pending_sb.content_margin_left = 16.0
+	pending_sb.content_margin_right = 16.0
+	pending_sb.content_margin_top = 12.0
+	pending_sb.content_margin_bottom = 14.0
 	%PendingBarPanel.add_theme_stylebox_override("panel", pending_sb)
 
 	GlassStyle.apply_font(%PendingTitle, "semibold", 20)
@@ -1307,13 +1299,13 @@ func apply_theme() -> void:
 	_style_flat_button(%ResetBtn, primary, accent, accent_text, false)
 	_style_flat_button(%FavBtn, primary, accent, accent_text, false)
 	_style_flat_button(%ClearBtn, primary, accent, accent_text, true)
-	_apply_ui_scale_layout(_ui_scale())
+	_apply_layout()
 	_set_pending_expanded(_pending_expanded, true)
 
 
 ## 输入框毛玻璃样式盒（right_margin 为右侧图标预留空间）
 func _input_box(state: String = "normal", right_margin: float = 14.0) -> StyleBoxFlat:
-	return GlassStyle.input_box(state, 4.0, 14.0, right_margin, 6.0, GlassStyle.ui_scale())
+	return GlassStyle.input_box(state, 4.0, 14.0, right_margin, 6.0)
 
 
 ## 顶部标签按钮：半透明玻璃底，选中态用主题色淡染

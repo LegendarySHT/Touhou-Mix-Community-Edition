@@ -75,7 +75,7 @@ func _apply_row_style() -> void:
 func apply_theme() -> void:
 	if not _has_ready:
 		return
-	_apply_ui_scale_layout()
+	_apply_layout()
 	var style_key := ("L" if GlassStyle.is_light() else "D") + GlassStyle.accent_fill("violet").to_html()
 	if style_key != _style_key:
 		_style_key = style_key
@@ -117,19 +117,17 @@ func apply_theme() -> void:
 	%StatusIcon.modulate = color
 
 
-## 下载行尺寸与内部间距随 UI 缩放等比放大
-func _apply_ui_scale_layout() -> void:
-	var f: float = GlassStyle.ui_scale()
-	custom_minimum_size = Vector2(0.0, roundf(68.0 * f))
+func _apply_layout() -> void:
+	custom_minimum_size = Vector2(0.0, 68.0)
 	var hbox := get_node_or_null("HBox") as HBoxContainer
 	if hbox != null:
-		hbox.offset_left = roundf(16.0 * f)
-		hbox.offset_top = roundf(6.0 * f)
-		hbox.offset_right = -roundf(16.0 * f)
-		hbox.offset_bottom = -roundf(6.0 * f)
-		hbox.add_theme_constant_override("separation", int(round(12.0 * f)))
-	(%StatusIcon as Control).custom_minimum_size = Vector2(28.0, 28.0) * f
-	(%Status as Control).custom_minimum_size.x = roundf(220.0 * f)
+		hbox.offset_left = 16.0
+		hbox.offset_top = 6.0
+		hbox.offset_right = -16.0
+		hbox.offset_bottom = -6.0
+		hbox.add_theme_constant_override("separation", 12)
+	(%StatusIcon as Control).custom_minimum_size = Vector2(28.0, 28.0)
+	(%Status as Control).custom_minimum_size.x = 220.0
 
 
 func _stage_text(stage: int) -> String:

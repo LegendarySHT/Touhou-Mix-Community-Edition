@@ -34,16 +34,14 @@ func _apply() -> void:
 func apply_theme() -> void:
 	if not _has_ready or not ThemeMGR:
 		return
-	var f: float = GlassStyle.ui_scale()
-	custom_minimum_size.y = roundf(40.0 * f)
-	%Name.offset_left = roundf(12.0 * f)
-	%Name.offset_top = roundf(3.0 * f)
-	%Name.offset_right = -roundf(48.0 * f)
-	%Name.offset_bottom = -roundf(3.0 * f)
+	custom_minimum_size.y = 40.0
+	%Name.offset_left = 12.0
+	%Name.offset_top = 3.0
+	%Name.offset_right = -48.0
+	%Name.offset_bottom = -3.0
 	var remove_btn := %RemoveBtn as Button
-	remove_btn.set_meta(&"ui_scale_touch_target_skip", true)
-	remove_btn.custom_minimum_size = Vector2(36.0, 36.0) * f
-	remove_btn.add_theme_constant_override("icon_max_width", int(round(18.0 * f)))
+	remove_btn.custom_minimum_size = Vector2(36.0, 36.0)
+	remove_btn.add_theme_constant_override("icon_max_width", 18)
 	%RemoveBtn.icon = StoreIconsLib.close()
 	GlassStyle.apply_font(%Name, "medium", 18)
 	if %Name.has_method("set_locked_color"):

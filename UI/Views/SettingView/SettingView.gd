@@ -227,7 +227,7 @@ func _style_about_page() -> void:
 	var tabs := %AboutPage.get_node_or_null("TabContainer") as TabContainer
 	if tabs:
 		tabs.add_theme_font_override("font", GlassStyle.font("medium", 18))
-		tabs.add_theme_font_size_override("font_size", GlassStyle.scale_font_size(18))
+		tabs.add_theme_font_size_override("font_size", 18)
 		tabs.add_theme_color_override("font_selected_color", accent_text)
 		tabs.add_theme_color_override("font_unselected_color", secondary)
 		tabs.add_theme_color_override("font_hovered_color", primary)
@@ -260,8 +260,8 @@ func _style_about_page() -> void:
 		GlassStyle.apply_font(%UpdateStatusText, "regular", 18)
 		%UpdateStatusText.add_theme_color_override("font_color", secondary)
 
-	var rt_normal := GlassStyle.scale_font_size(17)
-	var rt_bold := GlassStyle.scale_font_size(18)
+	var rt_normal := 17
+	var rt_bold := 18
 	for rt in [%AboutProjectText, %LicenseText, %VersionHistoryText]:
 		if rt is RichTextLabel:
 			var label := rt as RichTextLabel
@@ -273,88 +273,72 @@ func _style_about_page() -> void:
 	_apply_about_scale()
 
 
-## 关于页 RichTextLabel 的 BBCode 固定字号标签按当前 UI 缩放换算
-func _scale_bbcode_fonts(text: String) -> String:
-	var re := RegEx.new()
-	re.compile("\\[font_size=(\\d+)\\]")
-	var sizes: Dictionary = {}
-	for m in re.search_all(text):
-		var n := int(m.get_string(1))
-		if not sizes.has(n):
-			sizes[n] = GlassStyle.scale_font_size(n)
-	var out := text
-	for n in sizes.keys():
-		out = out.replace("[font_size=%d]" % int(n), "[font_size=%d]" % int(sizes[n]))
-	return out
-
-
-## 关于页头部/标签页/富文本边距随 UI 缩放调整，文字内容随字号换行保持可读
+## 关于页头部/标签页/富文本边距使用设计基准尺寸
 func _apply_about_scale() -> void:
-	var f: float = GlassStyle.ui_scale()
 	var about := %AboutPage
 	var project := about.get_node_or_null("Project") as Control
 	if project != null:
-		project.offset_left = -roundf(60.0 * f)
-		project.offset_top = roundf(18.0 * f)
+		project.offset_left = -60.0
+		project.offset_top = 18.0
 		project.offset_right = 0.0
-		project.offset_bottom = roundf((18.0 + 156.0) * f)
-		project.custom_minimum_size.y = roundf(156.0 * f)
+		project.offset_bottom = 174.0
+		project.custom_minimum_size.y = 156.0
 	var icon: Control = null
 	if project != null:
 		icon = project.get_node_or_null("Icon") as Control
 	if icon != null:
-		icon.custom_minimum_size = Vector2(120.0, 120.0) * f
+		icon.custom_minimum_size = Vector2(120.0, 120.0)
 	var info: VBoxContainer = null
 	if project != null:
 		info = project.get_node_or_null("Info") as VBoxContainer
 	if info != null:
-		info.custom_minimum_size.x = roundf(600.0 * f)
-		info.add_theme_constant_override("separation", int(round(14.0 * f)))
+		info.custom_minimum_size.x = 600.0
+		info.add_theme_constant_override("separation", 14)
 	var line := about.get_node_or_null("Line") as Control
 	if line != null:
-		line.offset_top = roundf(182.0 * f)
-		line.offset_right = -roundf(90.0 * f)
-		line.offset_bottom = line.offset_top + roundf(2.0 * f)
+		line.offset_top = 182.0
+		line.offset_right = -90.0
+		line.offset_bottom = line.offset_top + 2.0
 	var tabs := about.get_node_or_null("TabContainer") as Control
 	if tabs != null:
-		tabs.offset_left = roundf(10.0 * f)
-		tabs.offset_top = roundf(194.0 * f)
-		tabs.offset_right = -roundf(100.0 * f)
+		tabs.offset_left = 10.0
+		tabs.offset_top = 194.0
+		tabs.offset_right = -100.0
 		for page_name in ["About", "License"]:
 			var page := tabs.get_node_or_null(page_name) as Control
 			if page == null:
 				continue
 			var margin := page.get_node_or_null("Margin") as MarginContainer
 			if margin != null:
-				margin.add_theme_constant_override("margin_left", int(round(20.0 * f)))
-				margin.add_theme_constant_override("margin_top", int(round(14.0 * f)))
-				margin.add_theme_constant_override("margin_right", int(round(20.0 * f)))
-				margin.add_theme_constant_override("margin_bottom", int(round(18.0 * f)))
+				margin.add_theme_constant_override("margin_left", 20)
+				margin.add_theme_constant_override("margin_top", 14)
+				margin.add_theme_constant_override("margin_right", 20)
+				margin.add_theme_constant_override("margin_bottom", 18)
 	var history: Control = null
 	if tabs != null:
 		history = tabs.get_node_or_null("History") as Control
 	if history != null:
 		var update := history.get_node_or_null("Update") as Control
 		if update != null:
-			update.offset_left = roundf(16.0 * f)
-			update.offset_top = roundf(12.0 * f)
-			update.offset_right = -roundf(16.0 * f)
-			update.custom_minimum_size.y = roundf(44.0 * f)
-			(update as HBoxContainer).add_theme_constant_override("separation", int(round(12.0 * f)))
+			update.offset_left = 16.0
+			update.offset_top = 12.0
+			update.offset_right = -16.0
+			update.custom_minimum_size.y = 44.0
+			(update as HBoxContainer).add_theme_constant_override("separation", 12)
 		var content := history.get_node_or_null("Content") as Control
 		if content != null:
-			content.offset_left = roundf(16.0 * f)
-			content.offset_top = roundf(64.0 * f)
-			content.offset_right = -roundf(16.0 * f)
-			content.offset_bottom = -roundf(16.0 * f)
+			content.offset_left = 16.0
+			content.offset_top = 64.0
+			content.offset_right = -16.0
+			content.offset_bottom = -16.0
 			var hmargin := content.get_node_or_null("Margin") as MarginContainer
 			if hmargin != null:
-				var mv := int(round(8.0 * f))
+				var mv := 8
 				for side in ["margin_left", "margin_top", "margin_right", "margin_bottom"]:
 					hmargin.add_theme_constant_override(side, mv)
-	%AboutProjectText.text = _scale_bbcode_fonts(_about_project_bbcode())
-	%LicenseText.text = _scale_bbcode_fonts(_license_bbcode())
-	%VersionHistoryText.text = _scale_bbcode_fonts(_history_bbcode())
+	%AboutProjectText.text = _about_project_bbcode()
+	%LicenseText.text = _license_bbcode()
+	%VersionHistoryText.text = _history_bbcode()
 
 ## 出场：导航栏/设置列表左滑 + 整页淡出。有未保存改动则先落盘。
 ## save_config_to_file 内部已做 soundfont 回退 + 同步应用，磁盘写入与通知推迟到下一帧，
@@ -723,15 +707,15 @@ func _license_bbcode() -> String:
 func _setup_about_content() -> void:
 	# 关于项目
 	_bind_link_signal(%AboutProjectText)
-	%AboutProjectText.text = _scale_bbcode_fonts(_about_project_bbcode())
+	%AboutProjectText.text = _about_project_bbcode()
 
 	# 许可证（项目许可 / 第三方致谢 / 内置资源 / 立绘规约 / 原项目 / 原作声明，内容内嵌不读文件）
 	_bind_link_signal(%LicenseText)
-	%LicenseText.text = _scale_bbcode_fonts(_license_bbcode())
+	%LicenseText.text = _license_bbcode()
 
 	# 版本历史
 	_bind_link_signal(%VersionHistoryText)
-	%VersionHistoryText.text = _scale_bbcode_fonts(_history_bbcode())
+	%VersionHistoryText.text = _history_bbcode()
 
 	# 检查更新
 	if %ManualUpdateBtn and not %ManualUpdateBtn.pressed.is_connected(_on_manual_update_pressed):

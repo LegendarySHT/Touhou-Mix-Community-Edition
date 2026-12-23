@@ -180,43 +180,42 @@ func apply_theme() -> void:
 	badge_sb.border_color = Color(accent.r, accent.g, accent.b, 0.55)
 	badge_sb.set_border_width_all(1)
 	badge_sb.set_corner_radius_all(4)
-	var f: float = GlassStyle.ui_scale()
-	badge_sb.content_margin_left = roundf(10.0 * f)
-	badge_sb.content_margin_right = roundf(10.0 * f)
-	badge_sb.content_margin_top = roundf(3.0 * f)
-	badge_sb.content_margin_bottom = roundf(3.0 * f)
+	badge_sb.content_margin_left = 10.0
+	badge_sb.content_margin_right = 10.0
+	badge_sb.content_margin_top = 3.0
+	badge_sb.content_margin_bottom = 3.0
 	%Badge.add_theme_stylebox_override("normal", badge_sb)
 	%Badge.add_theme_color_override("font_color", accent_text)
-	_apply_ui_scale_layout(f)
+	_apply_layout()
 	_apply_selected()
 
 
-## 卡片尺寸与内部间距随 UI 缩放等比放大，避免字号增大后文字溢出卡片
-func _apply_ui_scale_layout(f: float) -> void:
-	custom_minimum_size = Vector2(roundf(600.0 * f), roundf(120.0 * f))
+## 设置卡片尺寸与内部间距
+func _apply_layout() -> void:
+	custom_minimum_size = Vector2(600.0, 120.0)
 	var hbox := get_node_or_null("HBox") as HBoxContainer
 	if hbox != null:
-		hbox.offset_left = roundf(12.0 * f)
-		hbox.offset_top = roundf(12.0 * f)
-		hbox.offset_right = -roundf(12.0 * f)
-		hbox.offset_bottom = -roundf(12.0 * f)
-		hbox.add_theme_constant_override("separation", int(round(12.0 * f)))
+		hbox.offset_left = 12.0
+		hbox.offset_top = 12.0
+		hbox.offset_right = -12.0
+		hbox.offset_bottom = -12.0
+		hbox.add_theme_constant_override("separation", 12)
 	var cover_wrap := %CoverWrap as Control
-	cover_wrap.custom_minimum_size = Vector2(96.0, 96.0) * f
+	cover_wrap.custom_minimum_size = Vector2(96.0, 96.0)
 	var placeholder := %Placeholder as Control
-	placeholder.custom_minimum_size = Vector2(42.0, 42.0) * f
-	placeholder.offset_left = -roundf(21.0 * f)
-	placeholder.offset_top = -roundf(21.0 * f)
-	placeholder.offset_right = roundf(21.0 * f)
-	placeholder.offset_bottom = roundf(21.0 * f)
+	placeholder.custom_minimum_size = Vector2(42.0, 42.0)
+	placeholder.offset_left = -21.0
+	placeholder.offset_top = -21.0
+	placeholder.offset_right = 21.0
+	placeholder.offset_bottom = 21.0
 	var info := hbox.get_node_or_null("Info") as VBoxContainer
 	if info != null:
-		info.add_theme_constant_override("separation", int(round(2.0 * f)))
+		info.add_theme_constant_override("separation", 2)
 	var right := hbox.get_node_or_null("Right") as VBoxContainer
 	if right != null:
-		right.custom_minimum_size.x = roundf(88.0 * f)
-		right.add_theme_constant_override("separation", int(round(6.0 * f)))
-	(%SelectedMark as Control).custom_minimum_size = Vector2(24.0, 24.0) * f
+		right.custom_minimum_size.x = 88.0
+		right.add_theme_constant_override("separation", 6)
+	(%SelectedMark as Control).custom_minimum_size = Vector2(24.0, 24.0)
 
 
 ## 卡片毛玻璃底：不同交互状态切换填充/描边亮度

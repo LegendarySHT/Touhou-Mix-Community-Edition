@@ -39,24 +39,12 @@ var _pending_cleanup: bool = false
 # DetailData 内两块面板按设计尺寸绝对摆放（ForePanel 0~900，BackPanel 错位后 20~920），
 # 内容总宽 920，可用宽度窄于此值时整体按比例缩小
 const _DETAIL_DESIGN_WIDTH := 920.0
-## 左侧中部数据面板/主按钮在 1x 下的设计高度
+## 左侧中部数据面板/主按钮的设计高度
 const _DETAIL_FORE_HEIGHT := 150.0
 const _DETAIL_BACK_SHIFT_Y := 54.0
 const _MAIN_SIDE_HEIGHT := 150.0
 const _MAIN_PLAY_HEIGHT := 200.0
 
-
-func _ui_scale() -> float:
-	return GlassStyle.ui_scale()
-
-
-## 左侧数据区/主按钮的高度放大系数（比字号缩放更克制，保证左侧纵向布局不溢出）
-func _left_height_scale() -> float:
-	return 1.0 + (_ui_scale() - 1.0) * 0.5
-
-
-func _opt_tab_height() -> float:
-	return roundf(OPT_TAB_HEIGHT * _ui_scale())
 
 var showing_info: bool = false
 
@@ -133,12 +121,11 @@ func _setup_focus_tabs() -> void:
 func apply_theme() -> void:
 	_apply_fonts()
 	_style_individual_nodes()
-	_apply_ui_scale_layout()
+	_apply_layout()
 
 
-## 按 UI 缩放档位调整左侧边栏、数据面板与底部三个主按钮的高度/比例
-func _apply_ui_scale_layout() -> void:
-	var f := _ui_scale()
+## 调整左侧边栏、数据面板与底部三个主按钮的高度/比例
+func _apply_layout() -> void:
 	# InfoWindow 基准高度固定为 400（与 MidiListItem 展开高度一致）；仅在展开简介时纵向拉伸
 	var info_fixed := %InfoWindow as Control
 	info_fixed.size_flags_vertical = Control.SIZE_EXPAND_FILL if showing_info else Control.SIZE_FILL
@@ -149,32 +136,31 @@ func _apply_ui_scale_layout() -> void:
 	for node_name in ["Left", "Right"]:
 		var col := %InfoWindow.get_node_or_null(node_name) as Control
 		if col != null:
-			col.custom_minimum_size.x = roundf(64.0 * f)
+			col.custom_minimum_size.x = 64.0
 			if node_name == "Left":
-				col.offset_right = roundf(64.0 * f)
+				col.offset_right = 64.0
 			else:
-				col.offset_left = -roundf(64.0 * f)
+				col.offset_left = -64.0
 	var desc := %MidiDescription as Control
-	desc.offset_left = roundf(64.0 * f)
-	desc.offset_right = -roundf(64.0 * f)
-	(%MidiList as Control).offset_left = roundf(64.0 * f)
-	(%MidiList as Control).offset_right = -roundf(64.0 * f)
-	# 选项页签与内容区起点按缩放同步，避免冷启动切档后内容区错位
-	(%OptTabBtns as Control).custom_minimum_size.y = _opt_tab_height()
-	(%OptTabs as Control).offset_top = _opt_tab_height()
-	# 底部三个按钮：沿用未修改前的原始高度 150 / 200 / 150，宽度比例固定，放大后不再额外拉高
+	desc.offset_left = 64.0
+	desc.offset_right = -64.0
+	(%MidiList as Control).offset_left = 64.0
+	(%MidiList as Control).offset_right = -64.0
+	# 选项页签与内容区起点保持一致
+	(%OptTabBtns as Control).custom_minimum_size.y = OPT_TAB_HEIGHT
+	(%OptTabs as Control).offset_top = OPT_TAB_HEIGHT
+	# 底部三个按钮高度
 	track_view_btn.custom_minimum_size.y = _MAIN_SIDE_HEIGHT
 	play_btn.custom_minimum_size.y = _MAIN_PLAY_HEIGHT
 	favor_list_btn.custom_minimum_size.y = _MAIN_SIDE_HEIGHT
 	# 重定向按钮
 	var redirect := %RedirectButtons as Control
-	redirect.custom_minimum_size.y = roundf(64.0 * f)
+	redirect.custom_minimum_size.y = 64.0
 	for b in [%CheckinWebBtn, %UploadSongBtn]:
-		(b as Button).set_meta(&"ui_scale_touch_target_skip", true)
-		(b as Button).custom_minimum_size = Vector2(160.0, 48.0) * f
-	# 左侧数据面板高度（按高度系数放大，并确保左侧纵向总高度不溢出）
+		(b as Button).custom_minimum_size = Vector2(160.0, 48.0)
+	# 左侧数据面板高度（确保左侧纵向总高度不溢出）
 	_apply_detail_geometry()
-	# 面板内数值与说明文字按实际字高上下排布，避免放大后说明文字压在数字上
+	# 面板内数值与说明文字按实际字高上下排布，避免说明文字压在数字上
 	for value_node in [%Duration, %NoteTotal, %NotePerMinute]:
 		var value := value_node as Label
 		var cap := value.get_node_or_null("Label") as Label
@@ -182,7 +168,7 @@ func _apply_ui_scale_layout() -> void:
 			continue
 		var vh := value.get_theme_font("font").get_height(value.get_theme_font_size("font_size"))
 		var ch := cap.get_theme_font("font").get_height(cap.get_theme_font_size("font_size"))
-		var gap := roundf(4.0 * f)
+		var gap := 4.0
 		cap.anchor_top = 1.0
 		cap.anchor_bottom = 1.0
 		cap.offset_top = -(vh + gap + ch)
@@ -193,9 +179,8 @@ func _apply_ui_scale_layout() -> void:
 
 ## 更新 DetailData 内两块面板的基准尺寸（未计入整体 width 缩放）
 func _apply_detail_geometry() -> void:
-	var hs := _left_height_scale()
-	var fore_h := roundf(_DETAIL_FORE_HEIGHT * hs)
-	var back_shift := roundf(_DETAIL_BACK_SHIFT_Y * hs)
+	var fore_h := _DETAIL_FORE_HEIGHT
+	var back_shift := _DETAIL_BACK_SHIFT_Y
 	var fore := %ForePanel as Control
 	fore.custom_minimum_size = Vector2(900.0, fore_h)
 	fore.offset_right = 900.0
@@ -526,7 +511,7 @@ func _hide_favor_panel(exiting_page: bool = false) -> void:
 	# 第二阶段：TabBtn 高度恢复 + 淡入 + 目标标签页淡入
 	%OptTabBtns.visible = true
 	%OptTabBtns.modulate.a = 1.0 if exiting_page else 0.0
-	var tab_h := _opt_tab_height()
+	var tab_h := OPT_TAB_HEIGHT
 	%OptTabBtns.custom_minimum_size.y = tab_h if exiting_page else 0.0
 	%OptTabs.offset_top = tab_h if exiting_page else 0.0
 	
@@ -536,8 +521,8 @@ func _hide_favor_panel(exiting_page: bool = false) -> void:
 		var tween2 := AniMGR.create_managed_tween(self).set_parallel(true)
 		tween2.set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
 		tween2.tween_property(%OptTabBtns, "modulate:a", 1.0, 0.25)
-		tween2.tween_property(%OptTabBtns, "custom_minimum_size:y", _opt_tab_height(), 0.25)
-		tween2.tween_property(%OptTabs, "offset_top", _opt_tab_height(), 0.25)
+		tween2.tween_property(%OptTabBtns, "custom_minimum_size:y", OPT_TAB_HEIGHT, 0.25)
+		tween2.tween_property(%OptTabs, "offset_top", OPT_TAB_HEIGHT, 0.25)
 		tween2.tween_property(target_page, "modulate:a", 1.0, 0.25)
 		await tween2.finished
 	_is_animating = false

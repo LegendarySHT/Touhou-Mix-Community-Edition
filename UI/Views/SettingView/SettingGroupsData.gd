@@ -828,12 +828,13 @@ static func get_setting_groups() -> Array:
 				"id": "ui_scale_mode",
 				"name_en": "UI Scale",
 				"name_zh": "界面缩放",
-				"description": "调整界面字号、控件与触摸目标；手机端建议使用 1.5x",
+				"description": "调整界面整体缩放（基准分辨率 1080p / 1440p / 4K）",
 				"type": "TYPE_OPTION",
 				"apply_mode": "immediate",
 				"options": [
 					{"text_en": "1.0x (Default)", "text_zh": "1.0x（默认）"},
-					{"text_en": "1.5x (Mobile)", "text_zh": "1.5x（手机）"}
+					{"text_en": "1.5x", "text_zh": "1.5x"},
+					{"text_en": "2.0x", "text_zh": "2.0x"}
 				]
 			},
 			{

@@ -81,12 +81,6 @@ func _pop_up_window(page: int = 0, window_title: String = "", closable: bool = t
 		panel_size = _WINDOW_SIZE[3]
 	else:
 		panel_size = _WINDOW_SIZE[0]
-	# 弹窗尺寸随 UI 缩放档位放大，过大时限制在屏幕安全范围内
-	var factor := GlassStyle.ui_scale()
-	if factor > 1.0:
-		var screen := _screen_size()
-		panel_size = Vector2(minf(panel_size.x * factor, screen.x * 0.92),
-			minf(panel_size.y * factor, screen.y * 0.92))
 	%Window.custom_minimum_size = panel_size
 	_layout_fullscreen_window()
 	await get_tree().process_frame
@@ -247,7 +241,7 @@ func _ready() -> void:
 		window_close.emit()
 	)
 
-	# 在 ThemeManager 触摸热区扫描前记录原始最小尺寸，避免控制器尺寸被二次放大
+	# 记录原始最小尺寸，供尺寸归一使用
 	_capture_orig_min_sizes(self)
 	# 注册主题应用者并首次着色
 	if ThemeMGR:
@@ -283,8 +277,7 @@ func apply_theme() -> void:
 ## 当前主题/强调色签名：弹窗遍历按签名缓存，避免每次打开或切页重复创建样式盒
 func _popup_style_sig() -> String:
 	var appearance := "light" if GlassStyle.is_light() else "dark"
-	var factor: float = GlassStyle.ui_scale()
-	return "%s|%s|%.2f" % [appearance, GlassStyle.accent_fill("violet").to_html(), factor]
+	return "%s|%s" % [appearance, GlassStyle.accent_fill("violet").to_html()]
 
 ## 记录弹窗内控件的原始 custom_minimum_size（只记一次，供尺寸归一使用）
 func _capture_orig_min_sizes(node: Node) -> void:
@@ -377,9 +370,8 @@ func _normalize_rich_text(node: RichTextLabel) -> void:
 		orig = node.get_theme_font_size("normal_font_size")
 		node.set_meta("_sg_orig_fs", orig)
 	var target := clampi(int(round(orig * 0.8)), 15, 19)
-	var actual := GlassStyle.scale_font_size(target)
 	node.add_theme_font_override("normal_font", GlassStyle.font("regular", target))
-	node.add_theme_font_size_override("normal_font_size", actual)
+	node.add_theme_font_size_override("normal_font_size", target)
 
 func _map_font_size(orig: int, is_label: bool) -> int:
 	if is_label:
@@ -444,9 +436,6 @@ func _normalize_control_size(node: Control) -> void:
 		elif y2 > 46.0:
 			y2 = 44.0
 		out = Vector2(orig.x, y2)
-	var factor := GlassStyle.ui_scale()
-	if factor > 1.0 and out != Vector2.ZERO:
-		out = Vector2(round(out.x * factor), round(out.y * factor))
 	node.custom_minimum_size = out
 
 ## 面板/卡片玻璃填充：跳过装饰细线与无底色的空样式盒

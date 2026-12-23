@@ -2,8 +2,6 @@ extends Button
 
 class_name LT_Btn
 
-const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
-
 static var instance:LT_Btn
 
 enum ShowStat {
@@ -14,7 +12,7 @@ enum ShowStat {
 	RETRY_BTN
 }
 
-## 左上按钮底座/图标/延迟文字的 1x 基准几何
+## 左上按钮底座/图标/延迟文字的基准几何
 const BASE_OFFSETS := Rect2(24.0, -76.0, 160.0, 480.0)
 const BASE_LAG_OFFSETS := Rect2(70.0, 196.0, 80.0, 64.0)
 const BASE_ICONS_OFFSETS := Rect2(30.0, -270.0, 130.0, 784.0)
@@ -23,8 +21,6 @@ const BASE_ICON_SIZE := 104.0
 ## 入场/离台/切换图标时的位移基准
 const HIDE_OFFSET := Vector2(-500, -134)
 const ICON_SHIFT := 340.0
-
-var _ui_scale: float = 1.0
 
 func _ready() -> void:
 	instance = self
@@ -46,45 +42,41 @@ func _exit_tree() -> void:
 		ThemeMGR.unregister_theme_applier(self)
 
 
-## 主题/缩放刷新：底座与图标按当前 UI 缩放等比放大
+## 主题刷新：底座与图标使用设计基准几何
 func apply_theme() -> void:
-	_apply_ui_scale()
+	_apply_layout()
 
 
-func _apply_ui_scale() -> void:
-	var f: float = GlassStyle.ui_scale()
-	var scale_changed := not is_equal_approx(f, _ui_scale)
-	_ui_scale = f
-	offset_left = BASE_OFFSETS.position.x * f
-	offset_top = BASE_OFFSETS.position.y * f
-	offset_right = (BASE_OFFSETS.position.x + BASE_OFFSETS.size.x) * f
-	offset_bottom = (BASE_OFFSETS.position.y + BASE_OFFSETS.size.y) * f
+func _apply_layout() -> void:
+	offset_left = BASE_OFFSETS.position.x
+	offset_top = BASE_OFFSETS.position.y
+	offset_right = BASE_OFFSETS.position.x + BASE_OFFSETS.size.x
+	offset_bottom = BASE_OFFSETS.position.y + BASE_OFFSETS.size.y
 	var lag := %NetConnLag as Control
-	lag.offset_left = BASE_LAG_OFFSETS.position.x * f
-	lag.offset_top = BASE_LAG_OFFSETS.position.y * f
-	lag.offset_right = (BASE_LAG_OFFSETS.position.x + BASE_LAG_OFFSETS.size.x) * f
-	lag.offset_bottom = (BASE_LAG_OFFSETS.position.y + BASE_LAG_OFFSETS.size.y) * f
+	lag.offset_left = BASE_LAG_OFFSETS.position.x
+	lag.offset_top = BASE_LAG_OFFSETS.position.y
+	lag.offset_right = BASE_LAG_OFFSETS.position.x + BASE_LAG_OFFSETS.size.x
+	lag.offset_bottom = BASE_LAG_OFFSETS.position.y + BASE_LAG_OFFSETS.size.y
 	var icons := %LTBtnIcons as Control
-	icons.offset_left = BASE_ICONS_OFFSETS.position.x * f
-	icons.offset_top = BASE_ICONS_OFFSETS.position.y * f
-	icons.offset_right = (BASE_ICONS_OFFSETS.position.x + BASE_ICONS_OFFSETS.size.x) * f
-	icons.offset_bottom = (BASE_ICONS_OFFSETS.position.y + BASE_ICONS_OFFSETS.size.y) * f
-	icons.add_theme_constant_override("separation", int(round(BASE_ICON_SEP * f)))
+	icons.offset_left = BASE_ICONS_OFFSETS.position.x
+	icons.offset_top = BASE_ICONS_OFFSETS.position.y
+	icons.offset_right = BASE_ICONS_OFFSETS.position.x + BASE_ICONS_OFFSETS.size.x
+	icons.offset_bottom = BASE_ICONS_OFFSETS.position.y + BASE_ICONS_OFFSETS.size.y
+	icons.add_theme_constant_override("separation", int(round(BASE_ICON_SEP)))
 	for child in icons.get_children():
 		if child is Control:
-			(child as Control).custom_minimum_size = Vector2(BASE_ICON_SIZE, BASE_ICON_SIZE) * f
-	if scale_changed:
-		_reset_icon_offset()
+			(child as Control).custom_minimum_size = Vector2(BASE_ICON_SIZE, BASE_ICON_SIZE)
+	_reset_icon_offset()
 
 
-## 缩放档位切换后立即按当前显示状态重算图标条位移，避免停留在旧档位的偏移上
+## 按当前显示状态重算图标条位移
 func _reset_icon_offset() -> void:
 	var icons := %LTBtnIcons as Control
 	match _current_stat:
 		ShowStat.RETRY_BTN:
-			icons.offset_transform_position = Vector2(0, ICON_SHIFT * _ui_scale)
+			icons.offset_transform_position = Vector2(0, ICON_SHIFT)
 		ShowStat.TO_DELVIEW:
-			icons.offset_transform_position = Vector2(0, -ICON_SHIFT * _ui_scale)
+			icons.offset_transform_position = Vector2(0, -ICON_SHIFT)
 		_:
 			icons.offset_transform_position = Vector2.ZERO
 
@@ -154,7 +146,7 @@ func set_modal_hidden(need_hidden: bool) -> void:
 	_modal_hidden = need_hidden
 	if need_hidden:
 		if _visible:
-			AniMGR.animate_offset_to(self, HIDE_OFFSET * _ui_scale, 0.28, "LT_VISBLE")
+			AniMGR.animate_offset_to(self, HIDE_OFFSET, 0.28, "LT_VISBLE")
 	elif _visible:
 		AniMGR.animate_offset_back(self, 0.28, "LT_VISBLE")
 
@@ -196,7 +188,7 @@ func switch_display(content_to_show: ShowStat = ShowStat.SETTING_BTN):
 	# 控制按钮框架是否可见
 	if content_to_show == ShowStat.NONE:
 		if _visible:
-			AniMGR.animate_offset_to(self, HIDE_OFFSET * _ui_scale, 0.5, "LT_VISBLE")
+			AniMGR.animate_offset_to(self, HIDE_OFFSET, 0.5, "LT_VISBLE")
 	else:
 		if not _visible:
 			AniMGR.animate_offset_back(self, 0.5, "LT_VISBLE")
@@ -206,7 +198,7 @@ func switch_display(content_to_show: ShowStat = ShowStat.SETTING_BTN):
 	# 控制内容显示（用 offset_transform 位移，相对布局位置的偏移）
 	match content_to_show:
 		ShowStat.RETRY_BTN:
-			AniMGR.animate_offset_to(%LTBtnIcons, Vector2(0, ICON_SHIFT * _ui_scale), 0.35, "LT_ICON")
+			AniMGR.animate_offset_to(%LTBtnIcons, Vector2(0, ICON_SHIFT), 0.35, "LT_ICON")
 			event.keycode = KEY_R
 		ShowStat.SETTING_BTN:
 			AniMGR.animate_offset_back(%LTBtnIcons, 0.35, "LT_ICON")
@@ -216,7 +208,7 @@ func switch_display(content_to_show: ShowStat = ShowStat.SETTING_BTN):
 			_arrow_left = false
 			event.keycode = KEY_E
 		ShowStat.TO_DELVIEW:
-			AniMGR.animate_offset_to(%LTBtnIcons, Vector2(0, -ICON_SHIFT * _ui_scale), 0.35, "LT_ICON")
+			AniMGR.animate_offset_to(%LTBtnIcons, Vector2(0, -ICON_SHIFT), 0.35, "LT_ICON")
 			_arrow_left = true
 			event.keycode = KEY_Q
 

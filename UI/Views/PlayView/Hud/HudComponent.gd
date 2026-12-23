@@ -289,8 +289,8 @@ func _make_label(text: String, font_size: int,
 		align: int = HORIZONTAL_ALIGNMENT_CENTER) -> Label:
 	var l := Label.new()
 	l.text = text
-	# HUD 字号由 HUD 编辑器参数与布局缩放单独管理，不随全局 UI 缩放变化
-	GlassStyle.apply_font(l, "title", font_size, false)
+	# 字号由 HUD 编辑器参数与布局缩放决定
+	GlassStyle.apply_font(l, "title", font_size)
 	l.add_theme_color_override("font_color", HUD_TEXT)
 	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.40))
 	l.add_theme_constant_override("shadow_outline_size", 3)

@@ -45,8 +45,6 @@ var expand_tween: Tween
 var _has_ready: bool = false
 
 func _ready() -> void:
-	# 专辑卡片（含选中的头部卡）保持 1x 固定行高与文字尺寸，不随界面缩放拉伸
-	set_meta(&"ui_scale_exempt", true)
 	cover_texture = $C/Cover
 	_setup_item_styles()
 	if ThemeMGR:

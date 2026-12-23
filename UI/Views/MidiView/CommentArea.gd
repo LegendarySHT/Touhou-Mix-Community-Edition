@@ -60,10 +60,9 @@ func apply_theme() -> void:
 	var title := get_node("Top/Label") as Label
 	GlassStyle.apply_font(title, "medium", 24)
 	title.add_theme_color_override("font_color", primary)
-	var f: float = GlassStyle.ui_scale()
-	var like_pad_left := roundf(24.0 * f)
-	var like_pad_right := roundf(16.0 * f)
-	var like_pad_v := roundf(8.0 * f)
+	var like_pad_left := 24.0
+	var like_pad_right := 16.0
+	var like_pad_v := 8.0
 	for btn in [like_btn, dislike_btn]:
 		GlassStyle.apply_font(btn as Button, "medium", 20)
 		var normal := btn.get_theme_stylebox("normal") as StyleBoxFlat
@@ -123,10 +122,10 @@ func apply_theme() -> void:
 	input_normal.border_color = border
 	input_normal.set_border_width_all(1)
 	input_normal.set_corner_radius_all(4)
-	input_normal.content_margin_left = roundf(14.0 * f)
-	input_normal.content_margin_right = roundf(14.0 * f)
-	input_normal.content_margin_top = roundf(8.0 * f)
-	input_normal.content_margin_bottom = roundf(8.0 * f)
+	input_normal.content_margin_left = 14.0
+	input_normal.content_margin_right = 14.0
+	input_normal.content_margin_top = 8.0
+	input_normal.content_margin_bottom = 8.0
 	input.add_theme_stylebox_override("normal", input_normal)
 	var input_focus := input_normal.duplicate() as StyleBoxFlat
 	input_focus.border_color = Color(accent.r, accent.g, accent.b, 0.8)
@@ -152,10 +151,10 @@ func apply_theme() -> void:
 	send_btn.add_theme_color_override("font_pressed_color", Color.WHITE)
 	var top_row := get_node("Top") as Control
 	if top_row != null:
-		top_row.custom_minimum_size.y = roundf(72.0 * f)
+		top_row.custom_minimum_size.y = 72.0
 	var bottom_row := get_node("Bottom") as Control
 	if bottom_row != null:
-		bottom_row.custom_minimum_size.y = roundf(72.0 * f)
+		bottom_row.custom_minimum_size.y = 72.0
 
 
 ## 由 MidiView 在 MIDI 选中变化或重新进入视图时调用。

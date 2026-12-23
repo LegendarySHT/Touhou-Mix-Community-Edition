@@ -55,7 +55,7 @@ func get_param_schema() -> Array:
 func _build_content() -> void:
 	var fs := maxi(1, int(get_param("font_size", 64)))
 	_num = _make_label(_cur_text, fs)
-	GlassStyle.apply_font(_num, "display", fs, false)
+	GlassStyle.apply_font(_num, "display", fs)
 	if bool(get_param("bold", true)):
 		var fv := FontVariation.new()
 		fv.base_font = GlassStyle.font("display", fs)

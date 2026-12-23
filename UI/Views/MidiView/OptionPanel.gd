@@ -102,13 +102,12 @@ func apply_theme() -> void:
 	if fail_lbl:
 		GlassStyle.apply_font(fail_lbl, "medium", 28)
 		fail_lbl.add_theme_color_override("font_color", GlassStyle.text_dim())
-	_apply_ui_scale_layout()
+	_apply_layout()
 
 
-## 右侧面板随 UI 缩放：页签条加高、第二页选项按钮高度/宽度与内边距同步放大
-func _apply_ui_scale_layout() -> void:
-	var f: float = GlassStyle.ui_scale()
-	var tab_h := roundf(88.0 * f)
+## 应用右侧面板布局：页签条高度、第二页选项按钮高度/宽度与内边距
+func _apply_layout() -> void:
+	var tab_h := 88.0
 	var tab_btns := %OptTabBtns as Control
 	tab_btns.custom_minimum_size.y = tab_h
 	tab_btns.offset_bottom = tab_h
@@ -117,26 +116,26 @@ func _apply_ui_scale_layout() -> void:
 		tabs.offset_top = tab_h
 	var tabs_sb := tabs.get_theme_stylebox("panel") as StyleBoxEmpty
 	if tabs_sb != null:
-		tabs_sb.content_margin_top = roundf(28.0 * f)
-		tabs_sb.content_margin_bottom = roundf(16.0 * f)
+		tabs_sb.content_margin_top = 28.0
+		tabs_sb.content_margin_bottom = 16.0
 	var hflow := get_node_or_null("OptTabs/ModePanel/HFlowC") as HFlowContainer
 	if hflow != null:
 		hflow.alignment = FlowContainer.ALIGNMENT_BEGIN
-		hflow.add_theme_constant_override("h_separation", int(round(12.0 * f)))
-		hflow.add_theme_constant_override("v_separation", int(round(12.0 * f)))
+		hflow.add_theme_constant_override("h_separation", 12)
+		hflow.add_theme_constant_override("v_separation", 12)
 	# 第二页面板内容左右留白统一控制，按钮按可用宽度左对齐铺开
 	var mode_panel := get_node_or_null("OptTabs/ModePanel") as PanelContainer
 	if mode_panel != null:
 		var mode_sb := mode_panel.get_theme_stylebox("panel").duplicate() as StyleBox
-		mode_sb.content_margin_left = roundf(28.0 * f)
-		mode_sb.content_margin_right = roundf(28.0 * f)
-		mode_sb.content_margin_top = roundf(20.0 * f)
-		mode_sb.content_margin_bottom = roundf(20.0 * f)
+		mode_sb.content_margin_left = 28.0
+		mode_sb.content_margin_right = 28.0
+		mode_sb.content_margin_top = 20.0
+		mode_sb.content_margin_bottom = 20.0
 		mode_panel.add_theme_stylebox_override("panel", mode_sb)
 	for ob in [%DifficultySelect, %LimitSelect, %ModeSelect, %GameModeSelect]:
 		var btn := ob as OptionButton
-		btn.custom_minimum_size = Vector2(0.0, roundf(64.0 * f))
-		btn.custom_maximum_size = Vector2(99999.0, roundf(64.0 * f))
+		btn.custom_minimum_size = Vector2(0.0, 64.0)
+		btn.custom_maximum_size = Vector2(99999.0, 64.0)
 
 
 func _tab_box(light: bool, hover: bool, pressed: bool) -> StyleBoxFlat:
@@ -150,11 +149,10 @@ func _tab_box(light: bool, hover: bool, pressed: bool) -> StyleBoxFlat:
 		sb.border_color = Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.14)
 	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(4)
-	var f: float = GlassStyle.ui_scale()
-	sb.content_margin_left = roundf(10.0 * f)
-	sb.content_margin_top = roundf(6.0 * f)
-	sb.content_margin_right = roundf(10.0 * f)
-	sb.content_margin_bottom = roundf(6.0 * f)
+	sb.content_margin_left = 10.0
+	sb.content_margin_top = 6.0
+	sb.content_margin_right = 10.0
+	sb.content_margin_bottom = 6.0
 	return sb
 
 
@@ -170,11 +168,10 @@ func _style_option_button(btn: OptionButton) -> void:
 	normal.border_color = border
 	normal.set_border_width_all(1)
 	normal.set_corner_radius_all(4)
-	var f: float = GlassStyle.ui_scale()
-	normal.content_margin_left = roundf(14.0 * f)
-	normal.content_margin_right = roundf(14.0 * f)
-	normal.content_margin_top = roundf(6.0 * f)
-	normal.content_margin_bottom = roundf(6.0 * f)
+	normal.content_margin_left = 14.0
+	normal.content_margin_right = 14.0
+	normal.content_margin_top = 6.0
+	normal.content_margin_bottom = 6.0
 	var hover := normal.duplicate() as StyleBoxFlat
 	hover.bg_color = hover_bg
 	hover.border_color = Color(accent.r, accent.g, accent.b, 0.55)

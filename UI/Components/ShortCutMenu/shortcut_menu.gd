@@ -101,7 +101,7 @@ func apply_theme() -> void:
 	var line := %SortPage.get_node_or_null("Line") as ColorRect
 	if line:
 		line.color = Color(1, 1, 1, 0.12) if not light else Color(0.05, 0.06, 0.1, 0.14)
-	_apply_scaled_tab_layout()
+	_apply_tab_layout()
 
 func _tab_box(bg: Color, border: Color) -> StyleBoxFlat:
 	var sb := GlassStyle.glass_box(bg, border, 4.0)
@@ -144,33 +144,27 @@ func _on_state_changed(old_state: UIStateManager.UIState, new_state: UIStateMana
 		if EvtBus.current_search_query != "" and not %SortTabBtn.button_pressed:
 			%SortTabBtn.button_pressed = true
 
-## 展开态面板高度（含顶部标签条）与收起态只剩标签条的高度（1x 基准）。
+## 展开态面板高度（含顶部标签条）与收起态只剩标签条的高度。
 const PANEL_H_OPEN := 800.0
 const PANEL_H_BAR := 120.0
-## 标签条按钮基础尺寸与展开时增加的宽度（1x 基准）：两个标签未展开时同尺寸正方形
+## 标签条按钮基础尺寸与展开时增加的宽度：两个标签未展开时同尺寸正方形
 const SORT_TAB_BASE := Vector2(120.0, 120.0)
 const FAVOR_TAB_BASE := Vector2(120.0, 120.0)
 const TAB_EXPAND_EXTRA := 260.0
-
-
-func _ui_scale() -> float:
-	# 快捷菜单保持 1x 固定尺寸，不跟随界面缩放
-	return 1.0
 
 
 func _tab_base(btn: Button) -> Vector2:
 	return SORT_TAB_BASE if btn == %SortTabBtn else FAVOR_TAB_BASE
 
 
-## 展开态面板高度（1x 单位，按缩放后的可视高度上限收敛，避免超出屏幕）
+## 展开态面板高度（按可视高度上限收敛，避免超出屏幕）
 func _open_panel_height() -> float:
-	var f := maxf(_ui_scale(), 0.01)
-	var max_h := maxf(PANEL_H_BAR, (get_viewport_rect().size.y - offset_top - 12.0) / f)
+	var max_h := maxf(PANEL_H_BAR, get_viewport_rect().size.y - offset_top - 12.0)
 	return minf(PANEL_H_OPEN, max_h)
 
 
-## 根节点统一等比缩放，内部布局保持 1x 基准
-func _apply_scaled_tab_layout() -> void:
+## 应用标签栏布局
+func _apply_tab_layout() -> void:
 	pivot_offset_ratio = Vector2(0.5, 0.0)
 	scale = Vector2.ONE
 	var btns := %Btns as HBoxContainer
@@ -180,7 +174,6 @@ func _apply_scaled_tab_layout() -> void:
 	(%Clip as Control).offset_top = PANEL_H_BAR + 4.0
 	for btn in [%SortTabBtn, %FavorListTabBtn] as Array[Button]:
 		var b: Button = btn
-		b.set_meta(&"ui_scale_touch_target_skip", true)
 		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		var base := _tab_base(b)
 		var pressed := b.button_pressed

@@ -147,13 +147,7 @@ var _drafts_loaded: bool = false
 ## 正在操作的草稿 hash（下载/删除期间禁用该行按钮）
 var _draft_busy_hash: String = ""
 
-func _enter_tree() -> void:
-	# 整个个人资料页保持 1x 固定尺寸，不跟随界面缩放
-	set_meta(&"ui_scale_exempt", true)
-
-
 func _on_view_ready() -> void:
-	_mark_fixed_grade_headers()
 	if not %HistoryPanel.resized.is_connected(_update_history_tabs_offset):
 		%HistoryPanel.resized.connect(_update_history_tabs_offset)
 	%ProfileBtn.pressed.connect(_on_navi_profile_pressed)
@@ -218,16 +212,7 @@ func _on_view_ready() -> void:
 	_update_history_tabs_offset.call_deferred()
 
 
-## 评级统计顶栏是固定尺寸组件，文字不随 UI 缩放变化，避免撑大顶栏
-func _mark_fixed_grade_headers() -> void:
-	var panel := %HistoryPanel.get_node_or_null("TopBar/HistoryStatsPanel") as Node
-	if panel == null:
-		return
-	for child in panel.find_children("*", "Label", true, false):
-		(child as Control).set_meta(&"ui_scale_font_skip", true)
-
-
-## 历史列表起点跟随顶栏实际高度，避免顶栏缩放后与列表内容重叠
+## 历史列表起点跟随顶栏实际高度，避免与列表内容重叠
 func _update_history_tabs_offset() -> void:
 	if %HistoryPanel == null or %HistoryTabs == null:
 		return
@@ -568,13 +553,13 @@ func _apply_fonts_recursive(node: Node) -> void:
 			elif label_name in ["ProfilePPText", "CollectProgress"]:
 				label.add_theme_color_override("font_color", GlassStyle.accent_text("violet"))
 		elif label_name == "GradeHeaderCaption":
-			GlassStyle.apply_font(label, "semibold", 32, false)
+			GlassStyle.apply_font(label, "semibold", 32)
 			label.add_theme_color_override("font_color", GlassStyle.text_primary())
 		elif label_name.begins_with("GradeCount"):
-			GlassStyle.apply_font(label, "semibold", 22, false)
+			GlassStyle.apply_font(label, "semibold", 22)
 			label.add_theme_color_override("font_color", GlassStyle.text_primary())
 		elif label_name == "HistoryPp":
-			GlassStyle.apply_font(label, "semibold", 22, false)
+			GlassStyle.apply_font(label, "semibold", 22)
 			label.add_theme_color_override("font_color", GlassStyle.accent_text("violet"))
 		elif label_name.begins_with("Stat") and not label_name.ends_with("Caption"):
 			GlassStyle.apply_font(label, "semibold", 26)

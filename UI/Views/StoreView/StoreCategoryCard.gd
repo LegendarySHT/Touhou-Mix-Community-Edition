@@ -208,12 +208,11 @@ func _style_download_button(variant: StringName) -> void:
 	var normal := _glass_box(Color(accent.r, accent.g, accent.b, 0.22 if light else 0.20), border, false)
 	var hover := _glass_box(Color(accent.r, accent.g, accent.b, 0.34 if light else 0.32), hover_border, false)
 	var pressed_style := _glass_box(Color(accent.r, accent.g, accent.b, 0.44), hover_border, false)
-	var f: float = GlassStyle.ui_scale()
 	for sb in [normal, hover, pressed_style]:
-		sb.content_margin_left = roundf(12.0 * f)
-		sb.content_margin_right = roundf(12.0 * f)
-		sb.content_margin_top = roundf(12.0 * f)
-		sb.content_margin_bottom = roundf(12.0 * f)
+		sb.content_margin_left = 12.0
+		sb.content_margin_right = 12.0
+		sb.content_margin_top = 12.0
+		sb.content_margin_bottom = 12.0
 	var btn := %DownloadBtn
 	btn.add_theme_stylebox_override("normal", normal)
 	btn.add_theme_stylebox_override("hover", hover)
@@ -245,57 +244,54 @@ func apply_theme() -> void:
 	GlassStyle.apply_label_glass(%KindChip, "violet", 4.0, 10.0, 2.0)
 	%Placeholder.modulate = dim
 	%Placeholder.modulate.a = 0.55
-	_apply_ui_scale_layout()
+	_apply_layout()
 	_apply_state()
 
 
-## 卡片尺寸与内部间距随 UI 缩放等比放大
-func _apply_ui_scale_layout() -> void:
-	var f: float = GlassStyle.ui_scale()
-	custom_minimum_size = Vector2(roundf(600.0 * f), roundf(204.0 * f))
+func _apply_layout() -> void:
+	custom_minimum_size = Vector2(600.0, 204.0)
 	var hbox := get_node_or_null("HBox") as HBoxContainer
 	if hbox != null:
-		hbox.offset_left = roundf(12.0 * f)
-		hbox.offset_top = roundf(12.0 * f)
-		hbox.offset_right = -roundf(12.0 * f)
-		hbox.offset_bottom = -roundf(12.0 * f)
-		hbox.add_theme_constant_override("separation", int(round(12.0 * f)))
+		hbox.offset_left = 12.0
+		hbox.offset_top = 12.0
+		hbox.offset_right = -12.0
+		hbox.offset_bottom = -12.0
+		hbox.add_theme_constant_override("separation", 12)
 	var cover_wrap := %CoverWrap as Control
-	cover_wrap.custom_minimum_size = Vector2(176.0, 176.0) * f
+	cover_wrap.custom_minimum_size = Vector2(176.0, 176.0)
 	var cover := %Cover as Control
-	cover.offset_left = roundf(10.0 * f)
-	cover.offset_top = roundf(10.0 * f)
-	cover.offset_right = -roundf(10.0 * f)
-	cover.offset_bottom = -roundf(10.0 * f)
+	cover.offset_left = 10.0
+	cover.offset_top = 10.0
+	cover.offset_right = -10.0
+	cover.offset_bottom = -10.0
 	var placeholder := %Placeholder as Control
-	placeholder.custom_minimum_size = Vector2(72.0, 72.0) * f
-	placeholder.offset_left = -roundf(36.0 * f)
-	placeholder.offset_top = -roundf(36.0 * f)
-	placeholder.offset_right = roundf(36.0 * f)
-	placeholder.offset_bottom = roundf(36.0 * f)
+	placeholder.custom_minimum_size = Vector2(72.0, 72.0)
+	placeholder.offset_left = -36.0
+	placeholder.offset_top = -36.0
+	placeholder.offset_right = 36.0
+	placeholder.offset_bottom = 36.0
 	var kind_chip := %KindChip as Control
-	kind_chip.offset_left = roundf(10.0 * f)
-	kind_chip.offset_top = roundf(10.0 * f)
-	kind_chip.offset_right = roundf(88.0 * f)
-	kind_chip.offset_bottom = roundf(32.0 * f)
+	kind_chip.offset_left = 10.0
+	kind_chip.offset_top = 10.0
+	kind_chip.offset_right = 88.0
+	kind_chip.offset_bottom = 32.0
 	var info := hbox.get_node_or_null("Info") as VBoxContainer
 	if info != null:
-		info.add_theme_constant_override("separation", int(round(3.0 * f)))
+		info.add_theme_constant_override("separation", 3)
 		var desc := info.get_node_or_null("Desc") as Control
 		if desc != null:
-			desc.custom_minimum_size.y = roundf(44.0 * f)
+			desc.custom_minimum_size.y = 44.0
 		var spacer := info.get_node_or_null("Spacer") as Control
 		if spacer != null:
-			spacer.custom_minimum_size.y = roundf(2.0 * f)
+			spacer.custom_minimum_size.y = 2.0
 	var right := hbox.get_node_or_null("RightCol") as VBoxContainer
 	if right != null:
-		right.custom_minimum_size.x = roundf(80.0 * f)
-		right.add_theme_constant_override("separation", int(round(8.0 * f)))
+		right.custom_minimum_size.x = 80.0
+		right.add_theme_constant_override("separation", 8)
 	var btn := %DownloadBtn as Button
-	btn.set_meta(&"ui_scale_touch_target_skip", true)
-	btn.custom_minimum_size = Vector2(68.0, 68.0) * f
-	btn.add_theme_constant_override("icon_max_width", int(round(36.0 * f)))
-	(%StateLabel as Control).custom_minimum_size.x = roundf(80.0 * f)
+	btn.custom_minimum_size = Vector2(68.0, 68.0)
+	btn.add_theme_constant_override("icon_max_width", 36)
+	(%StateLabel as Control).custom_minimum_size.x = 80.0
 
 func _exit_tree() -> void:
 	if ThemeMGR:

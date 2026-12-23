@@ -125,11 +125,9 @@ func apply_theme() -> void:
 	for b in [%FilterStatusBtn, %FilterDataBtn, %SortOrderBtn, %BatchAddBtn, %BatchFavBtn]:
 		_style_glass_button(b as Button)
 	%LibraryEmpty.add_theme_color_override("font_color", GlassStyle.text_secondary())
-	# 缩放档位切换时同步行/列间距并重排池项
 	if _vlist != null:
-		var f := GlassStyle.ui_scale()
-		_vlist.row_gap = roundf(LIBRARY_ROW_GAP * f)
-		_vlist.col_gap = roundf(LIBRARY_COL_GAP * f)
+		_vlist.row_gap = LIBRARY_ROW_GAP
+		_vlist.col_gap = LIBRARY_COL_GAP
 		_vlist.remeasure()
 
 ## 卡片池：本层完全懒加载 —— 首次 open() 才建，且按帧摊开（见 LIBRARY_GROW_BUDGET）。
@@ -139,9 +137,8 @@ func _ensure_library_pool() -> void:
 		return
 	_vlist = VirtualListLib.new()
 	_vlist.columns = LIBRARY_COLUMNS
-	var f := GlassStyle.ui_scale()
-	_vlist.row_gap = roundf(LIBRARY_ROW_GAP * f)
-	_vlist.col_gap = roundf(LIBRARY_COL_GAP * f)
+	_vlist.row_gap = LIBRARY_ROW_GAP
+	_vlist.col_gap = LIBRARY_COL_GAP
 	_vlist.margin_rows = LIBRARY_MARGIN_ROWS
 	_vlist.grow_budget = LIBRARY_GROW_BUDGET
 	_vlist.on_row_ready = _on_card_ready

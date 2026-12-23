@@ -387,11 +387,10 @@ func _underline_rect() -> Array:
 	var btn := _tab_buttons[clampi(_current_tab, 0, _tab_buttons.size() - 1)]
 	if btn.size.x <= 0.0 or %TopBar.size.y <= 0.0:
 		return []
-	var f := _ui_scale()
 	var bar_pos: Vector2 = btn.global_position - %TopBar.global_position
 	return [
-		Vector2(bar_pos.x + 8.0 * f, %TopBar.size.y - 13.0 * f),
-		Vector2(maxf(btn.size.x - 16.0 * f, 16.0 * f), 4.0 * f),
+		Vector2(bar_pos.x + 8.0, %TopBar.size.y - 13.0),
+		Vector2(maxf(btn.size.x - 16.0, 16.0), 4.0),
 	]
 
 
@@ -444,7 +443,7 @@ func _setup_song_vlist() -> void:
 	if _song_vlist != null:
 		return
 	_song_vlist = VirtualListLib.new()
-	_configure_card_vlist(_song_vlist, _ui_scale())
+	_configure_card_vlist(_song_vlist)
 	_song_vlist.margin_rows = GRID_MARGIN_ROWS
 	_song_vlist.on_row_ready = _on_card_ready
 	_song_vlist.on_row_bind = _bind_song_card
@@ -826,7 +825,7 @@ func _ensure_category_vlist(tab: int) -> void:
 	if _category_vlists.has(tab):
 		return
 	var vl := VirtualListLib.new()
-	_configure_card_vlist(vl, _ui_scale())
+	_configure_card_vlist(vl)
 	vl.margin_rows = GRID_MARGIN_ROWS
 	vl.on_row_ready = _on_card_ready
 	vl.on_row_bind = func(node, idx: int) -> void: _bind_category_card(node, idx, tab)
@@ -1517,7 +1516,7 @@ func _ensure_download_vlist() -> void:
 	_dl_vlist = VirtualListLib.new()
 	_dl_vlist.auto_remeasure_on_scale = false
 	_dl_vlist.columns = 1
-	_dl_vlist.row_gap = roundf(8.0 * _ui_scale())
+	_dl_vlist.row_gap = 8.0
 	_dl_vlist.margin_rows = 2
 	_dl_vlist.on_row_ready = _on_download_row_ready
 	_dl_vlist.on_row_bind = _bind_download_row
@@ -1921,11 +1920,10 @@ func _input_box(accent: Color, focused: bool, right_pad: float = 14.0) -> StyleB
 	var border := Color(accent.r, accent.g, accent.b, 0.75) if focused else (
 		Color(0.05, 0.06, 0.1, 0.18) if light else Color(1, 1, 1, 0.16))
 	var sb := _glass_box(Color(1, 1, 1, 0.42) if light else Color(0.031, 0.035, 0.051, 0.36), border)
-	var f: float = GlassStyle.ui_scale()
-	sb.content_margin_left = roundf(14.0 * f)
-	sb.content_margin_right = roundf(right_pad * f)
-	sb.content_margin_top = roundf(6.0 * f)
-	sb.content_margin_bottom = roundf(6.0 * f)
+	sb.content_margin_left = 14.0
+	sb.content_margin_right = roundf(right_pad)
+	sb.content_margin_top = 6.0
+	sb.content_margin_bottom = 6.0
 	return sb
 
 func _style_glass_button(btn: Button, accent_key: String = "violet") -> void:
@@ -1940,12 +1938,11 @@ func _style_glass_button(btn: Button, accent_key: String = "violet") -> void:
 	var normal := _glass_box(normal_bg, border)
 	var hover := _glass_box(hover_bg, hover_border)
 	var pressed := _glass_box(pressed_bg, hover_border)
-	var f: float = GlassStyle.ui_scale()
 	for sb in [normal, hover, pressed]:
-		sb.content_margin_left = roundf(10.0 * f)
-		sb.content_margin_right = roundf(10.0 * f)
-		sb.content_margin_top = roundf(6.0 * f)
-		sb.content_margin_bottom = roundf(6.0 * f)
+		sb.content_margin_left = 10.0
+		sb.content_margin_right = 10.0
+		sb.content_margin_top = 6.0
+		sb.content_margin_bottom = 6.0
 	btn.add_theme_stylebox_override("normal", normal)
 	btn.add_theme_stylebox_override("hover", hover)
 	btn.add_theme_stylebox_override("pressed", pressed)
@@ -1966,28 +1963,24 @@ func _style_glass_button(btn: Button, accent_key: String = "violet") -> void:
 	btn.add_theme_color_override("icon_focus_color", primary)
 	btn.add_theme_color_override("icon_disabled_color", GlassStyle.text_dim())
 
-func _ui_scale() -> float:
-	return GlassStyle.ui_scale()
-
-
-## 按可用宽度与缩放档位计算商店卡片网格列数/间距（保持 600:204 的长宽比）
-func _card_grid_metrics(f: float) -> Dictionary:
-	var avail := maxf(get_viewport_rect().size.x - 64.0 * f, 240.0)
-	var card_w := 600.0 * f
-	var col_gap := SONG_COL_GAP * f
+## 按可用宽度计算商店卡片网格列数/间距（保持 600:204 的长宽比）
+func _card_grid_metrics() -> Dictionary:
+	var avail := maxf(get_viewport_rect().size.x - 64.0, 240.0)
+	var card_w := 600.0
+	var col_gap := SONG_COL_GAP
 	var cols := clampi(int(floor((avail + col_gap) / (card_w + col_gap))), 1, 3)
 	return {
 		"columns": cols,
 		"col_gap": col_gap,
-		"row_gap": SONG_ROW_GAP * f,
+		"row_gap": SONG_ROW_GAP,
 	}
 
 
-func _configure_card_vlist(vl: VirtualListLib, f: float) -> void:
+func _configure_card_vlist(vl: VirtualListLib) -> void:
 	if vl == null:
 		return
 	vl.auto_remeasure_on_scale = false
-	var m := _card_grid_metrics(f)
+	var m := _card_grid_metrics()
 	var cols := int(m["columns"])
 	vl.columns = cols
 	vl.row_gap = float(m["row_gap"])
@@ -1996,114 +1989,109 @@ func _configure_card_vlist(vl: VirtualListLib, f: float) -> void:
 	vl.center_fixed_width = cols == 1
 
 
-var _ui_scale_sig: String = ""
+var _card_layout_sig: String = ""
 
 
-## 顶栏、底部分页栏、列表卡片网格随 UI 缩放档位等比放大
-func _apply_ui_scale_layout(f: float) -> void:
-	var top_h := roundf(96.0 * f)
+## 顶栏、底部分页栏、列表卡片网格与下载页布局
+func _apply_layout() -> void:
+	var top_h := 96.0
 	var topbar := %TopBar as Control
 	topbar.custom_minimum_size.y = top_h
 	topbar.offset_bottom = top_h
 	var row := topbar.get_node("Row") as HBoxContainer
-	row.offset_left = roundf(32.0 * f)
-	row.offset_top = roundf(21.0 * f)
-	row.offset_right = -roundf(32.0 * f)
-	row.offset_bottom = -roundf(21.0 * f)
-	row.add_theme_constant_override("separation", int(round(16.0 * f)))
+	row.offset_left = 32.0
+	row.offset_top = 21.0
+	row.offset_right = -32.0
+	row.offset_bottom = -21.0
+	row.add_theme_constant_override("separation", 16)
 	var toolbar := row.get_node("Toolbar") as HBoxContainer
-	toolbar.add_theme_constant_override("separation", int(round(12.0 * f)))
+	toolbar.add_theme_constant_override("separation", 12)
 	var search := %SearchEdit as LineEdit
-	search.custom_minimum_size = Vector2(roundf(260.0 * f), roundf(52.0 * f))
+	search.custom_minimum_size = Vector2(260.0, 52.0)
 	var search_icon := %SearchIcon as Control
-	search_icon.offset_left = -roundf(46.0 * f)
-	search_icon.offset_top = roundf(12.0 * f)
-	search_icon.offset_right = -roundf(14.0 * f)
-	search_icon.offset_bottom = -roundf(12.0 * f)
+	search_icon.offset_left = -46.0
+	search_icon.offset_top = 12.0
+	search_icon.offset_right = -14.0
+	search_icon.offset_bottom = -12.0
 	for b in [%FilterDataBtn, %SortOrderBtn]:
 		var btn := b as Button
-		btn.set_meta(&"ui_scale_touch_target_skip", true)
-		btn.custom_minimum_size = Vector2(52.0, 52.0) * f
-		btn.add_theme_constant_override("icon_max_width", int(round(26.0 * f)))
+		btn.custom_minimum_size = Vector2(52.0, 52.0)
+		btn.add_theme_constant_override("icon_max_width", 26)
 	for b in [%BatchDownloadBtn, %VocalBtn]:
 		var btn := b as Button
-		btn.set_meta(&"ui_scale_touch_target_skip", true)
-		btn.custom_minimum_size = Vector2(0.0, roundf(52.0 * f))
-		btn.add_theme_constant_override("h_separation", int(round(8.0 * f)))
-		btn.add_theme_constant_override("icon_max_width", int(round(26.0 * f)))
+		btn.custom_minimum_size = Vector2(0.0, 52.0)
+		btn.add_theme_constant_override("h_separation", 8)
+		btn.add_theme_constant_override("icon_max_width", 26)
 	var tabbar := row.get_node("TabBar") as HBoxContainer
-	tabbar.add_theme_constant_override("separation", int(round(4.0 * f)))
+	tabbar.add_theme_constant_override("separation", 4)
 	for b in _tab_buttons:
 		var btn := b as Button
-		btn.set_meta(&"ui_scale_touch_target_skip", true)
-		btn.custom_minimum_size = Vector2(0.0, roundf(54.0 * f))
-		btn.add_theme_constant_override("h_separation", int(round(8.0 * f)))
-		btn.add_theme_constant_override("icon_max_width", int(round(28.0 * f)))
+		btn.custom_minimum_size = Vector2(0.0, 54.0)
+		btn.add_theme_constant_override("h_separation", 8)
+		btn.add_theme_constant_override("icon_max_width", 28)
 	var tabs := get_node("Tabs") as Control
-	tabs.offset_left = roundf(32.0 * f)
-	tabs.offset_top = roundf(108.0 * f)
-	tabs.offset_right = -roundf(32.0 * f)
-	tabs.offset_bottom = -roundf(16.0 * f)
+	tabs.offset_left = 32.0
+	tabs.offset_top = 108.0
+	tabs.offset_right = -32.0
+	tabs.offset_bottom = -16.0
 	# 底部分页栏
 	var bottom := %Bottom as HBoxContainer
-	bottom.offset_left = -roundf(210.0 * f)
-	bottom.offset_top = -roundf(76.0 * f)
-	bottom.offset_right = roundf(210.0 * f)
-	bottom.offset_bottom = -roundf(20.0 * f)
-	bottom.add_theme_constant_override("separation", int(round(12.0 * f)))
+	bottom.offset_left = -210.0
+	bottom.offset_top = -76.0
+	bottom.offset_right = 210.0
+	bottom.offset_bottom = -20.0
+	bottom.add_theme_constant_override("separation", 12)
 	for b in [%PreviBtn, %NextBtn]:
 		var btn := b as Button
-		btn.set_meta(&"ui_scale_touch_target_skip", true)
-		btn.custom_minimum_size = Vector2(60.0, 50.0) * f
-		btn.add_theme_constant_override("icon_max_width", int(round(20.0 * f)))
-	(%PagerText as Control).custom_minimum_size = Vector2(170.0, 50.0) * f
+		btn.custom_minimum_size = Vector2(60.0, 50.0)
+		btn.add_theme_constant_override("icon_max_width", 20)
+	(%PagerText as Control).custom_minimum_size = Vector2(170.0, 50.0)
 	# 列表网格与列数
-	var metrics := _card_grid_metrics(f)
-	var sig := "%d|%.2f|%s" % [int(metrics["columns"]), f, str(get_viewport_rect().size.x)]
-	if sig != _ui_scale_sig:
-		_ui_scale_sig = sig
-		_configure_card_vlist(_song_vlist, f)
+	var metrics := _card_grid_metrics()
+	var sig := "%d|%s" % [int(metrics["columns"]), str(get_viewport_rect().size.x)]
+	if sig != _card_layout_sig:
+		_card_layout_sig = sig
+		_configure_card_vlist(_song_vlist)
 		if _song_vlist != null:
 			_song_vlist.remeasure()
 		for vl in _category_vlists.values():
-			_configure_card_vlist(vl, f)
+			_configure_card_vlist(vl)
 			vl.remeasure()
 		if _dl_vlist != null:
-			_dl_vlist.row_gap = roundf(8.0 * f)
+			_dl_vlist.row_gap = 8.0
 			_dl_vlist.remeasure()
-	# 下载页：Hero 面板、封面、进度条、记录标题/操作栏、列表起点随缩放等比放大
+	# 下载页：Hero 面板、封面、进度条、记录标题/操作栏、列表起点布局
 	var hero := %HeroPanel as Control
-	hero.offset_top = roundf(10.0 * f)
-	hero.offset_bottom = roundf(180.0 * f)
+	hero.offset_top = 10.0
+	hero.offset_bottom = 180.0
 	var hero_body := %HeroBody as Control
-	hero_body.offset_left = roundf(16.0 * f)
-	hero_body.offset_top = roundf(16.0 * f)
-	hero_body.offset_right = -roundf(16.0 * f)
-	hero_body.offset_bottom = -roundf(16.0 * f)
-	hero_body.add_theme_constant_override("separation", int(round(16.0 * f)))
-	(%CoverWrapPanel as Control).custom_minimum_size = Vector2(136.0, 136.0) * f
-	(%HeroProgress as Control).custom_minimum_size.y = roundf(10.0 * f)
+	hero_body.offset_left = 16.0
+	hero_body.offset_top = 16.0
+	hero_body.offset_right = -16.0
+	hero_body.offset_bottom = -16.0
+	hero_body.add_theme_constant_override("separation", 16)
+	(%CoverWrapPanel as Control).custom_minimum_size = Vector2(136.0, 136.0)
+	(%HeroProgress as Control).custom_minimum_size.y = 10.0
 	var title := %RecentTitleText as Control
-	title.offset_left = roundf(4.0 * f)
-	title.offset_top = roundf(194.0 * f)
-	title.offset_right = -roundf(600.0 * f)
-	title.offset_bottom = roundf(226.0 * f)
+	title.offset_left = 4.0
+	title.offset_top = 194.0
+	title.offset_right = -600.0
+	title.offset_bottom = 226.0
 	var actions := get_node("Tabs/DownloadsPage/RecentActions") as Control
-	actions.offset_left = -roundf(600.0 * f)
-	actions.offset_top = roundf(190.0 * f)
-	actions.offset_right = -roundf(4.0 * f)
-	actions.offset_bottom = roundf(230.0 * f)
-	actions.add_theme_constant_override("separation", int(round(10.0 * f)))
+	actions.offset_left = -600.0
+	actions.offset_top = 190.0
+	actions.offset_right = -4.0
+	actions.offset_bottom = 230.0
+	actions.add_theme_constant_override("separation", 10)
 	for b in actions.get_children():
 		if b is Button:
-			b.set_meta(&"ui_scale_touch_target_skip", true)
-			b.custom_minimum_size.y = roundf(40.0 * f)
-			b.add_theme_constant_override("icon_max_width", int(round(20.0 * f)))
+			b.custom_minimum_size.y = 40.0
+			b.add_theme_constant_override("icon_max_width", 20)
 	var dl_scroll := %DownloadsScroll as Control
-	dl_scroll.offset_top = roundf(238.0 * f)
-	dl_scroll.offset_bottom = -roundf(4.0 * f)
-	(%DownloadsEmpty as Control).offset_top = roundf(260.0 * f)
-	(%DownloadsEmpty as Control).offset_bottom = -roundf(40.0 * f)
+	dl_scroll.offset_top = 238.0
+	dl_scroll.offset_bottom = -4.0
+	(%DownloadsEmpty as Control).offset_top = 260.0
+	(%DownloadsEmpty as Control).offset_bottom = -40.0
 	if is_inside_tree():
 		call_deferred("_request_underline_realign")
 
@@ -2196,4 +2184,4 @@ func apply_theme() -> void:
 
 	_refresh_hero()
 	_update_task_badges()
-	_apply_ui_scale_layout(_ui_scale())
+	_apply_layout()

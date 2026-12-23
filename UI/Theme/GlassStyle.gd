@@ -19,9 +19,6 @@ const FONT_FAMILIES: Array[String] = [
 
 static var _font_cache: Dictionary = {}
 static var _base_cache: Dictionary = {}
-## 已通过 apply_font 套用字体的控件（WeakRef），切换 UI 缩放档位时统一重算
-static var _scaled_font_nodes: Dictionary = {}
-static var _scaled_font_prune_count: int = 0
 
 ## 当前是否浅色外观
 static func is_light() -> bool:
@@ -123,12 +120,6 @@ static func gradient_palette() -> Dictionary:
 		"fallback_strength": 0.42 if light else 1.0,
 	}
 
-## 当前 UI 缩放系数（ThemeMGR 未就绪时退回 1.0）
-static func ui_scale() -> float:
-	if ThemeMGR != null and ThemeMGR.has_method("get_ui_scale_factor"):
-		return ThemeMGR.get_ui_scale_factor()
-	return 1.0
-
 ## 玻璃描边色（浅色深线 / 深色亮线）
 static func border_soft(light: bool) -> Color:
 	return Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.16)
@@ -159,8 +150,7 @@ static func focus_box(color: Color, width: int = 2, radius: float = 4.0) -> Styl
 
 ## 输入框玻璃样式盒：state 支持 normal/hover/pressed/focus/disabled/read_only
 static func input_box(state: String = "normal", radius: float = 4.0,
-		pad_left: float = 12.0, pad_right: float = 12.0, pad_v: float = 6.0,
-		padding_scale: float = 1.0) -> StyleBoxFlat:
+		pad_left: float = 12.0, pad_right: float = 12.0, pad_v: float = 6.0) -> StyleBoxFlat:
 	var light := is_light()
 	var accent := accent_fill("violet")
 	var fill := Color(1, 1, 1, 0.46) if light else Color(1, 1, 1, 0.07)
@@ -182,23 +172,15 @@ static func input_box(state: String = "normal", radius: float = 4.0,
 			border = Color(0.5, 0.5, 0.55, 0.16)
 	var sb := glass_box(fill, border, radius)
 	sb.set_border_width_all(border_width)
-	var s := maxf(padding_scale, 0.01)
-	sb.content_margin_left = roundf(pad_left * s)
-	sb.content_margin_right = roundf(pad_right * s)
-	sb.content_margin_top = roundf(pad_v * s)
-	sb.content_margin_bottom = roundf(pad_v * s)
+	sb.content_margin_left = roundf(pad_left)
+	sb.content_margin_right = roundf(pad_right)
+	sb.content_margin_top = roundf(pad_v)
+	sb.content_margin_bottom = roundf(pad_v)
 	return sb
 
-## 按当前 UI 缩放档位换算字号（桌面 1.0x 原样返回）
-static func scale_font_size(size: int) -> int:
-	if ThemeMGR != null and ThemeMGR.has_method("scale_font_size"):
-		return ThemeMGR.scale_font_size(size)
-	return size
-
 ## 字体：regular / medium / semibold / display（紧凑大字）/ title（紧凑标题）/ label（宽字距标签）
-## 传入字号会按当前 UI 缩放档位换算后再生成（tracking 同步缩放）
 static func font(kind: String, size: int = 16) -> Font:
-	return _font_for(kind, scale_font_size(size))
+	return _font_for(kind, size)
 
 static func _font_for(kind: String, actual_size: int) -> Font:
 	var key := "%s:%d" % [kind, actual_size]
@@ -244,54 +226,12 @@ static func _base_font(kind: String) -> SystemFont:
 	_base_cache[kind] = sf
 	return sf
 
-## 给控件写入字体与字号；use_scale=false 用于固定尺寸组件（不随 UI 缩放档位变化）
-static func apply_font(control: Control, kind: String, size: int, use_scale: bool = true) -> void:
+## 给控件写入字体与字号
+static func apply_font(control: Control, kind: String, size: int) -> void:
 	if control == null:
 		return
-	if use_scale and ThemeMGR != null and ThemeMGR.has_method("is_ui_scale_exempt") \
-			and ThemeMGR.is_ui_scale_exempt(control):
-		use_scale = false
-	control.set_meta(&"ui_scale_font_skip", true)
-	control.set_meta(&"glass_font_kind", kind)
-	control.set_meta(&"glass_font_size", size)
-	control.set_meta(&"glass_font_scale", use_scale)
-	var id := control.get_instance_id()
-	if use_scale:
-		_scaled_font_nodes[id] = weakref(control)
-		_scaled_font_prune_count += 1
-		if _scaled_font_prune_count >= 128:
-			_scaled_font_prune_count = 0
-			_prune_scaled_font_nodes()
-		_apply_scaled_font(control, kind, size)
-	else:
-		_scaled_font_nodes.erase(id)
-		control.add_theme_font_override("font", _font_for(kind, size))
-		control.add_theme_font_size_override("font_size", size)
-
-static func _apply_scaled_font(control: Control, kind: String, size: int) -> void:
-	var actual := scale_font_size(size)
-	control.add_theme_font_override("font", _font_for(kind, actual))
-	control.add_theme_font_size_override("font_size", actual)
-
-static func _prune_scaled_font_nodes() -> void:
-	for id in _scaled_font_nodes.keys():
-		var ref: WeakRef = _scaled_font_nodes[id]
-		if ref == null or ref.get_ref() == null:
-			_scaled_font_nodes.erase(id)
-
-## 切换 UI 缩放档位后重刷所有经 apply_font 设置过的控件字体
-static func refresh_scaled_fonts() -> void:
-	for id in _scaled_font_nodes.keys():
-		var ref: WeakRef = _scaled_font_nodes[id]
-		var control: Control = null
-		if ref != null:
-			control = ref.get_ref() as Control
-		if control == null or not is_instance_valid(control):
-			_scaled_font_nodes.erase(id)
-			continue
-		if control.has_meta(&"glass_font_kind") and control.has_meta(&"glass_font_size"):
-			_apply_scaled_font(control, String(control.get_meta(&"glass_font_kind")),
-				int(control.get_meta(&"glass_font_size")))
+	control.add_theme_font_override("font", _font_for(kind, size))
+	control.add_theme_font_size_override("font_size", size)
 
 ## 给控件挂毛玻璃材质（只作用于控件自身的 StyleBox 绘制，不会影响子节点内容）
 ## variant: band / panel / card / bare；accent_key 非空时在底部绘制 2px 强调线

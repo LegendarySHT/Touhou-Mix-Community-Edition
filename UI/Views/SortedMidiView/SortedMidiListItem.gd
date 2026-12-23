@@ -137,18 +137,17 @@ func apply_theme() -> void:
 	_apply_text_layout()
 
 
-## 按当前字号重排顶部数据条与封面底部两行文字，放大后仍保持合适间距
+## 按当前字号重排顶部数据条与封面底部两行文字，保持合适间距
 func _apply_text_layout() -> void:
-	var f: float = GlassStyle.ui_scale()
 	var item_h := 150.0
 	# 数据条：左上角贴边，自身高度随字号与内边距撑开
 	var data_margin_h := 10.0
-	var data_margin_v := 4.0 * f
+	var data_margin_v := 4.0
 	_data_sb.content_margin_left = data_margin_h
 	_data_sb.content_margin_right = data_margin_h
 	_data_sb.content_margin_top = data_margin_v
 	_data_sb.content_margin_bottom = data_margin_v
-	var data_h := maxf(data_label.get_theme_font("font").get_height(data_label.get_theme_font_size("font_size")) + data_margin_v * 2.0, 28.0 * f)
+	var data_h := maxf(data_label.get_theme_font("font").get_height(data_label.get_theme_font_size("font_size")) + data_margin_v * 2.0, 28.0)
 	var data_top := 4.0
 	data_label.offset_left = 16.0
 	data_label.offset_top = data_top
@@ -157,8 +156,8 @@ func _apply_text_layout() -> void:
 	# 标题与作者两行：底边贴近卡片底部，按实际字高留出间距
 	var title_h := midi_name_label.get_theme_font("font").get_height(midi_name_label.get_theme_font_size("font_size"))
 	var author_h := author_label.get_theme_font("font").get_height(author_label.get_theme_font_size("font_size"))
-	var gap := roundf(6.0 * f)
-	var bottom_margin := roundf(4.0 * f)
+	var gap := 6.0
+	var bottom_margin := 4.0
 	var block_bottom := item_h - bottom_margin
 	var title_top := block_bottom - title_h - gap - author_h
 	var min_top := data_top + data_h + 2.0
@@ -178,7 +177,7 @@ func _apply_text_layout() -> void:
 	author_label.offset_top = -author_h
 	author_label.offset_right = 600.0
 	author_label.offset_bottom = 0.0
-	status_label.offset_left = -150.0 * f
+	status_label.offset_left = -150.0
 	status_label.offset_top = -author_h
 	status_label.offset_right = 0.0
 	status_label.offset_bottom = 0.0
