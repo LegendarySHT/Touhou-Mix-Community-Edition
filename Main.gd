@@ -14,6 +14,10 @@ var engine_log_bridge = null
 var _is_reloading_settings: bool = false
 ## 存储根恢复/解析的返回值，供随后 FS 全量重扫与配置提交使用（跨 on_started 闭包共享）
 var _storage_resolve: Dictionary = {}
+# 随机选专辑按钮的 1.0x 基准布局（尺寸超过 ThemeManager 自动缩放阈值，需手动跟随界面缩放）
+const RANDOM_SELECT_BTN_SIZE := 110.0
+const RANDOM_SELECT_BTN_OFFSET_LEFT := 62.5
+const RANDOM_SELECT_BTN_OFFSET_RIGHT := 172.5
 
 ## 鼠标按在可聚焦控件上时，ScrollContainer.follow_focus 会在按下瞬间自动滚动并取消刚开始的拖拽，
 ## 暂时关闭鼠标下方滚动容器的焦点跟随，等这一帧的按下处理完再恢复
@@ -484,6 +488,20 @@ func apply_theme() -> void:
 		var sb: StyleBoxFlat = %PlayerInfo.info_panel_btn.get_theme_stylebox(state)
 		sb.bg_color = surface
 		sb.border_color = Color(primary.r, primary.g, primary.b, 0.7)
+
+	_apply_random_select_btn_scale()
+
+## 随机选专辑按钮跟随界面缩放
+func _apply_random_select_btn_scale() -> void:
+	var btn := GlobalNodes.random_select_btn
+	if btn == null:
+		return
+	var f: float = ThemeMGR.get_ui_scale_factor() if ThemeMGR != null else 1.0
+	btn.custom_minimum_size = Vector2.ONE * RANDOM_SELECT_BTN_SIZE * f
+	btn.offset_left = RANDOM_SELECT_BTN_OFFSET_LEFT * f
+	btn.offset_top = -RANDOM_SELECT_BTN_SIZE * f
+	btn.offset_right = RANDOM_SELECT_BTN_OFFSET_RIGHT * f
+	btn.offset_bottom = 0.0
 
 ## 左上(LT_Btn)/右下(RB_Btn)导航按钮入场动画
 func _play_corner_buttons_entrance() -> void:

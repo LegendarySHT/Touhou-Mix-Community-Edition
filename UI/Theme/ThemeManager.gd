@@ -384,7 +384,6 @@ const UI_SCALE_FONT_ITEMS: Array = [
 	["font_size", "Label"],
 	["font_size", "LineEdit"],
 	["font_size", "OptionButton"],
-	["font_size", "PopupMenu"],
 	["font_size", "TabContainer"],
 	["font_size", "TextEdit"],
 	["normal_font_size", "RichTextLabel"],
