@@ -27,6 +27,10 @@ var note_judge_width: int = 100  # 统一判定宽度，从 Judge/block_judging_
 var note_visual_width: int = 200  # 从 Appearance/block_size 配置读取
 var glow_intensity: float = 1.0
 var glow_size: float = 20.0
+# 发光范围模式：0 中心点，1 上色区域，2 整个音符
+var glow_mode: int = 0
+# 光效绘制层级：0 音符下，1 音符上
+var glow_layer_mode: int = 0
 var check_slide_when_finger_up: bool = false  # Judge/check_instant_blocks_when_finger_up
 var only_perfect_slides: bool = false  # Judge/only_perfect_instant_blocks_before_judge
 var note_judger: NoteJudger = NoteJudger.new()
@@ -154,6 +158,10 @@ var _connect_lines_enabled: bool = false
 @onready var _note_drawer: NoteBatchDrawer = %NoteBatchDrawer
 # 皮肤图集缓存（键为贴图实例签名），开局/重试命中缓存避免重复烘焙
 var _note_atlas_cache: Dictionary = {}
+var _colored_atlas_cache: Dictionary = {}
+var _glow_source_sig: String = ""
+var _last_color_plan_sig: String = ""
+var _current_skin_name: String = ""
 
 # 手动触发音符的 NoteOff 调度器（演奏模式，按播放位置驱动）
 var _manual_off_scheduler = ManualNoteOffScheduler.new()
@@ -626,7 +634,8 @@ func _apply_note_draw_order() -> void:
 # 修改音符皮肤 数组顺序[短块图片，短块上色区图片，滑块。。。，长条（从头到尾）]
 func set_note_texture(texture_array: Array):
 	# 把整套皮肤部件烘焙成单张图集：运行时整屏音符共用一张纹理，2D 合批可覆盖所有音符；
-	# 图集按贴图实例签名缓存；构建失败时回退为原图逐部件绘制（皮肤预览等路径仍走原图）
+	# 图集按贴图实例签名缓存；颜色唯一时进一步合成为上色单层图集，否则回退 base/core 双层图集，
+	# 构建失败时回退原图逐部件绘制（皮肤预览等路径仍走原图）
 	var keyed: Dictionary = {}
 	var keys: Array = NoteSkinAtlas.KEYS
 	var key_count := mini(texture_array.size(), keys.size())
@@ -636,41 +645,126 @@ func set_note_texture(texture_array: Array):
 		var t = texture_array[i]
 		sig_parts.append(str(t.get_instance_id()) if t != null else "0")
 	var sig := "|".join(sig_parts)
-	var atlas: NoteSkinAtlas = null
-	if _note_atlas_cache.has(sig):
-		# 命中缓存：成功返回图集，失败记录 null 直接走原图回退
-		atlas = _note_atlas_cache[sig]
+
+	# 提取各部件归一化轮廓供轮廓光效预烘；贴图未变化时不重复提取
+	if sig != _glow_source_sig:
+		_note_drawer.set_glow_source_textures(keyed)
+		_glow_source_sig = sig
+
+	var part_colors := _collect_colored_atlas_colors()
+	var color_sig := _color_plan_sig(part_colors) if not part_colors.is_empty() else ""
+	_last_color_plan_sig = color_sig
+	var colored: NoteBodyAtlas = null
+	if not part_colors.is_empty():
+		var colored_sig := sig + "#" + color_sig
+		if _colored_atlas_cache.has(colored_sig):
+			colored = _colored_atlas_cache[colored_sig]
+		else:
+			colored = NoteBodyAtlas.build(keyed, part_colors)
+			_colored_atlas_cache[colored_sig] = colored
+			while _colored_atlas_cache.size() > 2:
+				var oldest_colored_key = _colored_atlas_cache.keys()[0]
+				_colored_atlas_cache.erase(oldest_colored_key)
+	if colored != null:
+		_note_drawer.set_colored_atlas(colored)
 	else:
-		atlas = NoteSkinAtlas.build(keyed)
-		if atlas == null or atlas.texture == null:
-			atlas = null
-			GLogger.warning("音符皮肤图集构建失败，回退原图逐部件绘制", "FlowArea")
-		_note_atlas_cache[sig] = atlas
-		while _note_atlas_cache.size() > 2:
-			var oldest_key = _note_atlas_cache.keys()[0]
-			_note_atlas_cache.erase(oldest_key)
-	if atlas != null:
-		_note_drawer.set_skin_atlas(atlas)
-	else:
-		_note_drawer.set_skin_atlas(null)
-		_note_drawer.set_textures(texture_array[0] if texture_array.size() > 0 else null,
-			texture_array[1] if texture_array.size() > 1 else null,
-			texture_array[2] if texture_array.size() > 2 else null,
-			texture_array[3] if texture_array.size() > 3 else null)
-		_note_drawer.set_long_textures(texture_array[4] if texture_array.size() > 4 else null,
-			texture_array[5] if texture_array.size() > 5 else null,
-			texture_array[6] if texture_array.size() > 6 else null,
-			texture_array[7] if texture_array.size() > 7 else null,
-			texture_array[8] if texture_array.size() > 8 else null,
-			texture_array[9] if texture_array.size() > 9 else null)
+		var atlas: NoteSkinAtlas = null
+		if _note_atlas_cache.has(sig):
+			# 命中缓存：成功返回图集，失败记录 null 直接走原图回退
+			atlas = _note_atlas_cache[sig]
+		else:
+			atlas = NoteSkinAtlas.build(keyed)
+			if atlas == null or atlas.texture == null:
+				atlas = null
+				GLogger.warning("音符皮肤图集构建失败，回退原图逐部件绘制", "FlowArea")
+			_note_atlas_cache[sig] = atlas
+			while _note_atlas_cache.size() > 2:
+				var oldest_key = _note_atlas_cache.keys()[0]
+				_note_atlas_cache.erase(oldest_key)
+		if atlas != null:
+			_note_drawer.set_skin_atlas(atlas)
+		else:
+			_note_drawer.set_skin_atlas(null)
+			_note_drawer.set_textures(texture_array[0] if texture_array.size() > 0 else null,
+				texture_array[1] if texture_array.size() > 1 else null,
+				texture_array[2] if texture_array.size() > 2 else null,
+				texture_array[3] if texture_array.size() > 3 else null)
+			_note_drawer.set_long_textures(texture_array[4] if texture_array.size() > 4 else null,
+				texture_array[5] if texture_array.size() > 5 else null,
+				texture_array[6] if texture_array.size() > 6 else null,
+				texture_array[7] if texture_array.size() > 7 else null,
+				texture_array[8] if texture_array.size() > 8 else null,
+				texture_array[9] if texture_array.size() > 9 else null)
 	_note_drawer.set_long_body_mode(_long_f_mode)
 	_note_drawer.set_long_stretch_mode(_long_stretch_mode)
 	# 贴图变化会重算各类型半高：同步刷新最大全高，保证 _note_fall_distance/速度在换肤后不过期
 	_note_max_size_y = _note_drawer.get_max_half_height() * 2.0
 	_recompute_fall_constants()
 
+# 收集每个部件唯一可用的上色颜色；存在多套颜色（如键盘交替轨道色）时返回空字典回退双层面板
+func _collect_colored_atlas_colors() -> Dictionary:
+	if _resolved_colors.is_empty():
+		return {}
+	var keyboard_mode: bool = parent_node != null and bool(parent_node.get("keyboard_mode"))
+	var type_colors: Dictionary = {}
+	for key in ["short", "instant", "long"]:
+		var fallback: Color = _resolved_colors.get(key, Color.WHITE)
+		var colors: Array = [fallback]
+		if keyboard_mode and parent_node != null:
+			var lc: int = parent_node.get_lane_count() if parent_node.has_method("get_lane_count") else 0
+			for lane in range(lc):
+				var lane_color = null
+				if parent_node.has_method("get_lane_color"):
+					lane_color = parent_node.get_lane_color(lane)
+				var c: Color = lane_color if lane_color != null else fallback
+				if not colors.has(c):
+					colors.append(c)
+					if colors.size() > 1:
+						return {}
+		type_colors[key] = colors[0]
+	return {
+		"short": type_colors["short"],
+		"instant": type_colors["instant"],
+		"long_b": type_colors["long"],
+		"long_f": type_colors["long"],
+		"long_t": type_colors["long"],
+	}
+
+func _color_plan_sig(part_colors: Dictionary) -> String:
+	var out := PackedStringArray()
+	for key in NoteBodyAtlas.PART_KEYS:
+		var c: Color = part_colors.get(key, Color.WHITE)
+		out.append("%.4f,%.4f,%.4f,%.4f" % [c.r, c.g, c.b, c.a])
+	return "|".join(out)
+
+# 颜色变化后按需重建上色图集（贴图签名未变，不会重复提取轮廓或重建普通图集）
+func _refresh_colored_atlas_for_colors() -> void:
+	var part_colors := _collect_colored_atlas_colors()
+	var color_sig := _color_plan_sig(part_colors) if not part_colors.is_empty() else ""
+	if color_sig == _last_color_plan_sig:
+		return
+	if _current_skin_name.is_empty() or not is_instance_valid(ServiceHub.skin):
+		return
+	var skin_textures: Dictionary = ServiceHub.skin.get_skin_textures(_current_skin_name)
+	if skin_textures.is_empty():
+		return
+	var texture_array = [
+		skin_textures.get("short"),
+		skin_textures.get("short_core"),
+		skin_textures.get("instant"),
+		skin_textures.get("instant_core"),
+		skin_textures.get("long_b"),
+		skin_textures.get("long_b_core"),
+		skin_textures.get("long_f"),
+		skin_textures.get("long_f_core"),
+		skin_textures.get("long_t"),
+		skin_textures.get("long_t_core")
+	]
+	set_note_texture(texture_array)
+
 # 加载并应用指定皮肤的贴图
 func load_note_skin(skin_name: String = SkinManager.DEFAULT_SKIN_PRESET) -> void:
+	_current_skin_name = skin_name
 	# 获取皮肤贴图字典
 	var skin_textures = {}
 	if is_instance_valid(ServiceHub.skin):
@@ -700,15 +794,14 @@ func load_note_skin(skin_name: String = SkinManager.DEFAULT_SKIN_PRESET) -> void
 		skin_textures.get("long_t_core")
 	]
 
+	# 解析音符颜色（基于新皮肤配置 + 已有 _random_colors），供上色图集构建
+	_resolve_note_colors()
+
 	# 应用贴图
 	set_note_texture(texture_array)
 
 	# 应用 long-f 中部贴图模式（repeat / stretch）
 	_apply_long_f_mode()
-
-	# 解析音符颜色（基于新皮肤配置 + 已有 _random_colors）
-	# 每音符颜色在 _spawn_note 时由 _get_note_color → _resolved_colors 应用，无需模板
-	_resolve_note_colors()
 
 	# 同步光效开关到 drawer（Long 与 Block/Slide 同走批量绘制，无需重建对象池）
 	_note_drawer.set_glow_enabled(_is_glow_enabled)
@@ -726,6 +819,7 @@ func _resolve_note_colors() -> void:
 ## 每音符颜色在 _spawn_note 时由 _get_note_color 应用，此处只刷新已生成仍绘制的音符
 func refresh_note_colors() -> void:
 	_resolve_note_colors()
+	_refresh_colored_atlas_for_colors()
 	# 分桶模型：换色的音符从旧色桶移到新色桶（跳过已移除，避免与挂起的延迟删除竞态）
 	for type_key in _TYPE_ORDER:
 		var color_keys: Array = _note_buckets[type_key].keys()  # 拷贝，允许遍历中增删 key
@@ -1250,11 +1344,33 @@ func set_glow_params(intensity: float, size_val: float) -> void:
 	# 同步到 drawer（Block/Slide 光效由 drawer 管理）
 	_note_drawer.set_glow_params(glow_intensity, glow_size)
 
+## 设置发光范围模式：0 中心点，1 上色区域（core 轮廓），2 整个音符（整体外圈）
+func set_glow_mode(mode: int) -> void:
+	glow_mode = clampi(mode, 0, 2)
+	_note_drawer.set_glow_mode(glow_mode)
+
+## 设置光效绘制层级：0 音符下，1 音符上；只调整 GlowLayer 在 FlowArea 中的树序
+func set_glow_layer(layer: int) -> void:
+	glow_layer_mode = 1 if layer == 1 else 0
+	var glow := get_node_or_null("%GlowLayer") as Node
+	if glow == null:
+		return
+	var after_node: Node = _note_drawer if glow_layer_mode == 1 else get_node_or_null("%LaneEffect")
+	if after_node == null or after_node.get_parent() != glow.get_parent():
+		return
+	var parent := glow.get_parent()
+	var target: int = after_node.get_index() + 1
+	if glow.get_index() < target:
+		target -= 1
+	parent.move_child(glow, target)
+
 func _init_note_pool() -> void:
 	# 初始化 NoteBatchDrawer（PlayView.tscn 场景节点，此处仅同步运行状态）
 	_note_drawer.set_note_width(note_visual_width)
 	_note_drawer.set_glow_enabled(_is_glow_enabled)
 	_note_drawer.set_glow_params(glow_intensity, glow_size)
+	_note_drawer.set_glow_mode(glow_mode)
+	set_glow_layer(glow_layer_mode)
 	_note_drawer.set_cull_margins(_note_cull_margin_top, _note_cull_margin_bottom)
 	_note_drawer.set_viewport_height(get_viewport().get_visible_rect().size.y)
 

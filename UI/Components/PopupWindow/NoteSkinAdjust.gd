@@ -2,7 +2,13 @@ extends Control
 
 class_name NoteSkinAdjust
 
-const NOTE_GLOW_SHADER: Shader = preload("res://UI/Components/PopupWindow/NoteGlow.gdshader")
+# 预览光效节点与运行时 GlowLayer 共用同一套预烘光效纹理与加色混合；
+# 部件索引与 NoteBatchDrawer 一致：0 点块、1 滑块、2 长条头、3 长条身、4 长条尾
+const GLOW_PART_BLOCK := 0
+const GLOW_PART_SLIDE := 1
+const GLOW_PART_LONG_HEAD := 2
+const GLOW_PART_LONG_TAIL := 4
+var _preview_glow_material: CanvasItemMaterial = null
 
 # 长条三项模式：UI 选项索引 ↔ 工作副本配置值 的映射（顺序与 PopupWindow.tscn 中各
 # OptionButton 的 popup item 顺序一致，是索引/值对应关系的唯一来源）。
@@ -83,6 +89,10 @@ func _update_color_controls_state() -> void:
 
 ## 由 PopupWindow.show_note_skin_adjust 调用：刷新选项 + 应用当前皮肤到预览 + 加载工作副本
 func init_adjust() -> void:
+	# 首帧先隐藏光效，避免弹窗显示时残留上一次打开时的旧光效/旧层级
+	for glow in [%NoteBlockGlow, %NoteSlideGlow, %NoteLongGlowTail, %NoteLongGlowHead]:
+		if glow:
+			glow.visible = false
 	_refresh_skin_options()
 	_current_skin_name = ServiceHub.config.get_string("block_skin_preset", SkinManager.DEFAULT_SKIN_PRESET)
 	_apply_skin_to_preview(_current_skin_name)
@@ -249,17 +259,22 @@ func _apply_preview_from_config() -> void:
 	%NoteSlideCore.modulate = slide_color
 	_long_preview_color = long_color
 
-	# 2. 光效：enable_glow=true 时挂 shader 并设颜色；false 时清除 material
-	# 强度/范围取自全局外观设置，与运行时光效同源（PlayView 读同两项，NoteBatchDrawer 同样钳制）
+	# 2. 光效：与运行时共用预烘光效纹理/轮廓 mask 与加色混合
+	# 强度/范围/模式/层级取自全局外观设置，与 PlayView 同源
 	var glow_intensity: float = clampf(
-		ServiceHub.config.get_float("note_glow_intensity", 0.5), 0.0, 2.0)
+		ServiceHub.config.get_float("note_glow_intensity", 1.0), 0.0, 2.0)
 	var glow_size: float = clampf(
-		ServiceHub.config.get_float("note_glow_size", 5.0), 1.0, 30.0)
-	_apply_preview_glow(%NoteBlockGlow, %NoteBlock, block_color, enable_glow, glow_intensity, glow_size)
-	_apply_preview_glow(%NoteSlideGlow, %NoteSlide, slide_color, enable_glow, glow_intensity, glow_size)
+		ServiceHub.config.get_float("note_glow_size", 20.0), 1.0, 30.0)
+	var glow_mode: int = clampi(ServiceHub.config.get_int("note_glow_mode", 0), 0, 2)
+	var glow_layer: int = clampi(ServiceHub.config.get_int("note_glow_layer", 0), 0, 1)
+	%NoteLongDrawer.set_glow_params(1.0, glow_size)
+	%NoteLongDrawer.set_glow_mode(glow_mode)
+	_apply_preview_glow_layer(glow_layer)
+	_apply_preview_glow(%NoteBlockGlow, GLOW_PART_BLOCK, %NoteBlock, block_color, enable_glow, glow_intensity)
+	_apply_preview_glow(%NoteSlideGlow, GLOW_PART_SLIDE, %NoteSlide, slide_color, enable_glow, glow_intensity)
 	# 只给 head/tail 挂光效：与运行时 GlowLayer 一致（长条 body 不画光效）
-	_apply_glow_material(%NoteLongGlowTail, long_color, enable_glow, glow_intensity, glow_size)
-	_apply_glow_material(%NoteLongGlowHead, long_color, enable_glow, glow_intensity, glow_size)
+	_apply_glow_visual(%NoteLongGlowTail, GLOW_PART_LONG_TAIL, long_color, enable_glow, glow_intensity)
+	_apply_glow_visual(%NoteLongGlowHead, GLOW_PART_LONG_HEAD, long_color, enable_glow, glow_intensity)
 
 	# 3. 长条：连接模式 / 延伸模式 / 颜色全部交给绘制器，
 	#    几何与绘制顺序与实战同源（不再依赖节点布局拼接，也就不会出现预览独有的缝隙）
@@ -292,37 +307,71 @@ func _preview_global_random_colors() -> Dictionary:
 		"long": Color.from_hsv(0.85, saturation, value),
 	}
 
-## 给预览音符的光效节点应用或清除 NoteGlow shader，并让光晕跟随音符节点尺寸
-## glow_intensity / glow_size 取自全局外观设置（与运行时光效同一来源），使预览与实战观感一致
-func _apply_preview_glow(glow: CanvasItem, note_root: Node, glow_color: Color, enable_glow: bool,
-		glow_intensity: float, glow_size: float) -> void:
-	if not _apply_glow_material(glow, glow_color, enable_glow, glow_intensity, glow_size):
-		return
-	_bind_glow_fit(glow, note_root)
+## 给预览音符的光效节点应用预烘光效纹理/轮廓 mask，并让光晕跟随音符节点尺寸
+func _apply_preview_glow(glow: TextureRect, part_index: int, note_root: Node, glow_color: Color,
+		enable_glow: bool, glow_intensity: float) -> void:
+	if _apply_glow_visual(glow, part_index, glow_color, enable_glow, glow_intensity):
+		_bind_glow_fit(glow, note_root)
 
-## 给光效节点应用或清除 NoteGlow shader（不负责摆位）。
-## UV 标定与运行时 GlowLayer 一致：方形 quad 贴 1/6 半径单位的光晕纹理，
-## note_uv_half 固定 1/6（1 单位 = quad 边长 / 6）。
-## 返回是否已挂上光效材质，供调用方决定是否需要继续摆位
-func _apply_glow_material(glow: CanvasItem, glow_color: Color, enable_glow: bool,
-		glow_intensity: float, glow_size: float) -> bool:
+## 给光效节点设置与运行时 GlowLayer 相同的纹理、加色混合与 modulate；
+## 部件索引见 GLOW_PART_*；返回节点是否已显示光效
+func _apply_glow_visual(glow: TextureRect, part_index: int, glow_color: Color,
+		enable_glow: bool, glow_intensity: float) -> bool:
 	if glow == null:
 		return false
 	if not enable_glow:
-		glow.material = null
+		glow.visible = false
 		return false
-	var mat := glow.material as ShaderMaterial
-	if mat == null or mat.shader != NOTE_GLOW_SHADER:
-		mat = ShaderMaterial.new()
-		mat.shader = NOTE_GLOW_SHADER
-		glow.material = mat
-	mat.set_shader_parameter("glow_color", glow_color)
-	mat.set_shader_parameter("glow_intensity", glow_intensity)
-	mat.set_shader_parameter("glow_size", glow_size)
-	mat.set_shader_parameter("glow_stretch", 1.0)
-	mat.set_shader_parameter("note_uv_center", Vector2(0.5, 0.5))
-	mat.set_shader_parameter("note_uv_half", Vector2(1.0 / 6.0, 1.0 / 6.0))
+	var info: Dictionary = %NoteLongDrawer.get_glow_part_info(part_index)
+	var tex := _make_preview_glow_texture(info)
+	if tex == null:
+		glow.visible = false
+		return false
+	if _preview_glow_material == null:
+		_preview_glow_material = CanvasItemMaterial.new()
+		_preview_glow_material.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	glow.texture = tex
+	glow.material = _preview_glow_material
+	# 强度只乘 alpha：加色混合按 src.rgb * src.a 计算
+	glow.modulate = Color(glow_color.r, glow_color.g, glow_color.b, glow_color.a * glow_intensity)
+	glow.visible = true
 	return true
+
+func _make_preview_glow_texture(info: Dictionary) -> Texture2D:
+	var tex: Texture2D = info.get("tex", null) as Texture2D
+	if tex == null:
+		return null
+	var region: Rect2 = info.get("region", Rect2())
+	if region.size.x <= 0.0 or region.size.y <= 0.0:
+		return tex
+	if is_equal_approx(region.position.x, 0.0) and is_equal_approx(region.position.y, 0.0) \
+			and is_equal_approx(region.size.x, float(tex.get_width())) \
+			and is_equal_approx(region.size.y, float(tex.get_height())):
+		return tex
+	var atlas_tex := AtlasTexture.new()
+	atlas_tex.atlas = tex
+	atlas_tex.region = region
+	return atlas_tex
+
+## 按设置切换预览光效层级：音符下 = 光效节点在音符之下，音符上 = 叠在音符之上
+## 长条预览的父节点是 Panel，若用负的相对 z 会落到预览面板背景之下被遮住；
+## 因此长条光效使用绝对 z：面板背景 z0 → 光效 z0（下）/ z2（上），绘制器 z1 始终夹在中间。
+func _apply_preview_glow_layer(layer: int) -> void:
+	var z: int = 1 if layer == 1 else -1
+	for glow in [%NoteBlockGlow, %NoteSlideGlow]:
+		if glow == null:
+			continue
+		glow.z_as_relative = true
+		glow.z_index = z
+	var long_drawer := %NoteLongDrawer as CanvasItem
+	if long_drawer:
+		long_drawer.z_index = 1
+	var long_z: int = 2 if layer == 1 else 0
+	for glow in [%NoteLongGlowTail, %NoteLongGlowHead]:
+		if glow == null:
+			continue
+		glow.z_as_relative = false
+		glow.z_index = long_z
 
 ## 让光效节点的方形 quad 跟随 note_root 尺寸重算（连接 resized，只绑一次）。
 ## 不能只在应用预览时拟合一次：弹窗首次打开时 init_adjust() 早于 popup()，
@@ -331,22 +380,19 @@ func _apply_glow_material(glow: CanvasItem, glow_color: Color, enable_glow: bool
 ## 头尾）的 quad 就变成横向拉长的扁矩形，光晕被上下压缩；切换皮肤时布局已稳定，
 ## 才恢复正常。
 func _bind_glow_fit(glow: Node, note_root: Node) -> void:
-	if glow.has_meta("_glow_fit_bound"):
-		return
-	glow.set_meta("_glow_fit_bound", true)
-	var root_ctrl := note_root as Control
-	if root_ctrl:
-		# resized：布局变化后重算；visibility_changed：弹窗 popup() 后补一次
-		# （首次打开时容器可能是在隐藏状态下完成布局的，只靠 resized 会漏掉）
-		root_ctrl.resized.connect(_fit_glow_quad.bind(glow, note_root))
-		root_ctrl.visibility_changed.connect(_fit_glow_quad.bind(glow, note_root))
+	if not glow.has_meta("_glow_fit_bound"):
+		glow.set_meta("_glow_fit_bound", true)
+		var root_ctrl := note_root as Control
+		if root_ctrl:
+			# resized：布局变化后重算；visibility_changed：弹窗 popup() 后补一次
+			# （首次打开时容器可能是在隐藏状态下完成布局的，只靠 resized 会漏掉）
+			root_ctrl.resized.connect(_fit_glow_quad.bind(glow, note_root))
+			root_ctrl.visibility_changed.connect(_fit_glow_quad.bind(glow, note_root))
+	# 发光尺寸变化后需要按新的 quad 倍率重新拟合
 	_fit_glow_quad(glow, note_root)
 
-## 把光效节点摆成与运行时 GlowLayer 相同的方形 quad：边长 = max(节点宽, 高) * GLOW_QUAD_SCALE，
-## 中心与节点重合。必须用正方形，不能用「固定 3 倍节点尺寸」：
-## 细长 cap（BarSolid / BarFade 的头尾）在短边方向只有几十像素，3 倍仍远小于光晕
-## 半径，光晕会在矩形上下边被硬切；正方形且边长与运行时一致时，光晕到矩形边缘已
-## 衰减到约 2%，与运行时的截断程度相同。
+## 把光效节点摆成与运行时 GlowLayer 相同的方形 quad：边长 = max(节点宽, 高) × 动态 quad 倍率，
+## 中心与节点重合。倍率随发光尺寸放大，保证 3σ 光晕完整落在 quad 内不被裁边。
 func _fit_glow_quad(glow: Node, note_root: Node) -> void:
 	var glow_ctrl := glow as Control
 	var root_ctrl := note_root as Control
@@ -355,7 +401,8 @@ func _fit_glow_quad(glow: Node, note_root: Node) -> void:
 	var sz: Vector2 = root_ctrl.size
 	if sz.x <= 0.0 or sz.y <= 0.0:
 		return
-	var side: float = maxf(sz.x, sz.y) * GlowLayer.GLOW_QUAD_SCALE
+	var quad_scale: float = %NoteLongDrawer.get_glow_quad_scale()
+	var side: float = maxf(sz.x, sz.y) * quad_scale
 	glow_ctrl.anchor_left = 0.5 - side * 0.5 / sz.x
 	glow_ctrl.anchor_right = 0.5 + side * 0.5 / sz.x
 	glow_ctrl.anchor_top = 0.5 - side * 0.5 / sz.y
@@ -396,7 +443,8 @@ func _place_long_glow() -> void:
 func _place_preview_glow(glow: Control, rect: Rect2) -> void:
 	if glow == null:
 		return
-	var side: float = maxf(rect.size.x, rect.size.y) * GlowLayer.GLOW_QUAD_SCALE
+	var quad_scale: float = %NoteLongDrawer.get_glow_quad_scale()
+	var side: float = maxf(rect.size.x, rect.size.y) * quad_scale
 	var center: Vector2 = rect.get_center()
 	glow.anchor_left = 0.0
 	glow.anchor_top = 0.0
@@ -451,6 +499,8 @@ func _apply_skin_to_preview(skin_name: String) -> void:
 	# long: 交给与实战同源的绘制器（head / body / tail 的原图直接传入，
 	# 缺层保持 null，由绘制器按同一规则回退/取参考尺寸）
 	%NoteLongDrawer.set_long_textures(tex_arr[4], tex_arr[5], tex_arr[6], tex_arr[7], tex_arr[8], tex_arr[9])
+	# 轮廓光效预烘：提取本皮肤各部件轮廓，供预览按当前模式/尺寸生成 mask
+	%NoteLongDrawer.set_glow_source_textures(skin_textures)
 
 # 填充皮肤选项列表，选中当前配置的皮肤
 func _refresh_skin_options() -> void:

@@ -708,12 +708,35 @@ static func get_setting_groups() -> Array:
 				"range": [0.0, 2.0, 0.1]
 			},
 			{
+				"id": "note_glow_mode",
+				"name_en": "Note Glow Area",
+				"name_zh": "音符发光范围",
+				"description": "选择发光区域：中心点、上色区域（core 轮廓）或整个音符（整体外圈）",
+				"type": "TYPE_OPTION",
+				"options": [
+					{"text_en": "Center Point", "text_zh": "中心点"},
+					{"text_en": "Colored Area", "text_zh": "上色区域"},
+					{"text_en": "Whole Note", "text_zh": "整个音符"}
+				]
+			},
+			{
 				"id": "note_glow_size",
 				"name_en": "Note Glow Size",
-				"name_zh": "音符发光范围",
-				"description": "控制音符发光效果的范围大小，[0, 30]",
+				"name_zh": "音符发光尺寸",
+				"description": "控制音符发光效果的范围大小，[1, 30]",
 				"type": "TYPE_LINE_EDIT",
-				"range": [1.0, 12.0, 1.0]
+				"range": [1.0, 30.0, 1.0]
+			},
+			{
+				"id": "note_glow_layer",
+				"name_en": "Glow Layer",
+				"name_zh": "光效绘制层级",
+				"description": "选择光效绘制在音符下方还是上方",
+				"type": "TYPE_OPTION",
+				"options": [
+					{"text_en": "Below Notes", "text_zh": "音符下"},
+					{"text_en": "Above Notes", "text_zh": "音符上"}
+				]
 			},
 			{
 				"id": "spark_adjust",

@@ -606,7 +606,6 @@ grow_vertical = 2
 alignment_horizontal = 0
 
 [node name="NotePreviewPanel" type="Panel" parent="Window/WindowBG/Tabs/NoteSkinAdjust/CubeAspect" unique_id=2085874910]
-clip_contents = true
 layout_mode = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_nhoxv")
 
@@ -653,9 +652,9 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 expand_mode = 1
-stretch_mode = 5
+stretch_mode = 0
 
-[node name="NoteBlockGlow" type="ColorRect" parent="Window/WindowBG/Tabs/NoteSkinAdjust/CubeAspect/NotePreviewPanel/NotePreviewRow/NoteShapeColumn/NoteBlock" unique_id=209157114]
+[node name="NoteBlockGlow" type="TextureRect" parent="Window/WindowBG/Tabs/NoteSkinAdjust/CubeAspect/NotePreviewPanel/NotePreviewRow/NoteShapeColumn/NoteBlock" unique_id=209157114]
 unique_name_in_owner = true
 z_as_relative = false
 layout_mode = 1
@@ -667,7 +666,8 @@ anchor_bottom = 2.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-color = Color(1, 1, 1, 0)
+expand_mode = 1
+stretch_mode = 0
 
 [node name="NoteSlide" type="TextureRect" parent="Window/WindowBG/Tabs/NoteSkinAdjust/CubeAspect/NotePreviewPanel/NotePreviewRow/NoteShapeColumn" unique_id=1783439746]
 unique_name_in_owner = true
@@ -691,9 +691,9 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 expand_mode = 1
-stretch_mode = 5
+stretch_mode = 0
 
-[node name="NoteSlideGlow" type="ColorRect" parent="Window/WindowBG/Tabs/NoteSkinAdjust/CubeAspect/NotePreviewPanel/NotePreviewRow/NoteShapeColumn/NoteSlide" unique_id=1286016111]
+[node name="NoteSlideGlow" type="TextureRect" parent="Window/WindowBG/Tabs/NoteSkinAdjust/CubeAspect/NotePreviewPanel/NotePreviewRow/NoteShapeColumn/NoteSlide" unique_id=1286016111]
 unique_name_in_owner = true
 z_as_relative = false
 layout_mode = 1
@@ -705,13 +705,15 @@ anchor_bottom = 2.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-color = Color(1, 1, 1, 0)
+expand_mode = 1
+stretch_mode = 0
 
 [node name="NoteLong" type="Panel" parent="Window/WindowBG/Tabs/NoteSkinAdjust/CubeAspect/NotePreviewPanel/NotePreviewRow" unique_id=228668982]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(150, 0)
+custom_minimum_size = Vector2(150, 360)
 layout_mode = 2
 size_flags_horizontal = 4
+size_flags_vertical = 4
 offset_transform_enabled = true
 offset_transform_visual_only = false
 mouse_filter = 2
@@ -727,19 +729,21 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("23_drawer")
 
-[node name="NoteLongGlowTail" type="ColorRect" parent="Window/WindowBG/Tabs/NoteSkinAdjust/CubeAspect/NotePreviewPanel/NotePreviewRow/NoteLong" unique_id=1991995202]
+[node name="NoteLongGlowTail" type="TextureRect" parent="Window/WindowBG/Tabs/NoteSkinAdjust/CubeAspect/NotePreviewPanel/NotePreviewRow/NoteLong" unique_id=1991995202]
 unique_name_in_owner = true
 z_index = -1
 layout_mode = 0
 mouse_filter = 2
-color = Color(1, 1, 1, 0)
+expand_mode = 1
+stretch_mode = 0
 
-[node name="NoteLongGlowHead" type="ColorRect" parent="Window/WindowBG/Tabs/NoteSkinAdjust/CubeAspect/NotePreviewPanel/NotePreviewRow/NoteLong" unique_id=2037967465]
+[node name="NoteLongGlowHead" type="TextureRect" parent="Window/WindowBG/Tabs/NoteSkinAdjust/CubeAspect/NotePreviewPanel/NotePreviewRow/NoteLong" unique_id=2037967465]
 unique_name_in_owner = true
 z_index = -1
 layout_mode = 0
 mouse_filter = 2
-color = Color(1, 1, 1, 0)
+expand_mode = 1
+stretch_mode = 0
 
 [node name="NoteSkinOption" type="OptionButton" parent="Window/WindowBG/Tabs/NoteSkinAdjust" unique_id=1009474446]
 unique_name_in_owner = true

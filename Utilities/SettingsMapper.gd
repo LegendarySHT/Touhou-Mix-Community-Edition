@@ -103,6 +103,8 @@ static var mappings: Dictionary = {
 	"long_block_color": {"key": "long_block_color", "value_type": "color"},
 	"note_glow_intensity": {"key": "note_glow_intensity", "value_type": "float"},
 	"note_glow_size": {"key": "note_glow_size", "value_type": "float"},
+	"note_glow_mode": {"key": "note_glow_mode", "value_type": "int"},
+	"note_glow_layer": {"key": "note_glow_layer", "value_type": "int"},
 	"connect_parallel_notes": {"key": "connect_parallel_notes", "value_type": "int"},
 	"connect_line_thickness": {"key": "connect_line_thickness", "value_type": "float"},
 	"perfect_spark_preset": {"key": "perfect_spark_preset", "value_type": "string"},

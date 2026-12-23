@@ -483,10 +483,12 @@ func _on_config_changed(key: String, value: Variant) -> void:
 		bg.refresh_dim()
 		return
 
-	if key in ["note_glow_intensity", "note_glow_size"]:
-		var gi = ServiceHub.config.get_float("note_glow_intensity", 0.5)
-		var gs = ServiceHub.config.get_float("note_glow_size", 5.0)
+	if key in ["note_glow_intensity", "note_glow_size", "note_glow_mode", "note_glow_layer"]:
+		var gi = ServiceHub.config.get_float("note_glow_intensity", 1.0)
+		var gs = ServiceHub.config.get_float("note_glow_size", 20.0)
 		flow_area.set_glow_params(gi, gs)
+		flow_area.set_glow_mode(ServiceHub.config.get_int("note_glow_mode", 0))
+		flow_area.set_glow_layer(ServiceHub.config.get_int("note_glow_layer", 0))
 		return
 	
 	if key == "block_skin_preset":
@@ -1171,9 +1173,11 @@ func _load_lane_parameters() -> void:
 	)
 	beam_alpha = config_mgr.get_float("flash_alpha", 0.8)
 	%LaneEffect.set_beam_alpha(beam_alpha)
-	var note_glow_intensity = config_mgr.get_float("note_glow_intensity", 0.5)
-	var note_glow_size = config_mgr.get_float("note_glow_size", 5.0)
+	var note_glow_intensity = config_mgr.get_float("note_glow_intensity", 1.0)
+	var note_glow_size = config_mgr.get_float("note_glow_size", 20.0)
 	flow_area.set_glow_params(note_glow_intensity, note_glow_size)
+	flow_area.set_glow_mode(config_mgr.get_int("note_glow_mode", 0))
+	flow_area.set_glow_layer(config_mgr.get_int("note_glow_layer", 0))
 
 
 ## 处理轨道/键位/判定线相关的配置变更（轨道数量、键位、左右安全区、光柱）
@@ -1299,7 +1303,7 @@ func _is_same_bindings(tokens: Array) -> bool:
 ## 重新初始化轨道显示
 ## 清空旧轨道并根据当前配置重新初始化
 func _reinit_lane_display() -> void:
-	# 重新初始化流动区域
+	# 重新初始化流动区域（内部已按当前配置重新解析颜色并刷新上色图集）
 	flow_area.init_flow_area()
 
 	# 重新初始化轨道光效（%LaneEffect 已经是 LaneEffect 实例）
