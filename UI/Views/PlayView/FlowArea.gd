@@ -152,11 +152,23 @@ var _connect_lines_enabled: bool = false
 
 # Block/Slide/Long 音符批量绘制器（PlayView.tscn 场景节点，Node2D _draw 替代 N 个 Control 节点）
 @onready var _note_drawer: NoteBatchDrawer = %NoteBatchDrawer
+# 皮肤图集缓存（键为贴图实例签名），开局/重试命中缓存避免重复烘焙
+var _note_atlas_cache: Dictionary = {}
 
 # 手动触发音符的 NoteOff 调度器（演奏模式，按播放位置驱动）
 var _manual_off_scheduler = ManualNoteOffScheduler.new()
 
 var _note_fall_calculator: NoteFallCalculator = NoteFallCalculator.new()
+# C# 下落位置计算核心：每帧一次跨语言调用批量计算全部活跃音符位置
+var _flow_core: FlowAreaCore = null
+var _flow_core_ready: bool = false
+# C# 批量路径的固定容量复用缓冲（按写入计数使用，避免每帧清空重分配）
+var _cs_bs_indices: PackedInt32Array = PackedInt32Array()
+var _cs_bs_halfs: PackedFloat32Array = PackedFloat32Array()
+var _cs_long_indices: PackedInt32Array = PackedInt32Array()
+var _cs_long_halfs: PackedFloat32Array = PackedFloat32Array()
+var _cs_long_held: PackedByteArray = PackedByteArray()
+var _cs_long_auto: PackedByteArray = PackedByteArray()
 
 var parent_node: Node = null
 
@@ -284,6 +296,7 @@ func build_seq_data() -> void:
 			_rt_long_id[i] = -1
 	note_idx = 0
 	_build_connect_edges()
+	_sync_sequences_to_core()
 
 ## 预建并排音符连接边：按出现时间聚类（序列按 start 升序，线性扫描即可），
 ## 同刻的音符按轨道从左到右排序后相邻两两连一条边。长条按其头部时刻参与同刻判定。
@@ -358,6 +371,9 @@ func _reset_seq_arrays() -> void:
 		_rt_long_id, _rt_claimed, _rt_held_by
 	]:
 		arr.clear()
+	_flow_core_ready = false
+	if _flow_core != null:
+		_flow_core.SetSequences(PackedFloat32Array(), PackedFloat32Array())
 
 var note_idx: int = 0  # 生成游标
 
@@ -609,17 +625,44 @@ func _apply_note_draw_order() -> void:
 
 # 修改音符皮肤 数组顺序[短块图片，短块上色区图片，滑块。。。，长条（从头到尾）]
 func set_note_texture(texture_array: Array):
-	# 直接同步到批量绘制器（drawer 为场景节点始终存在；缺失贴图由 drawer 内部回退透明纹理）
-	_note_drawer.set_textures(texture_array[0] if texture_array.size() > 0 else null,
-		texture_array[1] if texture_array.size() > 1 else null,
-		texture_array[2] if texture_array.size() > 2 else null,
-		texture_array[3] if texture_array.size() > 3 else null)
-	_note_drawer.set_long_textures(texture_array[4] if texture_array.size() > 4 else null,
-		texture_array[5] if texture_array.size() > 5 else null,
-		texture_array[6] if texture_array.size() > 6 else null,
-		texture_array[7] if texture_array.size() > 7 else null,
-		texture_array[8] if texture_array.size() > 8 else null,
-		texture_array[9] if texture_array.size() > 9 else null)
+	# 把整套皮肤部件烘焙成单张图集：运行时整屏音符共用一张纹理，2D 合批可覆盖所有音符；
+	# 图集按贴图实例签名缓存；构建失败时回退为原图逐部件绘制（皮肤预览等路径仍走原图）
+	var keyed: Dictionary = {}
+	var keys: Array = NoteSkinAtlas.KEYS
+	var key_count := mini(texture_array.size(), keys.size())
+	var sig_parts := PackedStringArray()
+	for i in range(key_count):
+		keyed[keys[i]] = texture_array[i]
+		var t = texture_array[i]
+		sig_parts.append(str(t.get_instance_id()) if t != null else "0")
+	var sig := "|".join(sig_parts)
+	var atlas: NoteSkinAtlas = null
+	if _note_atlas_cache.has(sig):
+		# 命中缓存：成功返回图集，失败记录 null 直接走原图回退
+		atlas = _note_atlas_cache[sig]
+	else:
+		atlas = NoteSkinAtlas.build(keyed)
+		if atlas == null or atlas.texture == null:
+			atlas = null
+			GLogger.warning("音符皮肤图集构建失败，回退原图逐部件绘制", "FlowArea")
+		_note_atlas_cache[sig] = atlas
+		while _note_atlas_cache.size() > 2:
+			var oldest_key = _note_atlas_cache.keys()[0]
+			_note_atlas_cache.erase(oldest_key)
+	if atlas != null:
+		_note_drawer.set_skin_atlas(atlas)
+	else:
+		_note_drawer.set_skin_atlas(null)
+		_note_drawer.set_textures(texture_array[0] if texture_array.size() > 0 else null,
+			texture_array[1] if texture_array.size() > 1 else null,
+			texture_array[2] if texture_array.size() > 2 else null,
+			texture_array[3] if texture_array.size() > 3 else null)
+		_note_drawer.set_long_textures(texture_array[4] if texture_array.size() > 4 else null,
+			texture_array[5] if texture_array.size() > 5 else null,
+			texture_array[6] if texture_array.size() > 6 else null,
+			texture_array[7] if texture_array.size() > 7 else null,
+			texture_array[8] if texture_array.size() > 8 else null,
+			texture_array[9] if texture_array.size() > 9 else null)
 	_note_drawer.set_long_body_mode(_long_f_mode)
 	_note_drawer.set_long_stretch_mode(_long_stretch_mode)
 	# 贴图变化会重算各类型半高：同步刷新最大全高，保证 _note_fall_distance/速度在换肤后不过期
@@ -880,6 +923,24 @@ func _recompute_fall_constants() -> void:
 func _rebuild_curve_luts() -> void:
 	_curve_lut_before = _build_curve_lut(trans_before_line, ease_before_line)
 	_curve_lut_after = _build_curve_lut(trans_after_line, ease_after_line)
+	_sync_luts_to_core()
+
+func _get_flow_core() -> FlowAreaCore:
+	if _flow_core == null:
+		_flow_core = FlowAreaCore.new()
+	return _flow_core
+
+## 同步谱面静态时间到 C# 核心；序列或 LUT 未就绪时 _process 回退 GDScript 路径
+func _sync_sequences_to_core() -> void:
+	_get_flow_core().SetSequences(_st_start, _st_dur)
+	_flow_core_ready = _st_start.size() > 0 and _curve_lut_before.size() >= 2 and _curve_lut_after.size() >= 2
+
+func _sync_luts_to_core() -> void:
+	if _curve_lut_before.size() < 2 or _curve_lut_after.size() < 2:
+		return
+	_get_flow_core().SetCurveLuts(_curve_lut_before, _curve_lut_after)
+	if _st_start.size() > 0:
+		_flow_core_ready = true
 
 func _build_curve_lut(trans: int, ease_: int) -> PackedFloat32Array:
 	var lut := PackedFloat32Array()
@@ -899,47 +960,15 @@ func _update_block_note_fall(note_index: int, current_time_ms: float, render_tim
 		return
 	if render_time_ms < 0.0:
 		render_time_ms = current_time_ms
+	var center_y := _compute_center_y_inlined(_st_start[note_index], render_time_ms,
+		_rt_half[note_index], _note_fall_pre_ms, _CURVE_LUT_SIZE - 1)
+	_apply_block_note_position(note_index, current_time_ms, center_y)
 
-	var half_height = _rt_half[note_index]
+## 应用 Block/Slide 本帧位置并处理过线/漏击回调（C# 批量路径与逐音符路径共用）
+func _apply_block_note_position(note_index: int, current_time_ms: float, center_y: float) -> void:
+	if _rt_flags[note_index] & F_REMOVED:
+		return
 	var judge_time_ms = _st_start[note_index]
-	var pre_ms = _note_fall_pre_ms
-	var spawn_time_ms : float = judge_time_ms - pre_ms
-	var center_y: float
-	
-	var lut_m1 := _CURVE_LUT_SIZE - 1
-	
-	# 内联 _compute_center_y_by_judge_time
-	if render_time_ms <= judge_time_ms:
-		if render_time_ms < spawn_time_ms:
-			# 提前生成时继续保持匀速下落，避免音符在顶端静止等待
-			center_y = _judge_line_y - _note_fall_distance - (spawn_time_ms - render_time_ms) * _note_fall_speed
-		else:
-			var progress : float = clampf((render_time_ms - spawn_time_ms) / pre_ms, 0.0, 1.0)
-			
-			# 内联 _evaluate_lut
-			var scaled := progress * float(lut_m1)
-			var idx := int(scaled)
-			var eased: float
-			if idx >= lut_m1:
-				eased = _curve_lut_before[lut_m1]
-			else:
-				eased = _curve_lut_before[idx] + (_curve_lut_before[idx + 1] - _curve_lut_before[idx]) * (scaled - float(idx))
-			center_y = _judge_line_y - _note_fall_distance + eased * _note_fall_distance
-	else:
-		var after_distance := maxf(_cached_viewport_height - _judge_line_y + half_height, 1.0)
-		var after_time_ms := maxf(after_distance * _after_speed_px_per_ms_inv, 1.0)
-		var after_progress : float = clampf((render_time_ms - judge_time_ms) / after_time_ms, 0.0, 1.0)
-		
-		# 内联 _evaluate_lut
-		var scaled := after_progress * float(lut_m1)
-		var idx := int(scaled)
-		var eased_after: float
-		if idx >= lut_m1:
-			eased_after = _curve_lut_after[lut_m1]
-		else:
-			eased_after = _curve_lut_after[idx] + (_curve_lut_after[idx + 1] - _curve_lut_after[idx]) * (scaled - float(idx))
-		center_y = _judge_line_y + eased_after * after_distance
-
 	_rt_cy[note_index] = center_y
 
 	# 限制失败演出：只更新位置（减速下落），不再做判定/漏击处理
@@ -966,47 +995,53 @@ func _update_block_note_fall(note_index: int, current_time_ms: float, render_tim
 
 ## current_time_ms = 判定时钟（音频），render_time_ms = 渲染时钟（平滑视觉，可选）
 ## 平行数组版：写 _rt_head_cy/_rt_tail_cy/_rt_body_* 缓存字段，drawer 在 _draw 中读取绘制
-## 热路径：内联 _evaluate_lut + 常量预读
 func _update_long_note_fall(note_index: int, current_time_ms: float, render_time_ms: float = -1.0) -> void:
 	if _rt_flags[note_index] & F_REMOVED:
 		return
 	if render_time_ms < 0.0:
 		render_time_ms = current_time_ms
-
 	var head_half = _rt_head_half[note_index]
 	var tail_half = _rt_tail_half[note_index]
 	var pre_ms = _note_fall_pre_ms
 	var lut_m1 := _CURVE_LUT_SIZE - 1
 
-	# 按住时长条头部钉在判定线，跳过缓动计算（原实现先算再覆盖，浪费一次 easing）
+	# 按住时长条头部钉在判定线，跳过缓动计算
 	var head_center: float
 	if _rt_flags[note_index] & F_HELD:
 		head_center = _judge_line_y
 	else:
 		head_center = _compute_center_y_inlined(_st_start[note_index], render_time_ms, head_half, pre_ms, lut_m1)
 	var tail_center = _compute_center_y_inlined(_st_start[note_index] + max(0.0, _st_dur[note_index]), render_time_ms, tail_half, pre_ms, lut_m1)
-
-	_rt_head_cy[note_index] = head_center
-	_rt_tail_cy[note_index] = tail_center
-	_rt_cy[note_index] = head_center  # 判定/特效用代表中心（NoteJudger / hit_pos）
-
 	# 长条连接模式：edge（边缘连接，body 从 tail_bottom 到 head_top）
 	# 或 center（中心连接，body 从 tail_center 到 head_center，head/tail 各向 body 偏移半高）
 	# 两种模式下 head/tail 矩形相同（head 半高居中于 head_center，tail 半高居中于 tail_center）
+	var body_top: float
+	var body_h: float
 	if _long_connect_center:
-		_rt_body_top[note_index] = tail_center
-		_rt_body_h[note_index] = max(0.0, head_center - tail_center)
+		body_top = tail_center
+		body_h = max(0.0, head_center - tail_center)
 	else:
 		# 边缘连接（默认）：body 从 tail_bottom（tail_center+tail_half）到 head_top（head_center-head_half）
-		_rt_body_top[note_index] = tail_center + tail_half
-		_rt_body_h[note_index] = max(0.0, (head_center - head_half) - (tail_center + tail_half))
-
+		body_top = tail_center + tail_half
+		body_h = max(0.0, (head_center - head_half) - (tail_center + tail_half))
 	# body 基准长度（stretch=length 映射的固定比例基准）：恒速下落时身体的自然像素长度。
 	# edge 模式身体两端各内缩头/尾半高；center 模式取头尾中心距。每帧重算，跟随速度配置变化
 	var ref_len: float = _st_dur[note_index] * _note_fall_speed
 	if not _long_connect_center:
 		ref_len -= head_half + tail_half
-	_rt_body_ref_len[note_index] = maxf(ref_len, 1.0)
+	_apply_long_note_position(note_index, head_center, tail_center, body_top, body_h, maxf(ref_len, 1.0))
+
+## 应用 Long 本帧位置并处理尾部漏击（C# 批量路径与逐音符路径共用）
+func _apply_long_note_position(note_index: int, head_center: float, tail_center: float,
+		body_top: float, body_h: float, body_ref_len: float) -> void:
+	if _rt_flags[note_index] & F_REMOVED:
+		return
+	_rt_head_cy[note_index] = head_center
+	_rt_tail_cy[note_index] = tail_center
+	_rt_cy[note_index] = head_center  # 判定/特效用代表中心（NoteJudger / hit_pos）
+	_rt_body_top[note_index] = body_top
+	_rt_body_h[note_index] = body_h
+	_rt_body_ref_len[note_index] = body_ref_len
 
 	# 限制失败演出：只更新位置（减速下落），不再做尾部漏击处理
 	if _limit_fail_active:
@@ -1020,6 +1055,88 @@ func _update_long_note_fall(note_index: int, current_time_ms: float, render_time
 		if tail_center >= _cached_viewport_height:
 			_judge_long_tail(note_index, "Miss")
 			_remove_note(note_index)
+
+## C# 批量路径：收集活跃音符 -> 一次跨语言调用计算全部位置 -> 按原顺序应用位置与判定回调。
+## Block/Slide 先于 Long、Long 内先自动点击再更新的顺序与逐音符路径一致。
+func _update_all_note_positions_cs() -> void:
+	if _active_note_count == 0:
+		return
+	var flags := _rt_flags
+	var bs_indices := _cs_bs_indices
+	var bs_halfs := _cs_bs_halfs
+	var long_indices := _cs_long_indices
+	var long_halfs := _cs_long_halfs
+	var long_held := _cs_long_held
+	var long_auto := _cs_long_auto
+	# 缓冲按活跃音符数扩容一次，后续帧复用；写入量由计数器记录，避免每帧清空后重新分配
+	if bs_indices.size() < _active_note_count:
+		var bs_cap := maxi(16, _active_note_count)
+		bs_indices.resize(bs_cap)
+		bs_halfs.resize(bs_cap)
+	if long_indices.size() < _active_note_count:
+		var long_cap := maxi(16, _active_note_count)
+		long_indices.resize(long_cap)
+		long_halfs.resize(long_cap * 2)
+		long_held.resize(long_cap)
+		long_auto.resize(long_cap)
+	var bs_count := 0
+	for type_key in _BLOCK_SLIDE_TYPES:
+		for color_key in _note_buckets[type_key]:
+			for note_index in _note_buckets[type_key][color_key]:
+				if flags[note_index] & F_REMOVED:
+					continue
+				if bs_count >= bs_indices.size():
+					var bs_cap := maxi(16, bs_indices.size() * 2)
+					bs_indices.resize(bs_cap)
+					bs_halfs.resize(bs_cap)
+				bs_indices[bs_count] = note_index
+				bs_halfs[bs_count] = _rt_half[note_index]
+				bs_count += 1
+	var long_count := 0
+	for color_key in _note_buckets[FlowNote.NoteType.Long]:
+		for note_index in _note_buckets[FlowNote.NoteType.Long][color_key]:
+			if flags[note_index] & F_REMOVED:
+				continue
+			var auto_now: int = 0
+			if auto_mode and not (flags[note_index] & F_HELD):
+				if _synced_current_time + 5.0 >= _st_start[note_index]:
+					auto_now = 1
+			if long_count >= long_indices.size():
+				var long_cap := maxi(16, long_indices.size() * 2)
+				long_indices.resize(long_cap)
+				long_halfs.resize(long_cap * 2)
+				long_held.resize(long_cap)
+				long_auto.resize(long_cap)
+			long_indices[long_count] = note_index
+			long_halfs[long_count * 2] = _rt_head_half[note_index]
+			long_halfs[long_count * 2 + 1] = _rt_tail_half[note_index]
+			long_held[long_count] = 1 if (flags[note_index] & F_HELD) or auto_now == 1 else 0
+			long_auto[long_count] = auto_now
+			long_count += 1
+	if bs_count == 0 and long_count == 0:
+		return
+	var out: PackedFloat32Array = _flow_core.UpdatePositions(
+		bs_indices, bs_halfs, bs_count, long_indices, long_halfs, long_held, long_count,
+		_render_time_ms, _judge_line_y, _note_fall_distance, _note_fall_speed,
+		_note_fall_pre_ms, _after_speed_px_per_ms_inv, _cached_viewport_height, _long_connect_center)
+	if out.size() < bs_count + long_count * 5:
+		# C# 未返回足够结果（含失败空数组）：回退逐音符计算，保证位置不丢失
+		for k in range(bs_count):
+			_update_block_note_fall(bs_indices[k], _synced_current_time, _render_time_ms)
+		for k in range(long_count):
+			if long_auto[k] != 0:
+				_auto_click(long_indices[k])
+			_update_long_note_fall(long_indices[k], _synced_current_time, _render_time_ms)
+		return
+	for k in range(bs_count):
+		_apply_block_note_position(bs_indices[k], _synced_current_time, out[k])
+	var long_base := bs_count
+	for k in range(long_count):
+		var note_index := long_indices[k]
+		if long_auto[k] != 0:
+			_auto_click(note_index)
+		var o := long_base + k * 5
+		_apply_long_note_position(note_index, out[o], out[o + 1], out[o + 2], out[o + 3], out[o + 4])
 
 ## 内联辅助：长条更新用（保留 _compute_center_y_by_judge_time 逻辑，但接收预计算常量避免重复取值）
 ## 等价于 _compute_center_y_by_judge_time(judge_time_ms, render_time_ms, half_height)，
@@ -1155,37 +1272,26 @@ func _remove_note(note_index: int) -> void:
 	if _rt_flags[note_index] & F_HELD and _rt_held_by[note_index] in active_holds:
 		call_deferred("_delay_free", active_holds, _rt_held_by[note_index])
 
-## 帧末清理已移除音符：从全部颜色桶移除（F_REMOVED 已置位，避免遍历中 mutate 数组）
+## 帧末清理已移除音符：原地双指针压缩，保持原有相对顺序且不分配新数组
+func _compact_alive(arr: Array) -> void:
+	var write: int = 0
+	for read in range(arr.size()):
+		var idx: int = arr[read]
+		if _rt_flags[idx] & F_REMOVED == 0:
+			arr[write] = idx
+			write += 1
+	if write < arr.size():
+		arr.resize(write)
+
 func _sweep_removed_from_buckets() -> void:
 	for type_key in _TYPE_ORDER:
-		var color_keys: Array = _note_buckets[type_key].keys()
-		for color_key in color_keys:
-			var bucket: Array = _note_buckets[type_key][color_key]
-			if bucket.is_empty():
-				continue
-			var alive: Array = []
-			for idx in bucket:
-				if _rt_flags[idx] & F_REMOVED == 0:
-					alive.append(idx)
-			_note_buckets[type_key][color_key] = alive
+		for color_key in _note_buckets[type_key].keys():
+			_compact_alive(_note_buckets[type_key][color_key])
 		# 绘制顺序数组同步清理（保持 _st_start 升序，仅剔除已移除项）
-		var order: Array = _draw_order[type_key]
-		if not order.is_empty():
-			var alive_order: Array = []
-			for idx in order:
-				if _rt_flags[idx] & F_REMOVED == 0:
-					alive_order.append(idx)
-			_draw_order[type_key] = alive_order
-	# 轨道索引同步剔除：此前只有 spawn 时加入、从不移除，已判/漏掉的音符永久留在索引里，
+		_compact_alive(_draw_order[type_key])
+	# 轨道索引同步剔除：此前只有 spawn 时加入、从不移除，已判/漏掉的音符永久留在索引里
 	for lane in _notes_by_lane.keys():
-		var lane_notes: Array = _notes_by_lane[lane]
-		if lane_notes.is_empty():
-			continue
-		var lane_alive: Array = []
-		for idx in lane_notes:
-			if _rt_flags[idx] & F_REMOVED == 0:
-				lane_alive.append(idx)
-		_notes_by_lane[lane] = lane_alive
+		_compact_alive(_notes_by_lane[lane])
 	_needs_bucket_sweep = false
 
 # ========== 轨道索引维护（用于加速音符判定） ==========
@@ -1932,19 +2038,22 @@ func _process(delta: float) -> void:
 
 	# 每帧更新所有活跃音符位置
 	# Block/Slide/Long 统一写 _rt_* 数组，drawer 在 _draw 中批量绘制
-	# 按类型分桶遍历：免逐音符类型分发；同步/渲染时间提升为局部变量
-	for type_key in _BLOCK_SLIDE_TYPES:
-		for color_key in _note_buckets[type_key]:
-			for note_index in _note_buckets[type_key][color_key]:
-				_update_block_note_fall(note_index, _synced_current_time, _render_time_ms)
-	for color_key in _note_buckets[FlowNote.NoteType.Long]:
-		for note_index in _note_buckets[FlowNote.NoteType.Long][color_key]:
-			# 自动模式
-			if auto_mode and not (_rt_flags[note_index] & F_HELD):
-				if _synced_current_time + 5 >= _st_start[note_index]:
-					_auto_click(note_index)
+	if _flow_core_ready:
+		_update_all_note_positions_cs()
+	else:
+		# 回退路径：C# 核心未就绪时按类型分桶逐音符计算
+		for type_key in _BLOCK_SLIDE_TYPES:
+			for color_key in _note_buckets[type_key]:
+				for note_index in _note_buckets[type_key][color_key]:
+					_update_block_note_fall(note_index, _synced_current_time, _render_time_ms)
+		for color_key in _note_buckets[FlowNote.NoteType.Long]:
+			for note_index in _note_buckets[FlowNote.NoteType.Long][color_key]:
+				# 自动模式
+				if auto_mode and not (_rt_flags[note_index] & F_HELD):
+					if _synced_current_time + 5 >= _st_start[note_index]:
+						_auto_click(note_index)
 
-			_update_long_note_fall(note_index, _synced_current_time, _render_time_ms)
+				_update_long_note_fall(note_index, _synced_current_time, _render_time_ms)
 
 	# 位置已更新，通知 Node2D 批量绘制器重绘
 	if has_active_notes():

@@ -19,6 +19,28 @@ var _long_body_core_tex: Texture2D = null
 var _long_tail_tex: Texture2D = null
 var _long_tail_core_tex: Texture2D = null
 
+# 皮肤图集（FlowArea 实战路径注入）：非空时所有部件共用这一张纹理并按其子区域取图，
+# 原始部件贴图引用随之释放；为空时按各部件原图整幅绘制（皮肤预览路径）
+var _atlas: NoteSkinAtlas = null
+var _atlas_tex: Texture2D = null
+# 各部件取样区域：无图集时等于整张贴图，有图集时为图集子区域
+var _block_region: Rect2 = Rect2()
+var _block_core_region: Rect2 = Rect2()
+var _slide_region: Rect2 = Rect2()
+var _slide_core_region: Rect2 = Rect2()
+var _long_head_region: Rect2 = Rect2()
+var _long_head_core_region: Rect2 = Rect2()
+var _long_body_region: Rect2 = Rect2()
+var _long_body_core_region: Rect2 = Rect2()
+var _long_tail_region: Rect2 = Rect2()
+var _long_tail_core_region: Rect2 = Rect2()
+# 各部件原始尺寸（计算半高与 body 周期用；图集模式下不依赖原图对象）
+var _block_size: Vector2 = Vector2.ZERO
+var _slide_size: Vector2 = Vector2.ZERO
+var _long_head_size: Vector2 = Vector2.ZERO
+var _long_tail_size: Vector2 = Vector2.ZERO
+var _long_body_ref_size: Vector2 = Vector2(64.0, 64.0)
+
 # 每音符颜色由 FlowArea 在 _spawn_note 时写入 note.cached_color，_draw 直接用，无全局颜色字段
 
 # 光效
@@ -42,9 +64,6 @@ var _slide_half_height: float = 50.0
 var _long_head_half_height: float = 50.0
 var _long_tail_half_height: float = 50.0
 var _long_body_tex_height: float = 50.0
-# body 分条周期/映射基准所用的参考贴图（base 优先，缺 base 时用 core）。
-# body 允许只有 core 没有 base，参考尺寸不能取自透明占位贴图，否则周期与取样区间都会错
-var _long_body_ref_tex: Texture2D = null
 # body 中部贴图应用方式："repeat"（水平拉伸+垂直重复）或 "stretch"（固定比例映射，不随身体压缩）
 var _long_body_mode: String = "repeat"
 # stretch 模式的贴图映射方式："screen"（方案 A：屏幕固定映射，按位置裁剪）
@@ -152,6 +171,12 @@ func set_textures(block_tex: Texture2D, block_core_tex: Texture2D,
 	_block_core_tex = block_core_tex if block_core_tex else _transparent_tex
 	_slide_tex = slide_tex if slide_tex else _transparent_tex
 	_slide_core_tex = slide_core_tex if slide_core_tex else _transparent_tex
+	_block_region = _full_region(_block_tex)
+	_block_core_region = _full_region(_block_core_tex)
+	_slide_region = _full_region(_slide_tex)
+	_slide_core_region = _full_region(_slide_core_tex)
+	_block_size = _texture_size(block_tex)
+	_slide_size = _texture_size(slide_tex)
 	_recompute_heights()
 
 ## 同步 Long 长条贴图（head=long_b 头部 / body=long_f 中部 / tail=long_t 尾部）
@@ -162,10 +187,92 @@ func set_long_textures(head_tex: Texture2D, head_core_tex: Texture2D,
 	_long_head_core_tex = head_core_tex if head_core_tex else _transparent_tex
 	_long_body_tex = body_tex if body_tex else _transparent_tex
 	_long_body_core_tex = body_core_tex if body_core_tex else _transparent_tex
-	# 参考贴图按原始入参决定：缺 base 的皮肤（只画 core 的 body）用 core 的尺寸
-	_long_body_ref_tex = body_tex if body_tex else body_core_tex
 	_long_tail_tex = tail_tex if tail_tex else _transparent_tex
 	_long_tail_core_tex = tail_core_tex if tail_core_tex else _transparent_tex
+	_long_head_region = _full_region(_long_head_tex)
+	_long_head_core_region = _full_region(_long_head_core_tex)
+	_long_body_region = _full_region(_long_body_tex)
+	_long_body_core_region = _full_region(_long_body_core_tex)
+	_long_tail_region = _full_region(_long_tail_tex)
+	_long_tail_core_region = _full_region(_long_tail_core_tex)
+	_long_head_size = _texture_size(head_tex)
+	_long_tail_size = _texture_size(tail_tex)
+	# 参考尺寸按原始入参决定：缺 base 的皮肤（只画 core 的 body）用 core 的尺寸；
+	# 两者都缺时沿用透明占位贴图的 64×64，保持原有周期回退
+	var ref_size := _texture_size(body_tex)
+	if ref_size == Vector2.ZERO:
+		ref_size = _texture_size(body_core_tex)
+	if ref_size == Vector2.ZERO:
+		ref_size = Vector2(64.0, 64.0)
+	_long_body_ref_size = ref_size
+	_recompute_heights()
+
+## 注入整套皮肤的图集：所有部件改从同一张图集纹理取子区域，并释放原始贴图引用。
+## 传 null 回退到原图整幅绘制（随后由调用方重新注入原图贴图）。
+func set_skin_atlas(atlas: NoteSkinAtlas) -> void:
+	if atlas == null or atlas.texture == null:
+		if _atlas_tex != null:
+			_atlas = null
+			_atlas_tex = null
+			_block_tex = _transparent_tex
+			_block_core_tex = _transparent_tex
+			_slide_tex = _transparent_tex
+			_slide_core_tex = _transparent_tex
+			_long_head_tex = _transparent_tex
+			_long_head_core_tex = _transparent_tex
+			_long_body_tex = _transparent_tex
+			_long_body_core_tex = _transparent_tex
+			_long_tail_tex = _transparent_tex
+			_long_tail_core_tex = _transparent_tex
+			_block_region = Rect2()
+			_block_core_region = Rect2()
+			_slide_region = Rect2()
+			_slide_core_region = Rect2()
+			_long_head_region = Rect2()
+			_long_head_core_region = Rect2()
+			_long_body_region = Rect2()
+			_long_body_core_region = Rect2()
+			_long_tail_region = Rect2()
+			_long_tail_core_region = Rect2()
+			_block_size = Vector2.ZERO
+			_slide_size = Vector2.ZERO
+			_long_head_size = Vector2.ZERO
+			_long_tail_size = Vector2.ZERO
+			_long_body_ref_size = Vector2(64.0, 64.0)
+			_recompute_heights()
+		return
+	_atlas = atlas
+	_atlas_tex = atlas.texture
+	_block_tex = _atlas_tex
+	_block_core_tex = _atlas_tex
+	_slide_tex = _atlas_tex
+	_slide_core_tex = _atlas_tex
+	_long_head_tex = _atlas_tex
+	_long_head_core_tex = _atlas_tex
+	_long_body_tex = _atlas_tex
+	_long_body_core_tex = _atlas_tex
+	_long_tail_tex = _atlas_tex
+	_long_tail_core_tex = _atlas_tex
+	_block_region = atlas.get_region("short")
+	_block_core_region = atlas.get_region("short_core")
+	_slide_region = atlas.get_region("instant")
+	_slide_core_region = atlas.get_region("instant_core")
+	_long_head_region = atlas.get_region("long_b")
+	_long_head_core_region = atlas.get_region("long_b_core")
+	_long_body_region = atlas.get_region("long_f")
+	_long_body_core_region = atlas.get_region("long_f_core")
+	_long_tail_region = atlas.get_region("long_t")
+	_long_tail_core_region = atlas.get_region("long_t_core")
+	_block_size = atlas.get_orig_size("short")
+	_slide_size = atlas.get_orig_size("instant")
+	_long_head_size = atlas.get_orig_size("long_b")
+	_long_tail_size = atlas.get_orig_size("long_t")
+	var body_size := atlas.get_orig_size("long_f")
+	if body_size == Vector2.ZERO:
+		body_size = atlas.get_orig_size("long_f_core")
+	if body_size == Vector2.ZERO:
+		body_size = Vector2(64.0, 64.0)
+	_long_body_ref_size = body_size
 	_recompute_heights()
 
 ## 设置 body 中部贴图应用方式（"repeat" / "stretch"）
@@ -251,34 +358,35 @@ func get_max_half_height() -> float:
 ## 绘制一个音符部件的两层：base（固定色结构层，原样绘制）→ core（纯白蒙版，modulate 音符色）。
 ## 必须分两次绘制、不能用 Image.blend_rect_mask 预合成：该 API 只按 mask.a != 0 做二值门整体覆盖，
 ## 会丢掉 core 的软边与亮度渐变（整片纯色），与预览/实战统一的分层绘制不一致。
-func _draw_note_layers(base_tex: Texture2D, core_tex: Texture2D, rect: Rect2, color: Color) -> void:
+func _draw_note_layers(base_tex: Texture2D, base_region: Rect2, core_tex: Texture2D,
+		core_region: Rect2, rect: Rect2, color: Color) -> void:
 	# 预览可能在皮肤贴图注入前先触发一次重绘，缺层时跳过而不是把 null 传给绘制接口
 	if base_tex:
-		draw_texture_rect(base_tex, rect, false)
+		draw_texture_rect_region(base_tex, rect, base_region)
 	if core_tex:
-		draw_texture_rect(core_tex, rect, false, color)
+		draw_texture_rect_region(core_tex, rect, core_region, color)
 
 func _recompute_heights() -> void:
-	_block_half_height = _compute_half_height(_block_tex)
-	_slide_half_height = _compute_half_height(_slide_tex)
-	_long_head_half_height = _compute_half_height(_long_head_tex)
-	_long_tail_half_height = _compute_half_height(_long_tail_tex)
-	_long_body_tex_height = _compute_tex_height(_long_body_ref_texture())
+	_block_half_height = _compute_half_height(_block_size)
+	_slide_half_height = _compute_half_height(_slide_size)
+	_long_head_half_height = _compute_half_height(_long_head_size)
+	_long_tail_half_height = _compute_half_height(_long_tail_size)
+	_long_body_tex_height = _long_body_ref_size.y if _long_body_ref_size.y > 0.0 else _note_width
 
-## body 分条周期/映射基准贴图：base 缺失时用 core，两者都缺失时退回透明占位贴图
-func _long_body_ref_texture() -> Texture2D:
-	return _long_body_ref_tex if _long_body_ref_tex else _long_body_tex
-
-func _compute_half_height(tex: Texture2D) -> float:
-	if tex == null or tex.get_width() <= 0:
+func _compute_half_height(size: Vector2) -> float:
+	if size.x <= 0.0:
 		return _note_width * 0.5
-	return _note_width * (float(tex.get_height()) / float(tex.get_width())) * 0.5
+	return _note_width * (size.y / size.x) * 0.5
 
-func _compute_tex_height(tex: Texture2D) -> float:
-	# body 贴图原始高度：repeat 分条重复的单位高度；缺失时退化为 note_width（v_repeat=1）
-	if tex == null or tex.get_height() <= 0:
-		return _note_width
-	return float(tex.get_height())
+func _full_region(tex: Texture2D) -> Rect2:
+	if tex == null:
+		return Rect2()
+	return Rect2(0.0, 0.0, float(tex.get_width()), float(tex.get_height()))
+
+func _texture_size(tex: Texture2D) -> Vector2:
+	if tex == null or tex.get_width() <= 0 or tex.get_height() <= 0:
+		return Vector2.ZERO
+	return Vector2(float(tex.get_width()), float(tex.get_height()))
 
 func _create_transparent_texture(img_size: int = 64) -> Texture2D:
 	var image = Image.create(img_size, img_size, false, Image.FORMAT_RGBA8)
@@ -345,8 +453,11 @@ func _draw() -> void:
 	for type_key in _draw_type_order:
 		var order: Array = _draw_order[type_key]
 		var is_long: bool = type_key == FlowNote.NoteType.Long
-		var base_tex: Texture2D = _block_tex if type_key == FlowNote.NoteType.Block else _slide_tex
-		var core_tex: Texture2D = _block_core_tex if type_key == FlowNote.NoteType.Block else _slide_core_tex
+		var is_block: bool = type_key == FlowNote.NoteType.Block
+		var base_tex: Texture2D = _block_tex if is_block else _slide_tex
+		var base_region: Rect2 = _block_region if is_block else _slide_region
+		var core_tex: Texture2D = _block_core_tex if is_block else _slide_core_tex
+		var core_region: Rect2 = _block_core_region if is_block else _slide_core_region
 		for i in range(order.size() - 1, -1, -1):
 			var note_index: int = order[i]
 			if flags[note_index] & REMOVED:
@@ -363,11 +474,14 @@ func _draw() -> void:
 			var half_h: float = rt_half[note_index]
 			if cy + half_h < top_limit or cy - half_h > bottom_limit:
 				continue
-			_draw_note_layers(base_tex, core_tex,
-				Rect2(rt_x[note_index], cy - half_h, _note_width, half_h * 2.0), color)
+			var rect := Rect2(rt_x[note_index], cy - half_h, _note_width, half_h * 2.0)
+			if base_tex:
+				draw_texture_rect_region(base_tex, rect, base_region)
+			if core_tex:
+				draw_texture_rect_region(core_tex, rect, core_region, color)
 
 ## 绘制并排音符连接线：同刻音符按轨道相邻两两连一条线，颜色在两端音符色间渐变。
-## 只画两端都仍存活的边；用多段 draw_line 近似渐变（Godot 的 draw_line 不支持逐顶点颜色）。
+## 只画两端都仍存活的边；每段以该段终点插值色绘制，保证渐变与旧实现一致。
 ## 线画在 _draw 最前面，位于所有音符之下。
 func _draw_connect_lines(fa: Object, flags: PackedByteArray, rt_cy: PackedFloat32Array,
 		rt_color: PackedColorArray, removed: int, top_limit: float, bottom_limit: float) -> void:
@@ -417,7 +531,7 @@ func _draw_long_body(note_index: int, fa: Object, top_limit: float, bottom_limit
 		var phase: float = 0.0
 		if _long_stretch_mode == "screen" and _long_body_tex_height > 0.0:
 			phase = fposmod(body_top, _long_body_tex_height)
-		_draw_long_body_repeat(_long_body_tex, _long_body_core_tex,
+		_draw_long_body_repeat(_long_body_tex, _long_body_region, _long_body_core_tex, _long_body_core_region,
 			Rect2(body_x, body_top, _note_width, body_h), color, phase)
 		return
 	_draw_long_body_stretch(note_index, fa, body_x, body_top, body_h, color)
@@ -434,33 +548,44 @@ func _draw_long_body_stretch(note_index: int, fa: Object, x: float, body_top: fl
 ## ref_len = "length" 模式的长条基准长度；ref_h = "screen" 模式的屏幕参考高度
 func _draw_long_body_stretch_rect(x: float, body_top: float, body_h: float,
 		ref_len: float, ref_h: float, color: Color) -> void:
-	# 映射基准取 base（缺 base 时取 core），两层再按同一归一化区间各自取样
-	var ref_tex: Texture2D = _long_body_ref_texture()
-	var tex_w := float(ref_tex.get_width())
-	var tex_h := float(ref_tex.get_height())
-	var mapped: Dictionary
+	# 映射基准取 base（缺 base 时取 core）的原始尺寸，两层再按同一归一化区间各自取样
+	var tex_h := _long_body_ref_size.y
+	if tex_h <= 0.0:
+		tex_h = 1.0
+	var src_top: float = 0.0
+	var src_h: float = 0.0
+	var dst_top: float = body_top
+	var dst_h: float = body_h
 	if _long_stretch_mode == "screen":
 		if ref_h <= 0.0:
-			_draw_note_layers(_long_body_tex, _long_body_core_tex,
+			_draw_note_layers(_long_body_tex, _long_body_region, _long_body_core_tex, _long_body_core_region,
 				Rect2(x, body_top, _note_width, body_h), color)
 			return
-		mapped = NoteFallCalculator.compute_screen_span_rect(
-			x, _note_width, body_top, body_h, ref_h, tex_w, tex_h)
+		# 与 NoteFallCalculator.compute_screen_span_rect 等价，内联避免每帧构造 Dictionary
+		var v0 := body_top / ref_h
+		var v1 := (body_top + body_h) / ref_h
+		var cv0 := clampf(v0, 0.0, 1.0)
+		var cv1 := clampf(v1, 0.0, 1.0)
+		var ratio := cv1 - cv0
+		if ratio <= 0.0:
+			return
+		src_top = cv0 * tex_h
+		src_h = ratio * tex_h
+		dst_top = body_top + (cv0 - v0) * ref_h
+		dst_h = ratio * ref_h
 	else:
 		if ref_len <= 0.0:
-			_draw_note_layers(_long_body_tex, _long_body_core_tex,
+			_draw_note_layers(_long_body_tex, _long_body_region, _long_body_core_tex, _long_body_core_region,
 				Rect2(x, body_top, _note_width, body_h), color)
 			return
-		mapped = NoteFallCalculator.compute_length_span_rect(
-			x, _note_width, body_top, body_h, ref_len, tex_w, tex_h)
-	if mapped.is_empty():
-		return
-	var src: Rect2 = mapped["src"]
-	var dst: Rect2 = mapped["dst"]
-	var v0 := src.position.y / tex_h
-	var v1 := (src.position.y + src.size.y) / tex_h
-	_draw_long_body_slice(_long_body_tex, dst, v0, v1)
-	_draw_long_body_slice(_long_body_core_tex, dst, v0, v1, color)
+		# 与 NoteFallCalculator.compute_length_span_rect 等价
+		var scale := tex_h / ref_len
+		src_h = minf(body_h * scale, tex_h)
+	var v0_out := src_top / tex_h
+	var v1_out := (src_top + src_h) / tex_h
+	var dst := Rect2(x, dst_top, _note_width, dst_h)
+	_draw_long_body_slice(_long_body_tex, _long_body_region, dst, v0_out, v1_out)
+	_draw_long_body_slice(_long_body_core_tex, _long_body_core_region, dst, v0_out, v1_out, color)
 
 ## 皮肤预览绘制：几何与绘制顺序均与实战一致（body 最底 → tail → head）。
 ## 预览没有下落时长，stretch+length 取"身体长度 = 基准长度"，等价于恒速下落时贴图整幅铺满
@@ -474,12 +599,15 @@ func _draw_long_preview() -> void:
 			var phase := 0.0
 			if _long_stretch_mode == "screen" and _long_body_tex_height > 0.0:
 				phase = fposmod(body.position.y, _long_body_tex_height)
-			_draw_long_body_repeat(_long_body_tex, _long_body_core_tex, body, _preview_color, phase)
+			_draw_long_body_repeat(_long_body_tex, _long_body_region, _long_body_core_tex, _long_body_core_region,
+				body, _preview_color, phase)
 		else:
 			_draw_long_body_stretch_rect(body.position.x, body.position.y, body.size.y,
 				body.size.y, _preview_ref_h, _preview_color)
-	_draw_note_layers(_long_tail_tex, _long_tail_core_tex, tail_rect, _preview_color)
-	_draw_note_layers(_long_head_tex, _long_head_core_tex, head_rect, _preview_color)
+	_draw_note_layers(_long_tail_tex, _long_tail_region, _long_tail_core_tex, _long_tail_core_region,
+		tail_rect, _preview_color)
+	_draw_note_layers(_long_head_tex, _long_head_region, _long_head_core_tex, _long_head_core_region,
+		head_rect, _preview_color)
 
 ## 绘制 Long tail（尾部）
 func _draw_long_tail(note_index: int, fa: Object, top_limit: float, bottom_limit: float, color: Color) -> void:
@@ -487,7 +615,7 @@ func _draw_long_tail(note_index: int, fa: Object, top_limit: float, bottom_limit
 	var tail_half: float = fa._rt_tail_half[note_index]
 	if tail_cy + tail_half < top_limit or tail_cy - tail_half > bottom_limit:
 		return
-	_draw_note_layers(_long_tail_tex, _long_tail_core_tex,
+	_draw_note_layers(_long_tail_tex, _long_tail_region, _long_tail_core_tex, _long_tail_core_region,
 		Rect2(fa._rt_x[note_index], tail_cy - tail_half, _note_width, tail_half * 2.0), color)
 
 ## 绘制 Long head（头部，盖在 body 上）
@@ -496,7 +624,7 @@ func _draw_long_head(note_index: int, fa: Object, top_limit: float, bottom_limit
 	var head_half: float = fa._rt_head_half[note_index]
 	if head_cy + head_half < top_limit or head_cy - head_half > bottom_limit:
 		return
-	_draw_note_layers(_long_head_tex, _long_head_core_tex,
+	_draw_note_layers(_long_head_tex, _long_head_region, _long_head_core_tex, _long_head_core_region,
 		Rect2(fa._rt_x[note_index], head_cy - head_half, _note_width, head_half * 2.0), color)
 
 ## repeat 模式下分条绘制 body：水平拉伸（0-1），垂直按贴图原始高度逐条重复。
@@ -506,10 +634,11 @@ func _draw_long_head(note_index: int, fa: Object, top_limit: float, bottom_limit
 ## 最后一条不足贴图高度时只取该条剩余的贴图部分；base/core 两层逐条分别绘制。
 ## 取样区间按归一化 UV 表达，base 与 core 各自按自身像素尺寸换算：
 ## 皮肤允许 body 只提供 core（缺 base），此时不能拿 base 的像素宽高去取样 core
-func _draw_long_body_repeat(base_tex: Texture2D, core_tex: Texture2D, rect: Rect2, color: Color, phase: float = 0.0) -> void:
+func _draw_long_body_repeat(base_tex: Texture2D, base_region: Rect2, core_tex: Texture2D,
+		core_region: Rect2, rect: Rect2, color: Color, phase: float = 0.0) -> void:
 	var tex_h := _long_body_tex_height
 	if tex_h <= 0.0:
-		_draw_note_layers(base_tex, core_tex, rect, color)
+		_draw_note_layers(base_tex, base_region, core_tex, core_region, rect, color)
 		return
 	var top := rect.position.y
 	var remain := rect.size.y
@@ -522,8 +651,8 @@ func _draw_long_body_repeat(base_tex: Texture2D, core_tex: Texture2D, rect: Rect
 		var dst := Rect2(rect.position.x, top, rect.size.x, h)
 		var v0 := src_y / tex_h
 		var v1 := (src_y + h) / tex_h
-		_draw_long_body_slice(base_tex, dst, v0, v1)
-		_draw_long_body_slice(core_tex, dst, v0, v1, color)
+		_draw_long_body_slice(base_tex, base_region, dst, v0, v1)
+		_draw_long_body_slice(core_tex, core_region, dst, v0, v1, color)
 		top += h
 		remain -= h
 		src_y = 0.0
@@ -533,11 +662,11 @@ func _draw_long_body_repeat(base_tex: Texture2D, core_tex: Texture2D, rect: Rect
 
 ## 按归一化纵向区间 [v0, v1) 取贴图一段横向整幅铺到 dst。
 ## 归一化而非像素区间：base/core 画布尺寸不一致时两层仍落在同一段上，不会错位或漏画
-func _draw_long_body_slice(tex: Texture2D, dst: Rect2, v0: float, v1: float, color: Color = Color.WHITE) -> void:
+func _draw_long_body_slice(tex: Texture2D, region: Rect2, dst: Rect2, v0: float, v1: float, color: Color = Color.WHITE) -> void:
 	if tex == null:
 		return
-	var tex_w := float(tex.get_width())
-	var tex_h := float(tex.get_height())
-	if tex_w <= 0.0 or tex_h <= 0.0 or v1 - v0 <= 0.0:
+	var region_h := region.size.y
+	if region.size.x <= 0.0 or region_h <= 0.0 or v1 - v0 <= 0.0:
 		return
-	draw_texture_rect_region(tex, dst, Rect2(0.0, v0 * tex_h, tex_w, (v1 - v0) * tex_h), color)
+	draw_texture_rect_region(tex, dst, Rect2(region.position.x, region.position.y + v0 * region_h,
+		region.size.x, (v1 - v0) * region_h), color)
