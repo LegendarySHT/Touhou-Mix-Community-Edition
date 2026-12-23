@@ -206,7 +206,7 @@ func _compute_indicator_offset(index: int) -> float:
 	var count: int = GlobalNodes.midi_view.indicators.get_child_count()
 	if count <= 1:
 		return 0.0
-	return (float(int(count / 2) - index)) * pitch + pitch * 0.5
+	return (float(floori(count * 0.5) - index)) * pitch + pitch * 0.5
 
 ## 刷新显示
 func _refresh_display() -> void:

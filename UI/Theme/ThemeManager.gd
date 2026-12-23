@@ -64,7 +64,7 @@ var _presets: Dictionary = {}
 var _common: Dictionary = {}
 # 外观模式：dark（深色，默认）/ light（浅色）。独立于预设（强调色），可任意组合。
 var _appearance: String = "dark"
-# UI 缩放档位：0=1.0x/1080p，1=0.75x/1440p，2=0.5x/4K，3=1.5x/720p
+# UI 缩放档位：0=1.0x/1080p，1=0.75x/1440p，3=1.5x/720p（索引 2 已废弃）
 # 冷启动由 Main 在读配置后调 apply_configured_ui_scale() 注入（ThemeMGR 是早于 core 段的 autoload）
 var _ui_scale_mode: int = 0
 # 主题目 Theme 资源缓存（首次刷新时 load，之后复用同一实例，改色即全局生效）
@@ -365,19 +365,50 @@ func get_font_size(key: String, default: int = 32) -> int:
 # canvas_items 拉伸会按比例缩放全部控件、字体与偏移，各组件以 1920×1080 为 1.0x 设计基准。
 # 倍率越大界面越大，基准分辨率 = 1080p / 倍率。
 
-## 各档位基准分辨率（0=1.0x/1080p，1=0.75x/1440p，2=0.5x/4K，3=1.5x/720p）
+## 各档位基准分辨率（0=1.0x/1080p，1=0.75x/1440p，3=1.5x/720p；索引 2 保留为废弃位）
 const UI_SCALE_RESOLUTIONS: Array[Vector2i] = [
 	Vector2i(1920, 1080),
 	Vector2i(2560, 1440),
-	Vector2i(3840, 2160),
+	Vector2i(1920, 1080),
 	Vector2i(1280, 720),
 ]
+## 已下线的 0.5x 档位索引，读取旧配置时回退到 1.0x
+const UI_SCALE_DEPRECATED_4K := 2
 ## 平台默认档位：桌面 1440p，移动端 720p
 const UI_SCALE_DEFAULT_DESKTOP := 1
 const UI_SCALE_DEFAULT_MOBILE := 3
 
 func get_ui_scale_mode() -> int:
 	return _ui_scale_mode
+
+## 设计画布缩放基准：逻辑视口相对 1920×1080 设计基准的缩放系数。
+## 取宽高约束的较小值，使非 16:9 视口（16:10 / 4:3 / 竖屏）也能得到实际 UI 缩放倍率的倒数。
+func get_design_scale(vp: Vector2 = Vector2.ZERO) -> float:
+	if vp.x <= 0.0 or vp.y <= 0.0:
+		vp = get_viewport().get_visible_rect().size
+	return maxf(minf(vp.x / 1920.0, vp.y / 1080.0), 0.01)
+
+## 把全屏设计画布铺满当前逻辑视口，返回实际缩放系数。
+## max_scale > 0 时限制最大缩放倍率；design_size = vp / k，节点内按设计尺寸布局。
+func apply_design_canvas(node: Control, vp: Vector2, max_scale: float = 0.0) -> float:
+	var k := get_design_scale(vp)
+	if max_scale > 0.0:
+		k = minf(k, max_scale)
+	var design_size := vp / k
+	node.anchor_left = 0.0
+	node.anchor_top = 0.0
+	node.anchor_right = 0.0
+	node.anchor_bottom = 0.0
+	node.offset_left = 0.0
+	node.offset_top = 0.0
+	node.offset_right = design_size.x
+	node.offset_bottom = design_size.y
+	node.offset_transform_enabled = true
+	node.offset_transform_visual_only = false
+	node.offset_transform_pivot = Vector2.ZERO
+	node.offset_transform_pivot_ratio = Vector2.ZERO
+	node.offset_transform_scale = Vector2(k, k)
+	return k
 
 func _on_ui_scale_config_changed(key: String, value: Variant) -> void:
 	if key == "ui_scale_mode":
@@ -409,6 +440,8 @@ func _user_config_has_key(key: String) -> bool:
 
 ## 切换 UI 缩放档位，修改当前窗口基准分辨率；同档重复调用直接返回。
 func set_ui_scale(mode: int) -> void:
+	if mode == UI_SCALE_DEPRECATED_4K:
+		mode = 0
 	mode = clampi(mode, 0, UI_SCALE_RESOLUTIONS.size() - 1)
 	var changed := mode != _ui_scale_mode
 	_ui_scale_mode = mode

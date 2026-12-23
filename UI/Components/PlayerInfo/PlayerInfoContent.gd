@@ -77,6 +77,12 @@ func _ready() -> void:
 	_sync_from_auth.call_deferred()
 	if ThemeMGR:
 		ThemeMGR.register_theme_applier(self)
+	if not get_viewport().size_changed.is_connected(_on_viewport_size_changed):
+		get_viewport().size_changed.connect(_on_viewport_size_changed)
+	apply_theme()
+
+func _on_viewport_size_changed() -> void:
+	if is_inside_tree():
 		apply_theme()
 
 func _exit_tree() -> void:
@@ -144,6 +150,8 @@ func _style_player_control(node: Control) -> void:
 			22: target = 17
 			20: target = 17
 			_: target = clampi(orig, 14, 22)
+		if node == %MiniName or node == %MiniLevel or node == %MiniPp:
+			target = maxi(1, roundi(float(target) * 1.5))
 		GlassStyle.apply_font(node, "medium" if node is BaseButton or node is LineEdit else "regular", target)
 	if node is LineEdit:
 		var edit := node as LineEdit

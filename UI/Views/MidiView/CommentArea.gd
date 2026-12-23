@@ -51,7 +51,7 @@ func _exit_tree() -> void:
 
 ## 应用 Shader Gradient 毛玻璃主题
 func apply_theme() -> void:
-	var k := maxf(get_viewport_rect().size.y / 1080.0, 0.01)
+	var k := ThemeMGR.get_design_scale(get_viewport_rect().size)
 	var light := GlassStyle.is_light()
 	var primary := GlassStyle.text_primary()
 	var accent := GlassStyle.accent_fill("violet")
@@ -156,6 +156,13 @@ func apply_theme() -> void:
 	var bottom_row := get_node("Bottom") as Control
 	if bottom_row != null:
 		bottom_row.custom_minimum_size.y = 72.0 * k
+
+## 视口尺寸或 UI 缩放变化后重刷评论区与已有评论项的字号/布局
+func refresh_layout() -> void:
+	apply_theme()
+	for item in comments_list.list_items:
+		if item != null and item.has_method("apply_theme"):
+			item.call("apply_theme")
 
 
 ## 由 MidiView 在 MIDI 选中变化或重新进入视图时调用。

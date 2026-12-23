@@ -2,27 +2,19 @@
 ## 显示按特定条件排序或搜索后的MIDI列表
 ## 虚拟化实现：ScrollContainer → ListContent（纯 Control，高度 = 完整内容高度），
 ## 滚动/滚动条/惯性/拖动全交给 ScrollContainer 自己，ListContent 只负责把池项搬到各自位置。
-## 项宽高按列表宽度等比缩放（保持 900:150 比例），仅需管理 y 位置（x 恒为 0），池管理走 `VirtualList`。
+## 项高(114)与间距(23)固定，仅需管理 y 位置（x 恒为 0），池管理走 `VirtualList`。
 extends BaseScrollList
 
 class_name SortedMidiView
 
-## 列表占屏幕左侧宽度比例（相对倾斜区域）
-const LIST_WIDTH_RATIO: float = 2.0 / 3.0
-## 设计基准列表宽度与项参数
-const DESIGN_LIST_WIDTH: float = 1020.0
-const DESIGN_ITEM_WIDTH: float = 900.0
-const DESIGN_ITEM_HEIGHT: float = 150.0
-const DESIGN_ITEM_GAP: float = 29.0
-const DESIGN_TOP_PAD: float = 250.0
+## 列表项高度
+const ITEM_HEIGHT := 114
+## 项高 + 间距 = 单项步进
+const ITEM_STRIDE := 137
+## 内容顶部留白（MarginTop）
+const TOP_PAD := 250
 ## 可视窗口上下各预保留的缓冲行数（池大小由 VirtualList 按视窗自行算）
 const PRE_PAD := 5
-
-## 当前响应式尺寸
-var _item_height: float = DESIGN_ITEM_HEIGHT
-var _item_stride: float = DESIGN_ITEM_HEIGHT + DESIGN_ITEM_GAP
-var _top_pad: float = DESIGN_TOP_PAD
-var _item_layout_scale: float = 1.0
 ## 通用虚拟化列表（与 DelView/播放列表/曲库共用）。preload 而非全局类名，避免类缓存问题
 const VirtualListLib := preload("res://UI/Components/VirtualList.gd")
 
@@ -75,35 +67,6 @@ func _ready() -> void:
 	eb.favorite_selected_for_browse.connect(_on_favorite_selected_for_browse)
 
 	super._ready()
-
-	# 视口尺寸/界面缩放变化时重新计算列表宽度与项尺寸
-	get_viewport().size_changed.connect(_apply_responsive_layout)
-	_apply_responsive_layout.call_deferred()
-
-## 当前列表项整体缩放（SortedMidiListItem 据此换算项宽高）
-func get_item_layout_scale() -> float:
-	return _item_layout_scale
-
-## 按屏幕比例更新列表宽度、项尺寸与虚拟列表排版参数
-func _apply_responsive_layout() -> void:
-	if not is_inside_tree():
-		return
-	var k := get_responsive_scale()
-	var list_w := maxf(get_skew_layout_width() * LIST_WIDTH_RATIO, 1.0)
-	var scale := list_w / DESIGN_LIST_WIDTH
-	_item_layout_scale = scale
-	_item_height = DESIGN_ITEM_HEIGHT * scale
-	_item_stride = (DESIGN_ITEM_HEIGHT + DESIGN_ITEM_GAP) * scale
-	_top_pad = DESIGN_TOP_PAD * k
-	offset_left = 0.0
-	offset_right = list_w
-	if _vlist != null:
-		_vlist.top_padding = _top_pad
-		_vlist.row_gap = _item_stride - _item_height
-		_vlist.explicit_row_height = _item_height
-		if _vlist.row_height > 0.0 or _vlist.row_stride > 0.0:
-			_vlist.remeasure()
-			_update_virtual_layout(true)
 
 ## 重写基类状态切换处理：退回 ALBUM_VIEW/SONG_VIEW 时清空列表（保留池，隐藏项）。
 ## 入场/出场平移由 AnimationManager 驱动滚动容器（池项是它的子节点，跟着一起走）
@@ -213,16 +176,12 @@ func _update_virtual_layout(force: bool = false) -> void:
 ## invalidate_cover_state / release_covers）都遍历它，不挂进去会整批漏掉
 func _on_pool_item_ready(node) -> void:
 	list_items.append(node as ListItemBase)
-	var item := node as SortedMidiListItem
-	if item != null:
-		item.apply_layout_scale(_item_layout_scale)
 
 ## 池项换绑到数据索引：填数据。定位由模块做
 func _on_pool_item_bind(node, idx: int) -> void:
 	var item := node as SortedMidiListItem
 	if item == null or idx >= current_items.size():
 		return
-	item.apply_layout_scale(_item_layout_scale)
 	item.item_index = idx
 	item._suppress_refresh_animation = not _bind_animate
 	item.setup_with_dict(current_items[idx], idx, item_bg)
@@ -234,13 +193,11 @@ func _ensure_pool_ready() -> void:
 	var content := get_node_or_null("ListContent") as Control
 	if content == null:
 		return
-	_apply_responsive_layout()
 	_vlist = VirtualListLib.new()
 	_vlist.margin_rows = PRE_PAD
-	_vlist.top_padding = _top_pad
-	_vlist.row_gap = _item_stride - _item_height
-	_vlist.explicit_row_height = _item_height
-	# 项宽按列表宽度等比换算，不铺满 list
+	_vlist.top_padding = TOP_PAD
+	_vlist.row_gap = ITEM_STRIDE - ITEM_HEIGHT
+	# 项宽由场景定（684），不铺满 list
 	_vlist.stretch_width = false
 	_vlist.on_row_ready = _on_pool_item_ready
 	_vlist.on_row_bind = _on_pool_item_bind
@@ -298,8 +255,8 @@ func _scroll_to_item(idx: int) -> void:
 	var view_h := size.y
 	if view_h <= 0.0:
 		return
-	var item_top := _top_pad + idx * _item_stride
-	var item_bot := item_top + _item_height
+	var item_top := TOP_PAD + idx * ITEM_STRIDE
+	var item_bot := item_top + ITEM_HEIGHT
 	if item_top < scroll_vertical:
 		scroll_vertical = roundi(item_top)
 	elif item_bot > scroll_vertical + view_h:

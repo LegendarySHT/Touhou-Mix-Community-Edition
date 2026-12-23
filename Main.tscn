@@ -287,6 +287,7 @@ show_percentage = false
 
 [node name="CharaDisplay" type="Control" parent="." unique_id=44287360]
 unique_name_in_owner = true
+visible = false
 custom_minimum_size = Vector2(800, 1000)
 layout_mode = 1
 anchors_preset = 3
@@ -380,7 +381,7 @@ clip_contents = false
 layout_mode = 1
 anchors_preset = -1
 anchor_bottom = 1.0
-offset_right = 1020.0
+offset_right = 800.0
 grow_vertical = 2
 size_flags_horizontal = 0
 horizontal_scroll_mode = 0
@@ -397,11 +398,11 @@ custom_minimum_size = Vector2(0, 250)
 layout_mode = 2
 
 [node name="VBox" type="VBoxContainer" parent="Skew/SkewC/AlbumList/VBox" unique_id=1696024062]
-custom_minimum_size = Vector2(630, 0)
+custom_minimum_size = Vector2(720, 0)
 layout_mode = 2
-size_flags_horizontal = 2
+size_flags_horizontal = 0
 mouse_filter = 2
-theme_override_constants/separation = 29
+theme_override_constants/separation = 10
 alignment = 1
 
 [node name="MarginBottom" type="Control" parent="Skew/SkewC/AlbumList/VBox" unique_id=273776046]
@@ -412,14 +413,14 @@ layout_mode = 2
 unique_name_in_owner = true
 physics_interpolation_mode = 1
 visible = false
-custom_minimum_size = Vector2(1014, 725)
+custom_minimum_size = Vector2(800, 0)
 layout_mode = 1
 anchors_preset = -1
 anchor_bottom = 1.0
 offset_left = 20.0
-offset_top = 400.0
-offset_right = 1034.0
-offset_bottom = 45.0
+offset_top = 360.0
+offset_right = 820.0
+offset_bottom = -20.0
 size_flags_horizontal = 3
 size_flags_vertical = 0
 theme_override_styles/panel = SubResource("StyleBoxEmpty_5tuhn")
@@ -433,7 +434,7 @@ list_item_class = "res://UI/Views/SongView/songNode.tscn"
 [node name="VBox" type="VBoxContainer" parent="Skew/SkewC/SongList" unique_id=170013894]
 layout_mode = 2
 mouse_filter = 2
-theme_override_constants/separation = 29
+theme_override_constants/separation = 23
 alignment = 1
 
 [node name="SortedMidisList" type="ScrollContainer" parent="Skew/SkewC" unique_id=1679713169]
@@ -443,7 +444,7 @@ visible = false
 layout_mode = 1
 anchors_preset = -1
 anchor_bottom = 1.0
-offset_right = 1020.0
+offset_right = 800.0
 grow_vertical = 2
 size_flags_horizontal = 0
 offset_transform_enabled = true

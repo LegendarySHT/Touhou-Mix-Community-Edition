@@ -119,7 +119,14 @@ func _ready() -> void:
 	if ThemeMGR:
 		ThemeMGR.register_theme_applier(self)
 		apply_theme()
+	if not get_viewport().size_changed.is_connected(_on_viewport_size_changed):
+		get_viewport().size_changed.connect(_on_viewport_size_changed)
 	call_deferred("_update_tab_underline", true)
+
+## 视口尺寸或 UI 缩放变化后重排顶栏与卡片网格
+func _on_viewport_size_changed() -> void:
+	if is_inside_tree():
+		_apply_layout()
 
 
 func _exit_tree() -> void:

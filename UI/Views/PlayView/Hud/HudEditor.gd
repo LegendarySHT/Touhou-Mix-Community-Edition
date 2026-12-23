@@ -509,7 +509,15 @@ func _update_drag(gpos: Vector2) -> void:
 		return
 	if gpos == _drag_start_pos:
 		return
-	_drag_comp.set_pos_offset(_drag_start_offset + (gpos - _drag_start_pos))
+	var delta := gpos - _drag_start_pos
+	# 组件偏移存于 HUD 本地设计坐标；HUD 根节点带设计缩放时按缩放换算位移
+	if hud != null and is_instance_valid(hud):
+		var s := hud.offset_transform_scale
+		if absf(s.x) > 0.001:
+			delta.x /= s.x
+		if absf(s.y) > 0.001:
+			delta.y /= s.y
+	_drag_comp.set_pos_offset(_drag_start_offset + delta)
 	_sync_offset_fields()
 	_mark_dirty()
 	queue_redraw()

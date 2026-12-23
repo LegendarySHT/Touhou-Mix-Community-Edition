@@ -14,10 +14,9 @@ var engine_log_bridge = null
 var _is_reloading_settings: bool = false
 ## 存储根恢复/解析的返回值，供随后 FS 全量重扫与配置提交使用（跨 on_started 闭包共享）
 var _storage_resolve: Dictionary = {}
-# 随机选专辑按钮的设计基准布局
+# 随机选专辑按钮的设计基准尺寸与距列表右边缘的固定间距
 const RANDOM_SELECT_BTN_SIZE := 110.0
-const RANDOM_SELECT_BTN_OFFSET_LEFT := 62.5
-const RANDOM_SELECT_BTN_OFFSET_RIGHT := 172.5
+const RANDOM_SELECT_BTN_GAP := 66.0
 
 ## 鼠标按在可聚焦控件上时，ScrollContainer.follow_focus 会在按下瞬间自动滚动并取消刚开始的拖拽，
 ## 暂时关闭鼠标下方滚动容器的焦点跟随，等这一帧的按下处理完再恢复
@@ -54,6 +53,9 @@ func _enter_tree() -> void:
 	(GlobalNodes.rb_btn as Control).set_meta(&"focus_no_tab", true)
 
 func _ready():
+	if not get_viewport().size_changed.is_connected(_apply_overlay_design_scale):
+		get_viewport().size_changed.connect(_apply_overlay_design_scale)
+	_apply_overlay_design_scale.call_deferred()
 	# Android 平台：仅在日志中记录（不再启动时固定请求存储权限——
 	# 默认路径位于应用私有目录，无需任何权限；权限改为玩家把存储路径改到
 	# 公共目录时才按需请求，见 SettingList 迁移/浏览流程）
@@ -491,16 +493,51 @@ func apply_theme() -> void:
 
 	_apply_random_select_btn_scale()
 
-## 随机选专辑按钮使用设计基准尺寸与偏移
+## 主界面常驻覆盖层按设计画布比例缩放：角色立绘随视口高度换算，避免大倍率下溢出屏幕
+func _apply_overlay_design_scale() -> void:
+	if not is_inside_tree():
+		return
+	var vp := get_viewport_rect().size
+	var k := ThemeMGR.get_design_scale(vp)
+	var chara := %CharaDisplay as Control
+	if chara != null:
+		chara.offset_transform_enabled = true
+		chara.offset_transform_visual_only = false
+		chara.offset_transform_pivot = Vector2.ZERO
+		chara.offset_transform_pivot_ratio = Vector2(1.0, 1.0)
+		chara.offset_transform_scale = Vector2(k, k)
+	_position_random_select_btn.call_deferred()
+
+## 随机选专辑按钮：固定在列表滚动条右侧的固定间距处
+func _position_random_select_btn() -> void:
+	if not is_inside_tree():
+		return
+	var btn := GlobalNodes.random_select_btn as Control
+	var skew_c := GlobalNodes.skew_c as Control
+	var album_list := GlobalNodes.album_view as Control
+	if btn == null or skew_c == null or album_list == null:
+		return
+	if skew_c.size.y <= 0.0 or album_list.size.x <= 0.0:
+		return
+	var btn_size := RANDOM_SELECT_BTN_SIZE
+	btn.custom_minimum_size = Vector2.ONE * btn_size
+	var left_local := album_list.position.x + album_list.size.x + RANDOM_SELECT_BTN_GAP
+	btn.anchor_left = 0.0
+	btn.anchor_top = 1.0
+	btn.anchor_right = 0.0
+	btn.anchor_bottom = 1.0
+	btn.offset_left = left_local
+	btn.offset_right = left_local + btn_size
+	btn.offset_top = -btn_size
+	btn.offset_bottom = 0.0
+
+## 随机选专辑按钮使用设计基准尺寸
 func _apply_random_select_btn_scale() -> void:
 	var btn := GlobalNodes.random_select_btn
 	if btn == null:
 		return
 	btn.custom_minimum_size = Vector2.ONE * RANDOM_SELECT_BTN_SIZE
-	btn.offset_left = RANDOM_SELECT_BTN_OFFSET_LEFT
-	btn.offset_top = -RANDOM_SELECT_BTN_SIZE
-	btn.offset_right = RANDOM_SELECT_BTN_OFFSET_RIGHT
-	btn.offset_bottom = 0.0
+	_position_random_select_btn.call_deferred()
 
 ## 左上(LT_Btn)/右下(RB_Btn)导航按钮入场动画
 func _play_corner_buttons_entrance() -> void:
@@ -661,6 +698,7 @@ func _on_state_changed(old_state: int, new_state: int) -> void:
 	var new_name = UiStatMGR.get_state_name(new_state)
 	GLogger.debug("UI State changed: %s -> %s" % [old_name, new_name], "Main")
 	_update_net_probing_for_state(new_state)
+	_position_random_select_btn.call_deferred()
 
 ## 对帧预算敏感的界面挂起网络定时探测。
 ## 健康检查/延迟测量本身开销很小，但连接成功会广播 online_status_changed，

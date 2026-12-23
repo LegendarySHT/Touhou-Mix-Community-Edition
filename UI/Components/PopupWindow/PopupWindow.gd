@@ -40,6 +40,8 @@ const _ENTRY_SCALE := Vector2(0.9, 0.9)
 const _DIM_ALPHA := 0.72
 ## 面板四周留给阴影的边距（与 %WindowBG 在场景里的 offset 一致）
 const _SHADOW_MARGIN := 20.0
+## 弹窗距离屏幕边缘的最小安全边距
+const _SCREEN_EDGE_MARGIN := 8.0
 
 ## 各页标题。标题栏由窗口本身提供，页面里不再各写一份。
 const PAGE_TITLES := {
@@ -100,6 +102,12 @@ func _layout_fullscreen_window() -> void:
 	position = Vector2i.ZERO
 	wrap_controls = false
 	var panel_size: Vector2 = %Window.custom_minimum_size
+	# 限制面板（含阴影边距）不超过当前画面，避免大倍率下上下/左右超出屏幕
+	var edge_limit := Vector2(
+		maxf(screen.x - (_SCREEN_EDGE_MARGIN + _SHADOW_MARGIN) * 2.0, 120.0),
+		maxf(screen.y - (_SCREEN_EDGE_MARGIN + _SHADOW_MARGIN) * 2.0, 120.0))
+	panel_size = Vector2(minf(panel_size.x, edge_limit.x), minf(panel_size.y, edge_limit.y))
+	%Window.custom_minimum_size = panel_size
 	%WindowBG.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	# 先设尺寸再设位置：尺寸变化会按 grow 方向反推位置，先定位会被尺寸变化带偏
 	%WindowBG.size = panel_size + Vector2(_SHADOW_MARGIN, _SHADOW_MARGIN) * 2.0
@@ -107,6 +115,8 @@ func _layout_fullscreen_window() -> void:
 	%WindowBG.position = ((screen - panel_size) * 0.5).floor() \
 		- Vector2(_SHADOW_MARGIN, _SHADOW_MARGIN) - %Window.position
 	%WindowBG.pivot_offset = %WindowBG.size * 0.5
+	%WindowBG.offset_transform_enabled = true
+	%WindowBG.offset_transform_scale = Vector2.ONE
 
 func _screen_size() -> Vector2:
 	# 用主界面的 size（Control 逻辑坐标）：root.get_visible_rect() 是物理像素，

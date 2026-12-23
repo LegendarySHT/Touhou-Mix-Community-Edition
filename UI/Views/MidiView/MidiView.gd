@@ -90,6 +90,10 @@ func _on_viewport_size_changed() -> void:
 		return
 	_apply_fonts()
 	_apply_layout()
+	if %OptionPanel.has_method("apply_theme"):
+		%OptionPanel.call("apply_theme")
+	if %CommentPanel.has_method("refresh_layout"):
+		%CommentPanel.call("refresh_layout")
 
 ## 按 DetailData 的可用宽度整体缩放其内容
 func _update_detail_scale() -> void:
@@ -138,9 +142,9 @@ func apply_theme() -> void:
 	_apply_layout()
 
 
-## 当前界面布局缩放基准（以 1080 高为设计基准）
+## 当前界面布局缩放基准
 func _get_layout_k() -> float:
-	return maxf(get_viewport_rect().size.y / 1080.0, 0.01)
+	return ThemeMGR.get_design_scale(get_viewport_rect().size)
 
 ## 调整左右两栏各占屏幕一半，并同步内部组件的高度/比例
 func _apply_layout() -> void:

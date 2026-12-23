@@ -72,10 +72,8 @@ var on_row_ready: Callable
 ## 每次换绑到新数据索引：填内容
 var on_row_bind: Callable
 
-## 行高（不含 row_gap）。首次 ensure 时从 row_scene 实测；指定显式行高时优先采用
+## 行高（不含 row_gap）。首次 ensure 时从 row_scene 实测
 var row_height: float = 0.0
-## 外部指定的行高（>0 时不实例化样本节点实测，用于按宽度动态换算行高的列表）
-var explicit_row_height: float = 0.0
 ## 行步进 = 行高 + 行间距
 var row_stride: float = 0.0
 ## 数据总条数（由使用方维护过滤/折叠后的结果）
@@ -155,15 +153,13 @@ func ensure() -> bool:
 		return true
 	if scroll == null or list == null or row_scene == null or scroll.size.y <= 0.0:
 		return false
-	var h := explicit_row_height
-	if h <= 0.0:
-		var sample := row_scene.instantiate() as Control
-		if sample == null:
-			return false
-		list.add_child(sample)
-		h = sample.get_combined_minimum_size().y
-		list.remove_child(sample)
-		sample.queue_free()
+	var sample := row_scene.instantiate() as Control
+	if sample == null:
+		return false
+	list.add_child(sample)
+	var h := sample.get_combined_minimum_size().y
+	list.remove_child(sample)
+	sample.queue_free()
 	if h <= 0.0:
 		return false
 	row_height = h

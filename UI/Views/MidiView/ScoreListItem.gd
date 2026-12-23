@@ -95,23 +95,50 @@ func _make_box(bg: Color, border: Color) -> StyleBoxFlat:
 	sb.shadow_offset = Vector2(0, 3)
 	return sb
 
-## 根据当前面板宽度更新各子组件尺寸（缩放 pivot 由 tscn 配置，各子节点独立缩放）
+## 根据当前面板宽度更新各子组件字号与尺寸
 func _update_scale() -> void:
-	var k := maxf(get_viewport_rect().size.y / 1080.0, 0.01)
+	var k := ThemeMGR.get_design_scale(get_viewport_rect().size)
 	custom_minimum_size = Vector2(500.0 * k, 130.0 * k)
+	var sc := _compute_scale(size.x / k) * k
 	var hbox := get_node_or_null("HBox") as Control
 	if hbox != null:
 		hbox.offset_left = 12.0 * k
 		hbox.offset_right = -140.0 * k
-		hbox.add_theme_constant_override("separation", roundi(12.0 * k))
-	var sc := _compute_scale(size.x / k) * k
+		hbox.add_theme_constant_override("separation", maxi(1, roundi(12.0 * sc)))
+	var font_sizes := {
+		%Rank: 24.0, %Name: 24.0,
+		%Perfect: 16.0, %Great: 16.0, %Good: 16.0, %Bad: 16.0, %Miss: 16.0, %MaxCombo: 16.0,
+		%Score: 24.0, %Acc: 15.0, %PP: 38.0, %PPUnit: 16.0,
+	}
+	for lbl in font_sizes:
+		var ctrl := lbl as Control
+		ctrl.scale = Vector2.ONE
+		ctrl.add_theme_font_size_override("font_size", maxi(1, roundi(float(font_sizes[lbl]) * sc)))
+	%ScoreRank.scale = Vector2.ONE
 	var settings: LabelSettings = %ScoreRank.label_settings
 	if settings:
-		settings.font_size = 30
-	for child in [%Rank, %PP, %PPUnit, %Score, %Acc, %ScoreRank, %Name, %Perfect, %Great, %Good, %Bad, %Miss, %MaxCombo]:
-		child.scale = Vector2.ONE * sc
+		settings.font_size = maxi(1, roundi(30.0 * sc))
+	%Rank.custom_minimum_size.x = 44.0 * sc
+	%ScoreRank.custom_minimum_size.x = 50.0 * sc
+	%MaxCombo.custom_minimum_size.x = 80.0 * sc
+	var vbox := get_node_or_null("HBox/VBox") as VBoxContainer
+	if vbox != null:
+		vbox.add_theme_constant_override("separation", maxi(1, roundi(20.0 * sc)))
+	var count_box := get_node_or_null("HBox/VBox/Count") as HBoxContainer
+	if count_box != null:
+		count_box.add_theme_constant_override("separation", maxi(1, roundi(10.0 * sc)))
+	# 右侧成绩与 PP 使用固定锚点偏移，按基准高度换算避免与相邻文字重叠
+	%Score.offset_left = -194.0 * k
+	%Score.offset_top = 6.0 * k
+	%Score.offset_right = -102.0 * k
+	%Score.offset_bottom = 40.0 * k
+	%Acc.offset_left = 12.0 * k
+	%PP.offset_left = -90.0 * k
+	%PP.offset_top = -18.0 * k
+	%PP.offset_right = -42.0 * k
+	%PPUnit.offset_transform_position = Vector2(5.0 * k, 10.0 * k)
 	# 头像通过最小尺寸参与 HBox 排布，同时跟随面板宽度缩放
-	var avatar_px := roundf(64.0 * sc)
+	var avatar_px := roundf(80.0 * sc)
 	var avatar := %Avatar as Control
 	avatar.custom_minimum_size = Vector2(avatar_px, avatar_px)
 	avatar.scale = Vector2.ONE

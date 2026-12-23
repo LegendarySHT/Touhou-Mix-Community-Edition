@@ -23,7 +23,11 @@ signal favor_item_deleted(fav_id: String)
 var mode: Mode = Mode.BROWSE
 var favorite_id: String = ""
 var current_midi: MidiData = null
+## 宿主额外缩放系数（宿主自身已完成设计缩放时保持 1）
+var design_scale: float = 1.0
 
+@onready var hbox: HBoxContainer = $HBox
+@onready var detail: VBoxContainer = $HBox/Detail
 @onready var cover: TextureRect = $HBox/Cover
 @onready var name_label: Label = $HBox/Detail/Name
 @onready var midi_count_label: Label = $HBox/Detail/MidiCount
@@ -44,9 +48,35 @@ var _touch_start_pos: Vector2 = Vector2.ZERO
 var _touch_pending: bool = false   # 是否有待释放的触摸
 
 func _ready() -> void:
+	_apply_design_scale_layout()
 	if ThemeMGR:
 		ThemeMGR.register_theme_applier(self)
 		apply_theme()
+
+## 设置组件缩放系数（在加入场景树前调用）；按设计尺寸同步压缩内部布局与字号
+func set_design_scale(p_scale: float) -> void:
+	design_scale = maxf(p_scale, 0.01)
+	if is_node_ready():
+		_apply_design_scale_layout()
+		apply_theme()
+
+func _apply_design_scale_layout() -> void:
+	var s := design_scale
+	custom_minimum_size.y = 104.0 * s
+	hbox.offset_left = 2.0 * s
+	hbox.add_theme_constant_override("separation", maxi(1, roundi(24.0 * s)))
+	cover.custom_minimum_size = Vector2(96.0 * s, 96.0 * s)
+	cover.set("corner_radius", 4.0 * s)
+	detail.custom_minimum_size.x = 120.0 * s
+	detail.add_theme_constant_override("separation", maxi(1, roundi(6.0 * s)))
+	name_edit.custom_minimum_size.y = 44.0 * s
+	name_label.custom_minimum_size.y = 44.0 * s
+	midi_count_label.custom_minimum_size.y = 30.0 * s
+	delete_btn.custom_minimum_size = Vector2(44.0 * s, 44.0 * s)
+	delete_btn.offset_transform_position = Vector2(-10.0 * s, 0.0)
+	action_icon_wrap.custom_minimum_size = Vector2(40.0 * s, 40.0 * s)
+	action_icon_wrap.offset_left = -50.0 * s
+	action_icon_wrap.offset_top = -50.0 * s
 
 ## 应用主题色：根按钮四态随主题改色（原本写死的深色在浅色模式下会残留）
 ## normal 用 surface_low：ShortCutMenu 面板是 surface_high、MidiFavorPanel 面板是 surface，
@@ -74,9 +104,9 @@ func apply_theme() -> void:
 	var count_color := GlassStyle.text_dim()
 	name_label.add_theme_color_override("font_color", name_color)
 	midi_count_label.add_theme_color_override("font_color", count_color)
-	GlassStyle.apply_font(name_label, "medium", 20)
-	GlassStyle.apply_font(name_edit, "medium", 18)
-	GlassStyle.apply_font(midi_count_label, "regular", 14)
+	GlassStyle.apply_font(name_label, "medium", maxi(1, roundi(20.0 * design_scale)))
+	GlassStyle.apply_font(name_edit, "medium", maxi(1, roundi(18.0 * design_scale)))
+	GlassStyle.apply_font(midi_count_label, "regular", maxi(1, roundi(14.0 * design_scale)))
 
 func _exit_tree() -> void:
 	if ThemeMGR:

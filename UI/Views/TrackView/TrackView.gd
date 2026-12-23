@@ -678,7 +678,11 @@ func _on_vocal_enable_btn_toggled(toggle_on: bool) -> void:
 	_vocal_controller.on_vocal_enable_btn_toggled(toggle_on)
 
 func _on_expand_master_area_btn_toggled(is_expanded: bool) -> void:
-	var expd_y:int = int(get_viewport().get_visible_rect().size.y) - 50
+	# 视口高度换算到本页设计画布高度（含 SkewC 切变补偿），展开目标约占屏幕垂直空间的 90%
+	var vp := get_viewport_rect().size
+	var k := ThemeMGR.get_design_scale(vp)
+	var design_h := vp.y / k / cos(deg_to_rad(15.0))
+	var expd_y: int = int(roundf(design_h * 0.9))
 
 	# 先把目标车道数的几何重画完，高度变化期间由音符显示器纵向拉伸铺满
 	%MasterNoteDisplayer.lane_count = 88 if is_expanded else 24

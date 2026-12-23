@@ -158,6 +158,8 @@ func _on_view_ready() -> void:
 
 	# 标签下划线位置依赖容器布局，等首帧量出按钮位置后再摆放
 	call_deferred("_update_tab_underline", true)
+	if not get_viewport().size_changed.is_connected(_apply_layout):
+		get_viewport().size_changed.connect(_apply_layout)
 
 ## 出场：整页淡出
 func _play_exit() -> Tween:
@@ -1963,12 +1965,14 @@ func _style_glass_button(btn: Button, accent_key: String = "violet") -> void:
 	btn.add_theme_color_override("icon_focus_color", primary)
 	btn.add_theme_color_override("icon_disabled_color", GlassStyle.text_dim())
 
-## 按可用宽度计算商店卡片网格列数/间距（保持 600:204 的长宽比）
+## 按可用宽度计算商店卡片网格列数/间距：1.5x 档两列，其余档位三列（极窄窗口按最小卡宽兜底）
 func _card_grid_metrics() -> Dictionary:
 	var avail := maxf(get_viewport_rect().size.x - 64.0, 240.0)
-	var card_w := 600.0
 	var col_gap := SONG_COL_GAP
-	var cols := clampi(int(floor((avail + col_gap) / (card_w + col_gap))), 1, 3)
+	var target_cols := 2 if ThemeMGR != null and ThemeMGR.get_ui_scale_mode() == 3 else 3
+	var min_card_w := 300.0
+	var max_cols := maxi(1, int(floor((avail + col_gap) / (min_card_w + col_gap))))
+	var cols := mini(target_cols, max_cols)
 	return {
 		"columns": cols,
 		"col_gap": col_gap,

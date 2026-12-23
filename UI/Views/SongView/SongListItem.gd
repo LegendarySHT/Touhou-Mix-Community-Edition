@@ -9,12 +9,6 @@ const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 const FRAME_RADIUS := 4.0
 ## 封面/遮罩上的固定浅色文字
 const COVER_TEXT_COLOR := Color("#F4F5FA")
-## 设计基准尺寸（900×150，保持 6:1 长宽比）
-const DESIGN_WIDTH: float = 900.0
-const DESIGN_HEIGHT: float = 150.0
-
-## 当前布局缩放系数
-var _layout_scale: float = 1.0
 
 ## 引用节点（需要根据实际场景结构调整）
 @onready var song_name_label: Label = $HBoxC/C/SongName
@@ -45,9 +39,7 @@ func _ready() -> void:
 	_parallax_enabled = false
 	# 给基类 cover_texture 赋值，启用封面加载/释放机制
 	cover_texture = $HBoxC/C/Cover
-	_layout_scale = _resolve_layout_scale()
 	_setup_item_styles()
-	_apply_visual_scale()
 	if ThemeMGR:
 		ThemeMGR.register_theme_applier(self)
 	apply_theme()
@@ -84,58 +76,6 @@ func setup_with_dict(parent: SongView, d: Dictionary, index: int, bg: ButtonGrou
 func _exit_tree() -> void:
 	if ThemeMGR:
 		ThemeMGR.unregister_theme_applier(self)
-
-## 当前列表项缩放：跟随宿主列表宽度（列表宽 1020 对应 1.0）
-func _resolve_layout_scale() -> float:
-	if parent_node != null and parent_node.has_method("get_item_layout_scale"):
-		return maxf(float(parent_node.call("get_item_layout_scale")), 0.01)
-	var vp := get_viewport_rect().size
-	var skew_w := vp.x - vp.y * 0.2679491924311227
-	return maxf(skew_w * 2.0 / 3.0 / 1020.0, 0.01)
-
-## 按当前缩放系数更新子节点几何尺寸
-func _apply_visual_scale() -> void:
-	if not is_node_ready():
-		return
-	var s := _layout_scale
-	var hbox := get_node_or_null("HBoxC") as Control
-	if hbox:
-		hbox.offset_left = 8.0 * s
-		hbox.offset_top = 8.0 * s
-		hbox.offset_right = -8.0 * s
-		hbox.offset_bottom = -8.0 * s
-	if cover != null:
-		cover.offset_bottom = 740.0 * s
-	var scrim := get_node_or_null("HBoxC/C/Scrim") as Control
-	if scrim:
-		scrim.offset_top = -84.0 * s
-		scrim.offset_bottom = 4.0 * s
-	song_name_label.custom_minimum_size = Vector2(0.0, 54.0 * s)
-	song_name_label.offset_top = -54.0 * s
-	var name_box := get_node_or_null("HBoxC/C/NameBox") as Control
-	if name_box:
-		name_box.custom_minimum_size = Vector2(0.0, 45.0 * s)
-		name_box.offset_left = 20.0 * s
-		name_box.offset_top = 78.0 * s
-		name_box.offset_bottom = 123.0 * s
-	midi_count_label.custom_minimum_size = Vector2(160.0 * s, 0.0)
-	midi_count_label.custom_maximum_size = Vector2(-1.0, 140.0 * s)
-
-func _apply_font_sizes() -> void:
-	var s := _layout_scale
-	GlassStyle.apply_font(midi_count_label, "semibold", maxi(1, roundi(80.0 * s)))
-	GlassStyle.apply_font(song_name_label, "semibold", maxi(1, roundi(38.0 * s)))
-
-## 响应式缩放：更新项尺寸与内部排版
-func apply_layout_scale(scale: float) -> void:
-	if scale <= 0.0 or not is_inside_tree():
-		return
-	_layout_scale = scale
-	_apply_visual_scale()
-	custom_minimum_size = Vector2(DESIGN_WIDTH, DESIGN_HEIGHT) * scale
-	_apply_font_sizes()
-	if song_name_label != null and song_name_label.has_method("refresh"):
-		song_name_label.call("refresh")
 
 ## 创建列表项边框与计数角标的本地样式盒
 func _setup_item_styles() -> void:
@@ -191,8 +131,9 @@ func apply_theme() -> void:
 	_badge_sb.border_width_right = 0
 	_badge_sb.border_width_bottom = 0
 	_badge_sb.shadow_size = 0
-	_apply_font_sizes()
+	GlassStyle.apply_font(midi_count_label, "semibold", 64)
 	midi_count_label.add_theme_color_override("font_color", Color("#FFFFFF"))
+	GlassStyle.apply_font(song_name_label, "semibold", 30)
 	if song_name_label.has_method("set_locked_color"):
 		song_name_label.call("set_locked_color", COVER_TEXT_COLOR)
 	if song_name_label.has_method("refresh"):

@@ -469,7 +469,7 @@ var ui_part = {
 	UIStateManager.UIState.PLAY_VIEW: ["Play_View"],
 	UIStateManager.UIState.SCORE_VIEW: ["Score_View"],
 	UIStateManager.UIState.CHARA_VIEW: ["Chara_View"],
-	UIStateManager.UIState.PROFILE_VIEW: ["Profile_View", "Player_Info"],
+	UIStateManager.UIState.PROFILE_VIEW: ["Profile_View"],
 	UIStateManager.UIState.MUSIC_PLAYER_VIEW: ["Music_Player_View"],
 }
 
@@ -645,17 +645,14 @@ func animate_ui_out(ui_name: String, _old_state: UIStateManager.UIState, new_sta
 				ServiceHub.textScroll.suspend_page(ani_comp)
 			)
 		"Player_Info":
-			var player_info_tween := animate_offset_to(ani_comp, Vector2(ani_comp.size.x * 1.3, ani_comp.offset_transform_position.y), 0.55, "PlayerInfoPosition")
-			player_info_tween.finished.connect(func() -> void:
-				if is_instance_valid(ani_comp):
-					ServiceHub.textScroll.suspend_page(ani_comp)
-			)
+			# 面板已先缩回收起态，整组向右滑出并淡出隐藏
+			ani_comp.offset_transform_visual_only = false
+			tween = AniMGR.animate_fade_slide_out(ani_comp, Vector2(get_viewport().get_visible_rect().size.x + 40.0, 0), 0.4, "PlayerInfoOut")
 		"Character":
-			var character_tween := animate_offset_to(ani_comp, Vector2(0, ani_comp.size.y), 0.35, "CharacterPosition")
-			character_tween.finished.connect(func() -> void:
-				if is_instance_valid(ani_comp):
-					ServiceHub.textScroll.suspend_page(ani_comp)
-			)
+			# 位移量按缩放后的实际视觉高度计算，淡出后隐藏
+			var scale_y: float = maxf(ani_comp.offset_transform_scale.y, 0.01)
+			ani_comp.offset_transform_visual_only = false
+			tween = AniMGR.animate_fade_slide_out(ani_comp, Vector2(0, ani_comp.size.y * scale_y + 60.0), 0.35, "CharacterOut")
 		"Shortcut_Menu":
 			var shortcut_tween: Tween = ani_comp.play_transition_animation(true)
 			shortcut_tween.finished.connect(func() -> void:
@@ -743,11 +740,14 @@ func animate_ui_in(ui_name: String, _old_state: UIStateManager.UIState) -> Tween
 				ani_comp.visible = false
 				ServiceHub.textScroll.suspend_page(ani_comp)
 				return null
-			ani_comp.offset_transform_position = Vector2(900, 200)
-			animate_offset_back(ani_comp, 0.35, "PlayerInfoPosition")
+			ani_comp.offset_transform_visual_only = false
+			ani_comp.offset_transform_position = Vector2(get_viewport().get_visible_rect().size.x + 40.0, 0)
+			tween = animate_offset_back(ani_comp, 0.35, "PlayerInfoIn")
 		"Character":
-			ani_comp.offset_transform_position = Vector2(0, ani_comp.size.y)
-			animate_offset_back(ani_comp, 0.35, "CharacterPosition")
+			var scale_y: float = maxf(ani_comp.offset_transform_scale.y, 0.01)
+			ani_comp.offset_transform_visual_only = false
+			var dist: float = ani_comp.size.y * scale_y + 60.0
+			tween = AniMGR.animate_fade_slide_in(ani_comp, Vector2(0, dist), 0.35, "CharacterIn")
 		"Shortcut_Menu":
 			tween = ani_comp.play_transition_animation(false)
 	return tween

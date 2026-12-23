@@ -832,12 +832,11 @@ static func get_setting_groups() -> Array:
 				"type": "TYPE_OPTION",
 				"apply_mode": "immediate",
 				"options": [
-					{"text_en": "0.5x (4K)", "text_zh": "0.5x（4K）"},
 					{"text_en": "0.75x (1440p)", "text_zh": "0.75x（1440p）"},
 					{"text_en": "1.0x (1080p)", "text_zh": "1.0x（1080p）"},
 					{"text_en": "1.5x (720p)", "text_zh": "1.5x（720p）"}
 				],
-				"option_values": [2, 1, 0, 3]
+				"option_values": [1, 0, 3]
 			},
 			{
 				"id": "main_background",

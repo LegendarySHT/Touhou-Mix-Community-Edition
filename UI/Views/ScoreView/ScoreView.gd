@@ -30,6 +30,8 @@ var _rank_fetch_seq: int = 0
 var _rank_last_key: int = 0
 # 排名提示的入场动画
 var _rank_tween: Tween = null
+# 设计画布缩放基准（限制结算页最大 1.0 倍）
+var _design_scale: float = 1.0
 
 class ScoreData:
 	## 由 ScoreCalculator 填充的最终数据（纯数据容器，不含计算逻辑）
@@ -79,6 +81,9 @@ class ScoreData:
 
 func _on_view_ready() -> void:
 	UiStatMGR.state_changed.connect(_on_state_changed)
+	_apply_design_scale()
+	if not get_viewport().size_changed.is_connected(_apply_design_scale):
+		get_viewport().size_changed.connect(_apply_design_scale)
 	_play_exit()  # 实例化即复位为未入场态
 
 	# 监听 PlayerInfoContent 统计刷新信号，成绩上传后自动同步玩家信息
@@ -90,6 +95,12 @@ func _on_view_ready() -> void:
 
 	_apply_fonts()
 	_update_difficulty()
+
+## 按设计画布缩放结算页：高倍率下限制最大为 1.0 倍设计尺寸，避免内容超出屏幕
+func _apply_design_scale() -> void:
+	if not is_inside_tree():
+		return
+	_design_scale = ThemeMGR.apply_design_canvas(self, get_viewport_rect().size, 1.0)
 
 ## 统一套用 Shader Gradient 风格的系统无衬线字体与层级字号
 func _apply_fonts() -> void:
@@ -609,7 +620,7 @@ func _play_loop_ani():
 ## 整页缩放淡出
 func _play_exit() -> Tween:
 	_kill_loop_ani()
-	return ani.animate_fade_scale_out(self, Vector2.ONE * 0.8, 0.2, "sv_exit")
+	return ani.animate_fade_scale_out(self, Vector2.ONE * 0.8 * _design_scale, 0.2, "sv_exit")
 
 ## 分阶段入场。三段 await 无法用单个 Tween 表达，故返回 null（自管时序）。
 func _play_enter() -> Tween:
@@ -626,7 +637,7 @@ func _play_enter_stages() -> void:
 	visible = true
 	modulate.a = 1.0
 	offset_transform_position = Vector2.ZERO
-	offset_transform_scale = Vector2.ONE
+	offset_transform_scale = Vector2.ONE * _design_scale
 	# LevelingProgress 不在进入结算时弹出（上传成功后由 _show_level_panel_on_upload_success 触发）
 	if not _level_panel_shown:
 		%LevelingProgressPanel.visible = false

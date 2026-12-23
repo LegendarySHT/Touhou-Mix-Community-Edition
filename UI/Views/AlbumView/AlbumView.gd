@@ -6,14 +6,6 @@ class_name AlbumView
 
 const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 
-## 列表占屏幕左侧宽度比例（相对倾斜区域）
-const LIST_WIDTH_RATIO: float = 2.0 / 3.0
-## 设计基准列表宽度（项宽 600/950、行高 150/400 按此基准换算）
-const DESIGN_LIST_WIDTH: float = 1020.0
-
-## 当前列表项布局缩放系数
-var _item_layout_scale: float = 1.0
-
 ## 当前显示的专辑列表
 var current_albums: Array = []
 
@@ -97,49 +89,10 @@ func _ready() -> void:
 
 	super._ready()
 
-	# 视口尺寸/界面缩放变化时重新计算列表宽度与项缩放
-	get_viewport().size_changed.connect(_apply_responsive_layout)
-	_apply_responsive_layout.call_deferred()
-
 	# 注册主题色应用器，由 ThemeManager 在主题切换时广播调用
 	if ThemeMGR:
 		ThemeMGR.register_theme_applier(self)
 		apply_theme()
-
-## 当前列表项整体缩放（AlbumListItem 在填充/展开时据此换算尺寸）
-func get_item_layout_scale() -> float:
-	return _item_layout_scale
-
-## 按屏幕比例更新列表宽度、项缩放与上下留白
-func _apply_responsive_layout() -> void:
-	if not is_inside_tree():
-		return
-	var list_w := maxf(get_skew_layout_width() * LIST_WIDTH_RATIO, 1.0)
-	var k := get_responsive_scale()
-	var scale := list_w / DESIGN_LIST_WIDTH
-	_item_layout_scale = scale
-	snap_offset_y = 100.0 * k
-	var margin_top := get_node_or_null("VBox/MarginTop") as Control
-	if margin_top != null:
-		margin_top.custom_minimum_size.y = 250.0 * k
-	var inner := get_node_or_null("VBox/VBox") as VBoxContainer
-	if inner != null:
-		inner.custom_minimum_size.x = 0.0
-		inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		inner.add_theme_constant_override("separation", roundi(29.0 * scale))
-	var margin_bottom := get_node_or_null("VBox/MarginBottom") as Control
-	if margin_bottom != null:
-		margin_bottom.custom_minimum_size.y = 900.0 * k
-	# 先更新项尺寸再改滚动容器宽度，避免旧的最小宽度把容器尺寸卡住
-	for item in list_items:
-		var album_item := item as AlbumListItem
-		if is_instance_valid(album_item):
-			album_item.apply_layout_scale(scale)
-	var sa := GlobalNodes.selected_album
-	if is_instance_valid(sa):
-		sa.apply_layout_scale(scale)
-	offset_left = 0.0
-	offset_right = list_w
 
 ## 应用主题色（由 ThemeManager 广播调用 + _ready 首次自调）
 func apply_theme() -> void:
@@ -204,7 +157,7 @@ func _on_config_changed(key: String, _value: Variant) -> void:
 
 ## 异步刷新显示：两阶段构建
 ## Phase A（同步、无 await）：裁剪多余项 + 一帧内建满全部节点，仅绑定身份（bind_with_dict）
-##   —— 项尺寸在 bind/fill 时按当前列表宽度换算，滚动条长度只由 add_child 时机决定，一帧完成即立即稳定
+##   —— 项高固定（tscn custom_minimum_size），滚动条长度只由 add_child 时机决定，一帧完成即立即稳定
 ## Phase B（异步）：每帧分批填充显示（fill_display：标签/封面/名称滚动），ChartDB 封面查询摊到帧间
 ## generation 守卫与复用逻辑保持不变（避免 clear_items 全清重建造成的闪烁 + 封面重载）
 ## keep_album_id：Phase A 之后按 id 重新选中该专辑（Phase B 填充时 keep_expanded 会保住它的展开态）

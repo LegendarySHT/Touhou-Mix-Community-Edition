@@ -10,14 +10,6 @@ const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 const FRAME_RADIUS := 4.0
 ## 封面/遮罩上的固定浅色文字
 const COVER_TEXT_COLOR := Color("#F4F5FA")
-## 设计基准尺寸（900×150，保持 6:1 长宽比）
-const DESIGN_WIDTH: float = 900.0
-const DESIGN_HEIGHT: float = 150.0
-const DESIGN_TEXT_FONT_SIZE := 18
-const DESIGN_TITLE_FONT_SIZE := 24
-
-## 当前布局缩放系数
-var _layout_scale: float = 1.0
 
 ## 引用节点
 @onready var status_label: Label = $MidiName/Status
@@ -54,9 +46,7 @@ var _status_sb: StyleBoxFlat = null
 
 func _ready() -> void:
 	cover_texture = $C/Cover
-	_layout_scale = _resolve_layout_scale()
 	_setup_item_styles()
-	_apply_visual_scale()
 	if ThemeMGR:
 		ThemeMGR.register_theme_applier(self)
 	apply_theme()
@@ -69,50 +59,6 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if ThemeMGR:
 		ThemeMGR.unregister_theme_applier(self)
-
-## 当前列表项缩放：跟随宿主列表宽度（列表宽 1020 对应 1.0）
-func _resolve_layout_scale() -> float:
-	if parent_node != null and parent_node.has_method("get_item_layout_scale"):
-		return maxf(float(parent_node.call("get_item_layout_scale")), 0.01)
-	var vp := get_viewport_rect().size
-	var skew_w := vp.x - vp.y * 0.2679491924311227
-	return maxf(skew_w * 2.0 / 3.0 / 1020.0, 0.01)
-
-func _apply_visual_scale() -> void:
-	if not is_node_ready():
-		return
-	var s := _layout_scale
-	var w := DESIGN_WIDTH * s
-	var h := DESIGN_HEIGHT * s
-	custom_minimum_size = Vector2(w, h)
-	if anchor_left == 0.0 and anchor_right == 0.0:
-		offset_left = 0.0
-		offset_right = w
-	if anchor_top == 0.0 and anchor_bottom == 0.0:
-		offset_top = 0.0
-		offset_bottom = h
-	var cover := get_node_or_null("C/Cover") as Control
-	if cover:
-		cover.offset_left = 2.0 * s
-		cover.offset_top = 2.0 * s
-		cover.offset_right = -2.0 * s
-		cover.offset_bottom = 450.0 * s
-
-func _apply_font_sizes() -> void:
-	var s := _layout_scale
-	GlassStyle.apply_font(data_label, "medium", maxi(1, roundi(DESIGN_TEXT_FONT_SIZE * s)))
-	GlassStyle.apply_font(midi_name_label, "semibold", maxi(1, roundi(DESIGN_TITLE_FONT_SIZE * s)))
-	GlassStyle.apply_font(author_label, "regular", maxi(1, roundi(DESIGN_TEXT_FONT_SIZE * s)))
-	GlassStyle.apply_font(status_label, "label", maxi(1, roundi(DESIGN_TEXT_FONT_SIZE * s)))
-
-## 响应式缩放：更新项尺寸与内部文字排版
-func apply_layout_scale(scale: float) -> void:
-	if scale <= 0.0 or not is_inside_tree():
-		return
-	_layout_scale = scale
-	_apply_visual_scale()
-	_apply_font_sizes()
-	_apply_text_layout()
 
 ## 创建列表项边框、数据标签与状态标签的本地样式盒
 func _setup_item_styles() -> void:
@@ -132,13 +78,13 @@ func _setup_item_styles() -> void:
 	_data_sb.set_border_width_all(1)
 	_data_sb.shadow_size = 4
 	_data_sb.shadow_color = Color(0, 0, 0, 0.24)
-	_data_sb.content_margin_left = 10.0
-	_data_sb.content_margin_right = 10.0
-	_data_sb.content_margin_top = 4.0
-	_data_sb.content_margin_bottom = 4.0
+	_data_sb.content_margin_left = 8.0
+	_data_sb.content_margin_right = 8.0
+	_data_sb.content_margin_top = 3.0
+	_data_sb.content_margin_bottom = 3.0
 	_status_sb.set_border_width_all(1)
-	_status_sb.content_margin_left = 8.0
-	_status_sb.content_margin_right = 8.0
+	_status_sb.content_margin_left = 6.0
+	_status_sb.content_margin_right = 6.0
 	_status_sb.content_margin_top = 2.0
 	_status_sb.content_margin_bottom = 2.0
 	add_theme_stylebox_override("normal", _frame_normal)
@@ -176,43 +122,45 @@ func apply_theme() -> void:
 	# 顶部元数据标签：深色玻璃胶囊
 	_data_sb.bg_color = Color(0.02, 0.02, 0.03, 0.30) if not light else Color(0.04, 0.04, 0.08, 0.38)
 	_data_sb.border_color = Color(1, 1, 1, 0.18)
-	_apply_font_sizes()
+	GlassStyle.apply_font(data_label, "medium", 15)
 	data_label.add_theme_color_override("font_color", COVER_TEXT_COLOR)
 	# 标题与作者
+	GlassStyle.apply_font(midi_name_label, "semibold", 19)
 	midi_name_label.add_theme_color_override("font_color", COVER_TEXT_COLOR)
+	GlassStyle.apply_font(author_label, "regular", 15)
 	author_label.add_theme_color_override("font_color", Color(0.96, 0.97, 1.0, 0.92))
 	# 状态标签：主题色玻璃描边
 	_status_sb.bg_color = Color(accent.r, accent.g, accent.b, 0.18) if not light else Color(accent.r, accent.g, accent.b, 0.22)
 	_status_sb.border_color = Color(accent.r, accent.g, accent.b, 0.72)
+	GlassStyle.apply_font(status_label, "label", 15)
 	status_label.add_theme_color_override("font_color", accent.lightened(0.18))
 	_apply_text_layout()
 
 
 ## 按当前字号重排顶部数据条与封面底部两行文字，保持合适间距
 func _apply_text_layout() -> void:
-	var s := _layout_scale
-	var item_h := DESIGN_HEIGHT * s
+	var item_h := 114.0
 	# 数据条：左上角贴边，自身高度随字号与内边距撑开
-	var data_margin_h := 10.0 * s
-	var data_margin_v := 4.0 * s
+	var data_margin_h := 8.0
+	var data_margin_v := 3.0
 	_data_sb.content_margin_left = data_margin_h
 	_data_sb.content_margin_right = data_margin_h
 	_data_sb.content_margin_top = data_margin_v
 	_data_sb.content_margin_bottom = data_margin_v
-	var data_h := maxf(data_label.get_theme_font("font").get_height(data_label.get_theme_font_size("font_size")) + data_margin_v * 2.0, 28.0 * s)
-	var data_top := 4.0 * s
-	data_label.offset_left = 16.0 * s
+	var data_h := maxf(data_label.get_theme_font("font").get_height(data_label.get_theme_font_size("font_size")) + data_margin_v * 2.0, 22.0)
+	var data_top := 3.0
+	data_label.offset_left = 13.0
 	data_label.offset_top = data_top
-	data_label.offset_right = 780.0 * s
+	data_label.offset_right = 624.0
 	data_label.offset_bottom = data_top + data_h
 	# 标题与作者两行：底边贴近卡片底部，按实际字高留出间距
 	var title_h := midi_name_label.get_theme_font("font").get_height(midi_name_label.get_theme_font_size("font_size"))
 	var author_h := author_label.get_theme_font("font").get_height(author_label.get_theme_font_size("font_size"))
-	var gap := 6.0 * s
-	var bottom_margin := 4.0 * s
+	var gap := 5.0
+	var bottom_margin := 3.0
 	var block_bottom := item_h - bottom_margin
 	var title_top := block_bottom - title_h - gap - author_h
-	var min_top := data_top + data_h + 2.0 * s
+	var min_top := data_top + data_h + 2.0
 	if title_top < min_top:
 		# 空间不足时先压缩两行间距与底边距
 		gap = maxf(0.0, gap - (min_top - title_top))
@@ -221,22 +169,20 @@ func _apply_text_layout() -> void:
 			bottom_margin = maxf(0.0, bottom_margin - (min_top - title_top))
 			block_bottom = item_h - bottom_margin
 			title_top = block_bottom - title_h - gap - author_h
-	midi_name_label.offset_left = 32.0 * s
-	midi_name_label.offset_right = -32.0 * s
+	midi_name_label.offset_left = 26.0
+	midi_name_label.offset_right = -26.0
 	midi_name_label.offset_top = title_top - item_h
 	midi_name_label.offset_bottom = block_bottom - item_h
 	author_label.offset_left = 0.0
 	author_label.offset_top = -author_h
-	author_label.offset_right = 600.0 * s
+	author_label.offset_right = 480.0
 	author_label.offset_bottom = 0.0
-	status_label.offset_left = -150.0 * s
+	status_label.offset_left = -120.0
 	status_label.offset_top = -author_h
 	status_label.offset_right = 0.0
 	status_label.offset_bottom = 0.0
-	_status_sb.content_margin_left = 8.0 * s
-	_status_sb.content_margin_right = 8.0 * s
-	_status_sb.content_margin_top = 2.0 * s
-	_status_sb.content_margin_bottom = 2.0 * s
+	_data_sb.content_margin_left = data_margin_h
+	_data_sb.content_margin_right = data_margin_h
 
 ## 刷新显示数据并重新加载封面（新建与复用共用）
 ## 复用时先 switch_cover_data 重置加载状态（保留旧 texture 显示），再 start_cover_load 加载新封面；

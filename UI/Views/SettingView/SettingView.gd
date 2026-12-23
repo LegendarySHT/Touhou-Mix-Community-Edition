@@ -140,10 +140,10 @@ func _make_glass_box(state: String = "normal", radius: int = 4, with_shadow: boo
 	sb.set_border_width_all(border_width)
 	sb.set_corner_radius_all(radius)
 	if state != "focus":
-		sb.content_margin_left = 14.0
-		sb.content_margin_right = 14.0
-		sb.content_margin_top = 6.0
-		sb.content_margin_bottom = 6.0
+		sb.content_margin_left = 16.0
+		sb.content_margin_right = 16.0
+		sb.content_margin_top = 8.0
+		sb.content_margin_bottom = 8.0
 	sb.shadow_color = shadow
 	sb.shadow_size = 8 if with_shadow and state == "normal" else 0
 	return sb
@@ -155,11 +155,13 @@ func _style_nav_buttons() -> void:
 		return
 	var primary := GlassStyle.text_primary()
 	var accent_text := GlassStyle.accent_text("violet")
+	short_cut_btns.custom_minimum_size.x = 200.0
 	for btn in short_cut_btns.get_children():
 		if not (btn is Button):
 			continue
 		var b := btn as Button
-		GlassStyle.apply_font(b, "medium", 24)
+		b.custom_minimum_size.y = 84.0
+		GlassStyle.apply_font(b, "medium", 28)
 		b.add_theme_stylebox_override("normal", _make_glass_box("normal"))
 		b.add_theme_stylebox_override("hover", _make_glass_box("hover"))
 		b.add_theme_stylebox_override("pressed", _make_glass_box("pressed"))
@@ -183,11 +185,15 @@ func _style_setting_list() -> void:
 	sb.set_corner_radius_all(4)
 	sb.shadow_color = Color(0, 0, 0, 0.16) if light else Color(0, 0, 0, 0.35)
 	sb.shadow_size = 16
-	sb.content_margin_left = 24.0
+	sb.content_margin_left = 28.0
 	sb.content_margin_right = 56.0
-	sb.content_margin_top = 12.0
-	sb.content_margin_bottom = 12.0
+	sb.content_margin_top = 14.0
+	sb.content_margin_bottom = 14.0
 	%SettingList.add_theme_stylebox_override("panel", sb)
+	var grid := %SettingList.get_node_or_null("GridC") as GridContainer
+	if grid != null:
+		grid.add_theme_constant_override("h_separation", 32)
+		grid.add_theme_constant_override("v_separation", 18)
 
 
 ## 关于页：玻璃面板 + 紧凑头部 + 玻璃标签页与按钮
@@ -211,11 +217,11 @@ func _style_about_page() -> void:
 	# 头部：标题 / 版本
 	var name_label := %AboutPage.get_node_or_null("Project/Info/Name") as Label
 	if name_label:
-		GlassStyle.apply_font(name_label, "semibold", 32)
+		GlassStyle.apply_font(name_label, "semibold", 36)
 		name_label.add_theme_color_override("font_color", primary)
 	var version_label := %AboutPage.get_node_or_null("Project/Info/Version") as Label
 	if version_label:
-		GlassStyle.apply_font(version_label, "regular", 22)
+		GlassStyle.apply_font(version_label, "regular", 24)
 		version_label.add_theme_color_override("font_color", secondary)
 	var line := %AboutPage.get_node_or_null("Line") as PanelContainer
 	if line:
@@ -226,8 +232,8 @@ func _style_about_page() -> void:
 	# 标签页
 	var tabs := %AboutPage.get_node_or_null("TabContainer") as TabContainer
 	if tabs:
-		tabs.add_theme_font_override("font", GlassStyle.font("medium", 18))
-		tabs.add_theme_font_size_override("font_size", 18)
+		tabs.add_theme_font_override("font", GlassStyle.font("medium", 20))
+		tabs.add_theme_font_size_override("font_size", 20)
 		tabs.add_theme_color_override("font_selected_color", accent_text)
 		tabs.add_theme_color_override("font_unselected_color", secondary)
 		tabs.add_theme_color_override("font_hovered_color", primary)
@@ -242,7 +248,7 @@ func _style_about_page() -> void:
 	for btn in [%AutoUpdateBtn, %ManualUpdateBtn, %DownloadUpdateBtn]:
 		if btn is Button:
 			var b := btn as Button
-			GlassStyle.apply_font(b, "medium", 18)
+			GlassStyle.apply_font(b, "medium", 22)
 			b.add_theme_stylebox_override("normal", _make_glass_box("normal"))
 			b.add_theme_stylebox_override("hover", _make_glass_box("hover"))
 			b.add_theme_stylebox_override("pressed", _make_glass_box("pressed"))
@@ -257,7 +263,7 @@ func _style_about_page() -> void:
 			b.add_theme_color_override("font_disabled_color", GlassStyle.text_dim())
 
 	if %UpdateStatusText:
-		GlassStyle.apply_font(%UpdateStatusText, "regular", 18)
+		GlassStyle.apply_font(%UpdateStatusText, "regular", 20)
 		%UpdateStatusText.add_theme_color_override("font_color", secondary)
 
 	var rt_normal := 17
@@ -994,8 +1000,11 @@ func get_setting_value(setting_id: String) -> Variant:
 
 func switch_page(direction: int = 0):
 	var op: bool = true
+	var wid = %SettingView.size.x + 600
 	if direction == -1:
 		op = false
+		# 显示前先放到当前视图宽度对应的屏外位置，避免宽视口下初始偏移不足而露出内容
+		%ResourceView.position = Vector2(-wid, 0)
 		%ResourceView.visible = true
 		ServiceHub.textScroll.resume_page(%ResourceView)
 		# 提前触发构建：页面在左滑入时就已经有内容，不会滑到一半才开始加载卡片
@@ -1003,8 +1012,6 @@ func switch_page(direction: int = 0):
 	else:
 		%SettingView.visible = true
 		ServiceHub.textScroll.resume_page(%SettingView)
-
-	var wid = %SettingView.size.x + 600
 	AniMGR.animate_position(%SettingView, Vector2(wid * 1 if not op else 0, 0), 0.5, "SV_PAGE_SW_1")
 	await AniMGR.animate_position(%ResourceView, Vector2(-wid * 1 if op else 0, 0), 0.5, "SV_PAGE_SW_2").finished
 

@@ -337,7 +337,11 @@ func _render_scores(scores: Array) -> void:
 
 ## 只改汇总行文案（Label 缺失时静默跳过，不影响排行榜本身）
 func _set_stats_message(msg: String) -> void:
-	if _stats_label != null:
+	if _stats_label == null:
+		return
+	if _stats_label.has_method("set_scroll_text"):
+		_stats_label.call("set_scroll_text", msg)
+	else:
 		_stats_label.text = msg
 
 ## 显示本地最佳成绩（单条，离线排行榜）

@@ -217,6 +217,7 @@ func setup_with_midi(parent: MidiList, midi: MidiData, index: int, bg: ButtonGro
 	button.button_group = bg
 
 	init_btn(button, parent)
+	apply_responsive_layout(parent.get_item_width())
 	apply_theme()
 
 	_update_display()

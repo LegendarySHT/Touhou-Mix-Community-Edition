@@ -233,6 +233,13 @@ static func apply_font(control: Control, kind: String, size: int) -> void:
 	control.add_theme_font_override("font", _font_for(kind, size))
 	control.add_theme_font_size_override("font_size", size)
 
+## 给弹出菜单写入字体与字号（PopupMenu 不是 Control，单独设置主题覆盖）
+static func apply_popup_font(menu: PopupMenu, kind: String, size: int) -> void:
+	if menu == null:
+		return
+	menu.add_theme_font_override("font", _font_for(kind, size))
+	menu.add_theme_font_size_override("font_size", size)
+
 ## 给控件挂毛玻璃材质（只作用于控件自身的 StyleBox 绘制，不会影响子节点内容）
 ## variant: band / panel / card / bare；accent_key 非空时在底部绘制 2px 强调线
 static func configure_glass(control: Control, variant: String = "panel", accent_key: String = "",

@@ -68,8 +68,16 @@ func apply_theme() -> void:
 	add_theme_stylebox_override("panel", sb)
 
 	var k := _layout_k()
-	# 页签图标按钮
-	GlassStyle.apply_font(get_node("OptTabs/RankPanel/Total") as Label, "label", maxi(1, roundi(16.0 * k)))
+	# 汇总行与页签图标按当前布局缩放
+	var total_lbl := get_node_or_null("OptTabs/RankPanel/Total") as Label
+	if total_lbl != null:
+		GlassStyle.apply_font(total_lbl, "label", maxi(1, roundi(16.0 * k)))
+		if total_lbl.has_method("set_locked_color"):
+			total_lbl.call("set_locked_color", secondary)
+		else:
+			total_lbl.add_theme_color_override("font_color", secondary)
+		if total_lbl.has_method("refresh"):
+			total_lbl.call("refresh")
 	for i in %OptTabBtns.get_children():
 		if not i is Button:
 			continue
@@ -95,10 +103,8 @@ func apply_theme() -> void:
 		GlassStyle.apply_font(ob as Control, "medium", maxi(1, roundi(18.0 * k)))
 	for ob in [%DifficultySelect, %LimitSelect, %ModeSelect, %GameModeSelect]:
 		_style_option_button(ob as OptionButton)
+	_style_option_popups()
 
-	var total_lbl := get_node_or_null("OptTabs/RankPanel/Total") as Label
-	if total_lbl:
-		total_lbl.add_theme_color_override("font_color", secondary)
 	var fail_lbl := get_node_or_null("OptTabs/FailMessage") as Label
 	if fail_lbl:
 		GlassStyle.apply_font(fail_lbl, "medium", maxi(1, roundi(28.0 * k)))
@@ -106,9 +112,9 @@ func apply_theme() -> void:
 	_apply_layout()
 
 
-## 当前界面布局缩放基准（以 1080 高为设计基准）
+## 当前界面布局缩放基准
 func _layout_k() -> float:
-	return maxf(get_viewport_rect().size.y / 1080.0, 0.01)
+	return ThemeMGR.get_design_scale(get_viewport_rect().size)
 
 ## 响应布局变化时刷新右侧面板排版
 func refresh_layout() -> void:
@@ -132,12 +138,25 @@ func _apply_layout() -> void:
 	if tabs_sb != null:
 		tabs_sb.content_margin_top = 28.0 * k
 		tabs_sb.content_margin_bottom = 16.0 * k
+	# 排行榜顶部汇总行在页签条与列表之间垂直居中，列表边距随基准高度缩放
+	var total_lbl := get_node_or_null("OptTabs/RankPanel/Total") as Label
+	if total_lbl != null:
+		total_lbl.offset_transform_enabled = false
+		total_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var score_list := get_node_or_null("OptTabs/RankPanel/ScoreList") as ScrollContainer
+	if score_list != null:
+		var score_sb := score_list.get_theme_stylebox("panel").duplicate() as StyleBox
+		score_sb.content_margin_left = 24.0 * k
+		score_sb.content_margin_top = 32.0 * k
+		score_sb.content_margin_right = 24.0 * k
+		score_sb.content_margin_bottom = 8.0 * k
+		score_list.add_theme_stylebox_override("panel", score_sb)
 	var hflow := get_node_or_null("OptTabs/ModePanel/HFlowC") as HFlowContainer
 	if hflow != null:
 		hflow.alignment = FlowContainer.ALIGNMENT_BEGIN
 		hflow.add_theme_constant_override("h_separation", roundi(12.0 * k))
 		hflow.add_theme_constant_override("v_separation", roundi(12.0 * k))
-	# 第二页面板内容左右留白统一控制，按钮按可用宽度左对齐铺开
+	# 第二页面板内容留白与按钮网格随基准高度缩放
 	var mode_panel := get_node_or_null("OptTabs/ModePanel") as PanelContainer
 	if mode_panel != null:
 		var mode_sb := mode_panel.get_theme_stylebox("panel").duplicate() as StyleBox
@@ -146,10 +165,10 @@ func _apply_layout() -> void:
 		mode_sb.content_margin_top = 20.0 * k
 		mode_sb.content_margin_bottom = 20.0 * k
 		mode_panel.add_theme_stylebox_override("panel", mode_sb)
-	for ob in [%DifficultySelect, %LimitSelect, %ModeSelect, %GameModeSelect]:
-		var btn := ob as OptionButton
-		btn.custom_minimum_size = Vector2(0.0, 64.0 * k)
-		btn.custom_maximum_size = Vector2(99999.0, 64.0 * k)
+	if hflow != null and not hflow.resized.is_connected(_apply_option_grid):
+		hflow.resized.connect(_apply_option_grid)
+	_apply_option_grid()
+	_apply_option_grid.call_deferred()
 	# 评论页顶部/底部行与失败提示按比例缩放
 	for row_path in ["OptTabs/CommentPanel/Top", "OptTabs/CommentPanel/Bottom"]:
 		var row := get_node_or_null(row_path) as Control
@@ -187,6 +206,7 @@ func _apply_layout() -> void:
 	if fail_lbl != null:
 		fail_lbl.custom_minimum_size.x = 600.0 * k
 		fail_lbl.offset_transform_position = Vector2(0.0, -50.0 * k)
+	_style_option_popups()
 
 
 func _tab_box(light: bool, hover: bool, pressed: bool) -> StyleBoxFlat:
@@ -207,6 +227,57 @@ func _tab_box(light: bool, hover: bool, pressed: bool) -> StyleBoxFlat:
 	sb.content_margin_bottom = 6.0 * k
 	return sb
 
+
+## 选项按钮固定两列等宽铺开，并限制选中项图标尺寸避免溢出
+func _apply_option_grid() -> void:
+	if not is_inside_tree():
+		return
+	var k := _layout_k()
+	var hflow := get_node_or_null("OptTabs/ModePanel/HFlowC") as HFlowContainer
+	if hflow == null:
+		return
+	var gap := 12.0 * k
+	var avail := hflow.size.x
+	if avail <= 1.0:
+		var mode_panel := get_node_or_null("OptTabs/ModePanel") as PanelContainer
+		if mode_panel != null:
+			avail = mode_panel.size.x - 56.0 * k
+	if avail <= 1.0:
+		avail = size.x - 56.0 * k
+	var col_w := 0.0
+	if avail > gap:
+		col_w = floorf((avail - gap) * 0.5)
+	for ob in [%DifficultySelect, %LimitSelect, %ModeSelect, %GameModeSelect]:
+		var btn := ob as OptionButton
+		if btn == null:
+			continue
+		if col_w > 0.0:
+			btn.custom_minimum_size = Vector2(col_w, 64.0 * k)
+			btn.custom_maximum_size = Vector2(col_w, 64.0 * k)
+		else:
+			btn.custom_minimum_size = Vector2(0.0, 64.0 * k)
+			btn.custom_maximum_size = Vector2(99999.0, 64.0 * k)
+		btn.add_theme_constant_override("icon_max_width", roundi(36.0 * k))
+		btn.clip_text = true
+
+
+## 下拉弹出菜单沿用按钮字号与字体，避免回落到主题默认大字号
+func _style_option_popups() -> void:
+	var k := _layout_k()
+	var icon_w := roundi(32.0 * k)
+	var entries := [
+		[%DifficultySelect, 24.0],
+		[%LimitSelect, 18.0],
+		[%ModeSelect, 18.0],
+		[%GameModeSelect, 18.0],
+	]
+	for entry in entries:
+		var btn := entry[0] as OptionButton
+		if btn == null:
+			continue
+		var popup := btn.get_popup()
+		GlassStyle.apply_popup_font(popup, "medium", maxi(1, roundi(float(entry[1]) * k)))
+		popup.add_theme_constant_override("icon_max_width", icon_w)
 
 func _style_option_button(btn: OptionButton) -> void:
 	var light := GlassStyle.is_light()

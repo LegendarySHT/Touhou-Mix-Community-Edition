@@ -28,7 +28,6 @@ const DISPLAY_FONT_RULES := {
 	"CollectProgress": ["semibold", 20],
 }
 
-# 被 PlayerInfoPanel 直接访问（pv.page_content.modulate.a）
 @onready var page_content: TabContainer = %PageContent
 # 需要调用 AvatarPreview 的专有方法
 @onready var avatar_preview: AvatarPreview = %AvatarPreviewBorder
@@ -210,6 +209,15 @@ func _on_view_ready() -> void:
 	# 保证启动扫描完成后能按最终选中的角色加载一次
 	call_deferred("_connect_scan_ready")
 	_update_history_tabs_offset.call_deferred()
+	get_viewport().size_changed.connect(_apply_design_scale)
+	_apply_design_scale.call_deferred()
+
+## 按设计基准画布（1080 高）等比映射到当前逻辑视口：
+## 1.5x 等大倍率下内部固定尺寸与字号保持与 1x 相同的物理大小，不撑出屏幕
+func _apply_design_scale() -> void:
+	if not is_inside_tree():
+		return
+	ThemeMGR.apply_design_canvas(self, get_viewport_rect().size)
 
 
 ## 历史列表起点跟随顶栏实际高度，避免与列表内容重叠
@@ -266,13 +274,11 @@ func _on_card_border_gui_input(event: InputEvent) -> void:
 func _play_exit() -> Tween:
 	if PopupWindow.instance != null:
 		PopupWindow.instance.close_chart_detail()
-	var navi := %Navi
-	if navi:
-		AniMGR.animate_offset_to(navi, Vector2(0, navi.size.y), 0.3, "ProfileNaviOut")
-	var content := %PageContent
-	if content == null:
-		return null
-	var tw := AniMGR.animate_fade_out(content, 0.3, "%s_out" % name)
+	_reset_avatar_adjust()
+	var screen_h := get_viewport_rect().size.y
+	offset_transform_enabled = true
+	offset_transform_visual_only = false
+	var tw := AniMGR.animate_offset_to(self, Vector2(0, screen_h + 32.0), 0.3, "%s_out" % name)
 	if tw and tw.is_valid():
 		tw.finished.connect(func() -> void:
 			if is_instance_valid(self) and UiStatMGR.current_state != UIStateManager.UIState.PROFILE_VIEW:
@@ -280,7 +286,7 @@ func _play_exit() -> Tween:
 		)
 	return tw
 
-## 入场：底栏上滑 + 内容区淡入
+## 入场：整页（含主题背景）自下而上滑入，内容区淡入
 func _play_enter() -> Tween:
 	# 每次进入详情页强制刷一次年度名次：别人的成绩也会改变我的名次，不能只靠本机 pp 变化判断
 	_refresh_yearly_ranks(true)
@@ -289,19 +295,25 @@ func _play_enter() -> Tween:
 	_ensure_history_loaded()
 	var navi := %Navi
 	if navi:
-		navi.offset_transform_position = Vector2(0, navi.size.y)
-		AniMGR.animate_offset_back(navi, 0.3, "ProfileNaviIn")
+		navi.offset_transform_position = Vector2.ZERO
+	var screen_h := get_viewport_rect().size.y
+	offset_transform_enabled = true
+	offset_transform_visual_only = false
+	offset_transform_position = Vector2(0, screen_h + 32.0)
+	var tw := AniMGR.animate_offset_back(self, 0.35, "%s_in_offset" % name)
 	var content := %PageContent
-	if content == null:
-		return null
-	content.modulate.a = 0.0
-	return AniMGR.animate_fade_in(content, 0.35, "%s_in" % name)
+	if content != null:
+		content.modulate.a = 0.0
+		AniMGR.animate_fade_in(content, 0.35, "%s_in" % name)
+	return tw
 
 # ========== 主题色应用 ==========
 
 func apply_theme() -> void:
 	if not ThemeMGR:
 		return
+	if %Background != null:
+		%Background.color = ThemeMGR.get_color("surface")
 	_apply_glass_panels()
 	_apply_avatar_theme()
 	_apply_navi_theme()
@@ -770,23 +782,13 @@ func update_display(data: Dictionary) -> void:
 
 # ========== 等级进度条与排名卡片 ==========
 
-## 等级进度条：等级/进度公式与 PlayerInfoContent.calc_level / calc_level_progress 同源
-## （优先直接复用其实例，避免公式两处维护；实例未就绪时用同一公式兜底）。
-## 数值驱动方式参考 Main.tscn 的 ProcessTip/ProcessProgress —— FileSystemManager.show_progress_ui
-## 设 min=0 / max=100 / value / show_percentage，进度条自带百分比文字。
+## 等级与进度：level = floor(sqrt(pp))，progress = (pp - level²) / ((level+1)² - level²)
 func _update_level(data: Dictionary) -> void:
 	var pp := maxf(0.0, float(data.get("pp", 0.0)))
-	var lvl := 0
-	var progress := 0.0
-	var pic := GlobalNodes.player_info_tabs as PlayerInfoContent
-	if pic:
-		lvl = pic.calc_level(pp)
-		progress = clampf(pic.calc_level_progress(pp, lvl), 0.0, 1.0)
-	else:
-		lvl = int(floor(sqrt(pp)))
-		var threshold := float(lvl) * float(lvl)
-		var span := float(lvl + 1) * float(lvl + 1) - threshold
-		progress = clampf((pp - threshold) / span, 0.0, 1.0) if span > 0.0 else 0.0
+	var lvl := int(floor(sqrt(pp)))
+	var threshold := float(lvl) * float(lvl)
+	var span := float(lvl + 1) * float(lvl + 1) - threshold
+	var progress := clampf((pp - threshold) / span, 0.0, 1.0) if span > 0.0 else 0.0
 	%ProfileLevelText.text = "Level %d" % lvl
 	var bar: ProgressBar = %ProfileLevelingBar
 	bar.min_value = 0.0

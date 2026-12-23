@@ -572,10 +572,10 @@ func _recompute_heights() -> void:
 	_long_tail_half_height = _compute_half_height(_long_tail_size)
 	_long_body_tex_height = _long_body_ref_size.y if _long_body_ref_size.y > 0.0 else _note_width
 
-func _compute_half_height(size: Vector2) -> float:
-	if size.x <= 0.0:
+func _compute_half_height(tex_size: Vector2) -> float:
+	if tex_size.x <= 0.0:
 		return _note_width * 0.5
-	return _note_width * (size.y / size.x) * 0.5
+	return _note_width * (tex_size.y / tex_size.x) * 0.5
 
 func _full_region(tex: Texture2D) -> Rect2:
 	if tex == null:
@@ -793,8 +793,8 @@ func _draw_long_body_stretch_rect(x: float, body_top: float, body_h: float,
 					Rect2(x, body_top, _note_width, body_h), color)
 			return
 		# 与 NoteFallCalculator.compute_length_span_rect 等价
-		var scale := tex_h / ref_len
-		src_h = minf(body_h * scale, tex_h)
+		var height_ratio := tex_h / ref_len
+		src_h = minf(body_h * height_ratio, tex_h)
 	var v0_out := src_top / tex_h
 	var v1_out := (src_top + src_h) / tex_h
 	var dst := Rect2(x, dst_top, _note_width, dst_h)

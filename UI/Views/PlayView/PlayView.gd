@@ -150,6 +150,10 @@ func _on_view_ready() -> void:
 	
 	# 窗口大小变化
 	get_window().size_changed.connect(_init_lane_display)
+	if not get_viewport().size_changed.is_connected(_apply_overlay_design_scale):
+		get_viewport().size_changed.connect(_apply_overlay_design_scale)
+	_apply_overlay_design_scale()
+	_apply_overlay_design_scale.call_deferred()
 	if not get_window().focus_exited.is_connected(_on_window_focus_exited):
 		get_window().focus_exited.connect(_on_window_focus_exited)
 
@@ -213,6 +217,34 @@ func _play_enter() -> Tween:
 
 func _play_exit() -> Tween:
 	return AniMGR.animate_fade_out(self, 0.45, "%s_out" % name)
+
+## 按设计画布对齐覆盖层：HUD 固定为 1080 设计尺寸，不受 UI 缩放影响；
+## 准备/暂停遮罩限制最大为 1.0 倍，避免高倍率下超出屏幕
+func _apply_overlay_design_scale() -> void:
+	if not is_inside_tree():
+		return
+	var vp := get_viewport_rect().size
+	var k_raw := ThemeMGR.get_design_scale(vp)
+	var hud: Control = %Hud
+	if hud != null:
+		var design_hud := vp / k_raw
+		var margin := 10.0
+		hud.anchor_left = 0.0
+		hud.anchor_top = 0.0
+		hud.anchor_right = 0.0
+		hud.anchor_bottom = 0.0
+		hud.offset_left = margin * k_raw
+		hud.offset_top = 0.0
+		hud.offset_right = margin * k_raw + design_hud.x - margin * 2.0
+		hud.offset_bottom = design_hud.y
+		hud.offset_transform_enabled = true
+		hud.offset_transform_visual_only = false
+		hud.offset_transform_pivot = Vector2.ZERO
+		hud.offset_transform_pivot_ratio = Vector2.ZERO
+		hud.offset_transform_scale = Vector2(k_raw, k_raw)
+	var overlay: Control = %CenterBackground.get_node_or_null("VBox") as Control
+	if overlay != null:
+		ThemeMGR.apply_design_canvas(overlay, vp, 1.0)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:

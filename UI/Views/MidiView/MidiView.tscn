@@ -11,6 +11,7 @@
 [ext_resource type="Script" uid="uid://dhq75pjfp8xyl" path="res://UI/Views/MidiView/MidiFavorPanel.gd" id="30_favor_panel"]
 [ext_resource type="Script" uid="uid://bd2pprcjbk1c6" path="res://UI/Views/MidiView/CommentArea.gd" id="34_y3sh5"]
 [ext_resource type="Script" uid="uid://5bvwaglh3ekw" path="res://UI/Components/BaseScrollList.gd" id="36_gjqh3"]
+[ext_resource type="Script" uid="uid://kvvwetb1qkcl" path="res://UI/Components/TextScrollHelper.gd" id="37_total_scroll"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_srflm"]
 bg_color = Color(0.031, 0.035, 0.051, 0.5)
@@ -804,6 +805,9 @@ offset_transform_position = Vector2(0, -25)
 theme_override_font_sizes/font_size = 16
 text = "在线统计加载中..."
 horizontal_alignment = 1
+clip_text = true
+script = ExtResource("37_total_scroll")
+end_padding = 0.0
 
 [node name="ScoreList" type="ScrollContainer" parent="OptionPanel/OptTabs/RankPanel" unique_id=1921750512]
 unique_name_in_owner = true

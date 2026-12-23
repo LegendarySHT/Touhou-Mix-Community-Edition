@@ -53,7 +53,7 @@ func _apply_layout_scale(k: float) -> void:
 
 ## 应用 Shader Gradient 毛玻璃卡片样式
 func apply_theme() -> void:
-	var k := maxf(get_viewport_rect().size.y / 1080.0, 0.01)
+	var k := ThemeMGR.get_design_scale(get_viewport_rect().size)
 	_apply_layout_scale(k)
 	var light := GlassStyle.is_light()
 	var primary := GlassStyle.text_primary()
@@ -159,7 +159,7 @@ func _on_like_pressed() -> void:
 func _set_like_count(count: int) -> void:
 	var value := str(maxi(count, 0))
 	like_btn.text = value
-	var k := maxf(get_viewport_rect().size.y / 1080.0, 0.01)
+	var k := ThemeMGR.get_design_scale(get_viewport_rect().size)
 	var shrink := maxi(value.length() - 3, 0) * 2
 	GlassStyle.apply_font(like_btn, "medium", maxi(1, roundi(maxf(16.0 - shrink, 12.0) * k)))
 

@@ -40,6 +40,30 @@ func _ready() -> void:
 	if ThemeMGR:
 		ThemeMGR.register_theme_applier(self)
 		apply_theme()
+	if not get_viewport().size_changed.is_connected(_apply_design_scale):
+		get_viewport().size_changed.connect(_apply_design_scale)
+	_apply_design_scale.call_deferred()
+
+## 当前界面缩放倍率（相对于 1x 基准）
+func _content_scale_factor() -> float:
+	return 1.0 / ThemeMGR.get_design_scale(get_viewport_rect().size)
+
+## 按设计画布比例缩放：菜单面板保持与 1x 相同的物理占比，大倍率下不撑出屏幕
+func _apply_design_scale() -> void:
+	if not is_inside_tree():
+		return
+	var k := ThemeMGR.get_design_scale(get_viewport_rect().size)
+	offset_top = 75.0 * k
+	offset_transform_enabled = true
+	offset_transform_visual_only = false
+	offset_transform_pivot = Vector2.ZERO
+	offset_transform_pivot_ratio = Vector2(1.0, 0.0)
+	offset_transform_scale = Vector2(k, k)
+	_apply_tab_layout()
+	_apply_content_scaling()
+	for child in %FavorList.get_children():
+		if child is FavorListItem:
+			child.set_design_scale(_content_scale_factor())
 
 func _exit_tree() -> void:
 	if ThemeMGR:
@@ -68,13 +92,11 @@ func apply_theme() -> void:
 	input.add_theme_color_override("font_placeholder_color", GlassStyle.text_dim())
 	input.add_theme_color_override("caret_color", GlassStyle.accent_text("violet"))
 	input.add_theme_color_override("selection_color", Color(accent, 0.28))
-	GlassStyle.apply_font(input, "medium", 20)
 	var create_edit := %NameEdit as LineEdit
 	create_edit.add_theme_stylebox_override("normal", _menu_input_box(light, false))
 	create_edit.add_theme_stylebox_override("focus", _menu_input_box(light, true))
 	create_edit.add_theme_color_override("font_color", GlassStyle.text_primary())
 	create_edit.add_theme_color_override("font_placeholder_color", GlassStyle.text_dim())
-	GlassStyle.apply_font(create_edit, "medium", 18)
 	var primary_color := ThemeMGR.get_color("primary")
 	var surface := ThemeMGR.get_color("surface_high")
 	var surface_hover := ThemeMGR.get_color("surface_hover")
@@ -95,13 +117,47 @@ func apply_theme() -> void:
 		b.add_theme_stylebox_override("pressed", _tab_box(primary_color.darkened(0.15), primary_color.lightened(0.1)))
 		b.add_theme_stylebox_override("hover_pressed", _tab_box(primary_color.darkened(0.25), primary_color))
 		b.add_theme_stylebox_override("focus", _tab_box(Color(0, 0, 0, 0), primary_color))
-		GlassStyle.apply_font(tab_btn, "medium", 16)
 		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 			tab_btn.add_theme_color_override(state, GlassStyle.text_primary())
 	var line := %SortPage.get_node_or_null("Line") as ColorRect
 	if line:
 		line.color = Color(1, 1, 1, 0.12) if not light else Color(0.05, 0.06, 0.1, 0.14)
 	_apply_tab_layout()
+	_apply_content_scaling()
+
+## 菜单内部文字与搜索/操作控件随界面缩放倍率放大，菜单面板尺寸保持固定
+func _apply_content_scaling() -> void:
+	var fs := _content_scale_factor()
+	if %SearchEdit != null:
+		GlassStyle.apply_font(%SearchEdit, "medium", maxi(1, roundi(20.0 * fs)))
+		var search_edit := %SearchEdit as LineEdit
+		search_edit.custom_minimum_size.y = 56.0 * fs
+	var search_btn := get_node_or_null("BgPanel/Clip/PageContent/SortPage/SearchBox/SearchBtn") as Button
+	if search_btn != null:
+		search_btn.custom_minimum_size = Vector2(56.0, 56.0) * fs
+	var line := %SortPage.get_node_or_null("Line") as Control
+	if line != null:
+		line.custom_minimum_size.y = maxf(1.0, 2.0 * fs)
+	var sort_buttons := %SortPage.get_node_or_null("SortButtons") as HBoxContainer
+	if sort_buttons != null:
+		sort_buttons.custom_minimum_size.y = 56.0 * fs
+		sort_buttons.add_theme_constant_override("separation", maxi(1, roundi(24.0 * fs)))
+		for btn_name in ["StateBtn", "DataBtn", "OrderingBtn"]:
+			var btn := sort_buttons.get_node_or_null(btn_name) as Control
+			if btn != null:
+				btn.custom_minimum_size = Vector2(56.0, 56.0) * fs
+		var right_gap := sort_buttons.get_node_or_null("RightGap") as Control
+		if right_gap != null:
+			right_gap.custom_minimum_size.x = 20.0 * fs
+	if %NameEdit != null:
+		GlassStyle.apply_font(%NameEdit, "medium", maxi(1, roundi(18.0 * fs)))
+		var name_edit := %NameEdit as LineEdit
+		name_edit.custom_minimum_size.y = 44.0 * fs
+	var add_btn := %FavorPage.get_node_or_null("CreateList/AddBtn") as Control
+	if add_btn != null:
+		add_btn.custom_minimum_size = Vector2(56.0, 56.0) * fs
+	for tab_btn in [%SortTabBtn, %FavorListTabBtn]:
+		GlassStyle.apply_font(tab_btn, "medium", maxi(1, roundi(16.0 * fs)))
 
 func _tab_box(bg: Color, border: Color) -> StyleBoxFlat:
 	var sb := GlassStyle.glass_box(bg, border, 4.0)
@@ -159,7 +215,9 @@ func _tab_base(btn: Button) -> Vector2:
 
 ## 展开态面板高度（按可视高度上限收敛，避免超出屏幕）
 func _open_panel_height() -> float:
-	var max_h := maxf(PANEL_H_BAR, get_viewport_rect().size.y - offset_top - 12.0)
+	var k := ThemeMGR.get_design_scale(get_viewport_rect().size)
+	var design_top := offset_top / k
+	var max_h := maxf(PANEL_H_BAR, 1080.0 - design_top - 12.0)
 	return minf(PANEL_H_OPEN, max_h)
 
 
@@ -442,6 +500,7 @@ func _refresh_favor_list(_arg1 = null, _arg2 = null, _arg3 = null) -> void:
 	var target_item: FavorListItem = null
 	for fav in ServiceHub.favorite.favorites:
 		var item = FAVOR_ITEM_SCENE.instantiate()
+		item.set_design_scale(_content_scale_factor())
 		%FavorList.add_child(item)
 		item.setup(fav, FavorListItem.Mode.BROWSE)
 		item.favor_item_clicked.connect(_on_favor_item_clicked)
