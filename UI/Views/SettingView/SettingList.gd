@@ -34,6 +34,8 @@ const NOTE_COLOR_SINGLE_IDS: Array[String] = [
 var _initial_config: Dictionary = {}
 # 当前待保存的配置（setting_id → 已转换好类型的最终值）
 var _pending_config: Dictionary = {}
+# 防止「重置内置资源」执行期间重复点击
+var _reload_builtin_running: bool = false
 
 # 即时型设置的运行时应用器注册表（由设置数据的 "applier" 字段引用）
 # 键为 applier 名，值为 Callable(id, converted_value)；仅负责把变更应用到运行时
@@ -737,10 +739,18 @@ func _refresh_connection_item() -> void:
 
 # 重置内置资源：调用 FileSystemManager 重新复制默认资源
 func _reload_builtin_resources() -> void:
+	if _reload_builtin_running:
+		return
 	if ServiceHub.fs:
+		_reload_builtin_running = true
 		GLogger.info("Reloading built-in resources...", "SettingList")
+		if EvtBus:
+			EvtBus.notify("正在重置内置资源…")
 		await ServiceHub.fs.reload_default_resources()
+		_reload_builtin_running = false
 		GLogger.info("Built-in resources reloaded", "SettingList")
+		if EvtBus:
+			EvtBus.notify("内置资源已重置")
 	else:
 		push_warning("[SettingList] FileSystemManager not available")
 
