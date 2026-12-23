@@ -148,6 +148,11 @@ func _notification(what: int) -> void:
 		# 静止裁剪窗口 = 节点自身矩形
 		RenderingServer.canvas_item_set_clip(get_canvas_item(), true)
 		_draw_scroll_text()
+	elif what == NOTIFICATION_VISIBILITY_CHANGED:
+		# 显隐变化时同步活跃集，滚动管理器每帧只遍历当前可见项
+		var scroll_mgr := ServiceHub.textScroll
+		if scroll_mgr:
+			scroll_mgr.on_item_visibility_changed(self)
 
 
 ## 测量文本宽度并更新滚动注册
@@ -182,10 +187,8 @@ func apply_scroll_offset(offset: float) -> void:
 		queue_redraw()
 
 
-## 自身矩形是否与视口可见区域相交（视口外不可见，跳过绘制）
+## 自身矩形是否与视口可见区域相交（活跃项已保证可见，视口外跳过绘制）
 func _is_in_viewport() -> bool:
-	if not is_visible_in_tree():
-		return false
 	return get_global_rect().intersects(Rect2(Vector2.ZERO, get_viewport_rect().size))
 
 

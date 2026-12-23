@@ -64,16 +64,30 @@ func register(item: Node, max_offset: float) -> void:
 		return
 	_prune_suspended_roots()
 	_registered_items[item] = max_offset
-	if _is_suspended(item):
-		_active_items.erase(item)
-		return
-	_active_items[item] = true
-	item.apply_scroll_offset(-max_offset * _offset_ratio)
+	_sync_item_active(item)
 
 
 func unregister(item: Node) -> void:
 	_registered_items.erase(item)
 	_active_items.erase(item)
+
+
+## 同步单项的活跃状态：节点在可见树中且所在页面未挂起时才进入活跃集。
+## 仅在注册、可见性变化、页面挂起/恢复时调用，_process 无需逐项检查可见性。
+func _sync_item_active(item: Node) -> void:
+	if not is_instance_valid(item) or not _registered_items.has(item):
+		_active_items.erase(item)
+		return
+	if _is_suspended(item) or not item.is_visible_in_tree():
+		_active_items.erase(item)
+		return
+	if not _active_items.has(item):
+		_active_items[item] = true
+		item.apply_scroll_offset(-float(_registered_items[item]) * _offset_ratio)
+
+
+func on_item_visibility_changed(item: Node) -> void:
+	_sync_item_active(item)
 
 
 func suspend_page(root: Node) -> void:
@@ -82,11 +96,14 @@ func suspend_page(root: Node) -> void:
 	_prune_suspended_roots()
 	_suspended_roots[root] = true
 	var stale_items: Array = []
-	for item in _registered_items:
+	var deactivate_items: Array = []
+	for item in _active_items:
 		if not is_instance_valid(item):
 			stale_items.append(item)
 		elif root == item or root.is_ancestor_of(item):
-			_active_items.erase(item)
+			deactivate_items.append(item)
+	for item in deactivate_items:
+		_active_items.erase(item)
 	for item in stale_items:
 		_registered_items.erase(item)
 		_active_items.erase(item)
@@ -101,9 +118,11 @@ func resume_page(root: Node) -> void:
 	for item in _registered_items:
 		if not is_instance_valid(item):
 			stale_items.append(item)
-		elif (root == item or root.is_ancestor_of(item)) and not _is_suspended(item):
-			_active_items[item] = true
-			item.apply_scroll_offset(-float(_registered_items[item]) * _offset_ratio)
+		elif (root == item or root.is_ancestor_of(item)) and not _is_suspended(item) \
+				and item.is_visible_in_tree():
+			if not _active_items.has(item):
+				_active_items[item] = true
+				item.apply_scroll_offset(-float(_registered_items[item]) * _offset_ratio)
 	for item in stale_items:
 		_registered_items.erase(item)
 		_active_items.erase(item)

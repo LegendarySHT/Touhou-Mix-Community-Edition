@@ -167,6 +167,7 @@ func _spawn(item: Dictionary) -> HudComponent:
 	add_child(comp)
 	comp.setup(item, edit_mode)
 	comp.action_requested.connect(_on_component_action)
+	comp.visibility_changed.connect(_on_component_visibility_changed.bind(id))
 	_components[id] = comp
 	_order.append(id)
 	return comp
@@ -244,16 +245,23 @@ func apply_all_layouts() -> void:
 
 func _refresh_all() -> void:
 	for id in _order:
-		var c := get_component(id)
-		if c != null:
+		var c: HudComponent = _components.get(id)
+		if c != null and is_instance_valid(c) and c.visible:
 			c.on_state(_state)
 
 
 func _refresh(ids: Array) -> void:
 	for id in ids:
-		var c := get_component(String(id))
-		if c != null:
+		var c: HudComponent = _components.get(id)
+		if c != null and is_instance_valid(c) and c.visible:
 			c.on_state(_state)
+
+
+## 组件重新显示时补刷一次当前状态，避免隐藏期间跳过刷新导致内容过期
+func _on_component_visibility_changed(id: String) -> void:
+	var c: HudComponent = _components.get(id)
+	if c != null and is_instance_valid(c) and c.is_visible_in_tree():
+		c.on_state(_state)
 
 
 func _on_component_action(action: String, _payload: Variant) -> void:
@@ -342,8 +350,8 @@ func _score_set_target(target: int) -> void:
 func _drain_score(delta: float) -> void:
 	var dur := SCORE_DRAIN_SEC
 	var ease_idx := 0
-	var comp := get_component("score")
-	if comp != null:
+	var comp: HudComponent = _components.get("score")
+	if comp != null and is_instance_valid(comp):
 		dur = float(comp.get_param("roll_duration", SCORE_DRAIN_SEC))
 		ease_idx = int(comp.get_param("roll_easing", 0))
 	if dur <= 0.0:
