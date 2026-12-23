@@ -6,6 +6,17 @@ class_name SongView
 
 const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 
+## 列表占屏幕左侧宽度比例（相对倾斜区域）
+const LIST_WIDTH_RATIO: float = 2.0 / 3.0
+## 设计基准列表宽度与行参数
+const DESIGN_LIST_WIDTH: float = 1020.0
+const DESIGN_ROW_HEIGHT: float = 150.0
+const DESIGN_ROW_GAP: float = 29.0
+const DESIGN_ALBUM_HEIGHT: float = 400.0
+
+## 当前列表项布局缩放系数
+var _item_layout_scale: float = 1.0
+
 ## 当前显示的歌曲列表
 var current_songs: Array = []
 ## 当前已选中的专辑 ID
@@ -72,6 +83,10 @@ func _ready() -> void:
 
 	super._ready()
 
+	# 视口尺寸/界面缩放变化时重新计算列表宽度与项缩放
+	get_viewport().size_changed.connect(_apply_responsive_layout)
+	_apply_responsive_layout.call_deferred()
+
 	# 注册主题色应用器，由 ThemeManager 在主题切换时广播调用
 	if ThemeMGR:
 		ThemeMGR.register_theme_applier(self)
@@ -82,15 +97,48 @@ func apply_theme() -> void:
 	_apply_item_accent()
 
 
-## 列表项保持 1x 的 150px 行高与原始长宽比，不随界面缩放拉伸
-func _row_height() -> float:
-	return 150.0
+## 当前列表项整体缩放（SongListItem 据此换算项宽高）
+func get_item_layout_scale() -> float:
+	return _item_layout_scale
 
+func _row_height() -> float:
+	return DESIGN_ROW_HEIGHT * _item_layout_scale
+
+func _row_gap() -> float:
+	return DESIGN_ROW_GAP * _item_layout_scale
 
 func _update_list_height() -> void:
 	if container == null:
 		return
-	container.custom_minimum_size.y = (_row_height() + 29.0) * (current_songs.size() + 1)
+	container.custom_minimum_size.y = (_row_height() + _row_gap()) * (current_songs.size() + 1)
+
+## 按屏幕比例更新列表宽度、顶部头部留白与项缩放
+func _apply_responsive_layout() -> void:
+	if not is_inside_tree():
+		return
+	var k := get_responsive_scale()
+	var list_w := maxf(get_skew_layout_width() * LIST_WIDTH_RATIO, 1.0)
+	var left := 20.0 * k
+	var box_w := maxf(list_w - left, 1.0)
+	var scale := box_w / DESIGN_LIST_WIDTH
+	_item_layout_scale = scale
+	if container is VBoxContainer:
+		(container as VBoxContainer).add_theme_constant_override("separation", roundi(DESIGN_ROW_GAP * scale))
+	# 先更新项尺寸与容器高度，再改滚动容器宽度，避免旧的最小宽度把容器尺寸卡住
+	for item in list_items:
+		var song_item := item as SongListItem
+		if is_instance_valid(song_item):
+			song_item.apply_layout_scale(scale)
+	_update_list_height()
+	var sa := GlobalNodes.selected_album
+	if is_instance_valid(sa):
+		sa.position.y = 40.0 * k
+		sa.apply_layout_scale(scale)
+	offset_left = left
+	offset_right = list_w
+	offset_top = DESIGN_ALBUM_HEIGHT * scale
+	offset_bottom = -45.0 * k
+	custom_minimum_size = Vector2.ZERO
 
 ## 把跟随主题的强调色写入全部歌曲列表项的计数角标
 func _apply_item_accent() -> void:
@@ -163,6 +211,7 @@ func _refresh_display() -> void:
 	for song in current_songs:
 		var item = create_and_add_item(String(song.get("id", "")), "song")
 		if item:
+			(item as SongListItem).apply_layout_scale(_item_layout_scale)
 			item.custom_minimum_size.y = _row_height()
 			item.setup_with_dict(self, song, counter, bg)
 			if counter == 0:

@@ -67,8 +67,9 @@ func apply_theme() -> void:
 	sb.shadow_offset = Vector2(0, 4)
 	add_theme_stylebox_override("panel", sb)
 
+	var k := _layout_k()
 	# 页签图标按钮
-	GlassStyle.apply_font(get_node("OptTabs/RankPanel/Total") as Label, "label", 16)
+	GlassStyle.apply_font(get_node("OptTabs/RankPanel/Total") as Label, "label", maxi(1, roundi(16.0 * k)))
 	for i in %OptTabBtns.get_children():
 		if not i is Button:
 			continue
@@ -89,9 +90,9 @@ func apply_theme() -> void:
 		btn.add_theme_color_override("icon_focus_color", accent_text)
 
 	# 难度/模式选项按钮
-	GlassStyle.apply_font(%DifficultySelect, "medium", 24)
+	GlassStyle.apply_font(%DifficultySelect, "medium", maxi(1, roundi(24.0 * k)))
 	for ob in [%LimitSelect, %ModeSelect, %GameModeSelect]:
-		GlassStyle.apply_font(ob as Control, "medium", 18)
+		GlassStyle.apply_font(ob as Control, "medium", maxi(1, roundi(18.0 * k)))
 	for ob in [%DifficultySelect, %LimitSelect, %ModeSelect, %GameModeSelect]:
 		_style_option_button(ob as OptionButton)
 
@@ -100,42 +101,92 @@ func apply_theme() -> void:
 		total_lbl.add_theme_color_override("font_color", secondary)
 	var fail_lbl := get_node_or_null("OptTabs/FailMessage") as Label
 	if fail_lbl:
-		GlassStyle.apply_font(fail_lbl, "medium", 28)
+		GlassStyle.apply_font(fail_lbl, "medium", maxi(1, roundi(28.0 * k)))
 		fail_lbl.add_theme_color_override("font_color", GlassStyle.text_dim())
 	_apply_layout()
 
 
+## 当前界面布局缩放基准（以 1080 高为设计基准）
+func _layout_k() -> float:
+	return maxf(get_viewport_rect().size.y / 1080.0, 0.01)
+
+## 响应布局变化时刷新右侧面板排版
+func refresh_layout() -> void:
+	_apply_layout()
+
 ## 应用右侧面板布局：页签条高度、第二页选项按钮高度/宽度与内边距
 func _apply_layout() -> void:
-	var tab_h := 88.0
+	var k := _layout_k()
+	var tab_h := 88.0 * k
 	var tab_btns := %OptTabBtns as Control
 	tab_btns.custom_minimum_size.y = tab_h
 	tab_btns.offset_bottom = tab_h
+	for child in %OptTabBtns.get_children():
+		if child is Button:
+			(child as Button).add_theme_constant_override("icon_max_width", roundi(64.0 * k))
 	var tabs := %OptTabs as TabContainer
+	tabs.custom_minimum_size = Vector2.ZERO
 	if %OptTabBtns.visible:
 		tabs.offset_top = tab_h
 	var tabs_sb := tabs.get_theme_stylebox("panel") as StyleBoxEmpty
 	if tabs_sb != null:
-		tabs_sb.content_margin_top = 28.0
-		tabs_sb.content_margin_bottom = 16.0
+		tabs_sb.content_margin_top = 28.0 * k
+		tabs_sb.content_margin_bottom = 16.0 * k
 	var hflow := get_node_or_null("OptTabs/ModePanel/HFlowC") as HFlowContainer
 	if hflow != null:
 		hflow.alignment = FlowContainer.ALIGNMENT_BEGIN
-		hflow.add_theme_constant_override("h_separation", 12)
-		hflow.add_theme_constant_override("v_separation", 12)
+		hflow.add_theme_constant_override("h_separation", roundi(12.0 * k))
+		hflow.add_theme_constant_override("v_separation", roundi(12.0 * k))
 	# 第二页面板内容左右留白统一控制，按钮按可用宽度左对齐铺开
 	var mode_panel := get_node_or_null("OptTabs/ModePanel") as PanelContainer
 	if mode_panel != null:
 		var mode_sb := mode_panel.get_theme_stylebox("panel").duplicate() as StyleBox
-		mode_sb.content_margin_left = 28.0
-		mode_sb.content_margin_right = 28.0
-		mode_sb.content_margin_top = 20.0
-		mode_sb.content_margin_bottom = 20.0
+		mode_sb.content_margin_left = 28.0 * k
+		mode_sb.content_margin_right = 28.0 * k
+		mode_sb.content_margin_top = 20.0 * k
+		mode_sb.content_margin_bottom = 20.0 * k
 		mode_panel.add_theme_stylebox_override("panel", mode_sb)
 	for ob in [%DifficultySelect, %LimitSelect, %ModeSelect, %GameModeSelect]:
 		var btn := ob as OptionButton
-		btn.custom_minimum_size = Vector2(0.0, 64.0)
-		btn.custom_maximum_size = Vector2(99999.0, 64.0)
+		btn.custom_minimum_size = Vector2(0.0, 64.0 * k)
+		btn.custom_maximum_size = Vector2(99999.0, 64.0 * k)
+	# 评论页顶部/底部行与失败提示按比例缩放
+	for row_path in ["OptTabs/CommentPanel/Top", "OptTabs/CommentPanel/Bottom"]:
+		var row := get_node_or_null(row_path) as Control
+		if row != null:
+			row.custom_minimum_size.y = 72.0 * k
+	var top_row := get_node_or_null("OptTabs/CommentPanel/Top") as Control
+	if top_row != null:
+		top_row.add_theme_constant_override("separation", roundi(10.0 * k))
+	var top_label := get_node_or_null("OptTabs/CommentPanel/Top/Label") as Control
+	if top_label != null:
+		top_label.custom_minimum_size = Vector2(250.0 * k, 0.0)
+		top_label.add_theme_font_size_override("font_size", maxi(1, roundi(24.0 * k)))
+	for path in ["OptTabs/CommentPanel/Top/Like", "OptTabs/CommentPanel/Top/Dislike"]:
+		var like_btn := get_node_or_null(path) as Button
+		if like_btn != null:
+			like_btn.custom_minimum_size = Vector2(120.0 * k, 48.0 * k)
+			like_btn.add_theme_constant_override("icon_max_width", roundi(28.0 * k))
+			like_btn.add_theme_font_size_override("font_size", maxi(1, roundi(20.0 * k)))
+	for path in ["OptTabs/CommentPanel/Top/PadL", "OptTabs/CommentPanel/Top/PadR", "OptTabs/CommentPanel/Bottom/PadL", "OptTabs/CommentPanel/Bottom/PadR"]:
+		var pad := get_node_or_null(path) as Control
+		if pad != null:
+			pad.custom_minimum_size.x = 14.0 * k
+	var bottom_row := get_node_or_null("OptTabs/CommentPanel/Bottom") as Control
+	if bottom_row != null:
+		bottom_row.add_theme_constant_override("separation", roundi(16.0 * k))
+	var line_edit := get_node_or_null("OptTabs/CommentPanel/Bottom/LineEdit") as LineEdit
+	if line_edit != null:
+		line_edit.custom_minimum_size.y = 50.0 * k
+		line_edit.add_theme_font_size_override("font_size", maxi(1, roundi(18.0 * k)))
+	var send_btn := get_node_or_null("OptTabs/CommentPanel/Bottom/Button") as Button
+	if send_btn != null:
+		send_btn.custom_minimum_size = Vector2(104.0 * k, 48.0 * k)
+		send_btn.add_theme_font_size_override("font_size", maxi(1, roundi(22.0 * k)))
+	var fail_lbl := get_node_or_null("OptTabs/FailMessage") as Control
+	if fail_lbl != null:
+		fail_lbl.custom_minimum_size.x = 600.0 * k
+		fail_lbl.offset_transform_position = Vector2(0.0, -50.0 * k)
 
 
 func _tab_box(light: bool, hover: bool, pressed: bool) -> StyleBoxFlat:
@@ -149,10 +200,11 @@ func _tab_box(light: bool, hover: bool, pressed: bool) -> StyleBoxFlat:
 		sb.border_color = Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.14)
 	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(4)
-	sb.content_margin_left = 10.0
-	sb.content_margin_top = 6.0
-	sb.content_margin_right = 10.0
-	sb.content_margin_bottom = 6.0
+	var k := _layout_k()
+	sb.content_margin_left = 10.0 * k
+	sb.content_margin_top = 6.0 * k
+	sb.content_margin_right = 10.0 * k
+	sb.content_margin_bottom = 6.0 * k
 	return sb
 
 
@@ -168,10 +220,11 @@ func _style_option_button(btn: OptionButton) -> void:
 	normal.border_color = border
 	normal.set_border_width_all(1)
 	normal.set_corner_radius_all(4)
-	normal.content_margin_left = 14.0
-	normal.content_margin_right = 14.0
-	normal.content_margin_top = 6.0
-	normal.content_margin_bottom = 6.0
+	var k := _layout_k()
+	normal.content_margin_left = 14.0 * k
+	normal.content_margin_right = 14.0 * k
+	normal.content_margin_top = 6.0 * k
+	normal.content_margin_bottom = 6.0 * k
 	var hover := normal.duplicate() as StyleBoxFlat
 	hover.bg_color = hover_bg
 	hover.border_color = Color(accent.r, accent.g, accent.b, 0.55)

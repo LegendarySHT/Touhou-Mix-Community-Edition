@@ -44,15 +44,115 @@ var expand_tween: Tween
 ## 是否已 ready 且填充过显示（fill_display 后置 true；bind 阶段保持 false 等待 Phase B）
 var _has_ready: bool = false
 
+## 列表项整体布局缩放（以 1020 宽的列表内容区为设计基准）
+var _layout_scale: float = 1.0
+
 func _ready() -> void:
 	cover_texture = $C/Cover
+	_layout_scale = _resolve_layout_scale()
 	_setup_item_styles()
+	_apply_visual_scale()
 	if ThemeMGR:
 		ThemeMGR.register_theme_applier(self)
 	apply_theme()
 	# 显示填充由 fill_display() 统一驱动（Phase B），_ready 不再阻塞等待信号
 	if name == "SelectedAlbum" and self.button_pressed:
 		on_item_button_toggled(true)
+
+## 当前列表项缩放：列表内跟随宿主列表宽度，头部卡片按倾斜区域 2/3 宽度推导
+func _resolve_layout_scale() -> float:
+	if parent_node != null and parent_node.has_method("get_item_layout_scale"):
+		return maxf(float(parent_node.call("get_item_layout_scale")), 0.01)
+	var vp := get_viewport_rect().size
+	var skew_w := vp.x - vp.y * 0.2679491924311227
+	return maxf(skew_w * 2.0 / 3.0 / 1020.0, 0.01)
+
+func _collapsed_size() -> Vector2:
+	return Vector2(600.0, 150.0) * _layout_scale
+
+func _expanded_size() -> Vector2:
+	return Vector2(950.0, 400.0) * _layout_scale
+
+func _title_font_size(expanded: bool) -> int:
+	var base: float = float(TITLE_FONT_EXPANDED if expanded else TITLE_FONT_COLLAPSED)
+	return maxi(1, roundi(base * _layout_scale))
+
+## 按当前缩放系数更新子节点几何尺寸
+func _apply_visual_scale() -> void:
+	if not is_node_ready():
+		return
+	var s := _layout_scale
+	var content := get_node_or_null("C") as Control
+	if content:
+		content.offset_left = 8.0 * s
+		content.offset_top = 8.0 * s
+		content.offset_right = -8.0 * s
+		content.offset_bottom = -8.0 * s
+	if cover_texture != null:
+		cover_texture.offset_bottom = 592.0 * s
+		cover_texture.pivot_offset = Vector2(0.0, 350.0 * s)
+	var scrim := get_node_or_null("Scrim") as Control
+	if scrim:
+		scrim.offset_top = -90.0 * s
+	abbr_label.custom_minimum_size = Vector2(0.0, 32.0 * s)
+	abbr_label.offset_left = 20.0 * s
+	abbr_label.offset_top = 16.0 * s
+	abbr_label.offset_right = 150.0 * s
+	abbr_label.offset_bottom = 48.0 * s
+	line.custom_minimum_size = Vector2(0.0, 70.0 * s)
+	line.offset_left = 9.0 * s
+	line.offset_top = -48.0 * s
+	line.offset_right = -14.0 * s
+	line.offset_bottom = -10.0 * s
+	album_name_label.custom_minimum_size = Vector2(0.0, 70.0 * s)
+	album_name_label.offset_left = 12.0 * s
+	album_name_label.offset_top = 72.0 * s
+	album_name_label.offset_right = -70.0 * s
+	album_name_label.offset_bottom = -8.0 * s
+	song_count_label.offset_left = -140.0 * s
+	song_count_label.offset_top = 10.0 * s
+	song_count_label.offset_right = -10.0 * s
+	song_count_label.offset_bottom = 140.0 * s
+	# 样式盒内的边距与圆角同样跟随缩放
+	if _abbr_sb != null:
+		_abbr_sb.content_margin_left = 8.0 * s
+		_abbr_sb.content_margin_right = 8.0 * s
+		_abbr_sb.content_margin_top = 2.0 * s
+		_abbr_sb.content_margin_bottom = 2.0 * s
+	if _badge_sb != null:
+		_badge_sb.set_corner_radius_all(int(75.0 * s))
+	var line_sb := line.get_theme_stylebox("panel") as StyleBoxLine
+	if line_sb != null:
+		line_sb.content_margin_top = 8.0 * s
+		line_sb.grow_begin = -15.0 * s
+		line_sb.grow_end = -15.0 * s
+
+func _apply_font_sizes(expanded: bool) -> void:
+	var s := _layout_scale
+	GlassStyle.apply_font(song_count_label, "semibold", maxi(1, roundi(60.0 * s)))
+	GlassStyle.apply_font(abbr_label, "label", maxi(1, roundi(24.0 * s)))
+	GlassStyle.apply_font(album_name_label, "semibold", _title_font_size(expanded))
+
+## 响应式缩放：更新整体比例后按当前展开态复位尺寸与字号
+func apply_layout_scale(scale: float) -> void:
+	if scale <= 0.0 or not is_inside_tree():
+		return
+	_layout_scale = scale
+	_apply_visual_scale()
+	if expand_tween:
+		expand_tween.kill()
+		expand_tween = null
+	var expanded: bool = self.button_pressed
+	var target_size := _expanded_size() if expanded else _collapsed_size()
+	custom_minimum_size = target_size
+	# 头部卡片不在容器内，需要显式同步尺寸
+	if name == "SelectedAlbum":
+		size = target_size
+	_apply_font_sizes(expanded)
+	abbr_label.offset_transform_scale = Vector2.ONE * (1.5 if expanded else 1.0)
+	line.self_modulate.a = 1.0 if expanded else 0.0
+	if album_name_label.has_method("refresh"):
+		album_name_label.call("refresh")
 
 func _exit_tree() -> void:
 	if ThemeMGR:
@@ -117,21 +217,17 @@ func apply_theme() -> void:
 	_frame_selected.shadow_color = Color(accent.r, accent.g, accent.b, 0.38)
 	_frame_focus.border_color = accent
 	# 计数角标：圆形主题色底 + 白色数字
-	GlassStyle.apply_font(song_count_label, "semibold", 60)
+	_apply_font_sizes(self.button_pressed)
 	song_count_label.add_theme_color_override("font_color", Color("#FFFFFF"))
 	# 专辑缩写标签：半透明玻璃小标签
 	_abbr_sb.bg_color = Color(0.02, 0.02, 0.03, 0.52) if not light else Color(0.04, 0.04, 0.08, 0.60)
 	_abbr_sb.border_color = Color(1, 1, 1, 0.26)
-	GlassStyle.apply_font(abbr_label, "label", 24)
 	abbr_label.add_theme_color_override("font_color", COVER_TEXT_COLOR)
 	# 展开时底部主题色分隔线
 	var line_sb := line.get_theme_stylebox("panel") as StyleBoxLine
 	if line_sb != null:
 		line_sb.color = Color(accent.r, accent.g, accent.b, 0.85)
-		line_sb.thickness = 3
-	# 专辑标题：字体随当前展开态保持大小，颜色固定为封面上的浅色
-	var title_size := TITLE_FONT_EXPANDED if self.button_pressed else TITLE_FONT_COLLAPSED
-	GlassStyle.apply_font(album_name_label, "semibold", title_size)
+		line_sb.thickness = maxf(1.0, roundf(3.0 * _layout_scale))
 	if album_name_label.has_method("set_locked_color"):
 		album_name_label.call("set_locked_color", COVER_TEXT_COLOR)
 	if album_name_label.has_method("refresh"):
@@ -212,16 +308,18 @@ func _refresh_display() -> void:
 	var keep_expanded: bool = parent_node != null \
 		and parent_node.selected_item == item_index \
 		and button.button_pressed
+	_layout_scale = _resolve_layout_scale()
+	_apply_visual_scale()
 	if keep_expanded:
-		custom_minimum_size = Vector2(950, 400)
-		GlassStyle.apply_font(album_name_label, "semibold", TITLE_FONT_EXPANDED)
+		custom_minimum_size = _expanded_size()
+		_apply_font_sizes(true)
 		line.self_modulate.a = 1.0
 		abbr_label.offset_transform_scale = Vector2.ONE * 1.5
 		button.set_pressed_no_signal(true)
 		is_selected = true
 	else:
-		custom_minimum_size = Vector2(600, 150)
-		GlassStyle.apply_font(album_name_label, "semibold", TITLE_FONT_COLLAPSED)
+		custom_minimum_size = _collapsed_size()
+		_apply_font_sizes(false)
 		line.self_modulate.a = 0.0
 		abbr_label.offset_transform_scale = Vector2.ONE
 		button.set_pressed_no_signal(false)
@@ -262,9 +360,12 @@ func on_item_button_toggled(toggled_on: bool) -> void:
 	expand_tween.set_parallel(true)
 	
 	var expa: int = 1 if toggled_on else 0
-	expand_tween.tween_property(self,"custom_minimum_size",Vector2(600 + expa*350, 150 + 250*expa),0.15)
-	expand_tween.tween_property(album_name_label,"theme_override_font_sizes/font_size",
-		TITLE_FONT_COLLAPSED + (TITLE_FONT_EXPANDED - TITLE_FONT_COLLAPSED) * expa, 0.15)
+	var collapsed := _collapsed_size()
+	var expanded := _expanded_size()
+	var target_size := expanded if expa == 1 else collapsed
+	var target_font := roundi(lerpf(float(_title_font_size(false)), float(_title_font_size(true)), float(expa)))
+	expand_tween.tween_property(self, "custom_minimum_size", target_size, 0.15)
+	expand_tween.tween_property(album_name_label, "theme_override_font_sizes/font_size", target_font, 0.15)
 	expand_tween.tween_property(line, "self_modulate:a", float(expa), 0.15)
 	# abbr 标签：展开放大到 1.5，收起还原 1
 	expand_tween.tween_property(abbr_label, "offset_transform_scale", Vector2.ONE * (1.0 + 0.5 * expa), 0.15)

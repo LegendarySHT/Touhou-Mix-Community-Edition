@@ -97,7 +97,14 @@ func _make_box(bg: Color, border: Color) -> StyleBoxFlat:
 
 ## 根据当前面板宽度更新各子组件尺寸（缩放 pivot 由 tscn 配置，各子节点独立缩放）
 func _update_scale() -> void:
-	var sc := _compute_scale(size.x)
+	var k := maxf(get_viewport_rect().size.y / 1080.0, 0.01)
+	custom_minimum_size = Vector2(500.0 * k, 130.0 * k)
+	var hbox := get_node_or_null("HBox") as Control
+	if hbox != null:
+		hbox.offset_left = 12.0 * k
+		hbox.offset_right = -140.0 * k
+		hbox.add_theme_constant_override("separation", roundi(12.0 * k))
+	var sc := _compute_scale(size.x / k) * k
 	var settings: LabelSettings = %ScoreRank.label_settings
 	if settings:
 		settings.font_size = 30

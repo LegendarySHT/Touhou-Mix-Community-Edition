@@ -103,9 +103,21 @@ var _scroll_clamped_by_layout: bool = false
 const SCROLL_SPEED_COLLAPSE: float = 80.0   # 超过此速度 → 收起展开项
 const SCROLL_SPEED_SNAP: float = 30.0       # 低于此速度 → 允许吸附
 
+## 倾斜布局切变系数（tan 15°）
+const SKEW_LAYOUT_TAN: float = 0.2679491924311227
+
 ## 滚动稳定性检测 —— 速度降到阈值以下 + 短暂等待后允许吸附
 var _scroll_stable: bool = true
 var _scroll_stable_timer: Timer = null
+
+## 界面缩放因子：以 1920×1080 为设计基准，随逻辑视口高度缩放
+func get_responsive_scale() -> float:
+	return get_viewport_rect().size.y / 1080.0
+
+## 倾斜区域去除切变水平偏移后的可用宽度（与 SkewArea 同步结果一致）
+func get_skew_layout_width() -> float:
+	var vp := get_viewport_rect().size
+	return vp.x - vp.y * SKEW_LAYOUT_TAN
 
 func _ready() -> void:
 	if container_path and container == null:

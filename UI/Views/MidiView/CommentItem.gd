@@ -20,8 +20,41 @@ func _exit_tree() -> void:
 		ThemeMGR.unregister_theme_applier(self)
 
 
+## 按当前界面比例缩放评论卡片最小尺寸、内边距与字号
+func _apply_layout_scale(k: float) -> void:
+	custom_minimum_size = Vector2(540.0 * k, 112.0 * k)
+	var hbox := get_node_or_null("HBox") as Control
+	if hbox:
+		hbox.add_theme_constant_override("separation", roundi(16.0 * k))
+	var avatar := get_node_or_null("HBox/Avator") as Control
+	if avatar:
+		avatar.custom_minimum_size = Vector2(56.0 * k, 56.0 * k)
+	var vbox := get_node_or_null("HBox/VBox") as Control
+	if vbox:
+		vbox.add_theme_constant_override("separation", roundi(6.0 * k))
+	var head := get_node_or_null("HBox/VBox/Head") as Control
+	if head:
+		head.add_theme_constant_override("separation", roundi(8.0 * k))
+	for path in ["HBox/VBox/Head/Name", "HBox/VBox/Head/Time"]:
+		var lbl := get_node_or_null(path) as Control
+		if lbl:
+			lbl.custom_minimum_size.y = 30.0 * k
+	var content := get_node_or_null("HBox/VBox/Content") as Control
+	if content:
+		content.custom_minimum_size.x = 100.0 * k
+	var foot := get_node_or_null("HBox/VBox/Foot") as Control
+	if foot:
+		foot.add_theme_constant_override("separation", roundi(8.0 * k))
+	if like_btn != null:
+		like_btn.custom_minimum_size = Vector2(64.0 * k, 32.0 * k)
+		like_btn.add_theme_constant_override("h_separation", roundi(8.0 * k))
+		like_btn.add_theme_constant_override("icon_max_width", roundi(18.0 * k))
+		like_btn.add_theme_font_size_override("font_size", maxi(1, roundi(16.0 * k)))
+
 ## 应用 Shader Gradient 毛玻璃卡片样式
 func apply_theme() -> void:
+	var k := maxf(get_viewport_rect().size.y / 1080.0, 0.01)
+	_apply_layout_scale(k)
 	var light := GlassStyle.is_light()
 	var primary := GlassStyle.text_primary()
 	var secondary := GlassStyle.text_secondary()
@@ -31,18 +64,18 @@ func apply_theme() -> void:
 	sb.border_color = Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.15)
 	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(4)
-	sb.content_margin_left = 16.0
-	sb.content_margin_top = 12.0
-	sb.content_margin_right = 16.0
-	sb.content_margin_bottom = 12.0
+	sb.content_margin_left = 16.0 * k
+	sb.content_margin_top = 12.0 * k
+	sb.content_margin_right = 16.0 * k
+	sb.content_margin_bottom = 12.0 * k
 	sb.shadow_color = Color(0, 0, 0, 0.14) if light else Color(0, 0, 0, 0.32)
-	sb.shadow_size = 10
-	sb.shadow_offset = Vector2(0, 3)
+	sb.shadow_size = roundi(10.0 * k)
+	sb.shadow_offset = Vector2(0.0, 3.0 * k)
 	add_theme_stylebox_override("panel", sb)
-	GlassStyle.apply_font(get_node("HBox/VBox/Head/Name") as Label, "medium", 20)
-	GlassStyle.apply_font(get_node("HBox/VBox/Head/Time") as Label, "regular", 15)
-	GlassStyle.apply_font(get_node("HBox/VBox/Content") as Label, "regular", 19)
-	GlassStyle.apply_font(like_btn, "medium", 16)
+	GlassStyle.apply_font(get_node("HBox/VBox/Head/Name") as Label, "medium", maxi(1, roundi(20.0 * k)))
+	GlassStyle.apply_font(get_node("HBox/VBox/Head/Time") as Label, "regular", maxi(1, roundi(15.0 * k)))
+	GlassStyle.apply_font(get_node("HBox/VBox/Content") as Label, "regular", maxi(1, roundi(19.0 * k)))
+	GlassStyle.apply_font(like_btn, "medium", maxi(1, roundi(16.0 * k)))
 	(get_node("HBox/VBox/Head/Name") as Label).add_theme_color_override("font_color", primary)
 	(get_node("HBox/VBox/Head/Time") as Label).add_theme_color_override("font_color", secondary)
 	(get_node("HBox/VBox/Content") as Label).add_theme_color_override("font_color", primary)
@@ -126,8 +159,9 @@ func _on_like_pressed() -> void:
 func _set_like_count(count: int) -> void:
 	var value := str(maxi(count, 0))
 	like_btn.text = value
+	var k := maxf(get_viewport_rect().size.y / 1080.0, 0.01)
 	var shrink := maxi(value.length() - 3, 0) * 2
-	GlassStyle.apply_font(like_btn, "medium", maxi(16 - shrink, 12))
+	GlassStyle.apply_font(like_btn, "medium", maxi(1, roundi(maxf(16.0 - shrink, 12.0) * k)))
 
 
 ## ASP.NET Core 返回 UTC ISO-8601；按系统时区显示到分钟。解析失败时保留原文。

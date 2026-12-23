@@ -5,6 +5,8 @@ class_name MidiView
 const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 ## 右侧选项页签高度（展开/收起收藏夹面板动画使用）
 const OPT_TAB_HEIGHT := 88.0
+## 倾斜布局切变系数（tan 15°）
+const SKEW_LAYOUT_TAN: float = 0.2679491924311227
 
 # 下面的三个主要按钮
 @onready var track_view_btn: Button =%TrackViewBtn
@@ -80,7 +82,14 @@ func _on_view_ready() -> void:
 	_setup_focus_tabs()
 	_apply_fonts()
 	%DetailData.resized.connect(_update_detail_scale)
+	get_viewport().size_changed.connect(_on_viewport_size_changed)
 	_update_detail_scale.call_deferred()
+
+func _on_viewport_size_changed() -> void:
+	if not is_inside_tree():
+		return
+	_apply_fonts()
+	_apply_layout()
 
 ## 按 DetailData 的可用宽度整体缩放其内容
 func _update_detail_scale() -> void:
@@ -89,7 +98,7 @@ func _update_detail_scale() -> void:
 	# 尚未完成首次布局时没有可用宽度，等下次尺寸事件再算
 	if sz.x <= 0.0:
 		return
-	var sc := minf(sz.x / _DETAIL_DESIGN_WIDTH, 1.0)
+	var sc := sz.x / _DETAIL_DESIGN_WIDTH
 	# 以左上角为基准缩放：绝对/相对 pivot 都要清零，否则默认的相对 pivot 0.5 会按中心缩放
 	dd.offset_transform_enabled = true
 	# 参与全局变换，让鼠标点击命中跟着缩放后的画面走（visual_only 只挪渲染，命中会错位）
@@ -97,6 +106,11 @@ func _update_detail_scale() -> void:
 	dd.offset_transform_pivot = Vector2.ZERO
 	dd.offset_transform_pivot_ratio = Vector2.ZERO
 	dd.offset_transform_scale = Vector2(sc, sc)
+	# 内容按同一比例缩放后，布局占位与向下偏移同步换算
+	var total_h := (_DETAIL_BACK_SHIFT_Y + _DETAIL_FORE_HEIGHT + 30.0) * sc
+	if not is_equal_approx(dd.custom_minimum_size.y, total_h):
+		dd.custom_minimum_size.y = total_h
+	dd.offset_transform_position = Vector2(0.0, 30.0 * sc)
 
 ## 右侧面板的三个页签按 Tab 切换，页内控件交给方向键
 func _setup_focus_tabs() -> void:
@@ -124,41 +138,73 @@ func apply_theme() -> void:
 	_apply_layout()
 
 
-## 调整左侧边栏、数据面板与底部三个主按钮的高度/比例
+## 当前界面布局缩放基准（以 1080 高为设计基准）
+func _get_layout_k() -> float:
+	return maxf(get_viewport_rect().size.y / 1080.0, 0.01)
+
+## 调整左右两栏各占屏幕一半，并同步内部组件的高度/比例
 func _apply_layout() -> void:
-	# InfoWindow 基准高度固定为 400（与 MidiListItem 展开高度一致）；仅在展开简介时纵向拉伸
-	var info_fixed := %InfoWindow as Control
-	info_fixed.size_flags_vertical = Control.SIZE_EXPAND_FILL if showing_info else Control.SIZE_FILL
-	info_fixed.custom_minimum_size.y = 400.0
-	# 数据面板承接剩余的纵向空间并居中摆放
-	(%DetailData as Control).size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_CENTER
+	var vp := get_viewport_rect().size
+	var k := _get_layout_k()
+	# 根容器边距与栏间距随基准高度缩放
+	offset_left = 50.0 * k
+	offset_right = -100.0 * k
+	offset_top = 50.0 * k
+	offset_bottom = -50.0 * k
+	add_theme_constant_override("separation", roundi(100.0 * k))
+	var skew_w := vp.x - vp.y * SKEW_LAYOUT_TAN
+	var side_w := maxf((skew_w - 250.0 * k) * 0.5, 1.0)
+	var left_area := $LeftArea as Control
+	left_area.custom_minimum_size.x = side_w
+	left_area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if left_area is VBoxContainer:
+		(left_area as VBoxContainer).add_theme_constant_override("separation", roundi(18.0 * k))
+	var option_panel := %OptionPanel as Control
+	option_panel.custom_minimum_size.x = side_w
+	option_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	# 左右翻页/信息/删除按钮列宽与滚动区左右留白
+	var col_w := 64.0 * k
 	for node_name in ["Left", "Right"]:
 		var col := %InfoWindow.get_node_or_null(node_name) as Control
 		if col != null:
-			col.custom_minimum_size.x = 64.0
+			col.custom_minimum_size.x = col_w
 			if node_name == "Left":
-				col.offset_right = 64.0
+				col.offset_right = col_w
 			else:
-				col.offset_left = -64.0
+				col.offset_left = -col_w
+	for btn in left_btns + [%InfoBtn, %DeleteBtn]:
+		(btn as Button).custom_minimum_size.y = 56.0 * k
+		(btn as Button).add_theme_constant_override("icon_max_width", roundi(40.0 * k))
 	var desc := %MidiDescription as Control
-	desc.offset_left = 64.0
-	desc.offset_right = -64.0
-	(%MidiList as Control).offset_left = 64.0
-	(%MidiList as Control).offset_right = -64.0
+	desc.custom_minimum_size = Vector2.ZERO
+	desc.offset_left = col_w
+	desc.offset_right = -col_w
+	var midi_list_control := %MidiList as Control
+	midi_list_control.offset_left = col_w
+	midi_list_control.offset_right = -col_w
+	# InfoWindow 基准高度与当前宽度下的展开项高度一致（展开简介时改为纵向填满）
+	var list_inner_w := maxf(side_w - col_w * 2.0, 1.0)
+	var info_fixed := %InfoWindow as Control
+	info_fixed.size_flags_vertical = Control.SIZE_EXPAND_FILL if showing_info else Control.SIZE_FILL
+	info_fixed.custom_minimum_size.y = _MidiListItem.expanded_height_for_width(list_inner_w)
+	# 数据面板承接剩余纵向空间并居中摆放
+	(%DetailData as Control).size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_CENTER
 	# 选项页签与内容区起点保持一致
-	(%OptTabBtns as Control).custom_minimum_size.y = OPT_TAB_HEIGHT
-	(%OptTabs as Control).offset_top = OPT_TAB_HEIGHT
-	# 底部三个按钮高度
-	track_view_btn.custom_minimum_size.y = _MAIN_SIDE_HEIGHT
-	play_btn.custom_minimum_size.y = _MAIN_PLAY_HEIGHT
-	favor_list_btn.custom_minimum_size.y = _MAIN_SIDE_HEIGHT
+	var tab_h := _opt_tab_height()
+	(%OptTabBtns as Control).custom_minimum_size.y = tab_h
+	(%OptTabs as Control).offset_top = tab_h if %OptTabBtns.visible else 0.0
+	# 底部三个按钮高度与两侧按钮微调偏移
+	track_view_btn.custom_minimum_size.y = _MAIN_SIDE_HEIGHT * k
+	play_btn.custom_minimum_size.y = _MAIN_PLAY_HEIGHT * k
+	favor_list_btn.custom_minimum_size.y = _MAIN_SIDE_HEIGHT * k
+	track_view_btn.offset_transform_position = Vector2(5.0 * k, 0.0)
+	favor_list_btn.offset_transform_position = Vector2(-5.0 * k, 0.0)
 	# 重定向按钮
 	var redirect := %RedirectButtons as Control
-	redirect.custom_minimum_size.y = 64.0
+	redirect.custom_minimum_size = Vector2(0.0, 64.0 * k)
 	for b in [%CheckinWebBtn, %UploadSongBtn]:
-		(b as Button).custom_minimum_size = Vector2(160.0, 48.0)
-	# 左侧数据面板高度（确保左侧纵向总高度不溢出）
+		(b as Button).custom_minimum_size = Vector2(160.0 * k, 48.0 * k)
+	# 左侧数据面板尺寸与内部比例
 	_apply_detail_geometry()
 	# 面板内数值与说明文字按实际字高上下排布，避免说明文字压在数字上
 	for value_node in [%Duration, %NoteTotal, %NotePerMinute]:
@@ -168,13 +214,23 @@ func _apply_layout() -> void:
 			continue
 		var vh := value.get_theme_font("font").get_height(value.get_theme_font_size("font_size"))
 		var ch := cap.get_theme_font("font").get_height(cap.get_theme_font_size("font_size"))
-		var gap := 4.0
+		var gap := 4.0 * k
 		cap.anchor_top = 1.0
 		cap.anchor_bottom = 1.0
 		cap.offset_top = -(vh + gap + ch)
 		cap.offset_bottom = -(vh + gap)
 		cap.custom_minimum_size = Vector2(0.0, ch)
 	_update_detail_scale()
+	if %OptionPanel.has_method("refresh_layout"):
+		%OptionPanel.call("refresh_layout")
+	(%MidiList as MidiList).call_deferred("refresh_responsive_layout")
+
+## 收藏夹面板滑入/滑出偏移与页签高度（跟随布局比例）
+func _opt_tab_height() -> float:
+	return OPT_TAB_HEIGHT * _get_layout_k()
+
+func _favor_panel_slide_offset() -> float:
+	return 800.0 * _get_layout_k()
 
 
 ## 更新 DetailData 内两块面板的基准尺寸（未计入整体 width 缩放）
@@ -191,8 +247,7 @@ func _apply_detail_geometry() -> void:
 	back.offset_top = back_shift
 	back.offset_right = 900.0 + 16.0
 	back.offset_bottom = back_shift + fore_h
-	# DetailData 的 offset_transform_position 下移 30，需要额外预留同样高度
-	(%DetailData as Control).custom_minimum_size.y = back_shift + fore_h + 30.0
+	# DetailData 的实际占位高度由 _update_detail_scale 按当前缩放比例写入
 
 ## 统一套用 Shader Gradient 字体层级
 func _apply_fonts() -> void:
@@ -205,13 +260,16 @@ func _apply_fonts() -> void:
 	GlassStyle.apply_font(%TrackCtn, "regular", 18)
 	GlassStyle.apply_font(%MidiHash, "regular", 18)
 	GlassStyle.apply_font(%VocalState, "regular", 18)
-	GlassStyle.apply_font(%CheckinWebBtn, "medium", 22)
-	GlassStyle.apply_font(%UploadSongBtn, "medium", 22)
-	%MidiDescription.add_theme_font_override("normal_font", GlassStyle.font("regular", 18))
-	%MidiDescription.add_theme_font_override("bold_font", GlassStyle.font("semibold", 18))
-	%MidiDescription.add_theme_font_override("italics_font", GlassStyle.font("regular", 18))
-	%MidiDescription.add_theme_font_override("bold_italics_font", GlassStyle.font("semibold", 18))
-	%MidiDescription.add_theme_font_override("mono_font", GlassStyle.font("regular", 18))
+	var k := _get_layout_k()
+	var btn_font := maxi(1, roundi(22.0 * k))
+	var desc_font := maxi(1, roundi(18.0 * k))
+	GlassStyle.apply_font(%CheckinWebBtn, "medium", btn_font)
+	GlassStyle.apply_font(%UploadSongBtn, "medium", btn_font)
+	%MidiDescription.add_theme_font_override("normal_font", GlassStyle.font("regular", desc_font))
+	%MidiDescription.add_theme_font_override("bold_font", GlassStyle.font("semibold", desc_font))
+	%MidiDescription.add_theme_font_override("italics_font", GlassStyle.font("regular", desc_font))
+	%MidiDescription.add_theme_font_override("bold_italics_font", GlassStyle.font("semibold", desc_font))
+	%MidiDescription.add_theme_font_override("mono_font", GlassStyle.font("regular", desc_font))
 
 ## 本视图里用 theme_override_styles 单独设色的节点：统一为跟随主题色的毛玻璃样式
 func _style_individual_nodes() -> void:
@@ -464,7 +522,7 @@ func _show_favor_panel() -> void:
 	# FavorPanel 提前就位（布局占位，视觉偏移到下方）
 	%FavorPanel.visible = true
 	%FavorPanel.modulate.a = 0.0
-	%FavorPanel.offset_transform_position.y = 800
+	%FavorPanel.offset_transform_position.y = _favor_panel_slide_offset()
 	# 第一阶段：TabBtn 淡出 + 高度收缩，布局空间平滑释放
 	var tween1 := AniMGR.create_managed_tween(self).set_parallel(true)
 	tween1.set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
@@ -498,11 +556,11 @@ func _hide_favor_panel(exiting_page: bool = false) -> void:
 		var tween1 := AniMGR.create_managed_tween(self).set_parallel(true)
 		tween1.set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
 		tween1.tween_property(%FavorPanel, "modulate:a", 0.0, 0.2)
-		tween1.tween_property(%FavorPanel, "offset_transform_position:y", 800, 0.3)
+		tween1.tween_property(%FavorPanel, "offset_transform_position:y", _favor_panel_slide_offset(), 0.3)
 		await tween1.finished
 	else:
 		%FavorPanel.modulate.a = 0.0
-		%FavorPanel.offset_transform_position.y = 800
+		%FavorPanel.offset_transform_position.y = _favor_panel_slide_offset()
 	%OptTabs.current_tab = _prev_tab_idx
 	# 显式隐藏并复位 FavorPanel：清掉下移偏移与透明度，避免残留 800 偏移 + 可见状态卡在下方
 	%FavorPanel.visible = false
@@ -511,7 +569,7 @@ func _hide_favor_panel(exiting_page: bool = false) -> void:
 	# 第二阶段：TabBtn 高度恢复 + 淡入 + 目标标签页淡入
 	%OptTabBtns.visible = true
 	%OptTabBtns.modulate.a = 1.0 if exiting_page else 0.0
-	var tab_h := OPT_TAB_HEIGHT
+	var tab_h := _opt_tab_height()
 	%OptTabBtns.custom_minimum_size.y = tab_h if exiting_page else 0.0
 	%OptTabs.offset_top = tab_h if exiting_page else 0.0
 	
@@ -521,8 +579,8 @@ func _hide_favor_panel(exiting_page: bool = false) -> void:
 		var tween2 := AniMGR.create_managed_tween(self).set_parallel(true)
 		tween2.set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
 		tween2.tween_property(%OptTabBtns, "modulate:a", 1.0, 0.25)
-		tween2.tween_property(%OptTabBtns, "custom_minimum_size:y", OPT_TAB_HEIGHT, 0.25)
-		tween2.tween_property(%OptTabs, "offset_top", OPT_TAB_HEIGHT, 0.25)
+		tween2.tween_property(%OptTabBtns, "custom_minimum_size:y", _opt_tab_height(), 0.25)
+		tween2.tween_property(%OptTabs, "offset_top", _opt_tab_height(), 0.25)
 		tween2.tween_property(target_page, "modulate:a", 1.0, 0.25)
 		await tween2.finished
 	_is_animating = false

@@ -10,6 +10,7 @@ var current_midis: Array[MidiData] = []
 var last_selection:int = -1 # 上一次选中的节点
 var _collapsed: bool = false # 列表是否处于收起状态
 var _prev_scroll: int = 0  # 上帧滚动位置，变化说明有人在动列表
+var _last_item_width: float = 0.0
 
 # MidiView
 
@@ -27,6 +28,9 @@ func _ready() -> void:
 	])
 
 	super._ready()
+
+	# 列表尺寸变化（窗口/分栏宽度变化）时同步更新项高与指示点尺寸
+	resized.connect(refresh_responsive_layout)
 
 	# 注册主题应用者：指示点颜色随主题刷新（选中=暗色，未选中=亮色）
 	if ThemeMGR:
@@ -57,6 +61,39 @@ func _apply_indicator_colors() -> void:
 			if point:
 				point.color = get_indicator_color(i == selected_item)
 
+## 当前项可用宽度（列表视口宽；尚未布局时回退到上次宽度）
+func get_item_width() -> float:
+	if size.x > 0.0:
+		return size.x
+	if _last_item_width > 0.0:
+		return _last_item_width
+	return 679.0
+
+## 按当前列表宽度重排全部项与指示点（响应视口/布局变化）
+func refresh_responsive_layout() -> void:
+	if not is_inside_tree():
+		return
+	if size.x > 0.0:
+		_last_item_width = size.x
+	var item_w := get_item_width()
+	for item in list_items:
+		if item != null and item.has_method("apply_responsive_layout"):
+			item.call("apply_responsive_layout", item_w)
+	_update_indicator_layout()
+
+func _update_indicator_layout() -> void:
+	if GlobalNodes.midi_view == null or GlobalNodes.midi_view.indicators == null:
+		return
+	var k := get_responsive_scale()
+	var ind: VBoxContainer = GlobalNodes.midi_view.indicators
+	ind.add_theme_constant_override("separation", roundi(9.0 * k))
+	ind.custom_minimum_size = Vector2(50.0 * k, 200.0 * k)
+	for child in ind.get_children():
+		if child is ColorRect:
+			(child as ColorRect).custom_minimum_size = Vector2(20.0 * k, 20.0 * k)
+	if selected_item >= 0:
+		ind.offset_transform_position.y = _compute_indicator_offset(selected_item)
+
 # 加载midi
 ## preferred_id 非空时（导航恢复预选），构建完成后选中对应 midi；找不到或为空则默认选中第一项
 func load_midi(midis: Array[MidiData], preferred_id: String = "") -> void:
@@ -64,6 +101,7 @@ func load_midi(midis: Array[MidiData], preferred_id: String = "") -> void:
 	_refresh_display()
 	
 	await get_tree().process_frame
+	refresh_responsive_layout()
 	_collapsed = false
 	_prev_scroll = scroll_vertical  # 重置滚动追踪
 	if preferred_id != "":
@@ -164,12 +202,11 @@ func _next() -> void:
 
 ## 计算指示器偏移
 func _compute_indicator_offset(index: int) -> float:
-	var pitch: int = 29
+	var pitch: float = 29.0 * get_responsive_scale()
 	var count: int = GlobalNodes.midi_view.indicators.get_child_count()
 	if count <= 1:
 		return 0.0
-	@warning_ignore("integer_division")
-	return (int(count / 2) - index) * pitch + pitch / 2
+	return (float(int(count / 2) - index)) * pitch + pitch * 0.5
 
 ## 刷新显示
 func _refresh_display() -> void:
@@ -186,7 +223,8 @@ func _refresh_display() -> void:
 			# 添加指示器点
 			var point = ColorRect.new()
 			point.name = "Indicator"
-			point.custom_minimum_size = Vector2(20, 20)
+			var point_px := 20.0 * get_responsive_scale()
+			point.custom_minimum_size = Vector2(point_px, point_px)
 			point.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 			point.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			point.color = get_indicator_color(false)
@@ -197,6 +235,7 @@ func _refresh_display() -> void:
 			counter += 1
 	# 首次默认选第一项后，按选中态统一着色
 	_apply_indicator_colors()
+	_update_indicator_layout.call_deferred()
 
 func remove_selected_midi():
 	var removed_index = selected_item
@@ -209,6 +248,7 @@ func remove_selected_midi():
 
 	# 重建后默认选中并展开剩余项（与 load_midi 行为一致）
 	await get_tree().process_frame
+	refresh_responsive_layout()
 	_collapsed = false
 	_prev_scroll = scroll_vertical
 	var target = mini(removed_index, list_items.size() - 1)

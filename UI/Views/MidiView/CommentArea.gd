@@ -51,6 +51,7 @@ func _exit_tree() -> void:
 
 ## 应用 Shader Gradient 毛玻璃主题
 func apply_theme() -> void:
+	var k := maxf(get_viewport_rect().size.y / 1080.0, 0.01)
 	var light := GlassStyle.is_light()
 	var primary := GlassStyle.text_primary()
 	var accent := GlassStyle.accent_fill("violet")
@@ -58,13 +59,13 @@ func apply_theme() -> void:
 	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.16)
 
 	var title := get_node("Top/Label") as Label
-	GlassStyle.apply_font(title, "medium", 24)
+	GlassStyle.apply_font(title, "medium", maxi(1, roundi(24.0 * k)))
 	title.add_theme_color_override("font_color", primary)
-	var like_pad_left := 24.0
-	var like_pad_right := 16.0
-	var like_pad_v := 8.0
+	var like_pad_left := 24.0 * k
+	var like_pad_right := 16.0 * k
+	var like_pad_v := 8.0 * k
 	for btn in [like_btn, dislike_btn]:
-		GlassStyle.apply_font(btn as Button, "medium", 20)
+		GlassStyle.apply_font(btn as Button, "medium", maxi(1, roundi(20.0 * k)))
 		var normal := btn.get_theme_stylebox("normal") as StyleBoxFlat
 		if normal:
 			normal.bg_color = Color(1, 1, 1, 0.30) if light else Color(1, 1, 1, 0.07)
@@ -76,7 +77,7 @@ func apply_theme() -> void:
 			normal.content_margin_top = like_pad_v
 			normal.content_margin_bottom = like_pad_v
 			normal.shadow_color = Color(0, 0, 0, 0.12) if light else Color(0, 0, 0, 0.28)
-			normal.shadow_size = 6
+			normal.shadow_size = roundi(6.0 * k)
 		var hover := btn.get_theme_stylebox("hover") as StyleBoxFlat
 		if hover:
 			hover.bg_color = Color(1, 1, 1, 0.42) if light else Color(1, 1, 1, 0.11)
@@ -116,16 +117,16 @@ func apply_theme() -> void:
 		btn.add_theme_color_override("icon_pressed_color", accent_text)
 
 	# 评论输入框玻璃样式
-	GlassStyle.apply_font(input, "regular", 18)
+	GlassStyle.apply_font(input, "regular", maxi(1, roundi(18.0 * k)))
 	var input_normal := StyleBoxFlat.new()
 	input_normal.bg_color = Color(1, 1, 1, 0.45) if light else Color(1, 1, 1, 0.07)
 	input_normal.border_color = border
 	input_normal.set_border_width_all(1)
 	input_normal.set_corner_radius_all(4)
-	input_normal.content_margin_left = 14.0
-	input_normal.content_margin_right = 14.0
-	input_normal.content_margin_top = 8.0
-	input_normal.content_margin_bottom = 8.0
+	input_normal.content_margin_left = 14.0 * k
+	input_normal.content_margin_right = 14.0 * k
+	input_normal.content_margin_top = 8.0 * k
+	input_normal.content_margin_bottom = 8.0 * k
 	input.add_theme_stylebox_override("normal", input_normal)
 	var input_focus := input_normal.duplicate() as StyleBoxFlat
 	input_focus.border_color = Color(accent.r, accent.g, accent.b, 0.8)
@@ -137,7 +138,7 @@ func apply_theme() -> void:
 	input.add_theme_color_override("caret_color", accent_text)
 
 	# 发送按钮
-	GlassStyle.apply_font(send_btn, "medium", 22)
+	GlassStyle.apply_font(send_btn, "medium", maxi(1, roundi(22.0 * k)))
 	GlassStyle.apply_violet_button(send_btn)
 	var disabled_sb := StyleBoxFlat.new()
 	disabled_sb.bg_color = Color(1, 1, 1, 0.22) if light else Color(1, 1, 1, 0.06)
@@ -151,10 +152,10 @@ func apply_theme() -> void:
 	send_btn.add_theme_color_override("font_pressed_color", Color.WHITE)
 	var top_row := get_node("Top") as Control
 	if top_row != null:
-		top_row.custom_minimum_size.y = 72.0
+		top_row.custom_minimum_size.y = 72.0 * k
 	var bottom_row := get_node("Bottom") as Control
 	if bottom_row != null:
-		bottom_row.custom_minimum_size.y = 72.0
+		bottom_row.custom_minimum_size.y = 72.0 * k
 
 
 ## 由 MidiView 在 MIDI 选中变化或重新进入视图时调用。

@@ -56,6 +56,7 @@ func _refresh(_arg1 = null, _arg2 = null, _arg3 = null) -> void:
 	# 重新填充
 	for fav in ServiceHub.favorite.favorites:
 		var item = FAVOR_ITEM_SCENE.instantiate()
+		item.custom_minimum_size.x = 0.0
 		favor_list_container.add_child(item)
 		item.setup(fav, FavorListItem.Mode.MANAGE, current_midi)
 		item.favor_midi_toggled.connect(_on_favor_midi_toggled)
