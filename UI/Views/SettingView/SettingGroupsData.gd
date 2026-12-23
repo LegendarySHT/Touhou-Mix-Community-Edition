@@ -828,14 +828,16 @@ static func get_setting_groups() -> Array:
 				"id": "ui_scale_mode",
 				"name_en": "UI Scale",
 				"name_zh": "界面缩放",
-				"description": "调整界面整体缩放（基准分辨率 1080p / 1440p / 4K）",
+				"description": "调整界面整体缩放（倍率越大界面越大）",
 				"type": "TYPE_OPTION",
 				"apply_mode": "immediate",
 				"options": [
-					{"text_en": "1.0x (Default)", "text_zh": "1.0x（默认）"},
-					{"text_en": "1.5x", "text_zh": "1.5x"},
-					{"text_en": "2.0x", "text_zh": "2.0x"}
-				]
+					{"text_en": "0.5x (4K)", "text_zh": "0.5x（4K）"},
+					{"text_en": "0.75x (1440p)", "text_zh": "0.75x（1440p）"},
+					{"text_en": "1.0x (1080p)", "text_zh": "1.0x（1080p）"},
+					{"text_en": "1.5x (720p)", "text_zh": "1.5x（720p）"}
+				],
+				"option_values": [2, 1, 0, 3]
 			},
 			{
 				"id": "main_background",

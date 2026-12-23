@@ -199,7 +199,7 @@ static func validate_value(setting_id: String, value: Variant) -> bool:
 	# 基本验证规则
 	match setting_id:
 		"ui_scale_mode":
-			return int(value) >= 0 and int(value) <= 2
+			return int(value) >= 0 and int(value) <= 3
 		"lane_count":
 			return int(value) > 0 and int(value) <= 24
 		"audio_sync_threshold":

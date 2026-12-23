@@ -64,7 +64,7 @@ var _presets: Dictionary = {}
 var _common: Dictionary = {}
 # 外观模式：dark（深色，默认）/ light（浅色）。独立于预设（强调色），可任意组合。
 var _appearance: String = "dark"
-# UI 缩放档位：0=1.0x/1080p，1=1.5x/1440p，2=2.0x/4K
+# UI 缩放档位：0=1.0x/1080p，1=0.75x/1440p，2=0.5x/4K，3=1.5x/720p
 # 冷启动由 Main 在读配置后调 apply_configured_ui_scale() 注入（ThemeMGR 是早于 core 段的 autoload）
 var _ui_scale_mode: int = 0
 # 主题目 Theme 资源缓存（首次刷新时 load，之后复用同一实例，改色即全局生效）
@@ -362,15 +362,19 @@ func get_font_size(key: String, default: int = 32) -> int:
 # ============ UI 缩放 ============
 #
 # 通过运行时切换窗口基准分辨率（Window.content_scale_size）整体缩放 UI：
-# canvas_items 拉伸会按比例缩放全部控件、字体与偏移，各组件以 1920×1080 为设计基准。
-# 档位对外显示倍率，实际基准分辨率见 UI_SCALE_RESOLUTIONS。
+# canvas_items 拉伸会按比例缩放全部控件、字体与偏移，各组件以 1920×1080 为 1.0x 设计基准。
+# 倍率越大界面越大，基准分辨率 = 1080p / 倍率。
 
-## 各档位基准分辨率（0=1.0x/1080p，1=1.5x/1440p，2=2.0x/4K）
+## 各档位基准分辨率（0=1.0x/1080p，1=0.75x/1440p，2=0.5x/4K，3=1.5x/720p）
 const UI_SCALE_RESOLUTIONS: Array[Vector2i] = [
 	Vector2i(1920, 1080),
 	Vector2i(2560, 1440),
 	Vector2i(3840, 2160),
+	Vector2i(1280, 720),
 ]
+## 平台默认档位：桌面 1440p，移动端 720p
+const UI_SCALE_DEFAULT_DESKTOP := 1
+const UI_SCALE_DEFAULT_MOBILE := 3
 
 func get_ui_scale_mode() -> int:
 	return _ui_scale_mode
@@ -381,12 +385,27 @@ func _on_ui_scale_config_changed(key: String, value: Variant) -> void:
 	elif key == "*":
 		apply_configured_ui_scale()
 
-## 冷启动应用：由 Main 在配置预加载后调用
+## 冷启动应用：由 Main 在配置预加载后调用。平台默认只在用户未显式配置时生效。
 func apply_configured_ui_scale() -> void:
 	var cfg := ServiceHub.config
 	if cfg == null:
 		return
-	set_ui_scale(cfg.get_int("ui_scale_mode", 0))
+	var platform_default := UI_SCALE_DEFAULT_MOBILE if OS.has_feature("mobile") else UI_SCALE_DEFAULT_DESKTOP
+	var mode := cfg.get_int("ui_scale_mode", platform_default)
+	if not _user_config_has_key("ui_scale_mode"):
+		mode = platform_default
+	set_ui_scale(mode)
+
+func _user_config_has_key(key: String) -> bool:
+	var cfg := ServiceHub.config
+	if not cfg or not FileAccess.file_exists(ConfigManager.USER_CONFIG_PATH):
+		return false
+	var user_cfg: Dictionary = cfg.load_config(ConfigManager.USER_CONFIG_PATH)
+	for section in user_cfg.keys():
+		var sec: Variant = user_cfg[section]
+		if sec is Dictionary and (sec as Dictionary).has(key):
+			return true
+	return false
 
 ## 切换 UI 缩放档位，修改当前窗口基准分辨率；同档重复调用直接返回。
 func set_ui_scale(mode: int) -> void:
