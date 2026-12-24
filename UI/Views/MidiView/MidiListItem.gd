@@ -44,6 +44,11 @@ static func clear_info_cache() -> void:
 ## 避免每次写键各自触发一次全量 generate_keys 造成主线程卡顿
 var _recompute_pending: bool = false
 
+## 单次 Note 统计计算在途标记：避免入场刷新与状态回调重复排队同一份键序列生成
+var _compute_in_flight: bool = false
+## 生成参数变更代次：在途计算若跨过代次变化则丢弃其结果
+var _compute_gen: int = 0
+
 func _ready() -> void:
 	# MidiListItem 不使用封面视差滚动（封面静态显示，与 SongListItem 一致）
 	_parallax_enabled = false
@@ -53,8 +58,6 @@ func _ready() -> void:
 	_apply_visual_scale()
 	if EvtBus:
 		EvtBus.config_changed.connect(_on_config_changed)
-	if UiStatMGR:
-		UiStatMGR.state_changed.connect(_on_ui_state_changed)
 	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 
@@ -300,6 +303,7 @@ func _update_data_display() -> void:
 	_refresh_file_data()
 
 	# --- 缓存/计算数据 ---
+	_ensure_note_cache_fresh()
 	var entry: Dictionary = _info_cache.get(midi_data.id, {})
 
 	GlobalNodes.midi_view.data_duration.text = entry.get("time_str", "...")
@@ -419,6 +423,8 @@ func _fill_time_cache(midi: MidiData, entry: Dictionary) -> void:
 
 ## 在主线程计算 Note / MPP 并写入缓存，完成后刷新显示
 func _compute_and_cache_notes(midi: MidiData) -> void:
+	if _compute_in_flight:
+		return
 	var ksm := ServiceHub.keys
 	if ksm == null or not midi.has_notes():
 		return
@@ -429,6 +435,10 @@ func _compute_and_cache_notes(midi: MidiData) -> void:
 	var pm := ServiceHub.playback
 	if pm != null and not midi.is_track_config_initialized():
 		pm.ensure_track_config_initialized(midi, midi.parsed_notes)
+
+	var track_sig := _track_config_sig(midi)
+	var compute_gen := _compute_gen
+	_compute_in_flight = true
 
 	# 构建 (track, channel) 启用集合，键格式："track:channel"
 	# 走到这里时 _track_config_initialized 通常已为 true（ensure_track_config_initialized 幂等保证）；
@@ -446,7 +456,9 @@ func _compute_and_cache_notes(midi: MidiData) -> void:
 	if configs_initialized and enabled_pairs.is_empty():
 		entry["note_str"] = "0"
 		entry["mpp_str"] = "—"
+		entry["track_sig"] = track_sig
 		_info_cache[midi.id] = entry
+		_compute_in_flight = false
 		_apply_display()
 		return
 
@@ -465,7 +477,9 @@ func _compute_and_cache_notes(midi: MidiData) -> void:
 	if enabled_indices.is_empty():
 		entry["note_str"] = "0"
 		entry["mpp_str"] = "—"
+		entry["track_sig"] = track_sig
 		_info_cache[midi.id] = entry
+		_compute_in_flight = false
 		_apply_display()
 		return
 
@@ -477,6 +491,13 @@ func _compute_and_cache_notes(midi: MidiData) -> void:
 	)
 	if task_id >= 0:
 		await ksm.await_generate_keys(task_id)
+	_compute_in_flight = false
+
+	# 生成期间轨道配置或生成参数发生变化：丢弃过期结果，选中项按最新配置重算
+	if compute_gen != _compute_gen or _track_config_sig(midi) != track_sig:
+		if parent_node != null and parent_node.selected_item == item_index:
+			_schedule_recompute()
+		return
 
 	# 切换项守卫：await 期间用户可能已切到其他 MIDI 项，本 item 不再是选中项
 	# 仍写入 _info_cache（缓存供下次使用），但 _apply_display 会自行判断是否刷新共享面板
@@ -488,6 +509,7 @@ func _compute_and_cache_notes(midi: MidiData) -> void:
 	else:
 		entry["note_str"] = "%d" % count
 		entry["mpp_str"] = "—"
+	entry["track_sig"] = track_sig
 
 	_info_cache[midi.id] = entry
 	_apply_display()
@@ -530,6 +552,8 @@ func _on_config_changed(key: String, _value: Variant) -> void:
 	for mid_id in _info_cache.keys():
 		_info_cache[mid_id].erase("note_str")
 		_info_cache[mid_id].erase("mpp_str")
+		_info_cache[mid_id].erase("track_sig")
+	_compute_gen += 1
 	# 若本 item 正展开，标记待重算并去抖：同一帧内多次配置变更只触发一次后台重算
 	if parent_node and parent_node.selected_item == item_index and midi_data != null:
 		GlobalNodes.midi_view.data_note_total.text = "..."
@@ -545,23 +569,53 @@ func _schedule_recompute() -> void:
 	_recompute_pending = true
 	await get_tree().process_frame
 	_recompute_pending = false
-	if not is_inside_tree() or midi_data == null:
+	if not is_inside_tree() or midi_data == null or _compute_in_flight:
 		return
 	_start_midi_compute()
 
 
-## 状态切换：从 TRACK_VIEW 返回 MIDI_VIEW → 轨道启用状态可能已变，清除 Note 缓存
-func _on_ui_state_changed(old_state: UIStateManager.UIState, new_state: UIStateManager.UIState) -> void:
-	if old_state == UIStateManager.UIState.TRACK_VIEW \
-			and new_state == UIStateManager.UIState.MIDI_VIEW:
-		for mid_id in _info_cache.keys():
-			_info_cache[mid_id].erase("note_str")
-			_info_cache[mid_id].erase("mpp_str")
-		# 若本 item 正展开，立即重触发
-		if parent_node and parent_node.selected_item == item_index and midi_data != null:
-			GlobalNodes.midi_view.data_note_total.text = "..."
-			GlobalNodes.midi_view.data_npm.text = "..."
-			# 人声开关/导入可能已变，立即刷新文件状态
-			_refresh_file_data()
-			# parsed_notes 已有，直接重算（不用启线程）
-			_start_midi_compute()
+## 清空全部 MIDI 的 Note/NPM 缓存（轨道启用配置变化后由 MidiView 统一调用）
+static func clear_note_cache() -> void:
+	for mid_id in _info_cache.keys():
+		_info_cache[mid_id].erase("note_str")
+		_info_cache[mid_id].erase("mpp_str")
+		_info_cache[mid_id].erase("track_sig")
+
+## 当前音轨启用集合的签名：用于判断 Note 统计缓存是否过期
+func _track_config_sig(midi: MidiData) -> String:
+	if midi == null or not midi.is_track_config_initialized():
+		return "uninit"
+	var keys: PackedInt32Array = midi.get_enabled_pair_keys()
+	var arr: Array = []
+	arr.resize(keys.size())
+	for i in keys.size():
+		arr[i] = keys[i]
+	arr.sort()
+	return str(arr)
+
+## 缓存里的启用集合签名与当前不一致时，作废该条目的 Note 统计
+func _ensure_note_cache_fresh() -> void:
+	if midi_data == null:
+		return
+	var raw: Variant = _info_cache.get(midi_data.id, null)
+	if not (raw is Dictionary):
+		return
+	var entry := raw as Dictionary
+	if entry.has("note_str") and str(entry.get("track_sig", "")) != _track_config_sig(midi_data):
+		entry.erase("note_str")
+		entry.erase("mpp_str")
+		entry.erase("track_sig")
+
+## 从 TrackView 返回后刷新当前项：缓存过期时先显示占位，再按新启用集重算（与切换难度同一去抖路径）
+func refresh_note_stats() -> void:
+	if midi_data == null:
+		return
+	_ensure_note_cache_fresh()
+	var entry: Dictionary = _info_cache.get(midi_data.id, {})
+	if entry.has("note_str"):
+		_apply_display()
+		return
+	GlobalNodes.midi_view.data_note_total.text = "..."
+	GlobalNodes.midi_view.data_npm.text = "..."
+	_refresh_file_data()
+	_schedule_recompute()

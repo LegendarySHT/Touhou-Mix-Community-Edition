@@ -371,6 +371,8 @@ func _play_exit() -> Tween:
 func _play_enter() -> Tween:
 	AniMGR.animate_fade_in(self, 0.1, "%s_fade_in" % name)
 	offset_transform_position = AniMGR.design_offset(Vector2(0, -500))
+	# 每次入场都校验选中项的音轨配置签名并刷新统计（覆盖 TrackView 返回等所有入口）
+	_refresh_selected_note_stats()
 	return AniMGR.animate_offset_back(self, 0.5, "%s_in" % name)
 
 # MIDI 选择变化：加载列表（收藏夹面板/排行榜由 selection_changed 信号统一刷新）
@@ -414,6 +416,10 @@ func _on_state_changed(old_state: int, new_state: int) -> void:
 	# 重新进入 MidiView 时：清除残留 pending 标志 + 刷新排行榜（打歌结束后数据可能已更新）
 	elif new_state == UIStateManager.UIState.MIDI_VIEW:
 		_pending_cleanup = false
+		# 从 TrackView 返回：轨道启用配置可能已变，清除 Note 统计缓存并按新启用集重算
+		if old_state == UIStateManager.UIState.TRACK_VIEW:
+			_MidiListItem.clear_note_cache()
+			_refresh_selected_note_stats()
 		# 回到本页 = 上一次开局流程已结束，解除"开始"防重标志
 		_start_requested = false
 		# 从 SongView 进来时列表尚未加载（选中项由随后 load_midi → selection_changed 建立），
@@ -432,6 +438,16 @@ func _on_state_changed(old_state: int, new_state: int) -> void:
 					%CommentPanel.load_comments(midi)
 		# 从其它页面返回时布局可能已变化（如窗口尺寸、简介展开状态），按当前宽度重算缩放
 		_update_detail_scale()
+
+## 请求当前选中项按最新音轨配置刷新 Note/NPM 统计
+func _refresh_selected_note_stats() -> void:
+	if not %MidiList.has_selection():
+		return
+	var cur_item: Control = %MidiList.get_selected_node()
+	if cur_item != null and cur_item.has_method("refresh_note_stats"):
+		cur_item.call("refresh_note_stats")
+	elif cur_item != null:
+		push_warning("MidiView: selected item cannot refresh note stats")
 
 ## 释放视图内部资源（midi 列表项 + 当前 MIDI 运行时缓存），保留节点壳和信号连接
 ## 重新进入时由 song_selected 信号重新加载
