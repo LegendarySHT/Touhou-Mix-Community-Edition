@@ -52,9 +52,9 @@ func _strip_comments(src: String) -> String:
 	var out := PackedStringArray()
 	for line in src.split("\n"):
 		var text := line
-		var hash := text.find("#")
-		if hash >= 0:
-			text = text.substr(0, hash)
+		var comment_idx := text.find("#")
+		if comment_idx >= 0:
+			text = text.substr(0, comment_idx)
 		out.append(text)
 	return "\n".join(out)
 

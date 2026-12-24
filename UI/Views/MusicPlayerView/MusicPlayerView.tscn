@@ -21,15 +21,18 @@ atlas = ExtResource("4_wihuv")
 region = Rect2(160, 0, 80, 80)
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_j02sm"]
-bg_color = Color(0.07284262, 0.072842635, 0.072842576, 1)
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-corner_radius_top_left = 20
-corner_radius_top_right = 20
-corner_radius_bottom_right = 20
-corner_radius_bottom_left = 20
+bg_color = Color(0.031, 0.035, 0.051, 0.46)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 0.14)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+shadow_color = Color(0, 0, 0, 0.32)
+shadow_size = 16
 
 [sub_resource type="AtlasTexture" id="AtlasTexture_2xvos"]
 atlas = ExtResource("4_wihuv")
@@ -114,27 +117,28 @@ view_layer = 1
 
 [node name="BackBtn" type="TextureButton" parent="." unique_id=373800642]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(72, 48)
+custom_minimum_size = Vector2(56, 40)
 layout_mode = 1
 anchors_preset = -1
-offset_left = 30.0
-offset_top = 20.0
-offset_right = 97.0
-offset_bottom = 76.0
+offset_left = 24.0
+offset_top = 16.0
+offset_right = 80.0
+offset_bottom = 56.0
 texture_normal = SubResource("AtlasTexture_3y6u5")
 ignore_texture_size = true
 stretch_mode = 5
 
 [node name="TrackViewBtn" type="TextureButton" parent="." unique_id=1998922489]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(72, 48)
+custom_minimum_size = Vector2(56, 40)
 layout_mode = 1
 anchors_preset = -1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_top = 20.0
-offset_right = -30.0
-offset_bottom = 76.0
+offset_left = -80.0
+offset_top = 16.0
+offset_right = -24.0
+offset_bottom = 56.0
 grow_horizontal = 0
 texture_normal = SubResource("AtlasTexture_df07l")
 ignore_texture_size = true
@@ -197,7 +201,7 @@ mouse_filter = 2
 expand_mode = 1
 stretch_mode = 6
 script = ExtResource("3_df07l")
-corner_radius = 20.0
+corner_radius = 4.0
 
 [node name="NoteRollView" type="Control" parent="MainColumn/Stage" unique_id=250907908]
 unique_name_in_owner = true
@@ -215,7 +219,7 @@ script = ExtResource("2_noteroll")
 
 [node name="BottomBar" type="Panel" parent="MainColumn" unique_id=1149311821]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 170)
+custom_minimum_size = Vector2(0, 148)
 layout_mode = 2
 size_flags_vertical = 0
 offset_transform_enabled = true
@@ -224,14 +228,14 @@ theme_override_styles/panel = SubResource("StyleBoxFlat_j02sm")
 
 [node name="ProgressSlider" type="HSlider" parent="MainColumn/BottomBar" unique_id=185113757]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 40)
+custom_minimum_size = Vector2(0, 28)
 layout_mode = 1
 anchors_preset = -1
 anchor_right = 1.0
-offset_left = 120.0
-offset_top = 10.0
-offset_right = -120.0
-offset_bottom = 30.0
+offset_left = 100.0
+offset_top = 8.0
+offset_right = -100.0
+offset_bottom = 32.0
 grow_horizontal = 2
 
 [node name="CurrentTimeText" type="Label" parent="MainColumn/BottomBar/ProgressSlider" unique_id=1876956652]
@@ -242,7 +246,7 @@ anchor_bottom = 1.0
 offset_right = -20.0
 grow_horizontal = 0
 grow_vertical = 2
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 19
 text = "99:99"
 vertical_alignment = 1
 
@@ -255,19 +259,19 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 offset_left = 20.0
 grow_vertical = 2
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 19
 text = "99:99"
 vertical_alignment = 1
 
 [node name="SongInfo" type="VBoxContainer" parent="MainColumn/BottomBar" unique_id=276429803]
-custom_minimum_size = Vector2(260, 0)
+custom_minimum_size = Vector2(240, 0)
 layout_mode = 1
 anchors_preset = -1
 anchor_right = 0.5
 anchor_bottom = 1.0
-offset_left = 40.0
-offset_top = 40.0
-offset_right = -150.0
+offset_left = 36.0
+offset_top = 38.0
+offset_right = -140.0
 grow_vertical = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 2
@@ -292,14 +296,14 @@ anchors_preset = 13
 anchor_left = 0.5
 anchor_right = 0.5
 anchor_bottom = 1.0
-offset_top = 40.0
+offset_top = 32.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/separation = 20
+theme_override_constants/separation = 16
 
 [node name="PrevBtn" type="TextureButton" parent="MainColumn/BottomBar/CenterBtns" unique_id=857406186]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(64, 64)
+custom_minimum_size = Vector2(54, 54)
 layout_mode = 2
 size_flags_vertical = 4
 texture_normal = SubResource("AtlasTexture_2xvos")
@@ -308,7 +312,7 @@ stretch_mode = 5
 
 [node name="PlayPauseBtn" type="TextureButton" parent="MainColumn/BottomBar/CenterBtns" unique_id=1509885080]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(80, 80)
+custom_minimum_size = Vector2(68, 68)
 layout_mode = 2
 size_flags_vertical = 4
 toggle_mode = true
@@ -319,7 +323,7 @@ stretch_mode = 5
 
 [node name="NextBtn" type="TextureButton" parent="MainColumn/BottomBar/CenterBtns" unique_id=2035437870]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(64, 64)
+custom_minimum_size = Vector2(54, 54)
 layout_mode = 2
 size_flags_vertical = 4
 texture_normal = SubResource("AtlasTexture_hk5dp")
@@ -332,16 +336,16 @@ anchors_preset = -1
 anchor_left = 0.65
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_top = 40.0
-offset_right = -40.0
+offset_top = 32.0
+offset_right = -36.0
 grow_horizontal = 0
 grow_vertical = 2
-theme_override_constants/separation = 15
+theme_override_constants/separation = 10
 alignment = 2
 
 [node name="RepeatBtn" type="TextureButton" parent="MainColumn/BottomBar/RightBts" unique_id=2030878683]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(60, 60)
+custom_minimum_size = Vector2(48, 48)
 layout_mode = 2
 size_flags_vertical = 4
 tooltip_text = "播放方式"
@@ -351,7 +355,7 @@ texture_pressed = SubResource("AtlasTexture_2a7w2")
 
 [node name="VolumeBtn" type="TextureButton" parent="MainColumn/BottomBar/RightBts" unique_id=2088621448]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(60, 60)
+custom_minimum_size = Vector2(48, 48)
 layout_mode = 2
 size_flags_vertical = 4
 toggle_mode = true
@@ -363,35 +367,37 @@ stretch_mode = 5
 [node name="VolumePopup" type="VBoxContainer" parent="MainColumn/BottomBar/RightBts/VolumeBtn" unique_id=827507680]
 unique_name_in_owner = true
 visible = false
-custom_minimum_size = Vector2(450, 120)
+custom_minimum_size = Vector2(360, 104)
 layout_mode = 1
 anchors_preset = -1
 anchor_right = 1.0
-offset_bottom = -90.0
+offset_bottom = -64.0
 grow_horizontal = 2
 grow_vertical = 0
 mouse_filter = 0
 theme_override_constants/separation = 6
 
 [node name="MidiVolLabel" type="Label" parent="MainColumn/BottomBar/RightBts/VolumeBtn/VolumePopup" unique_id=1102471706]
+unique_name_in_owner = true
 layout_mode = 2
 text = "MIDI 音量"
 
 [node name="MidiVolSlider" type="HSlider" parent="MainColumn/BottomBar/RightBts/VolumeBtn/VolumePopup" unique_id=43423126]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 30)
+custom_minimum_size = Vector2(0, 24)
 layout_mode = 2
 max_value = 1.0
 step = 0.01
 value = 1.0
 
 [node name="VocalVolLabel" type="Label" parent="MainColumn/BottomBar/RightBts/VolumeBtn/VolumePopup" unique_id=1982480628]
+unique_name_in_owner = true
 layout_mode = 2
 text = "人声音量"
 
 [node name="VocalVolSlider" type="HSlider" parent="MainColumn/BottomBar/RightBts/VolumeBtn/VolumePopup" unique_id=719781671]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 30)
+custom_minimum_size = Vector2(0, 24)
 layout_mode = 2
 min_value = -40.0
 max_value = 12.0
@@ -399,7 +405,7 @@ step = 0.5
 
 [node name="EqualizerBtn" type="TextureButton" parent="MainColumn/BottomBar/RightBts" unique_id=1311525650]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(60, 60)
+custom_minimum_size = Vector2(48, 48)
 layout_mode = 2
 size_flags_vertical = 4
 tooltip_text = "均衡器暂不可用：音频不经 Godot 总线输出"
@@ -410,7 +416,7 @@ texture_normal = SubResource("AtlasTexture_1pkam")
 
 [node name="LibraryBtn" type="TextureButton" parent="MainColumn/BottomBar/RightBts" unique_id=1668560734]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(60, 60)
+custom_minimum_size = Vector2(48, 48)
 layout_mode = 2
 size_flags_vertical = 4
 toggle_mode = true
@@ -419,7 +425,7 @@ texture_normal = SubResource("AtlasTexture_ng81m")
 
 [node name="PlaylistBtn" type="TextureButton" parent="MainColumn/BottomBar/RightBts" unique_id=449875309]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(60, 60)
+custom_minimum_size = Vector2(48, 48)
 layout_mode = 2
 size_flags_vertical = 4
 toggle_mode = true
@@ -428,7 +434,7 @@ texture_normal = SubResource("AtlasTexture_7fsko")
 
 [node name="StageSwitchBtn" type="TextureButton" parent="MainColumn/BottomBar/RightBts" unique_id=232124583]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(60, 60)
+custom_minimum_size = Vector2(48, 48)
 layout_mode = 2
 size_flags_vertical = 4
 toggle_mode = true
@@ -445,8 +451,8 @@ anchor_left = 1.0
 anchor_top = 0.05
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -750.0
-offset_bottom = -220.0
+offset_left = -660.0
+offset_bottom = -200.0
 grow_horizontal = 0
 grow_vertical = 2
 offset_transform_enabled = true
@@ -455,21 +461,23 @@ mouse_filter = 2
 script = ExtResource("20_panel")
 
 [node name="PlTitle" type="Label" parent="PlaylistPanel" unique_id=1202559830]
-custom_minimum_size = Vector2(0, 50)
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 1
 anchors_preset = -1
 anchor_right = 1.0
-offset_left = 20.0
-offset_top = 10.0
-offset_right = -20.0
-offset_bottom = 33.0
+offset_left = 16.0
+offset_top = 8.0
+offset_right = -16.0
+offset_bottom = 32.0
 grow_horizontal = 2
 text = "播放列表"
 horizontal_alignment = 1
+vertical_alignment = 1
 
 [node name="ReshuffleBtn" type="Button" parent="PlaylistPanel/PlTitle" unique_id=1303006732]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(120, 0)
+custom_minimum_size = Vector2(104, 0)
 layout_mode = 1
 anchors_preset = 11
 anchor_left = 1.0
@@ -478,45 +486,49 @@ anchor_bottom = 1.0
 offset_left = -8.0
 grow_horizontal = 0
 grow_vertical = 2
-theme_override_font_sizes/font_size = 25
+theme_override_font_sizes/font_size = 18
 text = "打乱列表"
 
 [node name="PlCtrl" type="HBoxContainer" parent="PlaylistPanel" unique_id=785455701]
-custom_minimum_size = Vector2(0, 40)
+custom_minimum_size = Vector2(0, 38)
 layout_mode = 1
 anchors_preset = -1
 anchor_right = 1.0
-offset_left = 20.0
-offset_top = 70.0
-offset_right = -20.0
-offset_bottom = 46.0
+offset_left = 16.0
+offset_top = 60.0
+offset_right = -16.0
+offset_bottom = 98.0
 grow_horizontal = 2
 mouse_filter = 2
 theme_override_constants/separation = 8
 
 [node name="FavSelectLabel" type="Label" parent="PlaylistPanel/PlCtrl" unique_id=1686245534]
+unique_name_in_owner = true
 layout_mode = 2
+theme_override_font_sizes/font_size = 18
 text = "歌单："
 vertical_alignment = 1
 
 [node name="FavSelectBtn" type="OptionButton" parent="PlaylistPanel/PlCtrl" unique_id=2078702074]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(160, 40)
+custom_minimum_size = Vector2(150, 36)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 25
+theme_override_font_sizes/font_size = 18
 
 [node name="PlaylistAddFavBtn" type="Button" parent="PlaylistPanel/PlCtrl" unique_id=75394059]
-custom_minimum_size = Vector2(80, 0)
+unique_name_in_owner = true
+custom_minimum_size = Vector2(96, 0)
 layout_mode = 2
 tooltip_text = "把播放列表里的歌曲加入某一收藏夹"
-theme_override_font_sizes/font_size = 25
+theme_override_font_sizes/font_size = 18
 text = "加入收藏夹"
 
 [node name="PlaylistClearBtn" type="Button" parent="PlaylistPanel/PlCtrl" unique_id=394908992]
-custom_minimum_size = Vector2(80, 0)
+unique_name_in_owner = true
+custom_minimum_size = Vector2(64, 0)
 layout_mode = 2
-theme_override_font_sizes/font_size = 25
+theme_override_font_sizes/font_size = 18
 text = "清空"
 
 [node name="PlScroll" type="ScrollContainer" parent="PlaylistPanel" unique_id=800511286]
@@ -525,10 +537,10 @@ layout_mode = 1
 anchors_preset = -1
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 20.0
-offset_top = 130.0
-offset_right = -20.0
-offset_bottom = -10.0
+offset_left = 16.0
+offset_top = 112.0
+offset_right = -16.0
+offset_bottom = -12.0
 grow_horizontal = 2
 grow_vertical = 2
 size_flags_vertical = 3
@@ -580,9 +592,9 @@ layout_mode = 1
 anchors_preset = -1
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 30.0
-offset_top = 95.0
-offset_right = -30.0
+offset_left = 24.0
+offset_top = 64.0
+offset_right = -24.0
 grow_horizontal = 2
 grow_vertical = 2
 size_flags_vertical = 3
@@ -609,24 +621,25 @@ horizontal_alignment = 1
 vertical_alignment = 1
 
 [node name="SearchRow" type="HBoxContainer" parent="LibraryLayer" unique_id=1723017834]
-custom_minimum_size = Vector2(0, 80)
+custom_minimum_size = Vector2(0, 52)
 layout_mode = 1
 anchors_preset = 10
 anchor_right = 1.0
-offset_bottom = 80.0
+offset_bottom = 52.0
 grow_horizontal = 2
-theme_override_constants/separation = 20
+theme_override_constants/separation = 12
 
 [node name="SearchEdit" type="LineEdit" parent="LibraryLayer/SearchRow" unique_id=1501241948]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 80)
+custom_minimum_size = Vector2(0, 52)
+theme_override_font_sizes/font_size = 21
 layout_mode = 2
 size_flags_horizontal = 3
 placeholder_text = "搜索曲名 / 歌手 / 专辑"
 
 [node name="SearchIcon" type="TextureRect" parent="LibraryLayer/SearchRow/SearchEdit" unique_id=1793324785]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(50, 0)
+custom_minimum_size = Vector2(36, 0)
 layout_mode = 1
 anchors_preset = -1
 anchor_left = 1.0
@@ -642,7 +655,7 @@ stretch_mode = 5
 
 [node name="FilterStatusBtn" type="Button" parent="LibraryLayer/SearchRow" unique_id=2099732262]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(80, 80)
+custom_minimum_size = Vector2(48, 48)
 layout_mode = 2
 icon = SubResource("AtlasTexture_m2n2l")
 icon_alignment = 1
@@ -650,7 +663,7 @@ expand_icon = true
 
 [node name="FilterDataBtn" type="Button" parent="LibraryLayer/SearchRow" unique_id=1254180135]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(80, 80)
+custom_minimum_size = Vector2(48, 48)
 layout_mode = 2
 icon = SubResource("AtlasTexture_qukpt")
 icon_alignment = 1
@@ -658,23 +671,25 @@ expand_icon = true
 
 [node name="SortOrderBtn" type="Button" parent="LibraryLayer/SearchRow" unique_id=1881687940]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(80, 80)
+custom_minimum_size = Vector2(48, 48)
 layout_mode = 2
 icon = SubResource("AtlasTexture_3iebj")
 icon_alignment = 1
 expand_icon = true
 
 [node name="BatchAddBtn" type="Button" parent="LibraryLayer/SearchRow" unique_id=752915514]
-custom_minimum_size = Vector2(0, 80)
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
 size_flags_horizontal = 10
-theme_override_font_sizes/font_size = 42
+theme_override_font_sizes/font_size = 20
 text = "全部加入播放列表"
 
 [node name="BatchFavBtn" type="Button" parent="LibraryLayer/SearchRow" unique_id=1419214387]
-custom_minimum_size = Vector2(0, 80)
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
-theme_override_font_sizes/font_size = 42
+theme_override_font_sizes/font_size = 20
 text = "全部加入收藏夹"
 
 [connection signal="pressed" from="BackBtn" to="." method="_on_back_pressed" flags=3]

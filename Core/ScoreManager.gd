@@ -128,6 +128,11 @@ func _extract_payload(midi: MidiData, snapshot: Dictionary) -> Dictionary:
 	}
 
 
+## 当前设备标识（只读，供结算页在排行榜中匹配本机成绩）
+func get_device_id() -> String:
+	return _device_id
+
+
 ## 该谱面是否有成绩上传尚未结束（并行上传会计数，全部结束才回落 false）
 func is_upload_in_flight(midi_hash: String) -> bool:
 	return not midi_hash.is_empty() and _uploading_hashes.has(midi_hash)

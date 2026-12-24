@@ -3,6 +3,7 @@ extends VBoxContainer
 ## 新脚本一律 preload 后按常量调用，不依赖 .godot/global_script_class_cache.cfg
 const OnlineCache := preload("res://Core/OnlineContentCache.gd")
 const UploadRefreshGate := preload("res://UI/Views/MidiView/UploadRefreshGate.gd")
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 
 ## 当前 MIDI 的评价与评论区。公开内容在线可读；写操作由服务端按非 W 成绩授权。
 
@@ -38,6 +39,125 @@ func _ready() -> void:
 	_was_online_ready = _is_online_ready()
 	_set_interaction_enabled(false)
 	_set_counts(0, 0)
+	ThemeMGR.register_theme_applier(self)
+	apply_theme()
+
+
+func _exit_tree() -> void:
+	ThemeMGR.unregister_theme_applier(self)
+
+
+## 应用 Shader Gradient 毛玻璃主题
+func apply_theme() -> void:
+	var k := ThemeMGR.get_design_scale(get_viewport_rect().size)
+	var light := GlassStyle.is_light()
+	var primary := GlassStyle.text_primary()
+	var accent := GlassStyle.accent_fill("violet")
+	var accent_text := GlassStyle.accent_text("violet")
+	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.16)
+
+	var title := get_node("Top/Label") as Label
+	GlassStyle.apply_font(title, "medium", maxi(1, roundi(24.0 * k)))
+	title.add_theme_color_override("font_color", primary)
+	var like_pad_left := 24.0 * k
+	var like_pad_right := 16.0 * k
+	var like_pad_v := 8.0 * k
+	for btn in [like_btn, dislike_btn]:
+		GlassStyle.apply_font(btn as Button, "medium", maxi(1, roundi(20.0 * k)))
+		var normal := btn.get_theme_stylebox("normal") as StyleBoxFlat
+		if normal:
+			normal.bg_color = Color(1, 1, 1, 0.30) if light else Color(1, 1, 1, 0.07)
+			normal.border_color = border
+			normal.set_border_width_all(1)
+			normal.set_corner_radius_all(4)
+			normal.content_margin_left = like_pad_left
+			normal.content_margin_right = like_pad_right
+			normal.content_margin_top = like_pad_v
+			normal.content_margin_bottom = like_pad_v
+			normal.shadow_color = Color(0, 0, 0, 0.12) if light else Color(0, 0, 0, 0.28)
+			normal.shadow_size = roundi(6.0 * k)
+		var hover := btn.get_theme_stylebox("hover") as StyleBoxFlat
+		if hover:
+			hover.bg_color = Color(1, 1, 1, 0.42) if light else Color(1, 1, 1, 0.11)
+			hover.border_color = Color(accent.r, accent.g, accent.b, 0.65)
+			hover.set_border_width_all(1)
+			hover.set_corner_radius_all(4)
+			hover.content_margin_left = like_pad_left
+			hover.content_margin_right = like_pad_right
+			hover.content_margin_top = like_pad_v
+			hover.content_margin_bottom = like_pad_v
+		var pressed := btn.get_theme_stylebox("pressed") as StyleBoxFlat
+		if pressed:
+			pressed.bg_color = Color(accent.r, accent.g, accent.b, 0.25 if light else 0.30)
+			pressed.border_color = Color(accent.r, accent.g, accent.b, 0.8)
+			pressed.set_border_width_all(1)
+			pressed.set_corner_radius_all(4)
+			pressed.content_margin_left = like_pad_left
+			pressed.content_margin_right = like_pad_right
+			pressed.content_margin_top = like_pad_v
+			pressed.content_margin_bottom = like_pad_v
+		var disabled := StyleBoxFlat.new()
+		disabled.bg_color = Color(1, 1, 1, 0.18) if light else Color(1, 1, 1, 0.04)
+		disabled.border_color = border
+		disabled.set_border_width_all(1)
+		disabled.set_corner_radius_all(4)
+		disabled.content_margin_left = like_pad_left
+		disabled.content_margin_right = like_pad_right
+		disabled.content_margin_top = like_pad_v
+		disabled.content_margin_bottom = like_pad_v
+		btn.add_theme_stylebox_override("disabled", disabled)
+		for key in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+			btn.add_theme_color_override(key, primary)
+		btn.add_theme_color_override("font_focus_color", accent_text)
+		btn.add_theme_color_override("font_disabled_color", GlassStyle.text_dim())
+		btn.add_theme_color_override("icon_normal_color", primary)
+		btn.add_theme_color_override("icon_hover_color", accent_text)
+		btn.add_theme_color_override("icon_pressed_color", accent_text)
+
+	# 评论输入框玻璃样式
+	GlassStyle.apply_font(input, "regular", maxi(1, roundi(18.0 * k)))
+	var input_normal := StyleBoxFlat.new()
+	input_normal.bg_color = Color(1, 1, 1, 0.45) if light else Color(1, 1, 1, 0.07)
+	input_normal.border_color = border
+	input_normal.set_border_width_all(1)
+	input_normal.set_corner_radius_all(4)
+	input_normal.content_margin_left = 14.0 * k
+	input_normal.content_margin_right = 14.0 * k
+	input_normal.content_margin_top = 8.0 * k
+	input_normal.content_margin_bottom = 8.0 * k
+	input.add_theme_stylebox_override("normal", input_normal)
+	var input_focus := input_normal.duplicate() as StyleBoxFlat
+	input_focus.border_color = Color(accent.r, accent.g, accent.b, 0.8)
+	input_focus.set_border_width_all(2)
+	input.add_theme_stylebox_override("focus", input_focus)
+	input.add_theme_stylebox_override("read_only", input_normal)
+	input.add_theme_color_override("font_color", primary)
+	input.add_theme_color_override("font_placeholder_color", GlassStyle.text_dim())
+	input.add_theme_color_override("caret_color", accent_text)
+
+	# 发送按钮
+	GlassStyle.apply_font(send_btn, "medium", maxi(1, roundi(22.0 * k)))
+	GlassStyle.apply_violet_button(send_btn)
+	var disabled_sb := StyleBoxFlat.new()
+	disabled_sb.bg_color = Color(1, 1, 1, 0.22) if light else Color(1, 1, 1, 0.06)
+	disabled_sb.border_color = border
+	disabled_sb.set_border_width_all(1)
+	disabled_sb.set_corner_radius_all(4)
+	send_btn.add_theme_stylebox_override("disabled", disabled_sb)
+	send_btn.add_theme_color_override("font_disabled_color", GlassStyle.text_dim())
+	send_btn.add_theme_color_override("font_color", Color.WHITE)
+	send_btn.add_theme_color_override("font_hover_color", Color.WHITE)
+	send_btn.add_theme_color_override("font_pressed_color", Color.WHITE)
+	var top_row := get_node("Top") as Control
+	top_row.custom_minimum_size.y = 72.0 * k
+	var bottom_row := get_node("Bottom") as Control
+	bottom_row.custom_minimum_size.y = 72.0 * k
+
+## 视口尺寸或 UI 缩放变化后重刷评论区与已有评论项的字号/布局
+func refresh_layout() -> void:
+	apply_theme()
+	for item in comments_list.list_items:
+		item.call("apply_theme")
 
 
 ## 由 MidiView 在 MIDI 选中变化或重新进入视图时调用。
@@ -354,15 +474,15 @@ func _show_cached_counts(midi_hash: String) -> void:
 
 
 func _set_counts(like_count: int, dislike_count: int) -> void:
-	_set_button_count(like_btn, maxi(like_count, 0), 25)
-	_set_button_count(dislike_btn, maxi(dislike_count, 0), 24)
+	_set_button_count(like_btn, maxi(like_count, 0), 20)
+	_set_button_count(dislike_btn, maxi(dislike_count, 0), 20)
 
 
 func _set_button_count(button: Button, count: int, base_size: int) -> void:
 	var value := str(count)
 	button.text = value
 	var shrink := maxi(value.length() - 5, 0) * 2
-	button.add_theme_font_size_override("font_size", maxi(base_size - shrink, 14))
+	GlassStyle.apply_font(button, "medium", maxi(base_size - shrink, 14))
 
 
 func _handle_write_failure(result: Dictionary) -> void:

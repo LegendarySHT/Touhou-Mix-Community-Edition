@@ -15,13 +15,14 @@ const CARD_SCENE := preload("res://UI/Views/ResourceView/ResourceCard.tscn")
 const PENDING_ROW_SCENE := preload("res://UI/Views/ResourceView/ResourcePendingRow.tscn")
 const VirtualListLib := preload("res://UI/Components/VirtualList.gd")
 const StoreIconsLib := preload("res://UI/Views/StoreView/StoreIcons.gd")
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 
 const CARD_COLUMNS := 3
-const CARD_ROW_GAP := 18.0
-const CARD_COL_GAP := 20.0
+const CARD_ROW_GAP := 12.0
+const CARD_COL_GAP := 16.0
 const CARD_MARGIN_ROWS := 2
-const PENDING_COLLAPSED_H := 170.0
-const PENDING_EXPANDED_H := 520.0
+const PENDING_COLLAPSED_H := 148.0
+const PENDING_EXPANDED_H := 500.0
 
 const SEARCH_PLACEHOLDERS := [
 	"搜索歌曲 / 作者 / 专辑",
@@ -118,7 +119,14 @@ func _ready() -> void:
 	if ThemeMGR:
 		ThemeMGR.register_theme_applier(self)
 		apply_theme()
+	if not get_viewport().size_changed.is_connected(_on_viewport_size_changed):
+		get_viewport().size_changed.connect(_on_viewport_size_changed)
 	call_deferred("_update_tab_underline", true)
+
+## 视口尺寸或 UI 缩放变化后重排顶栏与卡片网格
+func _on_viewport_size_changed() -> void:
+	if is_inside_tree():
+		_apply_layout()
 
 
 func _exit_tree() -> void:
@@ -144,9 +152,7 @@ func _setup_icons() -> void:
 
 func _setup_song_vlist() -> void:
 	_song_vlist = VirtualListLib.new()
-	_song_vlist.columns = CARD_COLUMNS
-	_song_vlist.row_gap = CARD_ROW_GAP
-	_song_vlist.col_gap = CARD_COL_GAP
+	_configure_card_vlist(_song_vlist)
 	_song_vlist.margin_rows = CARD_MARGIN_ROWS
 	_song_vlist.on_row_ready = _on_card_ready
 	_song_vlist.on_row_bind = _bind_song_card
@@ -155,6 +161,7 @@ func _setup_song_vlist() -> void:
 
 func _setup_pending_vlist() -> void:
 	_pending_vlist = VirtualListLib.new()
+	_pending_vlist.auto_remeasure_on_scale = false
 	_pending_vlist.columns = 1
 	_pending_vlist.row_gap = 2.0
 	_pending_vlist.margin_rows = 4
@@ -712,7 +719,7 @@ func _set_pending_expanded(expanded: bool, instant: bool = false) -> void:
 	if expanded:
 		%PendingScroll.visible = true
 		%PendingEmpty.visible = _pending_order.is_empty()
-	var target_top := -PENDING_EXPANDED_H if expanded else -PENDING_COLLAPSED_H
+	var target_top := -_pending_expanded_h() if expanded else -_pending_collapsed_h()
 	if instant:
 		%PendingBarPanel.offset_top = target_top
 		%PendingScroll.visible = expanded
@@ -908,9 +915,7 @@ func _ensure_resource_vlist(tab: int) -> void:
 	var scroll := _resource_scrolls[tab]
 	var content := _resource_lists[tab]
 	var vl := VirtualListLib.new()
-	vl.columns = CARD_COLUMNS
-	vl.row_gap = CARD_ROW_GAP
-	vl.col_gap = CARD_COL_GAP
+	_configure_card_vlist(vl)
 	vl.margin_rows = CARD_MARGIN_ROWS
 	vl.on_row_ready = _on_card_ready
 	vl.on_row_bind = func(node, idx: int) -> void: _bind_resource_card(node, idx, tab)
@@ -1124,26 +1129,244 @@ func _particle_preview_texture(pack_key: String, data: Dictionary) -> Texture2D:
 #  焦点 / 主题
 # ══════════════════════════════════════════════════════
 
+## 按可用宽度计算卡片网格列数/间距（保持 600:120 的长宽比）
+func _card_grid_metrics() -> Dictionary:
+	var avail := maxf(get_viewport_rect().size.x - 56.0, 240.0)
+	var card_w := 600.0
+	var col_gap := CARD_COL_GAP
+	var cols := clampi(int(floor((avail + col_gap) / (card_w + col_gap))), 1, 3)
+	return {
+		"columns": cols,
+		"col_gap": col_gap,
+		"row_gap": CARD_ROW_GAP,
+	}
+
+
+func _configure_card_vlist(vl: VirtualListLib) -> void:
+	vl.auto_remeasure_on_scale = false
+	var m := _card_grid_metrics()
+	var cols := int(m["columns"])
+	vl.columns = cols
+	vl.row_gap = float(m["row_gap"])
+	vl.col_gap = float(m["col_gap"])
+	vl.stretch_width = cols > 1
+	vl.center_fixed_width = cols == 1
+
+
+func _pending_collapsed_h() -> float:
+	return PENDING_COLLAPSED_H
+
+
+func _pending_expanded_h() -> float:
+	var page := get_node("Pages/SongsPage") as Control
+	var page_h: float = page.size.y if page.size.y > 0.0 else get_viewport_rect().size.y
+	return minf(PENDING_EXPANDED_H, maxf(_pending_collapsed_h(), page_h - 8.0))
+
+
+var _layout_sig: String = ""
+
+
+## 应用顶栏、待操作抽屉与卡片网格布局
+func _apply_layout() -> void:
+	# 顶栏高度与内边距
+	var top_h := 92.0
+	var topbar := %TopBarPanel as Control
+	topbar.custom_minimum_size.y = top_h
+	topbar.offset_bottom = top_h
+	var row := topbar.get_node("Row") as HBoxContainer
+	row.offset_left = 32.0
+	row.offset_top = 12.0
+	row.offset_right = -32.0
+	row.offset_bottom = -10.0
+	row.add_theme_constant_override("separation", 16)
+	var toolbar := row.get_node("Toolbar") as HBoxContainer
+	toolbar.add_theme_constant_override("separation", 16)
+	var search := %SearchEdit as LineEdit
+	search.custom_minimum_size = Vector2(240.0, 52.0)
+	var search_icon := %SearchIcon as Control
+	search_icon.offset_left = -40.0
+	search_icon.offset_top = 14.0
+	search_icon.offset_right = -14.0
+	search_icon.offset_bottom = -14.0
+	(%CountText as Control).custom_minimum_size.x = 120.0
+	var tabbar := row.get_node("TabBar") as HBoxContainer
+	tabbar.add_theme_constant_override("separation", 6)
+	for btn in _tab_buttons:
+		var b := btn as Button
+		b.custom_minimum_size.y = 52.0
+		b.add_theme_constant_override("h_separation", 8)
+		b.add_theme_constant_override("icon_max_width", 26)
+	# 页签内容区与底部待操作抽屉
+	var pages := _page_tabs as Control
+	pages.offset_left = 28.0
+	pages.offset_top = 102.0
+	pages.offset_right = -28.0
+	pages.offset_bottom = -8.0
+	(%SongsScroll as Control).offset_bottom = -160.0
+	var pending := %PendingBarPanel as PanelContainer
+	pending.custom_minimum_size.y = 132.0
+	var pvbox := pending.get_node("VBox") as VBoxContainer
+	pvbox.add_theme_constant_override("separation", 8)
+	var phead := pvbox.get_node("Head") as Control
+	phead.custom_minimum_size.y = 40.0
+	(phead as HBoxContainer).add_theme_constant_override("separation", 12)
+	var pactions := pvbox.get_node("Actions") as Control
+	pactions.custom_minimum_size.y = 44.0
+	var metrics := _card_grid_metrics()
+	var sig := "%d|%s" % [int(metrics["columns"]), str(get_viewport_rect().size.x)]
+	if sig != _layout_sig:
+		_layout_sig = sig
+		_configure_card_vlist(_song_vlist)
+		_song_vlist.remeasure()
+		for vl in _resource_vlists.values():
+			_configure_card_vlist(vl)
+			vl.remeasure()
+		_pending_vlist.row_gap = 2.0
+		_pending_vlist.remeasure()
+	call_deferred("_update_tab_underline", true)
+
+
 func apply_theme() -> void:
 	if not ThemeMGR:
 		return
-	var surface := ThemeMGR.get_color("surface")
-	var text_secondary := ThemeMGR.get_color("text_secondary")
-	var primary := ThemeMGR.get_color("primary")
-	var primary_light := ThemeMGR.get_color("primary_light")
-	var primary_dark := ThemeMGR.get_color("primary_dark")
-	var is_light := ThemeMGR.get_appearance() == "light"
+	var light := GlassStyle.is_light()
+	var primary := GlassStyle.text_primary()
+	var secondary := GlassStyle.text_secondary()
+	var dim := GlassStyle.text_dim()
+	var accent := GlassStyle.accent_fill("violet")
+	var accent_text := GlassStyle.accent_text("violet")
+	var glass_fill := Color(1, 1, 1, 0.56) if light else Color(0.031, 0.035, 0.051, 0.62)
+	var shadow := Color(0, 0, 0, 0.14) if light else Color(0, 0, 0, 0.32)
 
-	var top_sb: StyleBoxFlat = %TopBarPanel.get_theme_stylebox("panel")
-	top_sb.bg_color = ThemeMGR._tint_keep_alpha(surface, 0.97)
-	top_sb.border_color = ThemeMGR._tint_keep_alpha(primary, 0.55 if is_light else 0.4)
+	# 顶栏：全宽毛玻璃面板 + 主题色底边
+	var top_sb := StyleBoxFlat.new()
+	top_sb.bg_color = glass_fill
+	top_sb.border_color = Color(accent.r, accent.g, accent.b, 0.42)
+	top_sb.border_width_bottom = 1
+	top_sb.corner_radius_bottom_left = 4
+	top_sb.corner_radius_bottom_right = 4
+	top_sb.shadow_color = shadow
+	top_sb.shadow_size = 10
+	%TopBarPanel.add_theme_stylebox_override("panel", top_sb)
 
-	# 搜索框的凹底 / 焦点环 / 占位色 / 光标色都在 LineEditSearch 变体里（MainTheme.tres），
-	# 这里只留图标染色——它是 LineEdit 的子节点，不在主题管辖范围内。
-	%SearchIcon.modulate = text_secondary
+	# 搜索框与计数
+	GlassStyle.apply_font(%SearchEdit, "medium", 20)
+	%SearchEdit.add_theme_stylebox_override("normal", _input_box("normal", 36.0))
+	%SearchEdit.add_theme_stylebox_override("focus", _input_box("focus", 36.0))
+	%SearchEdit.add_theme_stylebox_override("read_only", _input_box("disabled", 36.0))
+	%SearchEdit.add_theme_color_override("font_color", primary)
+	%SearchEdit.add_theme_color_override("font_placeholder_color", dim)
+	%SearchEdit.add_theme_color_override("font_selected_color", primary)
+	%SearchEdit.add_theme_color_override("caret_color", accent)
+	%SearchEdit.add_theme_color_override("selection_color", Color(accent.r, accent.g, accent.b, 0.30))
+	%SearchIcon.modulate = secondary
+	GlassStyle.apply_font(%CountText, "medium", 18)
+	%CountText.add_theme_color_override("font_color", secondary)
 
-	%TabUnderlinePanel.get_theme_stylebox("panel").bg_color = primary_dark if is_light else primary_light
+	# 标签页与下划线
+	for btn in _tab_buttons:
+		_style_tab_button(btn, primary, accent, accent_text)
+	var underline := StyleBoxFlat.new()
+	underline.bg_color = accent
+	%TabUnderlinePanel.add_theme_stylebox_override("panel", underline)
 
-	var pending_sb: StyleBoxFlat = %PendingBarPanel.get_theme_stylebox("panel")
-	pending_sb.bg_color = ThemeMGR._tint_keep_alpha(surface, 0.98)
-	pending_sb.border_color = ThemeMGR._tint_keep_alpha(primary, 0.55 if is_light else 0.45)
+	# 空状态
+	GlassStyle.apply_font(%PageEmpty, "regular", 22)
+	%PageEmpty.add_theme_color_override("font_color", secondary)
+
+	# 底部待操作抽屉
+	var pending_sb := StyleBoxFlat.new()
+	pending_sb.bg_color = glass_fill
+	pending_sb.border_color = Color(accent.r, accent.g, accent.b, 0.38)
+	pending_sb.set_border_width_all(1)
+	pending_sb.set_corner_radius_all(4)
+	pending_sb.shadow_color = shadow
+	pending_sb.shadow_size = 14
+	pending_sb.content_margin_left = 16.0
+	pending_sb.content_margin_right = 16.0
+	pending_sb.content_margin_top = 12.0
+	pending_sb.content_margin_bottom = 14.0
+	%PendingBarPanel.add_theme_stylebox_override("panel", pending_sb)
+
+	GlassStyle.apply_font(%PendingTitle, "semibold", 20)
+	%PendingTitle.add_theme_color_override("font_color", primary)
+	GlassStyle.apply_font(%PendingCount, "regular", 16)
+	%PendingCount.add_theme_color_override("font_color", dim)
+	GlassStyle.apply_font(%PendingEmpty, "regular", 16)
+	%PendingEmpty.add_theme_color_override("font_color", dim)
+
+	_style_flat_button(%SelectAllBtn, primary, accent, accent_text, false)
+	_style_flat_button(%ExpandBtn, primary, accent, accent_text, false)
+	_style_flat_button(%DeleteVocalBtn, primary, accent, accent_text, true)
+	_style_flat_button(%DeleteSongBtn, primary, accent, accent_text, true)
+	_style_flat_button(%ResetBtn, primary, accent, accent_text, false)
+	_style_flat_button(%FavBtn, primary, accent, accent_text, false)
+	_style_flat_button(%ClearBtn, primary, accent, accent_text, true)
+	_apply_layout()
+	_set_pending_expanded(_pending_expanded, true)
+
+
+## 输入框毛玻璃样式盒（right_margin 为右侧图标预留空间）
+func _input_box(state: String = "normal", right_margin: float = 14.0) -> StyleBoxFlat:
+	return GlassStyle.input_box(state, 4.0, 14.0, right_margin, 6.0)
+
+
+## 顶部标签按钮：半透明玻璃底，选中态用主题色淡染
+func _style_tab_button(btn: Button, primary: Color, accent: Color, accent_text: Color) -> void:
+	var light := GlassStyle.is_light()
+	var normal := _input_box("normal", 14.0)
+	normal.bg_color = Color(1, 1, 1, 0.35) if light else Color(1, 1, 1, 0.05)
+	var hover := _input_box("hover", 14.0)
+	var pressed := _input_box("pressed", 14.0)
+	pressed.bg_color = Color(accent.r, accent.g, accent.b, 0.20 if light else 0.26)
+	var focus := _input_box("focus", 14.0)
+	GlassStyle.apply_font(btn, "medium", 19)
+	btn.add_theme_stylebox_override("normal", normal)
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("pressed", pressed)
+	btn.add_theme_stylebox_override("hover_pressed", pressed)
+	btn.add_theme_stylebox_override("focus", focus)
+	btn.add_theme_stylebox_override("disabled", _input_box("disabled", 14.0))
+	btn.add_theme_color_override("font_color", primary)
+	btn.add_theme_color_override("font_hover_color", primary)
+	btn.add_theme_color_override("font_pressed_color", accent_text)
+	btn.add_theme_color_override("font_hover_pressed_color", accent_text)
+	btn.add_theme_color_override("font_focus_color", primary)
+	btn.add_theme_color_override("icon_normal_color", primary)
+	btn.add_theme_color_override("icon_hover_color", primary)
+	btn.add_theme_color_override("icon_pressed_color", accent_text)
+	btn.add_theme_color_override("icon_hover_pressed_color", accent_text)
+	btn.add_theme_color_override("icon_focus_color", primary)
+
+
+## 待操作抽屉里的扁平操作按钮：玻璃底，删除类用暖/粉强调色
+func _style_flat_button(btn: Button, primary: Color, accent: Color, accent_text: Color, destructive: bool) -> void:
+	var base := GlassStyle.accent_fill("pink") if destructive else accent
+	var base_text := GlassStyle.accent_text("pink") if destructive else accent_text
+	var light := GlassStyle.is_light()
+	var dim_text := GlassStyle.text_dim()
+	var normal := _input_box("normal", 12.0)
+	normal.bg_color = Color(1, 1, 1, 0.38) if light else Color(1, 1, 1, 0.06)
+	normal.border_color = Color(base.r, base.g, base.b, 0.42)
+	var hover := _input_box("hover", 12.0)
+	hover.bg_color = Color(base.r, base.g, base.b, 0.16 if light else 0.20)
+	hover.border_color = Color(base.r, base.g, base.b, 0.65)
+	var pressed := _input_box("pressed", 12.0)
+	pressed.bg_color = Color(base.r, base.g, base.b, 0.26 if light else 0.32)
+	pressed.border_color = Color(base.r, base.g, base.b, 0.85)
+	var focus := _input_box("focus", 12.0)
+	focus.border_color = Color(base.r, base.g, base.b, 0.95)
+	var disabled := _input_box("disabled", 12.0)
+	GlassStyle.apply_font(btn, "medium", 17)
+	btn.add_theme_stylebox_override("normal", normal)
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("pressed", pressed)
+	btn.add_theme_stylebox_override("hover_pressed", pressed)
+	btn.add_theme_stylebox_override("focus", focus)
+	btn.add_theme_stylebox_override("disabled", disabled)
+	btn.add_theme_color_override("font_color", base_text if destructive else primary)
+	btn.add_theme_color_override("font_hover_color", base_text if destructive else primary)
+	btn.add_theme_color_override("font_pressed_color", base_text)
+	btn.add_theme_color_override("font_hover_pressed_color", base_text)
+	btn.add_theme_color_override("font_focus_color", base_text if destructive else primary)
+	btn.add_theme_color_override("font_disabled_color", dim_text)

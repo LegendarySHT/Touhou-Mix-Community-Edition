@@ -57,6 +57,8 @@ var max_slots: int = DEFAULT_MAX_SLOTS
 ## 单列时是否把池项宽度铺满 list（多列时宽度由列锚点决定，此项无关）。
 ## 关掉用于「项自带固定宽度」的列表（SortedMidiView 的项宽 900 由场景定）
 var stretch_width: bool = true
+## 单列且不铺满时，按池项 custom_minimum_size.x 水平居中（缩放后卡片固定宽度时使用）
+var center_fixed_width: bool = false
 ## 单次建池最多 instantiate 多少个池项（0 = 不限）
 ## 只影响「建节点」，绑定数据仍由各次 sync 按窗口进行。
 var grow_budget: int = 0
@@ -85,6 +87,8 @@ var occupied: Dictionary = {}
 
 ## 分帧建池：还有槽位被预算推迟到下一帧 / 已排了一次续建
 var _grow_pending: bool = false
+## 页面脚本自行在缩放布局里调用 remeasure 时置 false，避免重复重建池
+var auto_remeasure_on_scale: bool = true
 var _grow_scheduled: bool = false
 ## 已销毁：在途的续建直接放弃（避免释放后又被建回一堆节点）
 var _disposed: bool = false
@@ -111,7 +115,36 @@ func setup(p_scroll: ScrollContainer, p_list: Control, p_row_scene: PackedScene)
 		_grow()
 		sync(false)
 	)
+	# UI 缩放换档后行高会变（字号/内边距/触摸热区），重新实测并重建池
+	if EvtBus and not EvtBus.config_changed.is_connected(_on_ui_scale_config_changed):
+		EvtBus.config_changed.connect(_on_ui_scale_config_changed)
 	_setup_focus_group()
+
+
+## UI 缩放档位变化：行高需要重新实测，池项布局也要跟着重排。
+## 用 call_deferred 等主题广播与场景字号缩放都完成后再量，避免量到旧值。
+func _on_ui_scale_config_changed(key: String, _value: Variant) -> void:
+	if key == "ui_scale_mode" and auto_remeasure_on_scale and scroll != null and is_instance_valid(scroll):
+		call_deferred("remeasure")
+
+
+func remeasure() -> void:
+	if _disposed or scroll == null or list == null or row_scene == null:
+		return
+	var keep_total := total
+	row_height = 0.0
+	row_stride = 0.0
+	_grow_pending = false
+	for node in pool:
+		if is_instance_valid(node):
+			if node.get_parent() != null:
+				node.get_parent().remove_child(node)
+			node.queue_free()
+	pool.clear()
+	free_slots.clear()
+	occupied.clear()
+	ensure()
+	set_total(keep_total, false)
 
 
 ## 量行高 + 建池。行高拿不到（首帧容器尚未布局）返回 false，调用方应稍后重试
@@ -251,6 +284,8 @@ func clear() -> void:
 func release() -> void:
 	_disposed = true
 	_grow_pending = false
+	if EvtBus and EvtBus.config_changed.is_connected(_on_ui_scale_config_changed):
+		EvtBus.config_changed.disconnect(_on_ui_scale_config_changed)
 	FocusMGR.unregister_group(focus_group)
 	focus_group = null
 	for node in pool:
@@ -359,6 +394,14 @@ func _make_cell_base(node: Control) -> void:
 		node.anchor_right = 1.0
 		node.offset_left = 0.0
 		node.offset_right = 0.0
+	elif columns == 1 and center_fixed_width:
+		var fixed_w := node.custom_minimum_size.x
+		if fixed_w <= 0.0:
+			fixed_w = node.size.x
+		node.anchor_left = 0.5
+		node.anchor_right = 0.5
+		node.offset_left = -fixed_w * 0.5
+		node.offset_right = fixed_w * 0.5
 	node.offset_transform_enabled = true        # 默认 false：不打开，写了位置也不生效
 	node.offset_transform_visual_only = false   # 默认 true：只挪画面，命中区留在原地会"看得见点不着"
 	node.offset_transform_position = Vector2.ZERO

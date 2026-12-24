@@ -6,29 +6,31 @@
 [ext_resource type="Script" uid="uid://b7vogqpkrg617" path="res://UI/Views/TrackView/TrackViewRoot.gd" id="4_root"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_31lmn"]
-bg_color = Color(0.0941, 0.1176, 0.1686, 1)
+bg_color = Color(0.031, 0.035, 0.051, 0.48)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.1686, 0.2039, 0.2745, 1)
-corner_radius_top_left = 12
-corner_radius_top_right = 12
-corner_radius_bottom_right = 12
-corner_radius_bottom_left = 12
+border_color = Color(1, 1, 1, 0.16)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+shadow_color = Color(0, 0, 0, 0.38)
+shadow_size = 16
+shadow_offset = Vector2(0, 4)
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_3id1m"]
-bg_color = Color(0, 0, 0, 0)
-border_width_left = 2
+bg_color = Color(0.031, 0.035, 0.051, 0.26)
+border_width_left = 1
 border_width_top = 1
+border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.22, 0.27, 0.36, 1)
-expand_margin_left = 3.0
-expand_margin_top = 3.0
-expand_margin_right = 3.0
-expand_margin_bottom = 3.0
-shadow_color = Color(0, 0, 0, 0.3)
-shadow_size = 8
+border_color = Color(1, 1, 1, 0.15)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_7vp1s"]
 draw_center = false
@@ -42,87 +44,91 @@ border_width_left = 2
 border_width_top = 2
 border_width_right = 2
 border_width_bottom = 2
-border_color = Color(0.576, 0.706, 1, 0.5)
+border_color = Color(0.63, 0.42, 1, 0.65)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_xcqgn"]
-bg_color = Color(0.0627, 0.0784, 0.1137, 1)
+bg_color = Color(0.031, 0.035, 0.051, 0.38)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.1686, 0.2039, 0.2745, 1)
-corner_radius_top_left = 12
-corner_radius_top_right = 12
-corner_radius_bottom_right = 12
-corner_radius_bottom_left = 12
-shadow_color = Color(0, 0, 0, 0.3)
-shadow_size = 8
-shadow_offset = Vector2(0, 4)
+border_color = Color(1, 1, 1, 0.16)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+shadow_color = Color(0, 0, 0, 0.35)
+shadow_size = 10
+shadow_offset = Vector2(0, 3)
 
 [sub_resource type="StyleBoxLine" id="StyleBoxLine_3id1m"]
-color = Color(1, 1, 1, 0.6509804)
-thickness = 6
+color = Color(1, 1, 1, 0.6)
+thickness = 4
 
 [sub_resource type="AtlasTexture" id="AtlasTexture_kpleu"]
 atlas = ExtResource("3_3id1m")
 region = Rect2(240, 320, 80, 80)
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_mvguw"]
-bg_color = Color(0.0941, 0.1176, 0.1686, 1)
+bg_color = Color(0.031, 0.035, 0.051, 0.48)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.1686, 0.2039, 0.2745, 1)
-corner_radius_top_left = 14
-corner_radius_top_right = 14
-corner_radius_bottom_right = 14
-corner_radius_bottom_left = 14
+border_color = Color(1, 1, 1, 0.16)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 shadow_color = Color(0, 0, 0, 0.3)
 shadow_size = 8
 shadow_offset = Vector2(0, 4)
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_kqmq3"]
-bg_color = Color(1, 0.3608, 0.4235, 1)
+bg_color = Color(1, 0.3608, 0.4235, 0.92)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
 border_color = Color(1, 0.5, 0.55, 1)
-corner_radius_top_left = 14
-corner_radius_top_right = 14
-corner_radius_bottom_right = 14
-corner_radius_bottom_left = 14
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 shadow_color = Color(0, 0, 0, 0.3)
 shadow_size = 8
 shadow_offset = Vector2(0, 4)
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_6r2xy"]
-bg_color = Color(0.1451, 0.1804, 0.2471, 1)
+bg_color = Color(1, 1, 1, 0.10)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.1686, 0.2039, 0.2745, 1)
-corner_radius_top_left = 14
-corner_radius_top_right = 14
-corner_radius_bottom_right = 14
-corner_radius_bottom_left = 14
+border_color = Color(0.63, 0.42, 1, 0.55)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 shadow_color = Color(0, 0, 0, 0.3)
 shadow_size = 8
 shadow_offset = Vector2(0, 4)
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_mxrqf"]
-bg_color = Color(1, 0.5, 0.55, 1)
+bg_color = Color(1, 0.5, 0.55, 0.95)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
 border_color = Color(1, 0.65, 0.68, 1)
-corner_radius_top_left = 14
-corner_radius_top_right = 14
-corner_radius_bottom_right = 14
-corner_radius_bottom_left = 14
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 shadow_color = Color(0, 0, 0, 0.3)
 shadow_size = 8
 shadow_offset = Vector2(0, 4)
@@ -144,13 +150,13 @@ content_margin_top = 4.0
 content_margin_right = 4.0
 content_margin_bottom = 4.0
 bg_color = Color(1, 1, 1, 0.5647059)
-corner_radius_top_left = 15
-corner_radius_top_right = 15
-corner_radius_bottom_right = 15
-corner_radius_bottom_left = 15
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
 corner_detail = 5
-expand_margin_top = 15.0
-expand_margin_bottom = 15.0
+expand_margin_top = 6.0
+expand_margin_bottom = 6.0
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_lhfau"]
 content_margin_left = 4.0
@@ -158,23 +164,23 @@ content_margin_top = 4.0
 content_margin_right = 4.0
 content_margin_bottom = 4.0
 bg_color = Color(1, 1, 1, 0.75)
-corner_radius_top_left = 15
-corner_radius_top_right = 15
-corner_radius_bottom_right = 15
-corner_radius_bottom_left = 15
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
 corner_detail = 5
-expand_margin_top = 15.0
-expand_margin_bottom = 15.0
+expand_margin_top = 6.0
+expand_margin_bottom = 6.0
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_y5rhe"]
 bg_color = Color(0, 0, 0, 0.49411765)
-corner_radius_top_left = 15
-corner_radius_top_right = 15
-corner_radius_bottom_right = 15
-corner_radius_bottom_left = 15
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
 corner_detail = 5
-expand_margin_top = 15.0
-expand_margin_bottom = 15.0
+expand_margin_top = 6.0
+expand_margin_bottom = 6.0
 
 [sub_resource type="Theme" id="Theme_tygxf"]
 HSlider/icons/grabber = SubResource("DPITexture_3id1m")
@@ -236,11 +242,11 @@ list_item_class = "res://UI/Views/TrackView/midiTrack.tscn"
 custom_minimum_size = Vector2(1600, 0)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_constants/separation = 29
+theme_override_constants/separation = 18
 
 [node name="TotalView" type="Panel" parent="PageContent/VBox" unique_id=1479010735]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(1600, 350)
+custom_minimum_size = Vector2(1600, 310)
 layout_mode = 2
 mouse_filter = 1
 theme_override_styles/panel = SubResource("StyleBoxFlat_31lmn")
@@ -250,25 +256,25 @@ layout_mode = 1
 anchors_preset = -1
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 50.0
-offset_top = 20.0
-offset_right = -50.0
-offset_bottom = -15.0
+offset_left = 40.0
+offset_top = 16.0
+offset_right = -40.0
+offset_bottom = -12.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/separation = 13
+theme_override_constants/separation = 10
 alignment = 1
 
 [node name="MasterNoteDisplayer" type="HBoxContainer" parent="PageContent/VBox/TotalView/VBoxC" unique_id=376640490]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 270)
+custom_minimum_size = Vector2(0, 230)
 layout_mode = 2
 size_flags_vertical = 3
 theme_override_constants/separation = 0
 script = ExtResource("2_8bk0u")
 
 [node name="NoteFlowArea" type="Panel" parent="PageContent/VBox/TotalView/VBoxC/MasterNoteDisplayer" unique_id=759561544]
-custom_minimum_size = Vector2(1250, 270)
+custom_minimum_size = Vector2(1250, 230)
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_stretch_ratio = 10.08
@@ -302,7 +308,7 @@ toggle_mode = true
 
 [node name="NoteCounterPanel" type="Panel" parent="PageContent/VBox/TotalView/VBoxC/MasterNoteDisplayer" unique_id=892610285]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(250, 0)
+custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
 mouse_filter = 1
 theme_override_styles/panel = SubResource("StyleBoxFlat_xcqgn")
@@ -314,12 +320,12 @@ anchors_preset = -1
 anchor_top = 0.5
 anchor_right = 1.0
 anchor_bottom = 0.5
-offset_right = -60.0
+offset_right = -36.0
 offset_bottom = -20.0
 grow_horizontal = 2
 grow_vertical = 0
 size_flags_horizontal = 4
-theme_override_font_sizes/font_size = 48
+theme_override_font_sizes/font_size = 36
 text = "999"
 horizontal_alignment = 2
 vertical_alignment = 1
@@ -332,9 +338,9 @@ anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -100.0
+offset_left = -70.0
 offset_top = -2.0
-offset_right = 100.0
+offset_right = 70.0
 offset_bottom = 2.0
 grow_horizontal = 2
 grow_vertical = 2
@@ -351,11 +357,11 @@ anchors_preset = -1
 anchor_top = 0.5
 anchor_right = 1.0
 anchor_bottom = 0.5
-offset_left = 60.0
+offset_left = 36.0
 offset_top = 20.0
 grow_horizontal = 2
 size_flags_horizontal = 8
-theme_override_font_sizes/font_size = 48
+theme_override_font_sizes/font_size = 36
 text = "9999"
 vertical_alignment = 1
 
@@ -369,7 +375,7 @@ alignment = 1
 unique_name_in_owner = true
 custom_minimum_size = Vector2(100, 0)
 layout_mode = 2
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 18
 text = "00:00:00"
 horizontal_alignment = 1
 vertical_alignment = 1
@@ -385,7 +391,7 @@ size_flags_vertical = 4
 unique_name_in_owner = true
 custom_minimum_size = Vector2(100, 0)
 layout_mode = 2
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 18
 text = "99:60:60"
 horizontal_alignment = 1
 vertical_alignment = 1

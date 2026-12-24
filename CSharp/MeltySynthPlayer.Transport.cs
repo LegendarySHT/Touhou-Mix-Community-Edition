@@ -552,6 +552,12 @@ public partial class MeltySynthPlayer
 		{
 			return;
 		}
+		// 设备失效时保留曲终标志：音频栈停摆会让渲染钟停在曲尾附近，
+		// 此时结算会让玩家在无声状态下被打分。
+		if (maEnd.AudioStartFailed)
+		{
+			return;
+		}
 		if (Interlocked.CompareExchange(ref _endHandling, 1, 0) != 0)
 		{
 			return;
@@ -812,23 +818,8 @@ public partial class MeltySynthPlayer
 	/// <summary>恢复：C# resume()；人声一并恢复；广播状态。</summary>
 	public void resume_with_vocal()
 	{
+		// 人声恢复已收敛到 resume()，两条恢复路径共用同一套偏移门控。
 		resume();
-		if (_audioOutput is MiniaudioAudioOutputBridge ma && ma.IsVocalLoaded)
-		{
-			// 新语义：offset>=0（人声领先/零）本就该在播，直接恢复；
-			// offset<0（人声落后）才需要等 MIDI 走到 |offset|（起点）再恢复，
-			// 否则 native 的 vocal_play 一调就出声，人声会整整提前一个 |offset|。
-			double off = get_vocal_offset_ms();
-			if (off >= 0.0 || get_raw_position_ms() >= -off)
-			{
-				ma.ResumeVocal();
-			}
-			else
-			{
-				ma.PauseVocal();
-				ma.ResetVocalOffsetGate();
-			}
-		}
 		_paused = false;
 		EmitSignal(SignalName.playback_state_changed);
 		PushMediaState(true);

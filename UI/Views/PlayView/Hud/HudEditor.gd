@@ -12,15 +12,17 @@ extends Control
 
 signal closed
 
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+
 ## 面板尺寸下限 / 默认宽度占比
-const MIN_W := 540.0
-const MIN_H := 480.0
-const DEFAULT_W_RATIO := 0.46
-const DEFAULT_W_MAX := 1150.0
-const DEFAULT_H_MAX := 940.0
+const MIN_W := 480.0
+const MIN_H := 420.0
+const DEFAULT_W_RATIO := 0.42
+const DEFAULT_W_MAX := 1060.0
+const DEFAULT_H_MAX := 860.0
 const PANEL_MARGIN := 24.0
 ## 参数行的最小宽度；列数由 HFlowContainer 按可用宽度自行决定
-const ROW_MIN_W := 340.0
+const ROW_MIN_W := 300.0
 
 var hud: PlayHud = null
 
@@ -240,12 +242,18 @@ func _set_num_text(le: LineEdit, v: float) -> void:
 	le.set_meta("silent", false)
 
 
+## 主题刷新入口（由 PlayView.apply_theme 调用）
+func apply_theme() -> void:
+	_apply_theme()
+	queue_redraw()
+
+
 ## 根节点在场景里挂的就是 HudEditorTheme.tres，直接原地改这份共享资源：
 ## 多个控件引用同一 StyleBoxFlat 时去重后改一次即全部生效，不必复制主题。
 func _apply_theme() -> void:
-	var primary := ThemeMGR.get_color("primary")
+	var primary := GlassStyle.accent_source("violet")
 	var tinted: Array[StyleBoxFlat] = []
-	for type in ["Button", "OptionButton", "LineEdit", "PopupMenu"]:
+	for type in ["Button", "OptionButton", "LineEdit", "PopupMenu", "Panel"]:
 		for sb_name in theme.get_stylebox_list(type):
 			var sb: StyleBoxFlat = theme.get_stylebox(sb_name, type)
 			if not tinted.has(sb):
@@ -279,7 +287,7 @@ func _make_toggle(on: bool, cb: Callable) -> Button:
 	b.button_pressed = on
 	b.text = "开" if on else "关"
 	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(160, 0)
+	b.custom_minimum_size = Vector2(96, 0)
 	_wire_toggle(b, cb)
 	return b
 
@@ -501,7 +509,15 @@ func _update_drag(gpos: Vector2) -> void:
 		return
 	if gpos == _drag_start_pos:
 		return
-	_drag_comp.set_pos_offset(_drag_start_offset + (gpos - _drag_start_pos))
+	var delta := gpos - _drag_start_pos
+	# 组件偏移存于 HUD 本地设计坐标；HUD 根节点带设计缩放时按缩放换算位移
+	if is_instance_valid(hud):
+		var s := hud.offset_transform_scale
+		if absf(s.x) > 0.001:
+			delta.x /= s.x
+		if absf(s.y) > 0.001:
+			delta.y /= s.y
+	_drag_comp.set_pos_offset(_drag_start_offset + delta)
 	_sync_offset_fields()
 	_mark_dirty()
 	queue_redraw()
@@ -540,10 +556,11 @@ func _draw() -> void:
 		var r := _visual_rect(c)
 		r.position -= origin
 		var sel: bool = (c == _selected)
-		draw_rect(r, Color(1.0, 0.62, 0.24, 0.95) if sel else Color(1, 1, 1, 0.22),
-			false, 3.0 if sel else 1.0)
+		var accent := GlassStyle.accent_source("violet")
+		draw_rect(r, accent if sel else Color(1, 1, 1, 0.22),
+			false, 2.0 if sel else 1.0)
 		if sel:
-			draw_circle(r.position + r.size * 0.5, 4.0, Color(1.0, 0.62, 0.24, 0.95))
+			draw_circle(r.position + r.size * 0.5, 3.0, accent)
 
 
 # ==================== 选中 / 同步 ====================
@@ -648,24 +665,24 @@ func _rebuild_params() -> void:
 
 func _make_param_row(e: Dictionary) -> Control:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
+	row.add_theme_constant_override("separation", 6)
 	row.custom_minimum_size = Vector2(ROW_MIN_W, 0)
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var l := Label.new()
 	l.text = String(e.get("name", ""))
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.custom_minimum_size = Vector2(130, 0)
+	l.custom_minimum_size = Vector2(110, 0)
 	row.add_child(l)
 	var key := String(e.get("key", ""))
 	match String(e.get("type", "string")):
 		"int":
 			row.add_child(_make_num_edit(float(_selected.get_param(key, 0)), true,
-				float(e.get("min", 0)), float(e.get("max", 100)), 0, 150.0,
+				float(e.get("min", 0)), float(e.get("max", 100)), 0, 110.0,
 				_on_param_number.bind(key)))
 		"float":
 			row.add_child(_make_num_edit(float(_selected.get_param(key, 0.0)), false,
-				float(e.get("min", 0.0)), float(e.get("max", 1.0)), 2, 150.0,
+				float(e.get("min", 0.0)), float(e.get("max", 1.0)), 2, 110.0,
 				_on_param_number.bind(key)))
 		"bool":
 			row.add_child(_make_toggle(bool(_selected.get_param(key, false)),
@@ -673,7 +690,7 @@ func _make_param_row(e: Dictionary) -> Control:
 		"option":
 			var ob := OptionButton.new()
 			ob.fit_to_longest_item = false
-			ob.custom_minimum_size = Vector2(150, 0)
+			ob.custom_minimum_size = Vector2(110, 0)
 			var opts: Array = e.get("options", [])
 			for i in opts.size():
 				ob.add_item(String(opts[i]))
@@ -682,16 +699,15 @@ func _make_param_row(e: Dictionary) -> Control:
 			row.add_child(ob)
 		"color":
 			var cp := ColorPickerButton.new()
-			cp.custom_minimum_size = Vector2(150, 40)
+			cp.custom_minimum_size = Vector2(110, 36)
 			cp.edit_alpha = true
 			cp.color = Color.from_string(String(_selected.get_param(key, "#FFFFFF")), Color.WHITE)
-			if ThemeMGR:
-				ThemeMGR.setup_color_picker(cp, true)
+			ThemeMGR.setup_color_picker(cp, true)
 			cp.color_changed.connect(_on_param_color.bind(key))
 			row.add_child(cp)
 		_:
 			var le := LineEdit.new()
-			le.custom_minimum_size = Vector2(150, 0)
+			le.custom_minimum_size = Vector2(110, 0)
 			le.text = String(_selected.get_param(key, ""))
 			le.text_changed.connect(_on_param_text.bind(key))
 			row.add_child(le)

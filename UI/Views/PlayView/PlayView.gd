@@ -131,7 +131,17 @@ func _enter_tree() -> void:
 	# 若拖到 _ready 才设置，子节点会先按主主题（浅色模式下是深字）解析并缓存文字色，导致黑底上出现深字。
 	_apply_stage_theme()
 
+## 主题刷新：同步 HUD 与 HUD 编辑器的主题样式（暂停菜单沿用舞台自身的暗色遮罩）
+func apply_theme() -> void:
+	if not is_inside_tree():
+		return
+	%Hud.apply_theme()
+	if _hud_editor.has_method("apply_theme"):
+		_hud_editor.call("apply_theme")
+
 func _on_view_ready() -> void:
+	# 打歌期间背景改用静态同色调渐变，省掉全屏实时渐变着色开销
+	bg.set_realtime_motion(false)
 	# 从配置加载键盘和轨道相关的参数
 	_load_lane_parameters()
 	_load_debug_display_setting()
@@ -139,6 +149,10 @@ func _on_view_ready() -> void:
 	
 	# 窗口大小变化
 	get_window().size_changed.connect(_init_lane_display)
+	if not get_viewport().size_changed.is_connected(_apply_overlay_design_scale):
+		get_viewport().size_changed.connect(_apply_overlay_design_scale)
+	_apply_overlay_design_scale()
+	_apply_overlay_design_scale.call_deferred()
 	if not get_window().focus_exited.is_connected(_on_window_focus_exited):
 		get_window().focus_exited.connect(_on_window_focus_exited)
 
@@ -203,6 +217,32 @@ func _play_enter() -> Tween:
 func _play_exit() -> Tween:
 	return AniMGR.animate_fade_out(self, 0.45, "%s_out" % name)
 
+## 按设计画布对齐覆盖层：HUD 固定为 1080 设计尺寸，不受 UI 缩放影响；
+## 准备/暂停遮罩限制最大为 1.0 倍，避免高倍率下超出屏幕
+func _apply_overlay_design_scale() -> void:
+	if not is_inside_tree():
+		return
+	var vp := get_viewport_rect().size
+	var k_raw := ThemeMGR.get_design_scale(vp)
+	var hud: Control = %Hud
+	var design_hud := vp / k_raw
+	var margin := 10.0
+	hud.anchor_left = 0.0
+	hud.anchor_top = 0.0
+	hud.anchor_right = 0.0
+	hud.anchor_bottom = 0.0
+	hud.offset_left = margin * k_raw
+	hud.offset_top = 0.0
+	hud.offset_right = margin * k_raw + design_hud.x - margin * 2.0
+	hud.offset_bottom = design_hud.y
+	hud.offset_transform_enabled = true
+	hud.offset_transform_visual_only = false
+	hud.offset_transform_pivot = Vector2.ZERO
+	hud.offset_transform_pivot_ratio = Vector2.ZERO
+	hud.offset_transform_scale = Vector2(k_raw, k_raw)
+	var overlay: Control = %CenterBackground.get_node("VBox") as Control
+	ThemeMGR.apply_design_canvas(overlay, vp, 1.0)
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
 		_auto_pause_on_background("app_notification_%d" % what)
@@ -242,6 +282,13 @@ func _process(delta: float) -> void:
 			GLogger.info("Limit retry animation finished, restarting", "PlayView")
 			_prepare_game()
 		return
+	# 暂停中音频栈崩溃：设备看门狗会修复音频桥并发 audio_device_recovered，
+	# 该函数负责自动继续本局；此处不重复拉设备，避免与暂停态互相打架。
+	if _audio_recovery_wait_sec >= 0.0:
+		_audio_recovery_wait_sec += delta
+		if _audio_recovery_wait_sec >= AUDIO_RECOVERY_NOTIFY_SEC:
+			_audio_recovery_wait_sec = -1.0
+			EvtBus.notify("音频设备暂时无法恢复，可点击本条提示返回", _on_quit_pressed)
 	if not is_pause:
 		if _is_finishing_game:
 			# 游戏结束阶段：用delta模拟时间推进，让剩余音符自然下落
@@ -267,7 +314,9 @@ func _process(delta: float) -> void:
 				current_time = playback_mgr.get_position_ms()
 			# 音频栈崩溃时判定钟由墙钟继续推进，不能让它把进度条推到曲终而误触发结算；
 			# 转为强制暂停并让设备健康评估走恢复流程。
-			if _session_started and _pre_roll_remaining_ms <= 0.0 					and playback_mgr != null and playback_mgr.is_playing 					and not playback_mgr.is_paused and not playback_mgr.get_audio_output_healthy():
+			if _session_started and _pre_roll_remaining_ms <= 0.0 \
+					and playback_mgr.is_playing \
+					and playback_mgr.is_audio_output_failed():
 				_on_audio_output_lost(-1)
 				return
 			%Hud.set_progress(current_time)
@@ -297,7 +346,8 @@ func _process(delta: float) -> void:
 		# 检测音频停滞：判定钟（current_time）已改为墙钟锚点推导，音频卡顿时不再停滞，
 		# 故停滞检测必须改用音频回调钟（get_raw_position_ms）——音频中断/曲终时停止增长的是它。
 		# 预卷倒计时期间音频设备刻意停着，raw 钟本就不动，检测不适用。
-		if _pre_roll_remaining_ms <= 0.0:
+		# 暂停期间同理（raw 钟被冻结），必须跳过，否则会被误判成音频中断。
+		if _pre_roll_remaining_ms <= 0.0 and not is_pause:
 			var stall_clock_ms: float = playback_mgr.get_raw_position_ms() if playback_mgr else current_time
 			if stall_clock_ms > 0.0 and abs(stall_clock_ms - _last_playback_position) < 0.5:
 				_position_stall_frames += 1
@@ -309,8 +359,9 @@ func _process(delta: float) -> void:
 					var at_end: bool = (current_midi != null and current_time >= current_midi.duration_ms - 100.0) \
 							or (backend_ms > 0.0 and current_time >= backend_ms - 100.0)
 					if at_end:
-						GLogger.warning("Playback position stalled at end %.1fms, triggering game finished" % current_time, "PlayView")
-						_on_game_finished()
+						if playback_mgr and playback_mgr.is_audio_output_failed():
+							GLogger.warning("Playback position stalled at end %.1fms, awaiting audio recovery" % current_time, "PlayView")
+							_on_audio_output_lost(-1)
 					elif OS.get_name() == "Android":
 						# 安卓设备被系统打断（来电/切后台/被别的应用抢音频焦点）。
 						#
@@ -321,7 +372,6 @@ func _process(delta: float) -> void:
 						#
 						# 【不再在这里决定"怎么恢复设备"】上层只在正确时机**触发**健康评估，
 						# 判断与执行（先就地 Play、失败才整桥重建）都在 C# 内部完成。
-						# 此前这段逻辑被复制到四处，每处漏一个条件就是一个 bug。
 						if playback_mgr:
 							playback_mgr.evaluate_audio_device_health("stall")
 						if playback_mgr and playback_mgr.is_playing:
@@ -335,8 +385,8 @@ func _process(delta: float) -> void:
 								_interrupted_pause = true
 							GLogger.info("Audio stall: paused and awaiting focus regain / user resume", "PlayView")
 					else:
-						GLogger.warning("Playback position stalled at %.1fms, triggering game finished" % current_time, "PlayView")
-						_on_game_finished()
+						GLogger.warning("Playback position stalled at %.1fms, awaiting audio recovery" % current_time, "PlayView")
+						_on_audio_output_lost(-1)
 			else:
 				_position_stall_frames = 0
 			_last_playback_position = stall_clock_ms
@@ -460,10 +510,12 @@ func _on_config_changed(key: String, value: Variant) -> void:
 		bg.refresh_dim()
 		return
 
-	if key in ["note_glow_intensity", "note_glow_size"]:
-		var gi = ServiceHub.config.get_float("note_glow_intensity", 0.5)
-		var gs = ServiceHub.config.get_float("note_glow_size", 5.0)
+	if key in ["note_glow_intensity", "note_glow_size", "note_glow_mode", "note_glow_layer"]:
+		var gi = ServiceHub.config.get_float("note_glow_intensity", 1.0)
+		var gs = ServiceHub.config.get_float("note_glow_size", 20.0)
 		flow_area.set_glow_params(gi, gs)
+		flow_area.set_glow_mode(ServiceHub.config.get_int("note_glow_mode", 0))
+		flow_area.set_glow_layer(ServiceHub.config.get_int("note_glow_layer", 0))
 		return
 	
 	if key == "block_skin_preset":
@@ -582,6 +634,8 @@ func _regenerate_global_random_colors() -> void:
 var is_pause: bool = false:
 	set(v):
 		is_pause = v
+		_last_playback_position = -1.0
+		_position_stall_frames = 0
 		if playback_mgr:
 			if is_pause:
 				# 【只在后端确实在播时才 pause()】`pause()` 会把后端置成 _paused=true，
@@ -621,7 +675,14 @@ func show_or_hide_menu():
 			if not _session_started:
 				_begin_pre_roll("menu resume (pre-roll never played)")
 				_visual_time_needs_anchor = true
+			# 淡出期间遮罩子树仍可见，先让输入穿透，否则紧接的点击会被菜单吞掉
+			for c in %CenterBackground.get_children(true):
+				if c is Control:
+					c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			is_pause = false
+			_interrupted_pause = false
+			if _session_started and playback_mgr:
+				playback_mgr.evaluate_audio_device_health("menu_resume")
 			AniMGR.animate_fade_out(%CenterBackground, 0.2, "_show_bg")
 		AniMGR.animate_fade_out(%PauseMenu, 0.2, "_show_menu")
 	else:
@@ -629,6 +690,9 @@ func show_or_hide_menu():
 
 func _show_pause_menu() -> void:
 	is_pause = true
+	for c in %CenterBackground.get_children(true):
+		if c is Control:
+			c.mouse_filter = Control.MOUSE_FILTER_STOP
 	if not %CenterBackground.visible:
 		AniMGR.animate_fade_in(%CenterBackground, 0.2, "_show_bg")
 	AniMGR.animate_fade_in(%PauseMenu, 0.2, "_show_menu")
@@ -705,20 +769,29 @@ func _on_audio_output_lost(reason: int) -> void:
 		return
 	if _limit_retry_active or _is_finishing_game:
 		return
-	if not _session_started or is_pause:
+	if not _session_started:
+		return
+	if is_pause:
+		# 暂停中再次失效：保留待恢复标记，交由 C# 暂停态修复重试
+		_interrupted_pause = true
+		if _audio_recovery_wait_sec < 0.0:
+			_audio_recovery_wait_sec = 0.0
 		return
 	GLogger.warning("Audio output lost (reason=%d), pausing gameplay until recovery" % reason, "PlayView")
-	playback_mgr.pause()
+	_audio_recovery_wait_sec = 0.0
 	if _auto_pause_on_background("audio_output_lost"):
 		_interrupted_pause = true
+		# 暂停完成后立刻修设备；修好会发 audio_device_recovered 自动继续本局
+		playback_mgr.evaluate_audio_device_health("output_lost")
 
 ## 音频输出设备已恢复：由 C# 完成就地重启或整桥重建，恢复游玩。
 func _on_audio_output_recovered(_rebuilt: bool) -> void:
 	if UiStatMGR.current_state != UIStateManager.UIState.PLAY_VIEW:
 		return
-	if not _interrupted_pause or not _session_started:
+	if not _interrupted_pause or not _session_started or not is_pause:
 		return
 	_interrupted_pause = false
+	_audio_recovery_wait_sec = -1.0
 	GLogger.info("Audio output recovered, resuming gameplay", "PlayView")
 	is_pause = false
 	_visual_time_needs_anchor = true
@@ -746,10 +819,10 @@ func _on_audio_focus_changed(state: int) -> void:
 			return
 		_interrupted_pause = false
 		GLogger.info("Audio focus regained: resuming playback", "PlayView")
-		if playback_mgr:
-			# 只触发健康评估；是否就地重启、是否整桥重建由 C# 判断
-			playback_mgr.evaluate_audio_device_health("focus_gain")
+		# 先解除传输暂停（is_pause setter 会调 resume()），健康评估才能看到真实起播结果
 		is_pause = false
+		if playback_mgr:
+			playback_mgr.evaluate_audio_device_health("focus_gain")
 		_visual_time_needs_anchor = true
 		AniMGR.animate_fade_out(%CenterBackground, 0.2, "_show_bg")
 		AniMGR.animate_fade_out(%PauseMenu, 0.2, "_show_menu")
@@ -758,11 +831,6 @@ func _on_audio_focus_changed(state: int) -> void:
 	# 焦点丢失：暂停。只有在**真的暂停成功**时才记下"是我们的自动暂停"，
 	# 否则焦点归还时会把一个已经结束的会话重新拉起来。
 	#
-	# 【曾经的 bug】原实现在这里无条件 `_interrupted_pause = true`，而
-	# _auto_pause_on_background 里有 "is_playing 为假就直接返回" 的门槛（曲已终、
-	# 会话已停时命中）。于是：曲终 → 来个焦点变动 → 标记被置位但没暂停 →
-	# 之后焦点归还 → 自动恢复把一个结束了的会话从预卷重新拉起
-	# → 表现就是"播完了直接蹦回歌曲开头并暂停"。
 	if is_pause:
 		return
 	if _auto_pause_on_background("audio_focus_lost_%d" % state):
@@ -770,6 +838,9 @@ func _on_audio_focus_changed(state: int) -> void:
 
 ## 是否因音频焦点丢失而自动暂停（焦点归还时据此自动继续；用户手动暂停则不自动继续）
 var _interrupted_pause: bool = false
+## 音频设备故障等待恢复的累计时长（秒）；超时给出退出提示
+var _audio_recovery_wait_sec: float = 0.0
+const AUDIO_RECOVERY_NOTIFY_SEC: float = 3.0
 
 func _prepare_game(midi:MidiData = current_midi) -> void:
 	_game_generation += 1
@@ -788,6 +859,7 @@ func _prepare_game(midi:MidiData = current_midi) -> void:
 	# 后者在"准备阶段就呼出暂停菜单"那条路上也会被置 true（它表达的是"继续=直接开局"），
 	# 所以不能拿它判断"预卷是否已经消费过"。见 show_or_hide_menu。
 	_session_started = false
+	_audio_recovery_wait_sec = -1.0
 	_is_auto_mode_play = false
 	_last_playback_position = -1.0
 	_position_stall_frames = 0
@@ -838,9 +910,7 @@ func _prepare_game(midi:MidiData = current_midi) -> void:
 		EvtBus.config_changed.connect(_on_config_changed)
 
 	# 计算初始seek位置：-1000ms（固定：给予UI准备时间）- 音符下落时间（配置项）。
-	# 只读预卷时长，**不在此起算**：准备动画 + 序列生成期间 FlowArea 不显示
-	# （is_pause=true），倒计时起了也白起——原实现在这里 seek 负值、再靠 game start
-	# 重新 seek 兜底，双阶段补丁已随预卷去负化取消。
+	# 只读预卷时长，倒计时在准备动画结束后由 game start 起算。
 	_prepare_pre_roll_duration()
 	# 关闭准备动画时扣掉预卷的空白余量：那段没有面板遮挡、也没有任何音符，
 	# 只剩"等"；扣掉后预卷 = 音符下落时间，资源一预热完音符就开始入场。
@@ -895,8 +965,7 @@ func _prepare_game(midi:MidiData = current_midi) -> void:
 	await get_tree().process_frame
 	if not _is_current_game_gen(my_gen, "audio prewarm"):
 		return
-	# 判定粒子精灵图：首次 spawn 时的同步读盘解码（实测整批 108.92ms）前移到预卷之前。
-	# 分包跨帧做，单帧成本降到 ~13ms。此处主线程可阻塞（面板遮罩期）。
+	# 判定粒子精灵图在预卷前分包预热，避免打歌期间同步读盘解码。
 	await flow_area.prewarm_spark_packs_async()
 	if not _is_current_game_gen(my_gen, "spark prewarm"):
 		return
@@ -1017,10 +1086,6 @@ func _is_current_game_gen(gen: int, stage: String) -> bool:
 	return false
 
 ## 开局预卷：时长（正值，毫秒）+ 主线程倒计时剩余。
-## 【预卷去负化】原实现是 C# 负时间轴（seek(-x) → _currentOffsetMs → _Process 越零自启），
-## 准备动画期间负 seek 在后台空跑、玩家看到时往往已归零，只能靠"game start 重新 seek
-## 回起点"这个双阶段补丁兜底。现在倒计时所有权归本页：prepare 阶段只读时长不起算，
-## game start 那一刻才起算，整段预卷完整发生在玩家眼前，补丁随之取消。
 ## 状态：_pre_roll_remaining_ms < 0 = 未激活；> 0 = 倒计时中；== 0 = 已起播。
 var _pre_roll_duration_ms: float = 0.0
 var _pre_roll_remaining_ms: float = -1.0
@@ -1034,8 +1099,7 @@ var _pre_roll_skip_ms: float = 0.0
 ## 与"已经打起来后的暂停/打断"（绝不能再 seek 回曲首）。
 var _session_started: bool = false
 
-## 读取预卷时长（准备阶段调用；**不起算**——准备动画期间 FlowArea 不显示，起了也白起，
-## 这正是原实现要在 game start 重新 seek 的原因）。
+## 读取预卷时长（准备阶段调用；倒计时由 game start 起算）。
 func _prepare_pre_roll_duration() -> void:
 	if playback_mgr == null:
 		return
@@ -1135,9 +1199,11 @@ func _load_lane_parameters() -> void:
 	)
 	beam_alpha = config_mgr.get_float("flash_alpha", 0.8)
 	%LaneEffect.set_beam_alpha(beam_alpha)
-	var note_glow_intensity = config_mgr.get_float("note_glow_intensity", 0.5)
-	var note_glow_size = config_mgr.get_float("note_glow_size", 5.0)
+	var note_glow_intensity = config_mgr.get_float("note_glow_intensity", 1.0)
+	var note_glow_size = config_mgr.get_float("note_glow_size", 20.0)
 	flow_area.set_glow_params(note_glow_intensity, note_glow_size)
+	flow_area.set_glow_mode(config_mgr.get_int("note_glow_mode", 0))
+	flow_area.set_glow_layer(config_mgr.get_int("note_glow_layer", 0))
 
 
 ## 处理轨道/键位/判定线相关的配置变更（轨道数量、键位、左右安全区、光柱）
@@ -1263,7 +1329,7 @@ func _is_same_bindings(tokens: Array) -> bool:
 ## 重新初始化轨道显示
 ## 清空旧轨道并根据当前配置重新初始化
 func _reinit_lane_display() -> void:
-	# 重新初始化流动区域
+	# 重新初始化流动区域（内部已按当前配置重新解析颜色并刷新上色图集）
 	flow_area.init_flow_area()
 
 	# 重新初始化轨道光效（%LaneEffect 已经是 LaneEffect 实例）
@@ -1297,6 +1363,10 @@ func _on_game_finished() -> void:
 		return
 	if _is_finishing_game:
 		return
+	# 音频栈崩溃导致墙钟判定钟/进度条走到曲尾时，不结算；转为强制暂停等待恢复
+	if _session_started and playback_mgr.is_audio_output_failed():
+		_on_audio_output_lost(-1)
+		return
 	_is_finishing_game = true
 	# 记录本次游戏结束开始时的代次，等待期间若用户重试（ _prepare_game 自增代次）则本协程作废
 	var start_generation := _game_generation
@@ -1305,7 +1375,6 @@ func _on_game_finished() -> void:
 
 	# 【只有本页在驱动这次播放时才允许碰后端】本函数可能被后端全局事件触发，
 	# 而播放器页正在背景播放时那播放不归本页管 —— 停掉它等于把"播完自动下一首"杀死
-	#（真机表现：在播放器页一首放完直接不切歌了）。
 	# 判据是**会话所有权**而非"页面是否可见"：后台播放时页面可以不可见却仍归它管。
 	var owns_playback: bool = playback_mgr != null and playback_mgr.is_session_owner(self)
 	if playback_mgr and owns_playback:
@@ -1340,6 +1409,11 @@ func _on_game_finished() -> void:
 	play_result.late_count = snap["late_count"]
 	play_result.perfect_timing_counts = snap.get("perfect_timing_counts",
 		PackedInt32Array([0, 0, 0, 0, 0]))
+	play_result.timing_mean_ms = snap.get("timing_mean_ms", 0.0)
+	play_result.timing_stddev_ms = snap.get("timing_stddev_ms", 0.0)
+	play_result.timing_offset_count = snap.get("timing_offset_count", 0)
+	play_result.timing_histogram = snap.get("timing_histogram",
+		PackedInt32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]))
 
 	# 进入结算界面（资源清理已统一由 _on_state_changed 处理）
 	await get_tree().create_timer(1).timeout

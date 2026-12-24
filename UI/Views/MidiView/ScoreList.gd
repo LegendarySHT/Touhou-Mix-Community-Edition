@@ -40,7 +40,7 @@ var _cache_rendered: bool = false
 
 ## Top 汇总行（OptionPanel/OptTabs/RankPanel/Total）是 ScoreList 的兄弟节点。
 ## 用相对路径取，不必给场景节点加 unique_name_in_owner。
-@onready var _stats_label: Label = get_node_or_null("../Total") as Label
+@onready var _stats_label: Label = get_node("../Total") as Label
 
 ## 汇总行降级文案：拿不到在线数据时显示一句提示，绝不回落占位假数字。
 const _STATS_LOADING: String = "在线统计加载中..."
@@ -54,8 +54,6 @@ func _ready() -> void:
 	EvtBus.online_state_changed.connect(_on_online_state_changed)
 	EvtBus.score_uploaded.connect(_on_score_uploaded)
 	EvtBus.score_upload_failed.connect(_on_score_upload_failed)
-	if _stats_label == null:
-		GLogger.warning("RankPanel/Total not found, online stats line disabled", "ScoreList")
 
 ## 可见性变化：排行榜标签页切回时把缓存的消息经 FailMessage 展示
 func _notification(what: int) -> void:
@@ -335,9 +333,11 @@ func _render_scores(scores: Array) -> void:
 		var avatar_url_str := str(avatar_url) if avatar_url != null else ""
 		node.setup_avatar(avatar_url_str)
 
-## 只改汇总行文案（Label 缺失时静默跳过，不影响排行榜本身）
+## 只改汇总行文案
 func _set_stats_message(msg: String) -> void:
-	if _stats_label != null:
+	if _stats_label.has_method("set_scroll_text"):
+		_stats_label.call("set_scroll_text", msg)
+	else:
 		_stats_label.text = msg
 
 ## 显示本地最佳成绩（单条，离线排行榜）

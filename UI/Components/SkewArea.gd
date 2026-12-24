@@ -19,7 +19,13 @@ func _ready() -> void:
 	_ref_control = _find_ref_control()
 	if _ref_control:
 		_ref_control.resized.connect(_sync)
+	if not get_viewport().size_changed.is_connected(_on_viewport_size_changed):
+		get_viewport().size_changed.connect(_on_viewport_size_changed)
 	_sync()
+
+## UI 缩放档位或窗口尺寸变化会改变逻辑视口，延后到布局更新后再同步斜切边距
+func _on_viewport_size_changed() -> void:
+	_sync.call_deferred()
 
 ## 向上查找参照 Control：先取父 Node2D 的父，若非 Control 则继续上溯
 func _find_ref_control() -> Control:

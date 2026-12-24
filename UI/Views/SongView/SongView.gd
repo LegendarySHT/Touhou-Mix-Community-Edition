@@ -4,6 +4,8 @@ extends BaseScrollList
 
 class_name SongView
 
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+
 ## 当前显示的歌曲列表
 var current_songs: Array = []
 ## 当前已选中的专辑 ID
@@ -20,10 +22,65 @@ var _pending_restore_song_id: String = ""
 ## 当前就地搜索词（非空时歌曲列表过滤）
 var _search_query: String = ""
 
+## 独立歌曲列表面板激活中（在专辑页右侧并排显示，由 AlbumView 驱动）
+var split_panel_active: bool = false
+
+## 最近一次确认进入的歌曲 id（独立面板返回专辑页时用于恢复选中）
+var last_confirmed_song_id: String = ""
+
 ## 管理器引用
 @onready var data_manager: DataManager = DataMGR
 @onready var event_bus: EventBus = EvtBus
 @onready var state_manager = UiStatMGR
+
+## 独立歌曲列表面板激活时，专辑页状态下也保持本列表可交互
+func _is_active_state(state: UIStateManager.UIState) -> bool:
+	if state == work_state:
+		return true
+	return split_panel_active and state == UIStateManager.UIState.ALBUM_VIEW
+
+## 是否为独立歌曲列表面板上下文（不套用专辑搜索词）
+func _is_split_context() -> bool:
+	return split_panel_active and state_manager.current_state == UIStateManager.UIState.ALBUM_VIEW
+
+## 设置独立歌曲列表面板的激活状态并同步列表处理开关
+func set_split_panel_active(active: bool) -> void:
+	if split_panel_active == active:
+		return
+	split_panel_active = active
+	_refresh_active_state()
+	_apply_item_layout()
+	_update_list_height()
+
+## 独立面板激活时列表内部尺寸随设计缩放系数收缩，普通歌曲页保持 UI 缩放后的基准尺寸
+func _layout_scale() -> float:
+	if split_panel_active:
+		return ThemeMGR.get_design_scale(get_viewport_rect().size)
+	return 1.0
+
+## 按当前布局刷新全部歌曲项缩放与内部尺寸（项宽由列表容器自动填充）
+func _apply_item_layout() -> void:
+	var scale := _layout_scale()
+	for item in list_items:
+		if item is SongListItem:
+			(item as SongListItem).apply_list_layout(scale)
+
+## 布局尺寸变化后刷新列表项缩放与容器高度
+func update_responsive_metrics() -> void:
+	_apply_item_layout()
+	_update_list_height()
+
+func _on_song_view_resized() -> void:
+	update_responsive_metrics()
+
+## 为独立歌曲列表面板加载指定专辑的歌曲（不走 album_selected 导航链路）
+func load_album_for_split(album_id: String) -> void:
+	current_album_id = album_id
+	_search_query = ""
+	current_songs = data_manager.get_songs_by_album(album_id)
+	_refresh_display()
+	_update_ss_count()
+	_update_list_height()
 
 func _ready() -> void:
 	# 获取管理器引用
@@ -67,6 +124,8 @@ func _ready() -> void:
 	)
 	# 就地搜索：当前为歌曲视图时过滤当前列表
 	event_bus.search_query_changed.connect(_on_search_query_changed)
+	if not resized.is_connected(_on_song_view_resized):
+		resized.connect(_on_song_view_resized)
 
 	super._ready()
 
@@ -79,14 +138,28 @@ func _ready() -> void:
 func apply_theme() -> void:
 	_apply_item_accent()
 
-## 把主题强调色写入列表项暴露的计数标签颜色属性
-## 计数标签的内联 StyleBox 由同类列表项共享，改首项即同步全部列表项
-func _apply_item_accent() -> void:
-	if list_items.is_empty():
+
+## 列表项行高与原始长宽比保持紧凑尺寸
+func _row_height() -> float:
+	return 108.0 * _layout_scale()
+
+
+func _row_spacing() -> float:
+	return 20.0 * _layout_scale()
+
+
+func _update_list_height() -> void:
+	if container == null:
 		return
-	var song_item := list_items[0] as SongListItem
-	if is_instance_valid(song_item):
-		song_item.midi_count_accent = ThemeMGR.get_color("primary_light")
+	container.custom_minimum_size.y = (_row_height() + _row_spacing()) * (current_songs.size() + 1)
+
+## 把跟随主题的强调色写入全部歌曲列表项的计数角标
+func _apply_item_accent() -> void:
+	var accent := GlassStyle.accent_fill("violet")
+	for item in list_items:
+		var song_item := item as SongListItem
+		if is_instance_valid(song_item):
+			song_item.midi_count_accent = accent
 
 func _exit_tree() -> void:
 	if ThemeMGR:
@@ -100,15 +173,17 @@ func _load_songs(album_id: String) -> void:
 	_load_songs_just_called = true  # 标记,供 state_changed lambda 跳过冗余重建
 	current_album_id = album_id
 	current_songs = data_manager.get_songs_by_album(album_id)
-	# 就地搜索：命中歌曲 id 集合与当前列表取交集，保留原顺序
-	if not _search_query.is_empty():
+	# 就地搜索：命中歌曲 id 集合与当前列表取交集，保留原顺序（独立面板不套用专辑搜索词）
+	if _is_split_context():
+		_search_query = ""
+	elif not _search_query.is_empty():
 		_apply_song_search_filter()
 	_refresh_display()
 
 	_update_ss_count()
 
 	# 加长
-	container.custom_minimum_size.y = (140 + 29) * (current_songs.size() + 1)
+	_update_list_height()
 
 	# 安全网：若歌曲列表为空且 Album 也被删除（级联），延迟退回 AlbumView
 	# 若 Song 被删除但 Album 仍存在，则显示该 Album 的空列表（不退回）
@@ -131,19 +206,30 @@ func _apply_song_search_filter() -> void:
 		ids[id] = true
 	current_songs = current_songs.filter(func(s): return ids.has(String(s.get("id", ""))))
 
+## 设置空列表提示的显隐（唯一名解析失败时回退到同级节点）
+func _set_no_items_visible(show: bool) -> void:
+	var label := get_node_or_null("%NoItems") as Control
+	if label == null:
+		label = get_node_or_null("../NoItems") as Control
+	if label == null:
+		push_error("SongView: NoItems node not found")
+		return
+	label.visible = show
+
 ## 刷新显示
 func _refresh_display() -> void:
 	# 清空现有项
 	clear_items()
 	
 	var is_active := UiStatMGR.current_state == UIStateManager.UIState.SONG_VIEW
-	if current_songs.is_empty():
-		if %NoItems and is_active:
-			%NoItems.visible = true
-		return
-	
-	# 列表非空，隐藏空提示
-	%NoItems.visible = false
+	if not _is_split_context():
+		if current_songs.is_empty():
+			if is_active:
+				_set_no_items_visible(true)
+			return
+		
+		# 列表非空，隐藏空提示
+		_set_no_items_visible(false)
 	
 	var counter:int = 0
 	var bg = ButtonGroup.new()
@@ -151,6 +237,7 @@ func _refresh_display() -> void:
 	for song in current_songs:
 		var item = create_and_add_item(String(song.get("id", "")), "song")
 		if item:
+			(item as SongListItem).apply_list_layout(_layout_scale())
 			item.setup_with_dict(self, song, counter, bg)
 			if counter == 0:
 				_apply_item_accent()
@@ -170,13 +257,15 @@ func _refresh_from_data() -> void:
 	if current_album_id.is_empty():
 		return
 	current_songs = data_manager.get_songs_by_album(current_album_id)
-	# 就地搜索：命中歌曲 id 集合与当前列表取交集，保留原顺序
-	if not _search_query.is_empty():
+	# 就地搜索：命中歌曲 id 集合与当前列表取交集，保留原顺序（独立面板不套用专辑搜索词）
+	if _is_split_context():
+		_search_query = ""
+	elif not _search_query.is_empty():
 		_apply_song_search_filter()
 	_refresh_display()
 	_update_ss_count()
 	# 先把容器高度按歌曲数撑开，确保 _restore_selected_song 等布局稳定时项位置已就绪
-	container.custom_minimum_size.y = (140 + 29) * (current_songs.size() + 1)
+	_update_list_height()
 	# 从 MidiView 返回：自动选中上次选中的歌曲并滚动定位
 	if not _pending_restore_song_id.is_empty():
 		var sid := _pending_restore_song_id
@@ -204,15 +293,16 @@ func on_item_button_confirmed(index: int):
 		return
 	var song: Dictionary = current_songs[index]
 	GLogger.info("Select Song: %s" % song.get("name", ""), "SongView")
+	last_confirmed_song_id = String(song.get("id", ""))
 	# 记录导航位置：进入 MidiView 时记录歌曲（保留 album；midi 由 MidiList 选中变化记录）
-	NavigationState.save(current_album_id, String(song.get("id", "")), "")
+	NavigationState.save(current_album_id, last_confirmed_song_id, "")
 	# 切换到MIDI视图
 	state_manager.change_state(state_manager.UIState.MIDI_VIEW)
 	event_bus.emit_song_selected(String(song.get("id", "")))
 
 ## 从 MidiView 返回时自动选中上次选中的歌曲
 ## 找到索引后先选中，等 Song_List 入场动画播完（布局已稳定）再平滑滚动到视口中部
-func _restore_selected_song(song_id: String) -> void:
+func _restore_selected_song(song_id: String, wait_transition: bool = true) -> void:
 	if list_items.is_empty() or song_id.is_empty():
 		return
 	var idx := -1
@@ -225,7 +315,8 @@ func _restore_selected_song(song_id: String) -> void:
 		GLogger.info("RestoreSong: id=%s not in list" % song_id, "SongView")
 		return
 	# 等 Song_List 入场动画播完（此时列表布局已稳定），避免过早定位把目标算成 0
-	await AniMGR.scene_transition_fin
+	if wait_transition:
+		await AniMGR.scene_transition_fin
 	await get_tree().process_frame
 	select_item(idx)
 	if not is_inside_tree() or idx >= list_items.size():

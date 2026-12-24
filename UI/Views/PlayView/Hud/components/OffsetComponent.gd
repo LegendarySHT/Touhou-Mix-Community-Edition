@@ -29,7 +29,7 @@ func get_variants() -> Array:
 
 func default_params() -> Dictionary:
 	return {
-		"font_size": 32,
+		"font_size": 28,
 		"hold_time": 0.0,
 		"fade_duration": 2.0,
 		"stay": false,
@@ -58,7 +58,7 @@ func _is_early() -> bool:
 
 
 func _build_content() -> void:
-	var fs := maxi(1, int(get_param("font_size", 32)))
+	var fs := maxi(1, int(get_param("font_size", 28)))
 	_num = _make_label(_cur_text, fs)
 	add_child(_num)
 	_content = _num

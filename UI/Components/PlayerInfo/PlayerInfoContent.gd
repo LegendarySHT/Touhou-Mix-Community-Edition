@@ -8,6 +8,7 @@ class_name PlayerInfoContent
 
 ## 新脚本一律 preload 后按常量调用，不依赖 .godot/global_script_class_cache.cfg
 const OnlineCache := preload("res://Core/OnlineContentCache.gd")
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 
 signal login_submitted()
 signal logout_submitted()
@@ -74,13 +75,17 @@ func _ready() -> void:
 	_bind_profile_view()
 	# 启动时若已登录（从本地恢复会话），立即填充
 	_sync_from_auth.call_deferred()
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
+	ThemeMGR.register_theme_applier(self)
+	if not get_viewport().size_changed.is_connected(_on_viewport_size_changed):
+		get_viewport().size_changed.connect(_on_viewport_size_changed)
+	apply_theme()
+
+func _on_viewport_size_changed() -> void:
+	if is_inside_tree():
 		apply_theme()
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 # ========== 懒加载视图绑定 ==========
 
@@ -107,14 +112,162 @@ func _bind_profile_view() -> void:
 
 # ========== 主题色应用 ==========
 
-## 跟随主题色的部分：头像外圈描边 +「前往网页注册」链接按钮字色。
+## 面板内容当前布局缩放系数（由 PlayerInfoPanel 按面板几何下发）
+var _layout_scale: float = 1.0
+
+## 同步面板几何缩放，使内容尺寸随面板约束等比变化
+func set_layout_scale(scale: float) -> void:
+	var next := maxf(scale, 0.01)
+	if is_equal_approx(next, _layout_scale):
+		return
+	_layout_scale = next
+	_style_player_controls(self)
+	_apply_player_layout()
+	_apply_summary_card_styles()
+
+## 跟随主题色的部分：头像外圈描边、「前往网页注册」链接按钮字色与控件布局。
 ## 圆角本身由 ImgRoundCorner shader 做，与主题无关。
 func apply_theme() -> void:
-	var ring: Color = ThemeMGR.get_color("primary") \
-		if ThemeMGR.get_appearance() == "light" else ThemeMGR.get_color("primary_light")
+	var ring: Color = GlassStyle.accent_fill("violet") if GlassStyle.is_light() else GlassStyle.accent_text("violet")
 	_set_border_keep_alpha(%MiniAvatar, ring)
 	_set_border_keep_alpha(%ProfileAvatarPanel, ring)
+	_style_player_controls(self)
+	_apply_player_layout()
 	_apply_register_link_theme()
+	_apply_summary_card_styles()
+
+## 面板内容基础字号相对原设计放大一档
+const BASE_FONT_SCALE := 1.15
+
+## 根据当前设计缩放同步面板内固定尺寸与间距
+func _apply_player_layout() -> void:
+	var k := _layout_scale
+	%Row.offset_left = 6.0 * k
+	%Row.offset_top = 6.0 * k
+	%Row.offset_right = -6.0 * k
+	%Row.offset_bottom = -6.0 * k
+	%Row.add_theme_constant_override("separation", maxi(1, roundi(18.0 * k)))
+	%MiniAvatar.custom_minimum_size = Vector2(150.0 * k, 150.0 * k)
+	_set_avatar_rect_size(%MiniAvatarTexture, Vector2(150.0 * k, 150.0 * k))
+	%MiniData.custom_minimum_size.y = 150.0 * k
+	%MiniData.add_theme_constant_override("separation", maxi(1, roundi(4.0 * k)))
+	%MiniProgress.custom_minimum_size.y = 34.0 * k
+	var login_form := get_node("LogInPage/LogInForm") as VBoxContainer
+	login_form.add_theme_constant_override("separation", maxi(1, roundi(16.0 * k)))
+	var form_spacer := get_node("LogInPage/LogInForm/FormSpacer") as Control
+	form_spacer.custom_minimum_size.y = 16.0 * k
+	for edit in [%AccountEdit, %PwdEdit]:
+		(edit as LineEdit).custom_minimum_size.y = 52.0 * k
+	%SubmitBtn.custom_minimum_size.y = 54.0 * k
+	%RegisterBtn.custom_minimum_size.y = 48.0 * k
+	var summary := get_node("Summary") as VBoxContainer
+	summary.add_theme_constant_override("separation", maxi(1, roundi(12.0 * k)))
+	var header := get_node("Summary/Header") as HBoxContainer
+	header.add_theme_constant_override("separation", maxi(1, roundi(16.0 * k)))
+	%ProfileAvatarPanel.custom_minimum_size = Vector2(150.0 * k, 150.0 * k)
+	_set_avatar_rect_size(%ProfileAvatar, Vector2(150.0 * k, 150.0 * k))
+	var name_box := get_node("Summary/Header/NameLevelBox") as VBoxContainer
+	name_box.add_theme_constant_override("separation", maxi(1, roundi(6.0 * k)))
+	%ProfileName.custom_minimum_size.y = 40.0 * k
+	%ProfileBio.custom_minimum_size.y = 44.0 * k
+	var level_row := get_node("Summary/Header/NameLevelBox/LevelRow") as HBoxContainer
+	level_row.add_theme_constant_override("separation", maxi(1, roundi(12.0 * k)))
+	%ProfileProgress.custom_minimum_size.y = 28.0 * k
+	var grid := get_node("Summary/ProfileStatsGrid") as GridContainer
+	grid.add_theme_constant_override("h_separation", maxi(1, roundi(8.0 * k)))
+	grid.add_theme_constant_override("v_separation", maxi(1, roundi(8.0 * k)))
+	for child in grid.get_children():
+		(child as Label).custom_minimum_size.y = 36.0 * k
+	var actions := get_node("Summary/Actions") as HBoxContainer
+	actions.add_theme_constant_override("separation", maxi(1, roundi(16.0 * k)))
+	for btn in [%ExpandBtn, %LogoutBtn]:
+		(btn as Button).custom_minimum_size = Vector2(180.0 * k, 48.0 * k)
+
+## 同步头像圆角 shader 的矩形尺寸
+func _set_avatar_rect_size(node: TextureRect, rect_size: Vector2) -> void:
+	var mat := node.material as ShaderMaterial
+	mat.set_shader_parameter("rect_size", rect_size)
+
+## 概要页卡片与文字层次：简介与统计项统一为毛玻璃小卡片
+func _apply_summary_card_styles() -> void:
+	var k := _layout_scale
+	var light := GlassStyle.is_light()
+	var bg := Color(1, 1, 1, 0.42) if light else Color(1, 1, 1, 0.06)
+	var card := GlassStyle.glass_box(bg, GlassStyle.border_soft(light), 4.0)
+	card.content_margin_left = 12.0 * k
+	card.content_margin_right = 12.0 * k
+	card.content_margin_top = 4.0 * k
+	card.content_margin_bottom = 4.0 * k
+	for node in [%ProfileBio, %TotalPlaysLabel, %AccuracyLabel, %MaxComboLabel, %PlayTimeLabel]:
+		var label := node as Label
+		label.add_theme_stylebox_override("normal", card)
+		label.add_theme_color_override("font_color", GlassStyle.text_primary())
+	%ProfileBio.add_theme_color_override("font_color", GlassStyle.text_secondary())
+	%ProfileRank.add_theme_color_override("font_color", GlassStyle.accent_text("violet"))
+	%ProfileName.add_theme_color_override("font_color", GlassStyle.text_primary())
+	%MiniName.add_theme_color_override("font_color", GlassStyle.text_primary())
+	%MiniLevel.add_theme_color_override("font_color", GlassStyle.accent_text("violet"))
+	%MiniPp.add_theme_color_override("font_color", GlassStyle.text_secondary())
+
+## 统一玩家面板内的字体与玻璃控件样式（幂等）
+func _style_player_controls(root: Node) -> void:
+	for child in root.get_children():
+		if child is Control:
+			_style_player_control(child as Control)
+		_style_player_controls(child)
+
+func _style_player_control(node: Control) -> void:
+	var light := GlassStyle.is_light()
+	if node is Label or node is BaseButton or node is LineEdit:
+		var orig := 0
+		if node.has_meta("_sg_orig_fs"):
+			orig = int(node.get_meta("_sg_orig_fs"))
+		else:
+			orig = node.get_theme_font_size("font_size")
+			node.set_meta("_sg_orig_fs", orig)
+		var target := orig
+		match orig:
+			36: target = 24
+			32: target = 18
+			30: target = 20
+			28: target = 18
+			26: target = 16
+			24: target = 18
+			22: target = 17
+			20: target = 17
+			_: target = clampi(orig, 14, 22)
+		target = maxi(1, roundi(float(target) * BASE_FONT_SCALE * _layout_scale))
+		var kind := "regular"
+		if node == %MiniName or node == %ProfileName:
+			kind = "semibold"
+		elif node is BaseButton or node is LineEdit:
+			kind = "medium"
+		GlassStyle.apply_font(node, kind, target)
+	if node is LineEdit:
+		var edit := node as LineEdit
+		edit.add_theme_stylebox_override("normal", _player_input_box(light, false))
+		edit.add_theme_stylebox_override("focus", _player_input_box(light, true))
+		edit.add_theme_stylebox_override("read_only", _player_input_box(light, false))
+		edit.add_theme_color_override("font_color", GlassStyle.text_primary())
+		edit.add_theme_color_override("font_placeholder_color", GlassStyle.text_dim())
+		edit.add_theme_color_override("caret_color", GlassStyle.accent_text("violet"))
+		edit.add_theme_color_override("selection_color", Color(GlassStyle.accent_fill("violet"), 0.28))
+	elif node is Button:
+		var btn := node as Button
+		if btn == %RegisterBtn:
+			pass
+		elif btn == %SubmitBtn or btn == %ExpandBtn:
+			GlassStyle.apply_violet_button(btn)
+		else:
+			GlassStyle.apply_ghost_button(btn)
+	elif node is Panel:
+		var raw: StyleBox = node.get_theme_stylebox("panel")
+		if raw is StyleBoxFlat:
+			var sb := raw as StyleBoxFlat
+			sb.set_corner_radius_all(4)
+
+func _player_input_box(_light: bool, focused: bool) -> StyleBoxFlat:
+	return GlassStyle.input_box("focus" if focused else "normal")
 
 ## 「前往网页注册」链接按钮的字色：浅色底用 primary_dark（深一档），
 ## 深色底用 primary_light；hover/pressed 在此基础上做明暗反馈。
@@ -446,6 +599,7 @@ func _parse_judgments(raw_dist: Variant) -> Dictionary:
 ## 收起状态切换 MiniInfo 内部可见性
 func apply_mini_visibility(show_tip: bool) -> void:
 	%TipText.visible = show_tip
+	%Row.visible = not show_tip
 	%MiniAvatar.visible = not show_tip
 	%MiniData.visible = not show_tip
 
@@ -482,7 +636,8 @@ func _reset_login_form() -> void:
 ## 统一写 ErrorText：红色表示失败，蓝色表示提示。两处都不是"错误"的场景别再各写一套。
 func _show_hint(text: String, is_error: bool) -> void:
 	%ErrorText.text = text
-	%ErrorText.add_theme_color_override("font_color", HINT_COLOR if not is_error else Color(1, 0.3, 0.3, 1.0))
+	var hint_color := ThemeMGR.get_color("danger") if is_error else GlassStyle.accent_text("cyan")
+	%ErrorText.add_theme_color_override("font_color", hint_color)
 
 func _on_submit_btn_pressed() -> void:
 	if _submitting:
@@ -553,7 +708,7 @@ func _clear_login_form() -> void:
 
 ## 从 _player_data 填充 Summary 的所有 label
 func populate_profile() -> void:
-	%ProfileName.text = _player_data.display_name if not _player_data.display_name.is_empty() else _player_data.name
+	%ProfileName.set_scroll_text(_player_data.display_name if not _player_data.display_name.is_empty() else _player_data.name)
 	# 等级 = floor(sqrt(pp))，升级进度 = (pp - level²) / ((level+1)² - level²)
 	var lvl := calc_level(_player_data.pp)
 	var lvl_progress := calc_level_progress(_player_data.pp, lvl)
@@ -575,7 +730,7 @@ func populate_profile() -> void:
 
 ## 从 _player_data 填充 MiniData 的 label（收起状态显示）
 func populate_mini_info() -> void:
-	%MiniName.text = _player_data.display_name if not _player_data.display_name.is_empty() else _player_data.name
+	%MiniName.set_scroll_text(_player_data.display_name if not _player_data.display_name.is_empty() else _player_data.name)
 	# 等级与进度条同步
 	var lvl := calc_level(_player_data.pp)
 	var lvl_progress := calc_level_progress(_player_data.pp, lvl)

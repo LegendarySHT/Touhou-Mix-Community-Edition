@@ -3,8 +3,47 @@
 class_name SongListItem
 extends CoverListItemBase
 
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+
+## 列表项圆角（克制，与斜切卡片协调）
+const FRAME_RADIUS := 4.0
+## 封面/遮罩上的固定浅色文字
+const COVER_TEXT_COLOR := Color("#F4F5FA")
+## 布局缩放系数（普通歌曲页为 1，独立面板随设计缩放收缩）
+var layout_scale: float = 1.0
+var _pending_list_layout: bool = false
+
+## 按当前缩放系数调整列表项内部尺寸，项宽由列表容器自动填充
+func apply_list_layout(scale: float = 1.0) -> void:
+	layout_scale = maxf(scale, 0.01)
+	_pending_list_layout = true
+	custom_minimum_size = Vector2(0.0, 108.0 * layout_scale)
+	if not is_node_ready():
+		return
+	_apply_internal_layout()
+
+func _apply_internal_layout() -> void:
+	hbox.offset_left = 6.0 * layout_scale
+	hbox.offset_top = 6.0 * layout_scale
+	hbox.offset_right = -6.0 * layout_scale
+	hbox.offset_bottom = -6.0 * layout_scale
+	scrim.offset_top = -67.0 * layout_scale
+	scrim.offset_bottom = 3.0 * layout_scale
+	song_name_label.custom_minimum_size = Vector2(0.0, 44.0 * layout_scale)
+	song_name_label.offset_top = -44.0 * layout_scale
+	name_box.custom_minimum_size = Vector2(0.0, 36.0 * layout_scale)
+	name_box.offset_left = 16.0 * layout_scale
+	name_box.offset_top = 62.0 * layout_scale
+	name_box.offset_bottom = 98.0 * layout_scale
+	midi_count_label.custom_minimum_size = Vector2(116.0 * layout_scale, 0.0)
+	midi_count_label.custom_maximum_size = Vector2(-1.0, 108.0 * layout_scale)
+	_apply_item_fonts()
+
 ## 引用节点（需要根据实际场景结构调整）
+@onready var hbox: HBoxContainer = $HBoxC
 @onready var song_name_label: Label = $HBoxC/C/SongName
+@onready var name_box: Control = $HBoxC/C/NameBox
+@onready var scrim: TextureRect = $HBoxC/C/Scrim
 @onready var midi_count_label: Label = %SongCount
 @onready var cover: TextureRect = $HBoxC/C/Cover
 
@@ -13,22 +52,30 @@ extends CoverListItemBase
 ## 歌曲轻量投影数据（ChartDB.GetSongItemsByAlbum 返回的字典）
 var item_dict: Dictionary = {}
 
-## 谱面计数圆形标签的背景色（列表容器按主题写入）
-## 场景内联 StyleBox 跨实例共享，写任意一个列表项即同步全部歌曲列表项
-var midi_count_accent: Color = Color.WHITE:
+## 谱面计数角标的强调色（列表容器或主题刷新写入）
+var midi_count_accent: Color = Color("#A06BFF"):
 	set(value):
 		midi_count_accent = value
-		if midi_count_label == null:
-			return
-		midi_count_label.get_theme_stylebox("normal").bg_color = value
+		_apply_badge_style()
+
+var _frame_normal: StyleBoxFlat = null
+var _frame_hover: StyleBoxFlat = null
+var _frame_selected: StyleBoxFlat = null
+var _frame_focus: StyleBoxFlat = null
+var _badge_sb: StyleBoxFlat = null
 
 signal _init_fin
 
 func _ready() -> void:
+	if _pending_list_layout:
+		_apply_internal_layout()
 	# SongListItem 不使用视差滚动（封面静态显示）
 	_parallax_enabled = false
 	# 给基类 cover_texture 赋值，启用封面加载/释放机制
 	cover_texture = $HBoxC/C/Cover
+	_setup_item_styles()
+	ThemeMGR.register_theme_applier(self)
+	apply_theme()
 	await _init_fin
 
 	var name_str: String =" %s" % String(item_dict.get("name", "")) if item_dict.get("name", "") else "Unknown"
@@ -58,6 +105,80 @@ func setup_with_dict(parent: SongView, d: Dictionary, index: int, bg: ButtonGrou
 	enable_selected_animation(button, parent)
 
 	_init_fin.emit()
+
+func _exit_tree() -> void:
+	ThemeMGR.unregister_theme_applier(self)
+
+## 创建列表项边框与计数角标的本地样式盒
+func _setup_item_styles() -> void:
+	_frame_normal = StyleBoxFlat.new()
+	_frame_hover = StyleBoxFlat.new()
+	_frame_selected = StyleBoxFlat.new()
+	_frame_focus = StyleBoxFlat.new()
+	_badge_sb = StyleBoxFlat.new()
+	for sb in [_frame_normal, _frame_hover, _frame_selected, _frame_focus]:
+		sb.set_corner_radius_all(int(FRAME_RADIUS))
+	# 计数角标：原版实色方块
+	_badge_sb.set_corner_radius_all(0)
+	_frame_normal.shadow_size = 6
+	_frame_hover.shadow_size = 6
+	_frame_selected.shadow_size = 10
+	_badge_sb.shadow_size = 0
+	_badge_sb.set_border_width_all(0)
+	_frame_focus.draw_center = false
+	_frame_focus.set_border_width_all(2)
+	add_theme_stylebox_override("normal", _frame_normal)
+	add_theme_stylebox_override("hover", _frame_hover)
+	add_theme_stylebox_override("pressed", _frame_selected)
+	add_theme_stylebox_override("hover_pressed", _frame_selected)
+	add_theme_stylebox_override("focus", _frame_focus)
+	midi_count_label.add_theme_stylebox_override("normal", _badge_sb)
+
+## 主题刷新：边框、计数角标与标题文字随主题色/深浅色重算
+func apply_theme() -> void:
+	if _frame_normal == null:
+		return
+	var light := GlassStyle.is_light()
+	var accent := GlassStyle.accent_source("violet")
+	var border_soft := Color(0.05, 0.06, 0.1, 0.18) if light else Color(1, 1, 1, 0.18)
+	var fill_glass := Color(1, 1, 1, 0.16) if light else Color(1, 1, 1, 0.05)
+	var fill_glass_hi := Color(accent.r, accent.g, accent.b, 0.16) if light else Color(accent.r, accent.g, accent.b, 0.10)
+	_frame_normal.bg_color = fill_glass
+	_frame_normal.border_color = border_soft
+	_frame_normal.set_border_width_all(1)
+	_frame_normal.shadow_color = Color(0, 0, 0, 0.14) if light else Color(0, 0, 0, 0.28)
+	_frame_hover.bg_color = fill_glass_hi
+	_frame_hover.border_color = Color(accent.r, accent.g, accent.b, 0.72)
+	_frame_hover.set_border_width_all(1)
+	_frame_hover.shadow_color = Color(accent.r, accent.g, accent.b, 0.25)
+	_frame_selected.bg_color = fill_glass_hi
+	_frame_selected.border_color = accent
+	_frame_selected.set_border_width_all(2)
+	_frame_selected.shadow_color = Color(accent.r, accent.g, accent.b, 0.38)
+	_frame_focus.border_color = accent
+	# 计数角标：主题色实心方块
+	_badge_sb.bg_color = Color(accent.r, accent.g, accent.b, 0.9)
+	_badge_sb.border_width_left = 0
+	_badge_sb.border_width_top = 0
+	_badge_sb.border_width_right = 0
+	_badge_sb.border_width_bottom = 0
+	_badge_sb.shadow_size = 0
+	_apply_item_fonts()
+	if song_name_label.has_method("set_locked_color"):
+		song_name_label.call("set_locked_color", COVER_TEXT_COLOR)
+	if song_name_label.has_method("refresh"):
+		song_name_label.call("refresh")
+	midi_count_accent = GlassStyle.accent_fill("violet")
+
+func _apply_item_fonts() -> void:
+	GlassStyle.apply_font(midi_count_label, "semibold", maxi(1, roundi(58.0 * layout_scale)))
+	midi_count_label.add_theme_color_override("font_color", Color("#FFFFFF"))
+	GlassStyle.apply_font(song_name_label, "semibold", maxi(1, roundi(28.0 * layout_scale)))
+
+func _apply_badge_style() -> void:
+	if _badge_sb == null:
+		return
+	_badge_sb.bg_color = Color(midi_count_accent.r, midi_count_accent.g, midi_count_accent.b, 0.9)
 
 ## 重写基类钩子：封面 texture 设置完成后应用 item_index 静态错位
 ## 不同歌曲项显示封面图的不同区域，避免所有歌曲显示同一部分

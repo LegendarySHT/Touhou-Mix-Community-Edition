@@ -43,6 +43,32 @@ func animate_position(target: Node, to_pos: Vector2, duration: float = DURATION_
 	tween.tween_property(target, "position", to_pos, duration)
 	return tween
 
+## 把按 1920×1080 设计基准编写的像素位移换算到当前视口：不同 UI 缩放档位下占屏比例一致
+func design_offset(offset: Vector2) -> Vector2:
+	return offset * ThemeMGR.get_design_scale(get_viewport().get_visible_rect().size)
+
+## 节点在画面中的水平包围范围 [min_x, max_x]（忽略节点自身 offset_transform）
+## 适用节点位于 SkewC / Main 等无缩放坐标空间，父级可能带 15° 倾斜
+func _screen_bounds_x(node: Control) -> Vector2:
+	var parent := node.get_parent() as CanvasItem
+	var xf := parent.get_global_transform()
+	var min_x := INF
+	var max_x := -INF
+	for corner: Vector2 in [Vector2.ZERO, Vector2(node.size.x, 0.0), Vector2(0.0, node.size.y), node.size]:
+		var sx: float = (xf * (node.position + corner)).x
+		min_x = minf(min_x, sx)
+		max_x = maxf(max_x, sx)
+	return Vector2(min_x, max_x)
+
+## 让节点整体停靠到画面左侧之外的位移（从静止位算起）
+func offscreen_left_offset(node: Control, margin: float = 40.0) -> Vector2:
+	return Vector2(-(_screen_bounds_x(node).y + margin), 0.0)
+
+## 让节点整体停靠到画面右侧之外的位移（从静止位算起）
+func offscreen_right_offset(node: Control, margin: float = 40.0) -> Vector2:
+	var vp := get_viewport().get_visible_rect().size
+	return Vector2(vp.x - _screen_bounds_x(node).x + margin, 0.0)
+
 ## 列表项水平滑动动画
 var out_item_idx: int = -1
 func animate_list_item_horizontal(target: BaseScrollList, center_index: int, horizon_delta: int, tween_id: String = "") -> Tween:
@@ -294,6 +320,39 @@ func animate_offset_and_ratio_to(target: Control, to_offset: Vector2, to_ratio: 
 	tween.parallel().tween_property(target, "offset_transform_position_ratio", to_ratio, duration)
 	return tween
 
+## 淡入 + 从指定起点滑到指定终点（保留节点在目标位置的固定位移）
+func animate_fade_slide_offset_in(target: Control, from_offset: Vector2, to_offset: Vector2,
+		duration: float = DURATION_NORMAL, tween_id: String = "") -> Tween:
+	var tween := _create_tween(tween_id)
+	tween.set_ease(EASING_STANDARD)
+	tween.set_trans(Tween.TRANS_CUBIC)
+	if not target.visible:
+		target.visible = true
+	ServiceHub.textScroll.resume_page(target)
+	target.modulate.a = 0.0
+	target.offset_transform_enabled = true
+	target.offset_transform_position = from_offset
+	tween.tween_property(target, "modulate:a", 1.0, duration)
+	tween.parallel().tween_property(target, "offset_transform_position", to_offset, duration)
+	return tween
+
+## 淡出 + 从指定起点滑到指定终点
+func animate_fade_slide_offset_out(target: Control, from_offset: Vector2, to_offset: Vector2,
+		duration: float = DURATION_NORMAL, tween_id: String = "") -> Tween:
+	var tween := _create_tween(tween_id)
+	tween.set_ease(EASING_STANDARD)
+	tween.set_trans(Tween.TRANS_CUBIC)
+	target.offset_transform_enabled = true
+	target.offset_transform_position = from_offset
+	tween.tween_property(target, "modulate:a", 0.0, duration)
+	tween.parallel().tween_property(target, "offset_transform_position", to_offset, duration)
+	tween.finished.connect(func() -> void:
+		if is_instance_valid(target):
+			target.visible = false
+			ServiceHub.textScroll.suspend_page(target)
+	)
+	return tween
+
 ## 淡出 + 位移滑出（to_offset），作为 fade_slide_in 的反向动画
 func animate_fade_slide_out(target: Control, to_offset: Vector2,
 							 duration: float = DURATION_NORMAL, tween_id: String = "") -> Tween:
@@ -469,7 +528,7 @@ var ui_part = {
 	UIStateManager.UIState.PLAY_VIEW: ["Play_View"],
 	UIStateManager.UIState.SCORE_VIEW: ["Score_View"],
 	UIStateManager.UIState.CHARA_VIEW: ["Chara_View"],
-	UIStateManager.UIState.PROFILE_VIEW: ["Profile_View", "Player_Info"],
+	UIStateManager.UIState.PROFILE_VIEW: ["Profile_View"],
 	UIStateManager.UIState.MUSIC_PLAYER_VIEW: ["Music_Player_View"],
 }
 
@@ -613,18 +672,19 @@ func animate_ui_out(ui_name: String, _old_state: UIStateManager.UIState, new_sta
 					if sa:
 						sa.set_display_album(album_data)
 
-			# 列表项左移退出
-			animate_list_item_horizontal(album_list, sIndex, -1200, tween_id)
+			# 列表项左移退出（按列表当前屏幕位置算出完整移出所需的距离）
+			animate_list_item_horizontal(album_list, sIndex, int(offscreen_left_offset(album_list, 120.0).x), tween_id)
 
 			out_item_idx = sIndex
 			tween = animate_fade_out(album_list, 0.5, "AlbumListFadeOut")
+			stop_tween("RandomSelectFadeIn")
 			animate_fade_out(GlobalNodes.random_select_btn, 0.7, "RandomSelectFadeOut")
 		"Song_List":
 			# 静态 SelectedAlbum：离开 SongView 时左移退出，结束后隐藏并复位（去向一致）
 			var sa := GlobalNodes.selected_album
 			if sa:
 				sa.offset_transform_enabled = true
-				var sa_tween := animate_offset_to(sa, Vector2(-1200, 0), 0.25, "SSPosition")
+				var sa_tween := animate_offset_to(sa, offscreen_left_offset(sa, 120.0), 0.25, "SSPosition")
 				sa.modulate.a = 1.0
 				sa_tween.finished.connect(func() -> void:
 					if is_instance_valid(sa):
@@ -639,23 +699,22 @@ func animate_ui_out(ui_name: String, _old_state: UIStateManager.UIState, new_sta
 
 		"Sorted_List":
 			# 池项是滚动容器的子节点，跟着容器一起滑出（无需单独处理覆盖层）
-			tween = animate_offset_to(ani_comp, Vector2(-1500, 0), 0.25, tween_id)
+			tween = animate_offset_to(ani_comp, offscreen_left_offset(ani_comp, 120.0), 0.25, tween_id)
 			tween.finished.connect(func() -> void:
 				ani_comp.visible = false
 				ServiceHub.textScroll.suspend_page(ani_comp)
 			)
 		"Player_Info":
-			var player_info_tween := animate_offset_to(ani_comp, Vector2(ani_comp.size.x * 1.3, ani_comp.offset_transform_position.y), 0.55, "PlayerInfoPosition")
-			player_info_tween.finished.connect(func() -> void:
-				if is_instance_valid(ani_comp):
-					ServiceHub.textScroll.suspend_page(ani_comp)
-			)
+			# 面板已先缩回收起态，整组向右滑出并淡出隐藏
+			ani_comp.offset_transform_visual_only = false
+			tween = AniMGR.animate_fade_slide_out(ani_comp, Vector2(get_viewport().get_visible_rect().size.x + 40.0, 0), 0.4, "PlayerInfoOut")
 		"Character":
-			var character_tween := animate_offset_to(ani_comp, Vector2(0, ani_comp.size.y), 0.35, "CharacterPosition")
-			character_tween.finished.connect(func() -> void:
-				if is_instance_valid(ani_comp):
-					ServiceHub.textScroll.suspend_page(ani_comp)
-			)
+			# 位移量按缩放后的实际视觉高度计算，淡出后隐藏；转场期间暂停待机浮动
+			var chara := ani_comp as CharaInteract
+			chara.stop_floating()
+			var scale_y: float = maxf(ani_comp.offset_transform_scale.y, 0.01)
+			ani_comp.offset_transform_visual_only = false
+			tween = AniMGR.animate_fade_slide_out(ani_comp, Vector2(0, ani_comp.size.y * scale_y + 60.0), 0.35, "CharacterOut")
 		"Shortcut_Menu":
 			var shortcut_tween: Tween = ani_comp.play_transition_animation(true)
 			shortcut_tween.finished.connect(func() -> void:
@@ -691,9 +750,11 @@ func animate_ui_in(ui_name: String, _old_state: UIStateManager.UIState) -> Tween
 
 	match ui_name:
 		"Album_List":
-			animate_fade_in(album_list, 0.35, "AlbumListFadeIn")
-			song_list.visible = false
-			ServiceHub.textScroll.suspend_page(song_list)
+			var split_reopen: bool = album_list.split_panel_should_reopen()
+			var album_fade_tween := animate_fade_in(album_list, 0.35, "AlbumListFadeIn")
+			if not split_reopen:
+				song_list.visible = false
+				ServiceHub.textScroll.suspend_page(song_list)
 			
 			# 静态 SelectedAlbum 常驻：回到 AlbumView 时确保隐藏复位（原 SS 为临时节点此处 queue_free）
 			var sa := GlobalNodes.selected_album
@@ -711,9 +772,18 @@ func animate_ui_in(ui_name: String, _old_state: UIStateManager.UIState) -> Tween
 			
 			tween = animate_list_item_horizontal(album_list, sIndex, 0, tween_id)
 			
-			song_list.clear_items.call_deferred()
-			tween = animate_fade_in(GlobalNodes.random_select_btn, 0.35, "RandomSelectFadeIn")
+			if split_reopen:
+				# 独立歌曲列表面板由 AlbumView 在转场结束后重新展开，期间保持隐藏并隐藏随机按钮
+				var random_btn := GlobalNodes.random_select_btn as Control
+				random_btn.visible = false
+				random_btn.modulate.a = 0.0
+				tween = album_fade_tween
+			else:
+				song_list.clear_items.call_deferred()
+				stop_tween("RandomSelectFadeOut")
+				tween = animate_fade_in(GlobalNodes.random_select_btn, 0.35, "RandomSelectFadeIn")
 		"Song_List":
+			album_list.prepare_songlist_normal_layout()
 			var sa := GlobalNodes.selected_album
 			# 进入 SongView：头部卡片从左侧起步、右移滑入到位（内容在退出时已设置，此处兜底覆盖恢复/直达路径）
 			if sa:
@@ -724,12 +794,13 @@ func animate_ui_in(ui_name: String, _old_state: UIStateManager.UIState) -> Tween
 				ServiceHub.textScroll.resume_page(sa)
 				sa.modulate.a = 1.0
 				sa.offset_transform_enabled = true
-				sa.offset_transform_position = Vector2(-1200, 0)
+				sa.offset_transform_position = offscreen_left_offset(sa, 120.0)
 				animate_offset_back(sa, 0.35, "SSPosition")
 
 			song_list.visible = true
 			ServiceHub.textScroll.resume_page(song_list)
-			song_list.offset_transform_position = Vector2(0, -1150)
+			# 起点放在列表整体位于画面之上：位移 = 列表顶边 + 自身高度
+			song_list.offset_transform_position = Vector2(0.0, -(song_list.position.y + song_list.size.y))
 			animate_offset_back(song_list, 0.15, tween_id)
 			tween = animate_fade_in(song_list, 0.4, "SongListFadeIn")
 		"Sorted_List":
@@ -743,11 +814,20 @@ func animate_ui_in(ui_name: String, _old_state: UIStateManager.UIState) -> Tween
 				ani_comp.visible = false
 				ServiceHub.textScroll.suspend_page(ani_comp)
 				return null
-			ani_comp.offset_transform_position = Vector2(900, 200)
-			animate_offset_back(ani_comp, 0.35, "PlayerInfoPosition")
+			ani_comp.offset_transform_visual_only = false
+			ani_comp.offset_transform_position = Vector2(get_viewport().get_visible_rect().size.x + 40.0, 0)
+			tween = animate_offset_back(ani_comp, 0.35, "PlayerInfoIn")
 		"Character":
-			ani_comp.offset_transform_position = Vector2(0, ani_comp.size.y)
-			animate_offset_back(ani_comp, 0.35, "CharacterPosition")
+			var chara := ani_comp as CharaInteract
+			chara.stop_floating()
+			var scale_y: float = maxf(ani_comp.offset_transform_scale.y, 0.01)
+			ani_comp.offset_transform_visual_only = false
+			var dist: float = ani_comp.size.y * scale_y + 60.0
+			tween = AniMGR.animate_fade_slide_in(ani_comp, Vector2(0, dist), 0.35, "CharacterIn")
+			tween.finished.connect(func() -> void:
+				if is_instance_valid(chara):
+					chara.start_floating()
+			)
 		"Shortcut_Menu":
 			tween = ani_comp.play_transition_animation(false)
 	return tween

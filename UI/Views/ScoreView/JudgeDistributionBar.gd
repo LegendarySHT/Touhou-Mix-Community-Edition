@@ -5,6 +5,8 @@ extends Control
 ## Perfect 段再按 10ms 偏差档拆成 5 段紫色，越精准颜色越浅；其余判定保持语义色。
 ## 只负责画，数据由 ScoreView 通过 set_counts() 推入。
 
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+
 ## 判定配色（与 PlayHud / 排行榜保持同一套语义色）
 const JUDGE_COLORS: Array[Color] = [
 	Color("#FF50FD"),  # Perfect
@@ -23,7 +25,7 @@ const PERFECT_BIN_COLORS: Array[Color] = [
 	Color("#A62ED6"),
 ]
 ## 段与段之间的留白（像素）
-const SEGMENT_GAP := 4.0
+const SEGMENT_GAP := 3.0
 ## Perfect 内部相邻档之间的额外留白系数：0 表示紧密相接、相接处为直线。
 ## Perfect 与其他判定、以及其他判定彼此之间仍使用 SEGMENT_GAP。
 const PERFECT_INNER_GAP_FACTOR := 0.0
@@ -59,13 +61,10 @@ func _exit_tree() -> void:
 		ThemeMGR.unregister_theme_applier(self)
 
 
-## 主题刷新：槽底跟随板面层级，判定色在浅色模式下压暗一档保证对比度
+## 主题刷新：玻璃槽底随深浅色切换，判定色在浅色模式下压暗一档保证对比度
 func apply_theme() -> void:
-	if ThemeMGR == null:
-		return
-	var is_light := ThemeMGR.get_appearance() == "light"
-	var track: Color = ThemeMGR.get_color("surface_low")
-	_sb_track.bg_color = Color(track.r, track.g, track.b, 0.55 if is_light else 1.0)
+	var is_light := GlassStyle.is_light()
+	_sb_track.bg_color = Color(0.05, 0.06, 0.1, 0.10) if is_light else Color(1, 1, 1, 0.08)
 	_colors.clear()
 	for c in JUDGE_COLORS:
 		_colors.append(c.darkened(0.22) if is_light else c)
@@ -141,12 +140,11 @@ func _draw() -> void:
 	var h := size.y
 	if h <= 0.0 or size.x <= 0.0:
 		return
-	var radius := int(h * 0.5)
-	_sb_track.set_corner_radius_all(radius)
+	const RADIUS := 0
+	_sb_track.set_corner_radius_all(RADIUS)
 	draw_style_box(_sb_track, Rect2(Vector2.ZERO, size))
 	if _total <= 0 or _reveal <= 0.0:
 		return
-	_sb_segment.set_corner_radius_all(radius)
 
 	var widths := _compute_widths()
 	var x := 0.0
@@ -159,16 +157,7 @@ func _draw() -> void:
 		# Perfect 内部相邻档左/右圆角封平，形成直边相接且无空隙；
 		# 其余边界保留原来的半圆端帽与段间空隙。左侧是否封平取决于前一段右侧间隙，
 		# 因此第 5 档左侧封平，但右侧保留圆角与它和 Great 的原间距。
-		var left_inner := i > 0 and i - 1 < _draw_gap_factors.size() \
-			and is_equal_approx(_draw_gap_factors[i - 1], PERFECT_INNER_GAP_FACTOR)
-		var right_inner := is_equal_approx(gap_factor, PERFECT_INNER_GAP_FACTOR)
-		_sb_segment.set_corner_radius_all(radius)
-		if right_inner:
-			_sb_segment.corner_radius_top_right = 0
-			_sb_segment.corner_radius_bottom_right = 0
-		if left_inner:
-			_sb_segment.corner_radius_top_left = 0
-			_sb_segment.corner_radius_bottom_left = 0
+		_sb_segment.set_corner_radius_all(0)
 		_sb_segment.bg_color = Color(color.r, color.g, color.b, color.a)
 		draw_style_box(_sb_segment, Rect2(x, 0.0, w, h))
 		x += w + SEGMENT_GAP * gap_factor * _reveal

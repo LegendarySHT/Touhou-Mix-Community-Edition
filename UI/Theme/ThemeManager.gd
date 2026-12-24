@@ -28,6 +28,7 @@ func _ready() -> void:
 	add_child(_save_timer)
 	if EvtBus:
 		EvtBus.theme_changed.connect(_on_theme_changed)
+		EvtBus.config_changed.connect(_on_ui_scale_config_changed)
 	# 监听 UI 状态变化，触发主背景交叉淡入淡出
 	if UiStatMGR:
 		UiStatMGR.state_changed.connect(_on_state_changed_for_bg)
@@ -63,6 +64,9 @@ var _presets: Dictionary = {}
 var _common: Dictionary = {}
 # 外观模式：dark（深色，默认）/ light（浅色）。独立于预设（强调色），可任意组合。
 var _appearance: String = "dark"
+# UI 缩放档位：0=1.0x/1080p，1=0.75x/1440p，3=1.5x/720p，4=1.25x/864p（索引 2 已废弃）
+# 冷启动由 Main 在读配置后调 apply_configured_ui_scale() 注入（ThemeMGR 是早于 core 段的 autoload）
+var _ui_scale_mode: int = 0
 # 主题目 Theme 资源缓存（首次刷新时 load，之后复用同一实例，改色即全局生效）
 var _main_theme: Theme = null
 var _theme_name: String = "default"
@@ -355,6 +359,113 @@ func get_font_size(key: String, default: int = 32) -> int:
 	GLogger.warning("Font size key not found: %s" % key, "ThemeManager")
 	return default
 
+# ============ UI 缩放 ============
+#
+# 通过运行时切换窗口基准分辨率（Window.content_scale_size）整体缩放 UI：
+# canvas_items 拉伸会按比例缩放全部控件、字体与偏移，各组件以 1920×1080 为 1.0x 设计基准。
+# 倍率越大界面越大，基准分辨率 = 1080p / 倍率。
+
+## 各档位基准分辨率（0=1.0x/1080p，1=0.75x/1440p，3=1.5x/720p，4=1.25x/864p；索引 2 保留为废弃位）
+const UI_SCALE_RESOLUTIONS: Array[Vector2i] = [
+	Vector2i(1920, 1080),
+	Vector2i(2560, 1440),
+	Vector2i(1920, 1080),
+	Vector2i(1280, 720),
+	Vector2i(1536, 864),
+]
+## 组件布局受界面缩放倍率影响的比例（0.5 表示 1.5x 实际放大 1.25 倍）
+const UI_SCALE_LAYOUT_INFLUENCE := 0.5
+## 已下线的 0.5x 档位索引，读取旧配置时回退到 1.0x
+const UI_SCALE_DEPRECATED_4K := 2
+## 平台默认档位：桌面 1440p，移动端 720p
+const UI_SCALE_DEFAULT_DESKTOP := 1
+const UI_SCALE_DEFAULT_MOBILE := 3
+
+func get_ui_scale_mode() -> int:
+	return _ui_scale_mode
+
+## 设计画布缩放基准：逻辑视口相对 1920×1080 设计基准的缩放系数。
+## 取宽高约束的较小值，使非 16:9 视口（16:10 / 4:3 / 竖屏）也能得到实际 UI 缩放倍率的倒数。
+func get_design_scale(vp: Vector2 = Vector2.ZERO) -> float:
+	if vp.x <= 0.0 or vp.y <= 0.0:
+		vp = get_viewport().get_visible_rect().size
+	return maxf(minf(vp.x / 1920.0, vp.y / 1080.0), 0.01)
+
+## 以 1.0x 为基准、压低界面缩放倍率影响的组件布局缩放系数（逻辑像素）。
+## 实际物理尺寸随倍率按 1 + (倍率 - 1) * UI_SCALE_LAYOUT_INFLUENCE 变化。
+func get_damped_layout_scale(vp: Vector2 = Vector2.ZERO) -> float:
+	var k := get_design_scale(vp)
+	return lerpf(1.0, k, UI_SCALE_LAYOUT_INFLUENCE)
+
+## 主界面右侧常驻区占视口宽度的比例。
+## 1.0x 及更小缩放等分三栏；1.5x 等屏幕尺寸下右侧内容逻辑空间收缩，改为左 4 右 3，避免面板内容溢出。
+func get_right_region_ratio(vp: Vector2 = Vector2.ZERO) -> float:
+	var k := get_design_scale(vp)
+	return clampf((1.0 / 3.0) / k, 1.0 / 3.0, 3.0 / 7.0)
+
+## 把全屏设计画布铺满当前逻辑视口，返回实际缩放系数。
+## max_scale > 0 时限制最大缩放倍率；design_size = vp / k，节点内按设计尺寸布局。
+func apply_design_canvas(node: Control, vp: Vector2, max_scale: float = 0.0) -> float:
+	var k := get_design_scale(vp)
+	if max_scale > 0.0:
+		k = minf(k, max_scale)
+	var design_size := vp / k
+	node.anchor_left = 0.0
+	node.anchor_top = 0.0
+	node.anchor_right = 0.0
+	node.anchor_bottom = 0.0
+	node.offset_left = 0.0
+	node.offset_top = 0.0
+	node.offset_right = design_size.x
+	node.offset_bottom = design_size.y
+	node.offset_transform_enabled = true
+	node.offset_transform_visual_only = false
+	node.offset_transform_pivot = Vector2.ZERO
+	node.offset_transform_pivot_ratio = Vector2.ZERO
+	node.offset_transform_scale = Vector2(k, k)
+	return k
+
+func _on_ui_scale_config_changed(key: String, value: Variant) -> void:
+	if key == "ui_scale_mode":
+		set_ui_scale(int(value))
+	elif key == "*":
+		apply_configured_ui_scale()
+
+## 冷启动应用：由 Main 在配置预加载后调用。平台默认只在用户未显式配置时生效。
+func apply_configured_ui_scale() -> void:
+	var cfg := ServiceHub.config
+	var platform_default := UI_SCALE_DEFAULT_MOBILE if OS.has_feature("mobile") else UI_SCALE_DEFAULT_DESKTOP
+	var mode := cfg.get_int("ui_scale_mode", platform_default)
+	if not _user_config_has_key("ui_scale_mode"):
+		mode = platform_default
+	set_ui_scale(mode)
+
+func _user_config_has_key(key: String) -> bool:
+	var cfg := ServiceHub.config
+	if not FileAccess.file_exists(ConfigManager.USER_CONFIG_PATH):
+		return false
+	var user_cfg: Dictionary = cfg.load_config(ConfigManager.USER_CONFIG_PATH)
+	for section in user_cfg.keys():
+		var sec: Variant = user_cfg[section]
+		if sec is Dictionary and (sec as Dictionary).has(key):
+			return true
+	return false
+
+## 切换 UI 缩放档位，修改当前窗口基准分辨率；同档重复调用直接返回。
+func set_ui_scale(mode: int) -> void:
+	if mode == UI_SCALE_DEPRECATED_4K:
+		mode = 0
+	mode = clampi(mode, 0, UI_SCALE_RESOLUTIONS.size() - 1)
+	var changed := mode != _ui_scale_mode
+	_ui_scale_mode = mode
+	_apply_ui_scale_resolution()
+	if changed:
+		var res := UI_SCALE_RESOLUTIONS[mode]
+		GLogger.info("UI 缩放档位已切换: %d×%d" % [res.x, res.y], "ThemeManager")
+
+func _apply_ui_scale_resolution() -> void:
+	get_window().content_scale_size = UI_SCALE_RESOLUTIONS[_ui_scale_mode]
+
 # ============ 背景管理 ============
 #
 # 分工：
@@ -365,10 +476,6 @@ func get_font_size(key: String, default: int = 32) -> int:
 
 ## 已注册的背景节点（instance_id → ViewBackground）
 var _background_nodes: Dictionary[int, Node] = {}
-## 默认背景纹理（多个页面共用一张，主题色/深浅色变了才重建）
-var _default_bg_tex: GradientTexture2D = null
-var _default_bg_key: String = ""
-
 func get_view_background(view_name: String) -> Dictionary:
 	var bg: Dictionary = {}
 	var prefix := "bg_" + view_name + "_"
@@ -408,7 +515,7 @@ func refresh_all_backgrounds() -> void:
 	for id in stale:
 		_background_nodes.erase(id)
 
-# ---- 默认背景（未设置颜色的页面用） ----
+# ---- 默认背景色（未设置颜色的页面用，背景纹理由 ShaderGradientBackground 实时着色器绘制） ----
 
 ## 默认背景两端颜色：
 ##   深色 → 近黑的板面底 → 主题强调色暗部（一眼看出当前主题色，又不抢内容）
@@ -424,29 +531,10 @@ func get_default_background_color() -> Color:
 	var cols := get_default_background_colors()
 	return (cols[0] + cols[1]) * 0.5
 
-## 默认背景的颜色指纹（背景节点判断要不要重建纹理用）
+## 默认背景的颜色指纹（背景节点判断是否跟随主题色刷新）
 func get_default_background_key() -> String:
 	var cols := get_default_background_colors()
 	return cols[0].to_html() + cols[1].to_html()
-
-## 默认背景纹理：竖直渐变，所有未配置颜色的页面共用这一张
-func get_default_background_texture() -> Texture2D:
-	var cols := get_default_background_colors()
-	var key := get_default_background_key()
-	if _default_bg_tex != null and key == _default_bg_key:
-		return _default_bg_tex
-	_default_bg_key = key
-	var gradient := Gradient.new()
-	gradient.set_color(0, cols[0])
-	gradient.set_color(1, cols[1])
-	var tex := GradientTexture2D.new()
-	tex.gradient = gradient
-	tex.width = 256
-	tex.height = 256
-	tex.fill_from = Vector2(0.0, 0.0)
-	tex.fill_to = Vector2(0.0, 1.0)
-	_default_bg_tex = tex
-	return tex
 
 ## 获取已缓存的背景图（不触发磁盘 IO）；未缓存返回 null
 func get_cached_background_image(file_name: String) -> Texture2D:
@@ -988,14 +1076,46 @@ func _get_bg_view_name_for_state(state: int) -> String:
 		_:
 			return ""
 
+## 主背景节点是否被独立背景页面隐藏（暂停实时渐变绘制与刷新）
+var _main_bg_hidden: bool = false
+
 ## state_changed 回调：触发主背景交叉淡入淡出
 func _on_state_changed_for_bg(_old_state: int, new_state: int) -> void:
 	var target_view := _get_bg_view_name_for_state(new_state)
 	if target_view.is_empty():
-		return  # PLAY_VIEW/SCORE_VIEW/STORE_VIEW 等有独立背景节点，不切主背景
+		# PLAY_VIEW/SCORE_VIEW/STORE_VIEW 自身有不透明背景，隐藏主背景避免其渐变着色器空跑；
+		# 其它没有独立背景的页面（Profile/Chara/MusicPlayer）需要恢复主背景
+		_set_main_bg_hidden(new_state in [UIStateManager.UIState.PLAY_VIEW,
+			UIStateManager.UIState.SCORE_VIEW, UIStateManager.UIState.STORE_VIEW])
+		return
+	if _main_bg_hidden:
+		_set_main_bg_hidden(false)
+		if target_view != _current_main_bg_view:
+			_switch_main_bg(target_view)
+		return
 	if target_view == _current_main_bg_view:
 		return  # 同组内不切换（如 main 组内 AlbumView↔SongView）
 	_switch_main_bg(target_view)
+
+func _set_main_bg_hidden(hidden: bool) -> void:
+	if not _active_bg or not _inactive_bg:
+		return
+	if _main_bg_hidden == hidden:
+		return
+	_main_bg_hidden = hidden
+	if _bg_switch_tween and _bg_switch_tween.is_valid():
+		_bg_switch_tween.kill()
+		_bg_switch_tween = null
+	if hidden:
+		_active_bg.visible = false
+		_inactive_bg.visible = false
+		_active_bg.modulate.a = 1.0
+		_inactive_bg.modulate.a = 0.0
+	else:
+		_active_bg.visible = true
+		_active_bg.modulate.a = 1.0
+		_inactive_bg.visible = false
+		_inactive_bg.modulate.a = 0.0
 
 ## 交叉淡入淡出切换主背景到 target_view
 func _switch_main_bg(target_view: String) -> void:

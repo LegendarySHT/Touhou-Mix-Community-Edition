@@ -1,8 +1,9 @@
-## 交互人物适配（挂载 Main/Chara/CharaBtn）
+## 交互人物适配（挂载 Main/CharaDisplay）
 ## 负责：
 ##   - 命中测试：只有点中人物实际绘制像素才响应（重写 has_point）
 ##   - 点击交互：人物跳跃 + 呼出对话气泡 + 短暂切换表情
 ##   - 立绘来源：CharaMGR 合成当前选中人物
+class_name CharaInteract
 extends TextureButton
 
 ## 命中测试：像素 alpha 低于该值视为透明空隙（不响应点击）
@@ -17,7 +18,7 @@ const DIALOG_HOLD_TIME := 2.6
 var _hit_img: Image = null
 ## 当前人物键
 var _chara_key: String = ""
-## 对话气泡节点（Chara 下的兄弟 Label）
+## 对话气泡节点（CharaDisplay 下的子节点）
 var _dialog: Label = null
 var _press_tween: Tween = null
 var _float_tween: Tween = null
@@ -30,9 +31,8 @@ func _ready() -> void:
 	button_down.connect(_on_button_down)
 	button_up.connect(_on_button_up)
 
-	_dialog = get_node_or_null("../Dialog")
-	if _dialog != null:
-		_dialog.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dialog = get_node("Dialog") as Label
+	_dialog.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	# FileSystemManager 手动单例在 Main._ready 才创建，此处延后到其可用后再初始化立绘
 	call_deferred("_init_chara")
@@ -63,7 +63,7 @@ func _apply_chara() -> void:
 		return
 	_chara_key = key
 	set_chara_emotion(0)
-	_start_floating()
+	start_floating()
 
 ## 切换人物表情（合成对应表情立绘并缓存原始图像用于命中测试）
 func set_chara_emotion(emotion: int) -> void:
@@ -124,15 +124,15 @@ func _on_button_up() -> void:
 	_press_tween.tween_property(self, "offset_transform_scale:y", 1.02, 0.12).set_ease(Tween.EASE_OUT)
 	_press_tween.tween_property(self, "offset_transform_scale:y", 1.0, 0.2).set_ease(Tween.EASE_OUT)
 
-## 立绘上下浮动无限循环动画
-func _start_floating() -> void:
-	_stop_floating()
+## 立绘上下浮动无限循环动画（页面转场期间暂停，避免与整体位移互相覆盖）
+func start_floating() -> void:
+	stop_floating()
 	_float_tween = AniMGR.animate_floating(self, FLOAT_AMPLITUDE, FLOAT_DURATION, "main_chara_float")
 
-func _stop_floating() -> void:
+func stop_floating() -> void:
 	if _float_tween and _float_tween.is_valid():
 		_float_tween.kill()
-		_float_tween = null
+	_float_tween = null
 	offset_transform_position = Vector2.ZERO
 
 ## 显示对话气泡，停留后淡出

@@ -12,6 +12,7 @@ class_name StoreSongCard
 extends Button
 
 const StoreIconsLib := preload("res://UI/Views/StoreView/StoreIcons.gd")
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 
 ## 请求查看详情：item = 规范化条目字典，source_rect = 卡片当前全局矩形（供弹窗做展开动画）
 signal detail_requested(item: Dictionary, source_rect: Rect2)
@@ -37,6 +38,7 @@ var _applied_text: Dictionary = {}
 
 func _ready() -> void:
 	_has_ready = true
+	_apply_fonts()
 	button_down.connect(_on_button_down)
 	pressed.connect(_on_pressed)
 	%DownloadBtn.pressed.connect(_on_download_pressed)
@@ -238,8 +240,8 @@ func _apply_download_state() -> void:
 	%StateLabel.text = label_text
 
 	%DownloadBtn.theme_type_variation = variant
-	%StateLabel.add_theme_color_override("font_color",
-		ThemeMGR.get_color("text_secondary") if ThemeMGR else Color(0.7, 0.75, 0.85))
+	_style_download_button(variant)
+	%StateLabel.add_theme_color_override("font_color", GlassStyle.text_secondary())
 
 
 func _on_button_down() -> void:
@@ -276,20 +278,137 @@ func _on_download_pressed() -> void:
 
 # ── 主题 ──────────────────────────────────────────────
 
+func _apply_fonts() -> void:
+	GlassStyle.apply_font(%Title, "semibold", 28)
+	GlassStyle.apply_font(%Author, "medium", 20)
+	GlassStyle.apply_font(%SongLine, "regular", 18)
+	GlassStyle.apply_font(%Uploader, "regular", 17)
+	GlassStyle.apply_font(%Duration, "medium", 16)
+	GlassStyle.apply_font(%StateLabel, "medium", 17)
+	for label in [%DownloadsCount, %PlaysCount, %LikesCount]:
+		GlassStyle.apply_font(label as Label, "regular", 17)
+
+func _glass_box(bg: Color, border: Color, shadow: bool = true, radius: float = 4.0) -> StyleBoxFlat:
+	return GlassStyle.glass_box(bg, border, radius, 10 if shadow else 0)
+
+func _focus_box(color: Color) -> StyleBoxFlat:
+	return GlassStyle.focus_box(color)
+
+func _apply_card_style() -> void:
+	var light := GlassStyle.is_light()
+	var accent := GlassStyle.accent_fill("violet")
+	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.15)
+	var hover_border := Color(accent.r, accent.g, accent.b, 0.75)
+	var normal_bg := Color(1, 1, 1, 0.42) if light else Color(0.031, 0.035, 0.051, 0.34)
+	var hover_bg := Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.44)
+	var pressed_bg := Color(accent.r, accent.g, accent.b, 0.22 if light else 0.24)
+	add_theme_stylebox_override("normal", _glass_box(normal_bg, border))
+	add_theme_stylebox_override("hover", _glass_box(hover_bg, hover_border))
+	add_theme_stylebox_override("pressed", _glass_box(pressed_bg, hover_border))
+	add_theme_stylebox_override("hover_pressed", _glass_box(pressed_bg, hover_border))
+	add_theme_stylebox_override("disabled", _glass_box(normal_bg, border))
+	add_theme_stylebox_override("focus", _focus_box(accent))
+
+func _style_download_button(variant: StringName) -> void:
+	var key := "violet"
+	if variant == &"ButtonDownloadDone":
+		key = "cyan"
+	elif variant == &"ButtonDownloadError":
+		key = "pink"
+	var accent := GlassStyle.accent_fill(key)
+	var light := GlassStyle.is_light()
+	var fill_a := 0.22 if light else 0.20
+	var hover_a := 0.34 if light else 0.32
+	var border := Color(accent.r, accent.g, accent.b, 0.62)
+	var hover_border := Color(accent.r, accent.g, accent.b, 0.9)
+	var normal := _glass_box(Color(accent.r, accent.g, accent.b, fill_a), border, false)
+	var hover := _glass_box(Color(accent.r, accent.g, accent.b, hover_a), hover_border, false)
+	var pressed_style := _glass_box(Color(accent.r, accent.g, accent.b, 0.44), hover_border, false)
+	for sb in [normal, hover, pressed_style]:
+		sb.content_margin_left = 14.0
+		sb.content_margin_right = 14.0
+		sb.content_margin_top = 14.0
+		sb.content_margin_bottom = 14.0
+	var btn := %DownloadBtn
+	btn.add_theme_stylebox_override("normal", normal)
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("pressed", pressed_style)
+	btn.add_theme_stylebox_override("hover_pressed", pressed_style)
+	btn.add_theme_stylebox_override("focus", _focus_box(accent))
+	var icon_col := GlassStyle.accent_text(key)
+	btn.add_theme_color_override("icon_normal_color", icon_col)
+	btn.add_theme_color_override("icon_hover_color", icon_col)
+	btn.add_theme_color_override("icon_pressed_color", icon_col)
+	btn.add_theme_color_override("icon_focus_color", icon_col)
+	btn.add_theme_color_override("icon_disabled_color", GlassStyle.text_dim())
+
 func apply_theme() -> void:
-	if not _has_ready or not ThemeMGR:
+	if not _has_ready:
 		return
-	var is_light := ThemeMGR.get_appearance() == "light"
-	var muted_text := ThemeMGR.get_color("text_secondary") if is_light \
-		else ThemeMGR.get_color("text_dim")
-
+	_apply_card_style()
+	var light := GlassStyle.is_light()
+	var primary := GlassStyle.text_primary()
+	var secondary := GlassStyle.text_secondary()
+	var dim := GlassStyle.text_dim()
+	var cover_bg := Color(1, 1, 1, 0.30) if light else Color(0.031, 0.035, 0.051, 0.42)
+	var cover_border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.14)
+	%CoverWrap.add_theme_stylebox_override("panel", _glass_box(cover_bg, cover_border, false))
+	%Duration.add_theme_color_override("font_color", Color(1, 1, 1, 0.94))
+	%Duration.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.75))
+	%Title.call("set_locked_color", primary)
+	%Author.call("set_locked_color", secondary)
+	%SongLine.call("set_locked_color", secondary)
+	%Uploader.call("set_locked_color", dim)
 	for icon_node in %Stats.find_children("*", "TextureRect", true, false):
-		(icon_node as TextureRect).modulate = muted_text
-	%Placeholder.modulate = muted_text
+		(icon_node as TextureRect).modulate = dim
+	for count in [%DownloadsCount, %PlaysCount, %LikesCount]:
+		(count as Label).add_theme_color_override("font_color", dim)
+	%Placeholder.modulate = dim
 	%Placeholder.modulate.a = 0.4
-
+	_apply_layout()
 	_apply_download_state()
 
+
+func _apply_layout() -> void:
+	custom_minimum_size = Vector2(600.0, 204.0)
+	var hbox := get_node("HBox") as HBoxContainer
+	hbox.offset_left = 12.0
+	hbox.offset_top = 12.0
+	hbox.offset_right = -12.0
+	hbox.offset_bottom = -12.0
+	hbox.add_theme_constant_override("separation", 14)
+	var cover_wrap := %CoverWrap as Control
+	cover_wrap.custom_minimum_size = Vector2(176.0, 176.0)
+	var placeholder := %Placeholder as Control
+	placeholder.custom_minimum_size = Vector2(72.0, 72.0)
+	placeholder.offset_left = -36.0
+	placeholder.offset_top = -36.0
+	placeholder.offset_right = 36.0
+	placeholder.offset_bottom = 36.0
+	var duration := %Duration as Label
+	duration.offset_left = 10.0
+	duration.offset_top = 146.0
+	duration.offset_right = 166.0
+	duration.offset_bottom = 170.0
+	duration.add_theme_constant_override("outline_size", 4)
+	var info := hbox.get_node("Info") as VBoxContainer
+	info.add_theme_constant_override("separation", 2)
+	var spacer := info.get_node("Spacer") as Control
+	spacer.custom_minimum_size.y = 4.0
+	var stats := %Stats as HBoxContainer
+	stats.add_theme_constant_override("separation", 12)
+	for row in stats.get_children():
+		if row is HBoxContainer:
+			(row as HBoxContainer).add_theme_constant_override("separation", 4)
+	for icon_node in stats.find_children("*", "TextureRect", true, false):
+		(icon_node as TextureRect).custom_minimum_size = Vector2(18.0, 18.0)
+	var right := hbox.get_node("RightCol") as VBoxContainer
+	right.custom_minimum_size.x = 84.0
+	right.add_theme_constant_override("separation", 8)
+	var btn := %DownloadBtn as Button
+	btn.custom_minimum_size = Vector2(72.0, 72.0)
+	btn.add_theme_constant_override("icon_max_width", 38)
+	(%StateLabel as Control).custom_minimum_size.x = 84.0
 
 func _exit_tree() -> void:
 	if ThemeMGR:

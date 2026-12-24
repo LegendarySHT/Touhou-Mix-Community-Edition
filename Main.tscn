@@ -42,9 +42,6 @@ corner_radius_top_right = 12
 corner_radius_bottom_right = 12
 corner_radius_bottom_left = 12
 
-[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_5tuhn"]
-content_margin_right = 20.0
-
 [sub_resource type="InputEventKey" id="InputEventKey_w3rk5"]
 device = -1
 pressed = true
@@ -285,41 +282,21 @@ offset_bottom = 10.0
 grow_horizontal = 2
 show_percentage = false
 
-[node name="CharaDisplay" type="Control" parent="." unique_id=44287360]
+[node name="CharaDisplay" type="TextureButton" parent="." unique_id=174886287]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(800, 1000)
+visible = false
 layout_mode = 1
-anchors_preset = 3
-anchor_left = 1.0
-anchor_top = 1.0
-anchor_right = 1.0
-anchor_bottom = 1.0
-offset_left = -800.0
-offset_top = -1000.0
-grow_horizontal = 0
-grow_vertical = 0
-offset_transform_enabled = true
-offset_transform_position = Vector2(0, 1000)
-offset_transform_visual_only = false
-mouse_filter = 2
-
-[node name="CharaBtn" type="TextureButton" parent="CharaDisplay" unique_id=174886287]
-custom_minimum_size = Vector2(600, 0)
-layout_mode = 1
-anchors_preset = 7
-anchor_left = 0.5
-anchor_top = 1.0
-anchor_right = 0.5
-anchor_bottom = 1.0
-offset_left = -300.0
-offset_top = -855.0
-offset_right = 300.0
-offset_bottom = -0.835022
+anchors_preset = -1
+anchor_left = 0.73
+anchor_top = 0.2
+anchor_right = 0.95
+anchor_bottom = 1.2
 grow_horizontal = 2
-grow_vertical = 0
+grow_vertical = 2
 offset_transform_enabled = true
 offset_transform_pivot_ratio = Vector2(0.5, 1)
 ignore_texture_size = true
+stretch_mode = 5
 script = ExtResource("12_5tuhn")
 
 [node name="Dialog" type="Label" parent="CharaDisplay" unique_id=1574841853]
@@ -327,14 +304,12 @@ visible = false
 custom_minimum_size = Vector2(300, 40)
 layout_mode = 1
 anchors_preset = -1
-anchor_left = 0.1
-anchor_top = 0.5
-anchor_right = 0.9
-anchor_bottom = 0.5
-offset_top = 55.58252
-offset_right = -80.0
-offset_bottom = 95.58252
+anchor_left = 0.15
+anchor_top = 0.6
+anchor_right = 0.85
+anchor_bottom = 0.6
 grow_horizontal = 2
+grow_vertical = 0
 theme_type_variation = &"LabelOnAccent"
 theme_override_font_sizes/font_size = 32
 theme_override_styles/normal = SubResource("StyleBoxFlat_iygje")
@@ -356,34 +331,50 @@ mouse_filter = 2
 script = ExtResource("8_3b0ty")
 metadata/_edit_lock_ = true
 
-[node name="ShortCutMenu" parent="Skew/SkewC" unique_id=1142631087 instance=ExtResource("5_kjvhd")]
+[node name="SongList" type="ScrollContainer" parent="Skew/SkewC" unique_id=2135907176]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(600, 0)
+physics_interpolation_mode = 1
+visible = false
+custom_minimum_size = Vector2(700, 0)
 layout_mode = 1
 anchors_preset = -1
-anchor_left = 1.0
-anchor_right = 1.0
-offset_left = -600.0
-offset_top = 75.0
-offset_right = 0.0
-offset_bottom = 200.0
-grow_horizontal = 0
-pivot_offset_ratio = Vector2(0.5, 0)
+anchor_right = 0.34
+anchor_bottom = 1.0
+offset_top = 360.0
+offset_bottom = -20.0
+size_flags_horizontal = 3
+size_flags_vertical = 0
 offset_transform_enabled = true
-offset_transform_position = Vector2(1000, 0)
+offset_transform_visual_only = false
+theme_override_constants/scrollbar_h_separation = 24
+follow_focus = true
+horizontal_scroll_mode = 3
+vertical_scroll_mode = 2
+script = ExtResource("8_w3rk5")
+container_path = NodePath("VBox")
+list_item_class = "res://UI/Views/SongView/songNode.tscn"
+
+[node name="VBox" type="VBoxContainer" parent="Skew/SkewC/SongList" unique_id=170013894]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+theme_override_constants/separation = 23
+alignment = 1
 
 [node name="AlbumList" type="ScrollContainer" parent="Skew/SkewC" unique_id=257977288]
 unique_name_in_owner = true
 physics_interpolation_mode = 1
 visible = false
+custom_minimum_size = Vector2(700, 0)
 clip_contents = false
 layout_mode = 1
 anchors_preset = -1
+anchor_right = 0.34
 anchor_bottom = 1.0
-offset_right = 1020.0
 grow_vertical = 2
 size_flags_horizontal = 0
-horizontal_scroll_mode = 0
+theme_override_constants/scrollbar_h_separation = 24
+horizontal_scroll_mode = 3
 script = ExtResource("7_w3rk5")
 container_path = NodePath("VBox/VBox")
 list_item_class = "res://UI/Views/AlbumView/albumNode.tscn"
@@ -397,53 +388,25 @@ custom_minimum_size = Vector2(0, 250)
 layout_mode = 2
 
 [node name="VBox" type="VBoxContainer" parent="Skew/SkewC/AlbumList/VBox" unique_id=1696024062]
-custom_minimum_size = Vector2(630, 0)
 layout_mode = 2
-size_flags_horizontal = 2
+size_flags_horizontal = 3
 mouse_filter = 2
-theme_override_constants/separation = 29
+theme_override_constants/separation = 10
 alignment = 1
 
 [node name="MarginBottom" type="Control" parent="Skew/SkewC/AlbumList/VBox" unique_id=273776046]
 custom_minimum_size = Vector2(0, 900)
 layout_mode = 2
 
-[node name="SongList" type="ScrollContainer" parent="Skew/SkewC" unique_id=2135907176]
-unique_name_in_owner = true
-physics_interpolation_mode = 1
-visible = false
-custom_minimum_size = Vector2(1014, 725)
-layout_mode = 1
-anchors_preset = -1
-anchor_bottom = 1.0
-offset_left = 20.0
-offset_top = 400.0
-offset_right = 1034.0
-offset_bottom = 45.0
-size_flags_horizontal = 3
-size_flags_vertical = 0
-theme_override_styles/panel = SubResource("StyleBoxEmpty_5tuhn")
-follow_focus = true
-horizontal_scroll_mode = 0
-vertical_scroll_mode = 2
-script = ExtResource("8_w3rk5")
-container_path = NodePath("VBox")
-list_item_class = "res://UI/Views/SongView/songNode.tscn"
-
-[node name="VBox" type="VBoxContainer" parent="Skew/SkewC/SongList" unique_id=170013894]
-layout_mode = 2
-mouse_filter = 2
-theme_override_constants/separation = 29
-alignment = 1
-
 [node name="SortedMidisList" type="ScrollContainer" parent="Skew/SkewC" unique_id=1679713169]
 unique_name_in_owner = true
 physics_interpolation_mode = 1
 visible = false
+custom_minimum_size = Vector2(700, 0)
 layout_mode = 1
 anchors_preset = -1
+anchor_right = 0.34
 anchor_bottom = 1.0
-offset_right = 1020.0
 grow_vertical = 2
 size_flags_horizontal = 0
 offset_transform_enabled = true
@@ -458,6 +421,20 @@ layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 2
+
+[node name="ShortCutMenu" parent="Skew/SkewC" unique_id=1142631087 instance=ExtResource("5_kjvhd")]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 0)
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.62
+anchor_right = 1.0
+offset_top = 70.0
+offset_bottom = 190.0
+grow_horizontal = 2
+pivot_offset_ratio = Vector2(0.5, 0)
+offset_transform_enabled = true
+offset_transform_position = Vector2(1000, 0)
 
 [node name="NoItems" type="Label" parent="Skew/SkewC" unique_id=756567896]
 unique_name_in_owner = true
@@ -478,13 +455,10 @@ visible = false
 custom_minimum_size = Vector2(110, 110)
 layout_mode = 1
 anchors_preset = -1
-anchor_left = 0.5
 anchor_top = 1.0
-anchor_right = 0.5
 anchor_bottom = 1.0
-offset_left = 62.5
 offset_top = -110.0
-offset_right = 172.5
+offset_right = 110.0
 grow_horizontal = 2
 grow_vertical = 0
 focus_mode = 0
@@ -508,11 +482,11 @@ button_pressed = true
 [node name="LTBtn" type="Button" parent="." unique_id=427482582]
 unique_name_in_owner = true
 layout_mode = 0
-offset_left = 23.999994
-offset_top = -75.999985
-offset_right = 233.52328
-offset_bottom = 586.7093
-rotation = 0.34906584
+offset_left = 24.0
+offset_top = -76.0
+offset_right = 184.0
+offset_bottom = 404.0
+rotation = 0.37524578
 offset_transform_enabled = true
 offset_transform_position = Vector2(-600, -1600)
 focus_mode = 0
@@ -527,30 +501,30 @@ script = ExtResource("23_mxvw5")
 [node name="NetConnLag" type="Label" parent="LTBtn" unique_id=413405156]
 unique_name_in_owner = true
 layout_mode = 0
-offset_left = 100.00001
-offset_top = 260.00003
-offset_right = 200.0
-offset_bottom = 332.99997
+offset_left = 70.0
+offset_top = 196.0
+offset_right = 150.0
+offset_bottom = 260.0
 rotation = -0.34906584
-theme_override_font_sizes/font_size = 30
+theme_override_font_sizes/font_size = 22
 text = "9999
 ms"
 
 [node name="LTBtnIcons" type="VBoxContainer" parent="LTBtn" unique_id=757212644]
 unique_name_in_owner = true
 layout_mode = 0
-offset_left = 30.000023
-offset_top = -380.00003
-offset_right = 200.00003
-offset_bottom = 670.0
+offset_left = 30.0
+offset_top = -270.0
+offset_right = 160.0
+offset_bottom = 514.0
 grow_horizontal = 2
 grow_vertical = 2
 offset_transform_enabled = true
 mouse_filter = 2
-theme_override_constants/separation = 315
+theme_override_constants/separation = 236
 
 [node name="Retry" type="TextureRect" parent="LTBtn/LTBtnIcons" unique_id=1400113552]
-custom_minimum_size = Vector2(140, 140)
+custom_minimum_size = Vector2(104, 104)
 layout_mode = 2
 offset_transform_enabled = true
 offset_transform_rotation = -0.34906584
@@ -559,7 +533,7 @@ texture = SubResource("AtlasTexture_s6epo")
 stretch_mode = 5
 
 [node name="Setting" type="TextureRect" parent="LTBtn/LTBtnIcons" unique_id=1593430758]
-custom_minimum_size = Vector2(140, 140)
+custom_minimum_size = Vector2(104, 104)
 layout_mode = 2
 offset_transform_enabled = true
 offset_transform_rotation = -0.34906584
@@ -570,7 +544,7 @@ stretch_mode = 5
 metadata/_edit_lock_ = true
 
 [node name="Res" type="TextureRect" parent="LTBtn/LTBtnIcons" unique_id=771736228]
-custom_minimum_size = Vector2(140, 140)
+custom_minimum_size = Vector2(104, 104)
 layout_mode = 2
 offset_transform_enabled = true
 offset_transform_rotation = -0.34906584
@@ -593,14 +567,14 @@ anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -253.0
-offset_top = -468.0
-offset_right = 24.0
-offset_bottom = 173.0
+offset_left = -182.0
+offset_top = -337.0
+offset_right = 17.0
+offset_bottom = 125.0
 grow_horizontal = 0
 grow_vertical = 0
 rotation = 0.5235988
-pivot_offset = Vector2(266.30273, 475.3533)
+pivot_offset = Vector2(192, 342)
 offset_transform_enabled = true
 offset_transform_position = Vector2(800, 2000)
 focus_mode = 0
@@ -617,18 +591,18 @@ script = ExtResource("7_sqvbp")
 [node name="RTBtnIcons" type="VBoxContainer" parent="RBBtn" unique_id=571032761]
 unique_name_in_owner = true
 layout_mode = 0
-offset_left = 9.0
-offset_top = 350.0
-offset_right = 189.0
-offset_bottom = 1390.0
+offset_left = 11.0
+offset_top = 257.0
+offset_right = 131.0
+offset_bottom = 977.0
 grow_horizontal = 2
 grow_vertical = 2
 offset_transform_enabled = true
 mouse_filter = 2
-theme_override_constants/separation = 250
+theme_override_constants/separation = 180
 
 [node name="Store" type="TextureRect" parent="RBBtn/RTBtnIcons" unique_id=449703424]
-custom_minimum_size = Vector2(180, 180)
+custom_minimum_size = Vector2(120, 120)
 layout_mode = 2
 offset_transform_enabled = true
 offset_transform_rotation = -0.5235988
@@ -638,7 +612,7 @@ expand_mode = 1
 stretch_mode = 5
 
 [node name="Back" type="TextureRect" parent="RBBtn/RTBtnIcons" unique_id=1406446878]
-custom_minimum_size = Vector2(180, 180)
+custom_minimum_size = Vector2(120, 120)
 layout_mode = 2
 offset_transform_enabled = true
 offset_transform_rotation = -0.5235988
@@ -648,7 +622,7 @@ expand_mode = 1
 stretch_mode = 5
 
 [node name="Chara" type="TextureRect" parent="RBBtn/RTBtnIcons" unique_id=1842346566]
-custom_minimum_size = Vector2(180, 180)
+custom_minimum_size = Vector2(120, 120)
 layout_mode = 2
 offset_transform_enabled = true
 offset_transform_rotation = -0.5235988

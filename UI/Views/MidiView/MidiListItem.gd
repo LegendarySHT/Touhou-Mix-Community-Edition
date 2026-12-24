@@ -2,6 +2,8 @@
 ## 继承自 CoverListItemBase，显示MIDI谱面信息（封面走 CoverLoader 异步加载）
 extends CoverListItemBase
 
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+
 # 引用MidiView的部分组件
 
 ## MIDI数据
@@ -9,6 +11,22 @@ var midi_data: MidiData
 
 ## 展开动画补间
 var expand_tween: Tween
+
+## 设计基准尺寸（宽 679 时折叠高 150、展开高 400）
+const DESIGN_WIDTH: float = 679.0
+const DESIGN_COLLAPSED_HEIGHT: float = 150.0
+const DESIGN_EXPANDED_HEIGHT: float = 400.0
+
+## 当前项布局缩放系数与展开状态
+var _layout_scale: float = 1.0
+var _expanded: bool = false
+
+## 按项宽换算折叠/展开高度，保持当前长宽比
+static func collapsed_height_for_width(width: float) -> float:
+	return maxf(width, 1.0) * DESIGN_COLLAPSED_HEIGHT / DESIGN_WIDTH
+
+static func expanded_height_for_width(width: float) -> float:
+	return maxf(width, 1.0) * DESIGN_EXPANDED_HEIGHT / DESIGN_WIDTH
 
 ## ========== 信息缓存（静态，跨实例共享）==========
 ## schema: { midi_id: { "time_str", "bpm_timeline", "timebase",
@@ -31,10 +49,109 @@ func _ready() -> void:
 	_parallax_enabled = false
 	# 给基类 cover_texture 赋值，启用 CoverLoader 异步加载/释放机制
 	cover_texture = %Cover
+	_layout_scale = _resolve_item_width() / DESIGN_WIDTH
+	_apply_visual_scale()
 	if EvtBus:
 		EvtBus.config_changed.connect(_on_config_changed)
 	if UiStatMGR:
 		UiStatMGR.state_changed.connect(_on_ui_state_changed)
+	ThemeMGR.register_theme_applier(self)
+	apply_theme()
+
+
+func _exit_tree() -> void:
+	ThemeMGR.unregister_theme_applier(self)
+
+
+## 当前项可用宽度：优先取宿主列表宽，尚未完成布局时回退到设计基准宽度
+func _resolve_item_width() -> float:
+	if parent_node != null:
+		var w := float((parent_node as MidiList).get_item_width())
+		if w > 0.0:
+			return w
+	if size.x > 0.0:
+		return size.x
+	return DESIGN_WIDTH
+
+## 按当前缩放系数更新内部节点几何尺寸
+func _apply_visual_scale() -> void:
+	if not is_node_ready():
+		return
+	var s := _layout_scale
+	%Cover.custom_minimum_size = Vector2(0.0, DESIGN_COLLAPSED_HEIGHT * s)
+	var vbox := get_node("VBoxC") as Control
+	vbox.custom_minimum_size = Vector2(0.0, 110.0 * s)
+	vbox.offset_left = 20.0 * s
+	vbox.offset_top = -93.0 * s
+	vbox.offset_right = -20.0 * s
+	%MidiName.custom_minimum_size = Vector2(0.0, 45.0 * s)
+	%MidiName.offset_transform_position = Vector2(12.0 * s, 0.0)
+	var line := get_node("VBoxC/Line") as Control
+	line.custom_minimum_size = Vector2(0.0, 4.0 * s)
+	%UploadInfo.custom_minimum_size = Vector2(0.0, 40.0 * s)
+	%UploadInfo.offset_left = 19.0 * s
+	%UploadInfo.offset_top = 22.0 * s
+	%UploadInfo.offset_right = 59.0 * s
+	%UploadInfo.offset_bottom = 62.0 * s
+
+func _apply_font_sizes() -> void:
+	var s := _layout_scale
+	GlassStyle.apply_font(%Author, "medium", maxi(1, roundi(22.0 * s)))
+	GlassStyle.apply_font(%State, "label", maxi(1, roundi(16.0 * s)))
+	GlassStyle.apply_font(%UploadInfo, "label", maxi(1, roundi(15.0 * s)))
+
+## 响应式缩放：按项宽更新项高与内部排版（不播动画）
+func apply_responsive_layout(item_width: float) -> void:
+	if not is_inside_tree() or item_width <= 0.0:
+		return
+	if expand_tween:
+		expand_tween.kill()
+		expand_tween = null
+	_layout_scale = item_width / DESIGN_WIDTH
+	_apply_visual_scale()
+	_apply_font_sizes()
+	var h := expanded_height_for_width(item_width) if _expanded else collapsed_height_for_width(item_width)
+	custom_minimum_size = Vector2(custom_minimum_size.x, h)
+	var title_size := maxi(1, roundi((26.0 + 8.0 * (1.0 if _expanded else 0.0)) * _layout_scale))
+	%MidiName.add_theme_font_size_override("font_size", title_size)
+	if %MidiName.has_method("refresh"):
+		%MidiName.call("refresh")
+
+## 应用 Shader Gradient 毛玻璃列表卡片样式
+func apply_theme() -> void:
+	var accent := GlassStyle.accent_fill("violet")
+	# 封面铺底：卡片本身只用透明描边，不叠深色填充
+	var normal := _make_card_box(Color(0, 0, 0, 0), Color(1, 1, 1, 0.18))
+	var hover := _make_card_box(Color(0, 0, 0, 0), Color(accent.r, accent.g, accent.b, 0.60))
+	var pressed := _make_card_box(Color(accent.r, accent.g, accent.b, 0.12), Color(accent.r, accent.g, accent.b, 0.85))
+	var focus := StyleBoxFlat.new()
+	focus.draw_center = false
+	focus.border_color = Color(accent.r, accent.g, accent.b, 0.85)
+	focus.set_border_width_all(2)
+	focus.set_corner_radius_all(4)
+	if button:
+		button.add_theme_stylebox_override("normal", normal)
+		button.add_theme_stylebox_override("hover", hover)
+		button.add_theme_stylebox_override("pressed", pressed)
+		button.add_theme_stylebox_override("hover_pressed", pressed.duplicate() as StyleBoxFlat)
+		button.add_theme_stylebox_override("focus", focus)
+	GlassStyle.apply_font(%MidiName, "title", maxi(1, roundi((26.0 + 8.0 * (1.0 if _expanded else 0.0)) * _layout_scale)))
+	_apply_font_sizes()
+	var line := get_node("VBoxC/Line") as Panel
+	var line_sb := line.get_theme_stylebox("panel") as StyleBoxFlat
+	if line_sb:
+		line_sb.bg_color = Color(accent.r, accent.g, accent.b, 0.8)
+
+
+func _make_card_box(bg: Color, border: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(4)
+	if bg.a <= 0.0:
+		sb.draw_center = false
+	return sb
 
 func _update_display() -> void:
 	%State.text = midi_data.status
@@ -94,6 +211,8 @@ func setup_with_midi(parent: MidiList, midi: MidiData, index: int, bg: ButtonGro
 	button.button_group = bg
 
 	init_btn(button, parent)
+	apply_responsive_layout(parent.get_item_width())
+	apply_theme()
 
 	_update_display()
 	# 启动封面异步加载（命中 WeakRef 缓存时同步应用零开销；未命中入 CoverLoader 队列）
@@ -143,6 +262,11 @@ func on_item_button_toggled(toggled_on: bool):
 func set_expanded(expanded: bool) -> void:
 	if expand_tween:
 		expand_tween.kill()
+	_expanded = expanded
+	var item_w := _resolve_item_width()
+	_layout_scale = item_w / DESIGN_WIDTH
+	_apply_visual_scale()
+	_apply_font_sizes()
 	# UploadInfo 仅展开时显示
 	%UploadInfo.visible = expanded
 	var expa := 1 if expanded else 0
@@ -150,14 +274,18 @@ func set_expanded(expanded: bool) -> void:
 	expand_tween.set_ease(Tween.EASE_OUT)
 	expand_tween.set_trans(Tween.TRANS_QUINT)
 	expand_tween.set_parallel(true)
-	expand_tween.tween_property(self, "custom_minimum_size", Vector2(self.custom_minimum_size.x, 150 + 250 * expa), 0.35)
-	expand_tween.tween_property(%MidiName, "theme_override_font_sizes/font_size", 30 + 10 * expa, 0.25)
+	var collapsed_h := collapsed_height_for_width(item_w)
+	var expanded_h := expanded_height_for_width(item_w)
+	expand_tween.tween_property(self, "custom_minimum_size", Vector2(self.custom_minimum_size.x, collapsed_h + (expanded_h - collapsed_h) * expa), 0.35)
+	expand_tween.tween_property(%MidiName, "theme_override_font_sizes/font_size", (26.0 + 8.0 * expa) * _layout_scale, 0.25)
 	# 指示器颜色（选中=高亮暗色，其余=亮色，随主题）
 	var highlight = expanded and (parent_node.selected_item == item_index)
 	expand_tween.tween_property(GlobalNodes.midi_view.indicators.get_child(item_index), "color", parent_node.get_indicator_color(highlight), 0.15)
 	expand_tween.finished.connect(func():
 		expand_tween.kill()
 		expand_tween = null
+		if %MidiName.has_method("refresh"):
+			%MidiName.call("refresh")
 	)
 
 

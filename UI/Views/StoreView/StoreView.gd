@@ -27,6 +27,7 @@ const OnlineCache := preload("res://Core/OnlineContentCache.gd")
 const StoreIconsLib := preload("res://UI/Views/StoreView/StoreIcons.gd")
 const CategoryCardLib := preload("res://UI/Views/StoreView/StoreCategoryCard.gd")
 const DownloadRowLib := preload("res://UI/Views/StoreView/StoreDownloadRow.gd")
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 
 enum Tab { SONGS, SKINS, EFFECTS, SOUNDFONTS, DOWNLOADS }
 
@@ -49,8 +50,8 @@ const SORT_LABELS := ["下载数", "游玩数", "点赞数", "上传时间"]
 
 const PAGE_SIZE := 24
 const SONG_COLUMNS := 3
-const SONG_ROW_GAP := 25.0
-const SONG_COL_GAP := 20.0
+const SONG_ROW_GAP := 20.0
+const SONG_COL_GAP := 16.0
 const GRID_MARGIN_ROWS := 2
 
 var work_state: UIStateManager.UIState = UIStateManager.UIState.STORE_VIEW
@@ -141,6 +142,7 @@ func _on_view_ready() -> void:
 		null, %SkinsListContent, %EffectsListContent, %SoundfontsListContent, null,
 	]
 
+	_apply_fonts()
 	_connect_ui()
 	_init_vocal_toggle()
 	_setup_focus_tabs()
@@ -156,6 +158,8 @@ func _on_view_ready() -> void:
 
 	# 标签下划线位置依赖容器布局，等首帧量出按钮位置后再摆放
 	call_deferred("_update_tab_underline", true)
+	if not get_viewport().size_changed.is_connected(_apply_layout):
+		get_viewport().size_changed.connect(_apply_layout)
 
 ## 出场：整页淡出
 func _play_exit() -> Tween:
@@ -164,10 +168,10 @@ func _play_exit() -> Tween:
 ## 入场：顶栏下滑入、底栏上滑入，整页淡入
 func _play_enter() -> Tween:
 	var top_bar := %TopBar
-	top_bar.offset_transform_position = Vector2(0, -500)
+	top_bar.offset_transform_position = AniMGR.design_offset(Vector2(0, -500))
 	AniMGR.animate_offset_back(top_bar, 0.25, "top_bar_in")
 	var bottom := %Bottom
-	bottom.offset_transform_position = Vector2(0, 500)
+	bottom.offset_transform_position = AniMGR.design_offset(Vector2(0, 500))
 	AniMGR.animate_offset_back(bottom, 0.25, "bottom_in")
 	return AniMGR.animate_fade_in(self, 0.45, "%s_in" % name)
 
@@ -387,7 +391,7 @@ func _underline_rect() -> Array:
 		return []
 	var bar_pos: Vector2 = btn.global_position - %TopBar.global_position
 	return [
-		Vector2(bar_pos.x + 8.0, %TopBar.size.y - 4.0),
+		Vector2(bar_pos.x + 8.0, %TopBar.size.y - 13.0),
 		Vector2(maxf(btn.size.x - 16.0, 16.0), 4.0),
 	]
 
@@ -441,9 +445,7 @@ func _setup_song_vlist() -> void:
 	if _song_vlist != null:
 		return
 	_song_vlist = VirtualListLib.new()
-	_song_vlist.columns = SONG_COLUMNS
-	_song_vlist.row_gap = SONG_ROW_GAP
-	_song_vlist.col_gap = SONG_COL_GAP
+	_configure_card_vlist(_song_vlist)
 	_song_vlist.margin_rows = GRID_MARGIN_ROWS
 	_song_vlist.on_row_ready = _on_card_ready
 	_song_vlist.on_row_bind = _bind_song_card
@@ -825,9 +827,7 @@ func _ensure_category_vlist(tab: int) -> void:
 	if _category_vlists.has(tab):
 		return
 	var vl := VirtualListLib.new()
-	vl.columns = SONG_COLUMNS
-	vl.row_gap = SONG_ROW_GAP
-	vl.col_gap = SONG_COL_GAP
+	_configure_card_vlist(vl)
 	vl.margin_rows = GRID_MARGIN_ROWS
 	vl.on_row_ready = _on_card_ready
 	vl.on_row_bind = func(node, idx: int) -> void: _bind_category_card(node, idx, tab)
@@ -1516,6 +1516,7 @@ func _ensure_download_vlist() -> void:
 	if _dl_vlist != null:
 		return
 	_dl_vlist = VirtualListLib.new()
+	_dl_vlist.auto_remeasure_on_scale = false
 	_dl_vlist.columns = 1
 	_dl_vlist.row_gap = 8.0
 	_dl_vlist.margin_rows = 2
@@ -1891,57 +1892,297 @@ func _active_vlist() -> VirtualListLib:
 #  主题
 # ══════════════════════════════════════════════════════
 
+func _apply_fonts() -> void:
+	GlassStyle.apply_font(%SearchEdit, "medium", 21)
+	GlassStyle.apply_font(%BatchDownloadBtn, "medium", 20)
+	GlassStyle.apply_font(%VocalBtn, "medium", 20)
+	for b in _tab_buttons:
+		GlassStyle.apply_font(b, "medium", 21)
+	GlassStyle.apply_font(%PageEmpty, "regular", 26)
+	GlassStyle.apply_font(%HeroEmpty, "regular", 22)
+	GlassStyle.apply_font(%DownloadsEmpty, "regular", 26)
+	GlassStyle.apply_font(%RecentTitleText, "medium", 20)
+	for b in [%DownloadPauseBtn, %DownloadRetryBtn, %DownloadsClearDoneBtn, %DownloadsClearBtn]:
+		GlassStyle.apply_font(b as Button, "medium", 18)
+	GlassStyle.apply_font(%PagerText, "medium", 20)
+	GlassStyle.apply_font(%TitleText, "semibold", 26)
+	GlassStyle.apply_font(%StageText, "medium", 18)
+	GlassStyle.apply_font(%MetaText, "regular", 17)
+	GlassStyle.apply_font(%PercentText, "semibold", 30)
+	GlassStyle.apply_font(%DetailText, "regular", 17)
+
+func _glass_box(bg: Color, border: Color, radius: float = 4.0, shadow_size: int = 0) -> StyleBoxFlat:
+	return GlassStyle.glass_box(bg, border, radius, shadow_size)
+
+func _focus_box(color: Color) -> StyleBoxFlat:
+	return GlassStyle.focus_box(color)
+
+func _input_box(accent: Color, focused: bool, right_pad: float = 14.0) -> StyleBoxFlat:
+	var light := GlassStyle.is_light()
+	var border := Color(accent.r, accent.g, accent.b, 0.75) if focused else (
+		Color(0.05, 0.06, 0.1, 0.18) if light else Color(1, 1, 1, 0.16))
+	var sb := _glass_box(Color(1, 1, 1, 0.42) if light else Color(0.031, 0.035, 0.051, 0.36), border)
+	sb.content_margin_left = 14.0
+	sb.content_margin_right = roundf(right_pad)
+	sb.content_margin_top = 6.0
+	sb.content_margin_bottom = 6.0
+	return sb
+
+func _style_glass_button(btn: Button, accent_key: String = "violet") -> void:
+	var light := GlassStyle.is_light()
+	var accent := GlassStyle.accent_fill(accent_key)
+	var accent_text := GlassStyle.accent_text(accent_key)
+	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.15)
+	var hover_border := Color(accent.r, accent.g, accent.b, 0.75)
+	var normal_bg := Color(1, 1, 1, 0.34) if light else Color(0.031, 0.035, 0.051, 0.32)
+	var hover_bg := Color(1, 1, 1, 0.50) if light else Color(0.031, 0.035, 0.051, 0.42)
+	var pressed_bg := Color(accent.r, accent.g, accent.b, 0.22 if light else 0.24)
+	var normal := _glass_box(normal_bg, border)
+	var hover := _glass_box(hover_bg, hover_border)
+	var pressed := _glass_box(pressed_bg, hover_border)
+	for sb in [normal, hover, pressed]:
+		sb.content_margin_left = 10.0
+		sb.content_margin_right = 10.0
+		sb.content_margin_top = 6.0
+		sb.content_margin_bottom = 6.0
+	btn.add_theme_stylebox_override("normal", normal)
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("pressed", pressed)
+	btn.add_theme_stylebox_override("hover_pressed", pressed)
+	btn.add_theme_stylebox_override("disabled", normal)
+	btn.add_theme_stylebox_override("focus", _focus_box(accent))
+	var primary := GlassStyle.text_primary()
+	var secondary := GlassStyle.text_secondary()
+	btn.add_theme_color_override("font_color", primary)
+	btn.add_theme_color_override("font_hover_color", primary)
+	btn.add_theme_color_override("font_pressed_color", accent_text)
+	btn.add_theme_color_override("font_hover_pressed_color", accent_text)
+	btn.add_theme_color_override("font_focus_color", primary)
+	btn.add_theme_color_override("icon_normal_color", secondary)
+	btn.add_theme_color_override("icon_hover_color", primary)
+	btn.add_theme_color_override("icon_pressed_color", accent_text)
+	btn.add_theme_color_override("icon_hover_pressed_color", accent_text)
+	btn.add_theme_color_override("icon_focus_color", primary)
+	btn.add_theme_color_override("icon_disabled_color", GlassStyle.text_dim())
+
+## 按可用宽度计算商店卡片网格列数/间距：1.5x 档两列，其余档位三列（极窄窗口按最小卡宽兜底）
+func _card_grid_metrics() -> Dictionary:
+	var avail := maxf(get_viewport_rect().size.x - 64.0, 240.0)
+	var col_gap := SONG_COL_GAP
+	var target_cols := 2 if ThemeMGR.get_ui_scale_mode() == 3 else 3
+	var min_card_w := 300.0
+	var max_cols := maxi(1, int(floor((avail + col_gap) / (min_card_w + col_gap))))
+	var cols := mini(target_cols, max_cols)
+	return {
+		"columns": cols,
+		"col_gap": col_gap,
+		"row_gap": SONG_ROW_GAP,
+	}
+
+
+func _configure_card_vlist(vl: VirtualListLib) -> void:
+	vl.auto_remeasure_on_scale = false
+	var m := _card_grid_metrics()
+	var cols := int(m["columns"])
+	vl.columns = cols
+	vl.row_gap = float(m["row_gap"])
+	vl.col_gap = float(m["col_gap"])
+	vl.stretch_width = cols > 1
+	vl.center_fixed_width = cols == 1
+
+
+var _card_layout_sig: String = ""
+
+
+## 顶栏、底部分页栏、列表卡片网格与下载页布局
+func _apply_layout() -> void:
+	var top_h := 96.0
+	var topbar := %TopBar as Control
+	topbar.custom_minimum_size.y = top_h
+	topbar.offset_bottom = top_h
+	var row := topbar.get_node("Row") as HBoxContainer
+	row.offset_left = 32.0
+	row.offset_top = 21.0
+	row.offset_right = -32.0
+	row.offset_bottom = -21.0
+	row.add_theme_constant_override("separation", 16)
+	var toolbar := row.get_node("Toolbar") as HBoxContainer
+	toolbar.add_theme_constant_override("separation", 12)
+	var search := %SearchEdit as LineEdit
+	search.custom_minimum_size = Vector2(260.0, 52.0)
+	var search_icon := %SearchIcon as Control
+	search_icon.offset_left = -46.0
+	search_icon.offset_top = 12.0
+	search_icon.offset_right = -14.0
+	search_icon.offset_bottom = -12.0
+	for b in [%FilterDataBtn, %SortOrderBtn]:
+		var btn := b as Button
+		btn.custom_minimum_size = Vector2(52.0, 52.0)
+		btn.add_theme_constant_override("icon_max_width", 26)
+	for b in [%BatchDownloadBtn, %VocalBtn]:
+		var btn := b as Button
+		btn.custom_minimum_size = Vector2(0.0, 52.0)
+		btn.add_theme_constant_override("h_separation", 8)
+		btn.add_theme_constant_override("icon_max_width", 26)
+	var tabbar := row.get_node("TabBar") as HBoxContainer
+	tabbar.add_theme_constant_override("separation", 4)
+	for b in _tab_buttons:
+		var btn := b as Button
+		btn.custom_minimum_size = Vector2(0.0, 54.0)
+		btn.add_theme_constant_override("h_separation", 8)
+		btn.add_theme_constant_override("icon_max_width", 28)
+	var tabs := get_node("Tabs") as Control
+	tabs.offset_left = 32.0
+	tabs.offset_top = 108.0
+	tabs.offset_right = -32.0
+	tabs.offset_bottom = -16.0
+	# 底部分页栏
+	var bottom := %Bottom as HBoxContainer
+	bottom.offset_left = -210.0
+	bottom.offset_top = -76.0
+	bottom.offset_right = 210.0
+	bottom.offset_bottom = -20.0
+	bottom.add_theme_constant_override("separation", 12)
+	for b in [%PreviBtn, %NextBtn]:
+		var btn := b as Button
+		btn.custom_minimum_size = Vector2(60.0, 50.0)
+		btn.add_theme_constant_override("icon_max_width", 20)
+	(%PagerText as Control).custom_minimum_size = Vector2(170.0, 50.0)
+	# 列表网格与列数
+	var metrics := _card_grid_metrics()
+	var sig := "%d|%s" % [int(metrics["columns"]), str(get_viewport_rect().size.x)]
+	if sig != _card_layout_sig:
+		_card_layout_sig = sig
+		_configure_card_vlist(_song_vlist)
+		_song_vlist.remeasure()
+		for vl in _category_vlists.values():
+			_configure_card_vlist(vl)
+			vl.remeasure()
+		if _dl_vlist != null:
+			_dl_vlist.row_gap = 8.0
+			_dl_vlist.remeasure()
+	# 下载页：Hero 面板、封面、进度条、记录标题/操作栏、列表起点布局
+	var hero := %HeroPanel as Control
+	hero.offset_top = 10.0
+	hero.offset_bottom = 180.0
+	var hero_body := %HeroBody as Control
+	hero_body.offset_left = 16.0
+	hero_body.offset_top = 16.0
+	hero_body.offset_right = -16.0
+	hero_body.offset_bottom = -16.0
+	hero_body.add_theme_constant_override("separation", 16)
+	(%CoverWrapPanel as Control).custom_minimum_size = Vector2(136.0, 136.0)
+	(%HeroProgress as Control).custom_minimum_size.y = 10.0
+	var title := %RecentTitleText as Control
+	title.offset_left = 4.0
+	title.offset_top = 194.0
+	title.offset_right = -600.0
+	title.offset_bottom = 226.0
+	var actions := get_node("Tabs/DownloadsPage/RecentActions") as Control
+	actions.offset_left = -600.0
+	actions.offset_top = 190.0
+	actions.offset_right = -4.0
+	actions.offset_bottom = 230.0
+	actions.add_theme_constant_override("separation", 10)
+	for b in actions.get_children():
+		if b is Button:
+			b.custom_minimum_size.y = 40.0
+			b.add_theme_constant_override("icon_max_width", 20)
+	var dl_scroll := %DownloadsScroll as Control
+	dl_scroll.offset_top = 238.0
+	dl_scroll.offset_bottom = -4.0
+	(%DownloadsEmpty as Control).offset_top = 260.0
+	(%DownloadsEmpty as Control).offset_bottom = -40.0
+	if is_inside_tree():
+		call_deferred("_request_underline_realign")
+
+
 func apply_theme() -> void:
 	if not ThemeMGR:
 		return
-	var surface := ThemeMGR.get_color("surface")
-	var surface_low := ThemeMGR.get_color("surface_low")
-	var surface_high := ThemeMGR.get_color("surface_high")
-	var border := ThemeMGR.get_color("border")
-	var text_secondary := ThemeMGR.get_color("text_secondary")
-	var text_dim := ThemeMGR.get_color("text_dim")
-	var primary := ThemeMGR.get_color("primary")
-	var primary_light := ThemeMGR.get_color("primary_light")
-	var primary_dark := ThemeMGR.get_color("primary_dark")
-	var text_primary := ThemeMGR.get_color("text_primary")
-	var is_light := ThemeMGR.get_appearance() == "light"
-	# 次要文字从 text_dim（浅色下偏灰）提到 text_secondary，保证小字号可读
-	var muted_text := text_secondary if is_light else text_dim
+	var light := GlassStyle.is_light()
+	var primary := GlassStyle.text_primary()
+	var secondary := GlassStyle.text_secondary()
+	var dim := GlassStyle.text_dim()
+	var accent := GlassStyle.accent_fill("violet")
+	var accent_text := GlassStyle.accent_text("violet")
+	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.15)
 
-	var top_sb: StyleBoxFlat = %TopBar.get_theme_stylebox("panel")
-	top_sb.bg_color = ThemeMGR._tint_keep_alpha(surface, 0.97)
-	top_sb.border_color = ThemeMGR._tint_keep_alpha(primary, 0.55 if is_light else 0.4)
+	# 顶栏：通栏半透明玻璃条
+	var top_sb := _glass_box(Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.46), border, 0.0, 12)
+	top_sb.border_width_top = 0
+	top_sb.border_width_left = 0
+	top_sb.border_width_right = 0
+	%TopBar.add_theme_stylebox_override("panel", top_sb)
 
-	%SearchIcon.modulate = text_secondary
-	%TabUnderlinePanel.get_theme_stylebox("panel").bg_color = primary_dark if is_light else primary_light
+	# 搜索框与工具条
+	%SearchEdit.add_theme_stylebox_override("normal", _input_box(accent, false, 44.0))
+	%SearchEdit.add_theme_stylebox_override("focus", _input_box(accent, true, 44.0))
+	%SearchEdit.add_theme_stylebox_override("read_only", _input_box(accent, false, 44.0))
+	%SearchEdit.add_theme_color_override("font_color", primary)
+	%SearchEdit.add_theme_color_override("font_placeholder_color", dim)
+	%SearchEdit.add_theme_color_override("caret_color", accent)
+	%SearchEdit.add_theme_color_override("selection_color", Color(accent.r, accent.g, accent.b, 0.35))
+	%SearchIcon.modulate = secondary
+	for b in [%FilterDataBtn, %SortOrderBtn, %BatchDownloadBtn, %VocalBtn]:
+		_style_glass_button(b as Button)
+	for b in [%FilterDataBtn, %SortOrderBtn]:
+		(b as Button).add_theme_color_override("icon_normal_color", secondary)
+	# 标签页
+	for b in _tab_buttons:
+		_style_glass_button(b)
+		var bb := b as Button
+		bb.add_theme_color_override("font_color", secondary)
+		bb.add_theme_color_override("font_hover_color", primary)
+		bb.add_theme_color_override("font_pressed_color", accent_text)
+		bb.add_theme_color_override("font_hover_pressed_color", accent_text)
+		bb.add_theme_color_override("icon_normal_color", secondary)
+		bb.add_theme_color_override("icon_hover_color", primary)
+		bb.add_theme_color_override("icon_pressed_color", accent_text)
+		bb.add_theme_color_override("icon_hover_pressed_color", accent_text)
+	var underline := StyleBoxFlat.new()
+	underline.bg_color = accent
+	underline.set_corner_radius_all(2)
+	underline.border_color = accent
+	%TabUnderlinePanel.add_theme_stylebox_override("panel", underline)
+
+	# 空状态提示
+	for label in [%PageEmpty, %HeroEmpty, %DownloadsEmpty]:
+		(label as Label).add_theme_color_override("font_color", secondary)
 
 	# 分页
 	for btn in [%PreviBtn, %NextBtn]:
-		var b := btn as Button
-		ThemeMGR.style_flat_button(b)
-		b.add_theme_color_override("icon_normal_color", text_secondary)
-		b.add_theme_color_override("icon_hover_color", text_primary)
-	%PagerText.get_theme_stylebox("normal").bg_color = surface_low
-	%PagerText.add_theme_color_override("font_color", text_secondary)
-	%PagerText.add_theme_color_override("font_uneditable_color", muted_text)
-	%PagerText.add_theme_color_override("caret_color", primary)
-	%PagerText.add_theme_color_override("selection_color", ThemeMGR._tint_keep_alpha(primary, 0.35))
+		_style_glass_button(btn as Button)
+		(btn as Button).add_theme_color_override("icon_normal_color", secondary)
+		(btn as Button).add_theme_color_override("icon_hover_color", primary)
+	%PagerText.add_theme_stylebox_override("normal", _input_box(accent, false))
+	%PagerText.add_theme_stylebox_override("read_only", _input_box(accent, false))
+	%PagerText.add_theme_stylebox_override("focus", _input_box(accent, true))
+	%PagerText.add_theme_color_override("font_color", primary)
+	%PagerText.add_theme_color_override("font_uneditable_color", secondary)
+	%PagerText.add_theme_color_override("caret_color", accent)
+	%PagerText.add_theme_color_override("selection_color", Color(accent.r, accent.g, accent.b, 0.35))
 
 	# 下载管理
-	var hero_sb: StyleBoxFlat = %HeroPanel.get_theme_stylebox("panel")
-	hero_sb.bg_color = ThemeMGR._tint_keep_alpha(surface, 0.96)
-	hero_sb.border_color = ThemeMGR._tint_keep_alpha(primary, 0.45)
-	var hero_cover_sb: StyleBoxFlat = %CoverWrapPanel.get_theme_stylebox("panel")
-	hero_cover_sb.bg_color = surface_high if is_light else surface_low
-	hero_cover_sb.border_color = border
-	%HeroProgress.get_theme_stylebox("background").bg_color = surface_low.darkened(0.15)
-	%HeroProgress.get_theme_stylebox("fill").bg_color = primary
-	%CoverPlaceholder.modulate = muted_text
+	%HeroPanel.add_theme_stylebox_override("panel",
+		_glass_box(Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.46), border, 4.0, 12))
+	%CoverWrapPanel.add_theme_stylebox_override("panel",
+		_glass_box(Color(1, 1, 1, 0.34) if light else Color(0.031, 0.035, 0.051, 0.42), border, 4.0, 0))
+	%CoverPlaceholder.modulate = dim
 	%CoverPlaceholder.modulate.a = 0.35
+	var prog_bg := GlassStyle.make_progress_track()
+	var prog_fill := GlassStyle.make_progress_fill()
+	%HeroProgress.add_theme_stylebox_override("background", prog_bg)
+	%HeroProgress.add_theme_stylebox_override("fill", prog_fill)
+	%TitleText.call("set_locked_color", primary)
+	%StageText.add_theme_color_override("font_color", accent_text)
+	%MetaText.call("set_locked_color", secondary)
+	%PercentText.add_theme_color_override("font_color", primary)
+	%DetailText.add_theme_color_override("font_color", dim)
+	%RecentTitleText.add_theme_color_override("font_color", secondary)
 	for btn in [%DownloadPauseBtn, %DownloadRetryBtn, %DownloadsClearDoneBtn, %DownloadsClearBtn]:
-		var b := btn as Button
-		b.add_theme_color_override("icon_normal_color", text_secondary)
-		b.add_theme_color_override("icon_hover_color", text_primary)
+		_style_glass_button(btn as Button)
 
 	_refresh_hero()
 	_update_task_badges()
+	_apply_layout()

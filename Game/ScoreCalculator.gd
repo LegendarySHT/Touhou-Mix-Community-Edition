@@ -32,6 +32,11 @@ const JUDGE_WINDOWS: Dictionary = {
 const PERFECT_BIN_MS: float = 10.0
 const PERFECT_BIN_COUNT: int = 5
 
+## 时序偏移分布直方图：每 10ms 一档，每侧 6 档（0~10ms … 50ms+），用于结算页分布图。
+const TIMING_HIST_BIN_MS: float = 10.0
+const TIMING_HIST_BIN_PER_SIDE: int = 6
+const TIMING_HIST_BIN_COUNT: int = TIMING_HIST_BIN_PER_SIDE * 2
+
 ## 准度权重
 const ACCURACY_WEIGHTS: Dictionary = {
 	Judgment.PERFECT: 300,
@@ -110,6 +115,13 @@ var perfect_accuracy_factor: float = 0.0
 var early_count: int = 0
 var late_count: int = 0
 
+## 时间偏移统计（仅统计非 Miss、非长条持续 tick 的有效判定；>0 = Early, <0 = Late）
+var timing_offset_sum: float = 0.0
+var timing_offset_sq_sum: float = 0.0
+var timing_offset_count: int = 0
+## 偏移分布直方图：0~5 为 Early（0~10ms … 50ms+），6~11 为 Late（0~10ms … 50ms+）
+var timing_histogram: PackedInt32Array = PackedInt32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+
 ## 总音符数（由 PlayView 在开局时设置）
 var total_notes: int = 0
 
@@ -140,6 +152,14 @@ static func get_perfect_bin_index(abs_timing_sec: float) -> int:
 		return 0
 	var bin := int(floor(absf(abs_timing_sec) * 1000.0 / PERFECT_BIN_MS))
 	return clampi(bin, 0, PERFECT_BIN_COUNT - 1)
+
+## 把带符号时间偏移（秒，>0 = Early, <0 = Late）映射到直方图分档。
+## 返回 0..5 为 Early 的 0~10ms … 50ms+ 档，6..11 为 Late 的 0~10ms … 50ms+ 档。
+static func get_timing_histogram_bin(signed_offset_sec: float) -> int:
+	var side := 0 if signed_offset_sec > 0.0 else 1
+	var ms := absf(signed_offset_sec) * 1000.0
+	var idx := clampi(int(floor(ms / TIMING_HIST_BIN_MS)), 0, TIMING_HIST_BIN_PER_SIDE - 1)
+	return side * TIMING_HIST_BIN_PER_SIDE + idx
 
 ## 根据偏差秒数（绝对值）返回判定等级
 static func judge_from_timing(abs_timing_sec: float) -> Judgment:
@@ -181,12 +201,18 @@ func record_judgment(judgment: Judgment, block_type: int, timing_sec: float,
 			if combo > max_combo:
 				max_combo = combo
 
-	# 3. Early / Late（Miss 无偏移方向）
+	# 3. Early / Late 与时间偏移统计（Miss 无偏移方向，长条持续 tick 无实际偏移）
 	if judgment != Judgment.MISS:
 		if signed_offset_sec > 0:
 			early_count += 1
 		elif signed_offset_sec < 0:
 			late_count += 1
+		if not is_long_sustain:
+			timing_offset_sum += signed_offset_sec
+			timing_offset_sq_sum += signed_offset_sec * signed_offset_sec
+			timing_offset_count += 1
+			if signed_offset_sec != 0.0:
+				timing_histogram[get_timing_histogram_bin(signed_offset_sec)] += 1
 
 	# 4. 准度（LONG 持续判定不参与）
 	if not is_long_sustain:
@@ -231,6 +257,24 @@ func get_rank() -> String:
 			return threshold[1]
 	return "F"
 
+## 时间偏移均值（毫秒，带符号：>0 偏 Early，<0 偏 Late）
+func get_timing_mean_ms() -> float:
+	if timing_offset_count <= 0:
+		return 0.0
+	return (timing_offset_sum / float(timing_offset_count)) * 1000.0
+
+## 时间偏移方差（毫秒²，总体方差）
+func get_timing_variance_ms2() -> float:
+	if timing_offset_count <= 0:
+		return 0.0
+	var mean := timing_offset_sum / float(timing_offset_count)
+	var variance_sec2 := timing_offset_sq_sum / float(timing_offset_count) - mean * mean
+	return maxf(variance_sec2, 0.0) * 1000000.0
+
+## 时间偏移标准差（毫秒）
+func get_timing_stddev_ms() -> float:
+	return sqrt(get_timing_variance_ms2())
+
 ## 获取格式化分数字符串（千分位逗号）
 func get_formatted_score() -> String:
 	var s = str(int(total_score))
@@ -253,6 +297,11 @@ func get_snapshot() -> Dictionary:
 		"perfect_timing_counts": perfect_timing_counts.duplicate(),
 		"early_count": early_count,
 		"late_count": late_count,
+		"timing_mean_ms": get_timing_mean_ms(),
+		"timing_variance_ms2": get_timing_variance_ms2(),
+		"timing_stddev_ms": get_timing_stddev_ms(),
+		"timing_offset_count": timing_offset_count,
+		"timing_histogram": timing_histogram.duplicate(),
 		"total_notes": total_notes,
 		"last_score_add": 0,
 	}
@@ -274,6 +323,10 @@ func reset() -> void:
 	perfect_accuracy_factor = 0.0
 	early_count = 0
 	late_count = 0
+	timing_offset_sum = 0.0
+	timing_offset_sq_sum = 0.0
+	timing_offset_count = 0
+	timing_histogram = PackedInt32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 	total_notes = 0
 	_slide_current_multiplier = SLIDE_INITIAL_MULTIPLIER
 	_long_multipliers.clear()

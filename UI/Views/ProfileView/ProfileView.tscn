@@ -12,70 +12,75 @@
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_i6pqd"]
 draw_center = false
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-border_color = Color(0.576, 0.706, 1, 0.7)
-corner_radius_top_left = 12
-corner_radius_top_right = 12
-corner_radius_bottom_right = 12
-corner_radius_bottom_left = 12
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ft172"]
-content_margin_left = 20.0
-content_margin_top = 20.0
-content_margin_right = 20.0
-content_margin_bottom = 30.0
-bg_color = Color(0.0941, 0.1176, 0.1686, 1)
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.1686, 0.2039, 0.2745, 1)
-corner_radius_top_right = 16
-corner_radius_bottom_right = 16
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_iygje"]
-content_margin_left = 40.0
-content_margin_top = 30.0
-content_margin_right = 40.0
-content_margin_bottom = 30.0
-bg_color = Color(0.0627, 0.0784, 0.1137, 1)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.1686, 0.2039, 0.2745, 1)
-corner_radius_top_left = 16
-corner_radius_top_right = 16
-corner_radius_bottom_right = 16
-corner_radius_bottom_left = 16
+border_color = Color(0.576, 0.706, 1, 0.7)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+shadow_color = Color(0, 0, 0, 0.28)
+shadow_size = 8
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ft172"]
+content_margin_left = 16.0
+content_margin_top = 16.0
+content_margin_right = 16.0
+content_margin_bottom = 16.0
+bg_color = Color(0.031, 0.035, 0.051, 0.44)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 0.14)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_iygje"]
+content_margin_left = 24.0
+content_margin_top = 20.0
+content_margin_right = 24.0
+content_margin_bottom = 20.0
+bg_color = Color(0.031, 0.035, 0.051, 0.50)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 0.14)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 shadow_color = Color(0, 0, 0, 0.35)
 shadow_size = 12
 shadow_offset = Vector2(0, 4)
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_hhcpw"]
 draw_center = false
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
 border_color = Color(0.576, 0.706, 1, 0.9)
-corner_radius_top_left = 12
-corner_radius_top_right = 12
-corner_radius_bottom_right = 12
-corner_radius_bottom_left = 12
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 expand_margin_left = 2.0
 expand_margin_top = 2.0
 expand_margin_right = 2.0
 expand_margin_bottom = 2.0
 shadow_color = Color(0, 0, 0, 0.3)
-shadow_size = 10
+shadow_size = 8
 shadow_offset = Vector2(0, 4)
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_yverd"]
 shader = ExtResource("2_xsa8c")
-shader_parameter/corner_radius = 10.0
+shader_parameter/corner_radius = 4.0
 shader_parameter/rect_size = Vector2(150, 150)
 shader_parameter/uv_rect = Vector4(0, 0, 1, 1)
 
@@ -85,18 +90,18 @@ content_margin_top = 16.0
 content_margin_right = 16.0
 content_margin_bottom = 16.0
 bg_color = Color(0.0941, 0.1176, 0.1686, 1)
-border_width_left = 3
-border_width_top = 3
-border_width_right = 3
-border_width_bottom = 3
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
 border_color = Color(0.1686, 0.2039, 0.2745, 1)
-corner_radius_top_left = 16
-corner_radius_top_right = 16
-corner_radius_bottom_right = 16
-corner_radius_bottom_left = 16
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 shadow_color = Color(0, 0, 0, 0.3)
-shadow_size = 10
-shadow_offset = Vector2(0, 3)
+shadow_size = 8
+shadow_offset = Vector2(0, 2)
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ag846"]
 content_margin_left = 16.0
@@ -104,18 +109,18 @@ content_margin_top = 16.0
 content_margin_right = 16.0
 content_margin_bottom = 16.0
 bg_color = Color(0.5451, 0.4118, 0.8588, 1)
-border_width_left = 3
-border_width_top = 3
-border_width_right = 3
-border_width_bottom = 3
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
 border_color = Color(0.68, 0.56, 0.96, 0.7)
-corner_radius_top_left = 16
-corner_radius_top_right = 16
-corner_radius_bottom_right = 16
-corner_radius_bottom_left = 16
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 shadow_color = Color(0, 0, 0, 0.3)
-shadow_size = 10
-shadow_offset = Vector2(0, 3)
+shadow_size = 8
+shadow_offset = Vector2(0, 2)
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_j7lut"]
 content_margin_left = 16.0
@@ -123,52 +128,54 @@ content_margin_top = 16.0
 content_margin_right = 16.0
 content_margin_bottom = 16.0
 bg_color = Color(0.7529, 0.4902, 0.3176, 1)
-border_width_left = 3
-border_width_top = 3
-border_width_right = 3
-border_width_bottom = 3
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
 border_color = Color(0.88, 0.62, 0.44, 0.7)
-corner_radius_top_left = 16
-corner_radius_top_right = 16
-corner_radius_bottom_right = 16
-corner_radius_bottom_left = 16
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 shadow_color = Color(0, 0, 0, 0.3)
-shadow_size = 10
-shadow_offset = Vector2(0, 3)
+shadow_size = 8
+shadow_offset = Vector2(0, 2)
 
 [sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_7fsko"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_1pkam"]
-content_margin_left = 0.0
-content_margin_top = 0.0
-content_margin_right = 0.0
-content_margin_bottom = 0.0
-bg_color = Color(0.0941, 0.1176, 0.1686, 1)
+content_margin_left = 20.0
+content_margin_top = 6.0
+content_margin_right = 20.0
+content_margin_bottom = 6.0
+bg_color = Color(0.031, 0.035, 0.051, 0.44)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.1686, 0.2039, 0.2745, 1)
-corner_radius_top_left = 75
-corner_radius_top_right = 75
-corner_radius_bottom_right = 75
-corner_radius_bottom_left = 75
-shadow_color = Color(0, 0, 0, 0.35686275)
-shadow_size = 15
+border_color = Color(1, 1, 1, 0.14)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+shadow_color = Color(0, 0, 0, 0.32)
+shadow_size = 10
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_history_topbar"]
-content_margin_left = 60.0
-content_margin_right = 60.0
-bg_color = Color(0.0353, 0.0471, 0.0745, 1)
+content_margin_left = 16.0
+content_margin_right = 16.0
+content_margin_top = 6.0
+content_margin_bottom = 6.0
+bg_color = Color(0.031, 0.035, 0.051, 0.36)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.1216, 0.149, 0.2039, 1)
-corner_radius_top_left = 75
-corner_radius_top_right = 75
-corner_radius_bottom_right = 75
-corner_radius_bottom_left = 75
+border_color = Color(1, 1, 1, 0.12)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 
 [sub_resource type="StyleBoxLine" id="StyleBoxLine_3y6u5"]
 color = Color(1, 1, 1, 0.5)
@@ -219,55 +226,59 @@ corner_radius_bottom_left = 25
 [sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_i6pqd"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_j02sm"]
-bg_color = Color(0.0353, 0.0471, 0.0745, 1)
-border_width_left = 8
-border_width_top = 3
-border_width_right = 8
-border_width_bottom = 3
-border_color = Color(0.576, 0.706, 1, 0.9)
-corner_radius_top_left = 75
-corner_radius_top_right = 75
-corner_radius_bottom_right = 75
-corner_radius_bottom_left = 75
-expand_margin_left = 40.0
-expand_margin_top = 6.0
-expand_margin_right = 40.0
-expand_margin_bottom = 6.0
+bg_color = Color(0.486, 0.361, 1, 0.22)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.486, 0.361, 1, 0.65)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+content_margin_left = 16.0
+content_margin_top = 6.0
+content_margin_right = 16.0
+content_margin_bottom = 6.0
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_hs1if"]
-bg_color = Color(0.1333, 0.1647, 0.2314, 1)
-border_width_left = 8
-border_width_top = 3
-border_width_right = 8
-border_width_bottom = 3
-border_color = Color(0.576, 0.706, 1, 0.7)
-corner_radius_top_left = 75
-corner_radius_top_right = 75
-corner_radius_bottom_right = 75
-corner_radius_bottom_left = 75
-expand_margin_left = 40.0
-expand_margin_top = 6.0
-expand_margin_right = 40.0
-expand_margin_bottom = 6.0
+bg_color = Color(0.486, 0.361, 1, 0.10)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.486, 0.361, 1, 0.45)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+content_margin_left = 16.0
+content_margin_top = 6.0
+content_margin_right = 16.0
+content_margin_bottom = 6.0
 
 [sub_resource type="ButtonGroup" id="ButtonGroup_3y6u5"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_3xm0o"]
 draw_center = false
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
 border_color = Color(0.576, 0.706, 1, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_3y6u5"]
-bg_color = Color(0.0941, 0.1176, 0.1686, 1)
+bg_color = Color(0.031, 0.035, 0.051, 0.58)
 border_width_top = 1
-border_color = Color(0.1686, 0.2039, 0.2745, 1)
-corner_radius_top_left = 16
-corner_radius_top_right = 16
-corner_radius_bottom_right = 16
-corner_radius_bottom_left = 16
+border_color = Color(1, 1, 1, 0.15)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 expand_margin_left = 500.0
 expand_margin_right = 500.0
 shadow_color = Color(0, 0, 0, 0.35)
@@ -328,16 +339,27 @@ grow_vertical = 2
 script = ExtResource("1_blhay")
 view_layer = 2
 
+[node name="Background" type="ColorRect" parent="." unique_id=2010010001]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.0627, 0.0784, 0.1137, 1)
+
 [node name="PageContent" type="TabContainer" parent="." unique_id=1730970720]
 unique_name_in_owner = true
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 200.0
-offset_top = 40.0
-offset_right = -200.0
-offset_bottom = -170.0
+offset_left = 180.0
+offset_top = 36.0
+offset_right = -180.0
+offset_bottom = -130.0
 grow_horizontal = 2
 grow_vertical = 2
 theme_override_styles/panel = SubResource("StyleBoxEmpty_3y6u5")
@@ -475,10 +497,10 @@ alignment = 1
 
 [node name="ProfileNameText" type="Label" parent="PageContent/Profile/Main/ProfileHeaderPanel/HeaderRow/NameLevelVBox" unique_id=468589443]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
 size_flags_vertical = 6
-theme_override_font_sizes/font_size = 36
+theme_override_font_sizes/font_size = 32
 text = "Anonymous Player"
 
 [node name="Level" type="HBoxContainer" parent="PageContent/Profile/Main/ProfileHeaderPanel/HeaderRow/NameLevelVBox" unique_id=759808391]
@@ -497,17 +519,17 @@ vertical_alignment = 2
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 42
+theme_override_font_sizes/font_size = 34
 text = "0 pp"
 horizontal_alignment = 2
 vertical_alignment = 2
 
 [node name="ProfileLevelingBar" type="ProgressBar" parent="PageContent/Profile/Main/ProfileHeaderPanel/HeaderRow/NameLevelVBox" unique_id=990396837]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 40)
+custom_minimum_size = Vector2(0, 16)
 layout_mode = 2
 mouse_filter = 2
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 14
 rounded = true
 
 [node name="Data" type="VBoxContainer" parent="PageContent/Profile" unique_id=880862156]
@@ -522,13 +544,13 @@ offset_right = -20.0
 offset_bottom = -40.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/separation = 16
+theme_override_constants/separation = 12
 
 [node name="ProfileDescRow" type="HBoxContainer" parent="PageContent/Profile/Data" unique_id=1273076522]
 layout_mode = 2
 size_flags_vertical = 3
 size_flags_stretch_ratio = 2.0
-theme_override_constants/separation = 16
+theme_override_constants/separation = 12
 
 [node name="DescCard" type="Panel" parent="PageContent/Profile/Data/ProfileDescRow" unique_id=385996466]
 layout_mode = 2
@@ -620,6 +642,7 @@ text = "完成谱面后参与排名"
 horizontal_alignment = 1
 
 [node name="RankPast" type="PanelContainer" parent="PageContent/Profile/Data/ProfileDescRow/RankRow" unique_id=634216873]
+unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 133)
 layout_mode = 2
 size_flags_horizontal = 3
@@ -645,6 +668,7 @@ text = "#1"
 horizontal_alignment = 1
 
 [node name="RankPast2" type="PanelContainer" parent="PageContent/Profile/Data/ProfileDescRow/RankRow" unique_id=1465903314]
+unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 133)
 layout_mode = 2
 size_flags_horizontal = 3
@@ -718,7 +742,7 @@ theme_override_constants/v_separation = 10
 columns = 4
 
 [node name="StatTilePlays" type="Panel" parent="PageContent/Profile/Data/StatsPanel/Box/StatGrid" unique_id=1251232086]
-custom_minimum_size = Vector2(0, 78)
+custom_minimum_size = Vector2(0, 72)
 clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
@@ -751,7 +775,7 @@ theme_override_font_sizes/font_size = 15
 text = "完整游玩"
 
 [node name="StatTileCharts" type="Panel" parent="PageContent/Profile/Data/StatsPanel/Box/StatGrid" unique_id=265911811]
-custom_minimum_size = Vector2(0, 78)
+custom_minimum_size = Vector2(0, 72)
 clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
@@ -784,7 +808,7 @@ theme_override_font_sizes/font_size = 15
 text = "游玩谱面"
 
 [node name="StatTileAccuracy" type="Panel" parent="PageContent/Profile/Data/StatsPanel/Box/StatGrid" unique_id=109225511]
-custom_minimum_size = Vector2(0, 78)
+custom_minimum_size = Vector2(0, 72)
 clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
@@ -817,7 +841,7 @@ theme_override_font_sizes/font_size = 15
 text = "平均准确率"
 
 [node name="StatTileScore" type="Panel" parent="PageContent/Profile/Data/StatsPanel/Box/StatGrid" unique_id=1805353225]
-custom_minimum_size = Vector2(0, 78)
+custom_minimum_size = Vector2(0, 72)
 clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
@@ -850,7 +874,7 @@ theme_override_font_sizes/font_size = 15
 text = "平均分数"
 
 [node name="StatTileAvgPp" type="Panel" parent="PageContent/Profile/Data/StatsPanel/Box/StatGrid" unique_id=16487713]
-custom_minimum_size = Vector2(0, 78)
+custom_minimum_size = Vector2(0, 72)
 clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
@@ -883,7 +907,7 @@ theme_override_font_sizes/font_size = 15
 text = "平均 PP"
 
 [node name="StatTileBestPp" type="Panel" parent="PageContent/Profile/Data/StatsPanel/Box/StatGrid" unique_id=403993557]
-custom_minimum_size = Vector2(0, 78)
+custom_minimum_size = Vector2(0, 72)
 clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
@@ -916,7 +940,7 @@ theme_override_font_sizes/font_size = 15
 text = "单曲最佳 PP"
 
 [node name="StatTileCombo" type="Panel" parent="PageContent/Profile/Data/StatsPanel/Box/StatGrid" unique_id=1416868616]
-custom_minimum_size = Vector2(0, 78)
+custom_minimum_size = Vector2(0, 72)
 clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
@@ -949,7 +973,7 @@ theme_override_font_sizes/font_size = 15
 text = "最大连击"
 
 [node name="StatTileTime" type="Panel" parent="PageContent/Profile/Data/StatsPanel/Box/StatGrid" unique_id=214935518]
-custom_minimum_size = Vector2(0, 78)
+custom_minimum_size = Vector2(0, 72)
 clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
@@ -985,7 +1009,7 @@ text = "累计演奏"
 layout_mode = 2
 size_flags_vertical = 3
 size_flags_stretch_ratio = 3.0
-theme_override_constants/separation = 16
+theme_override_constants/separation = 12
 
 [node name="GradePanel" type="Panel" parent="PageContent/Profile/Data/InsightsRow" unique_id=1771810384]
 unique_name_in_owner = true
@@ -1043,7 +1067,7 @@ theme_override_constants/separation = 18
 
 [node name="GradeRing" type="Control" parent="PageContent/Profile/Data/InsightsRow/GradePanel/Box/Body" unique_id=990001046]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(150, 150)
+custom_minimum_size = Vector2(136, 136)
 layout_mode = 2
 size_flags_vertical = 4
 mouse_filter = 2
@@ -1070,7 +1094,7 @@ horizontal_alignment = 1
 [node name="Caption" type="Label" parent="PageContent/Profile/Data/InsightsRow/GradePanel/Box/Body/GradeRing/Center" unique_id=990001049]
 layout_mode = 2
 theme_type_variation = &"LabelMuted"
-theme_override_font_sizes/font_size = 12
+theme_override_font_sizes/font_size = 15
 text = "最常取得"
 horizontal_alignment = 1
 
@@ -1158,7 +1182,7 @@ layout_mode = 1
 anchors_preset = -1
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_top = 140.0
+offset_top = 118.0
 grow_horizontal = 2
 grow_vertical = 2
 size_flags_vertical = 3
@@ -1175,7 +1199,7 @@ metadata/_tab_index = 0
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_constants/separation = 15
+theme_override_constants/separation = 12
 
 [node name="BestPlay" type="ScrollContainer" parent="PageContent/History/HistoryTabs" unique_id=1054082970]
 visible = false
@@ -1187,7 +1211,7 @@ metadata/_tab_index = 1
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_constants/separation = 15
+theme_override_constants/separation = 12
 
 [node name="MostPlay" type="ScrollContainer" parent="PageContent/History/HistoryTabs" unique_id=1909620862]
 visible = false
@@ -1199,23 +1223,24 @@ metadata/_tab_index = 2
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_constants/separation = 15
+theme_override_constants/separation = 12
 
 [node name="HistoryPanel" type="PanelContainer" parent="PageContent/History" unique_id=415150945]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 125)
+custom_minimum_size = Vector2(0, 104)
 layout_mode = 1
 anchors_preset = 10
 anchor_right = 1.0
-offset_bottom = 84.0
+offset_bottom = 104.0
 grow_horizontal = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_1pkam")
 
 [node name="TopBar" type="HBoxContainer" parent="PageContent/History/HistoryPanel" unique_id=2039044189]
 layout_mode = 2
+theme_override_constants/separation = 12
 
 [node name="HistoryStatsPanel" type="PanelContainer" parent="PageContent/History/HistoryPanel/TopBar" unique_id=1380606977]
-custom_minimum_size = Vector2(770, 0)
+custom_minimum_size = Vector2(600, 0)
 layout_mode = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_history_topbar")
 
@@ -1368,17 +1393,17 @@ mouse_filter = 2
 
 [node name="TopBtns" type="HBoxContainer" parent="PageContent/History/HistoryPanel/TopBar" unique_id=1865873512]
 layout_mode = 2
-theme_override_constants/separation = 20
+theme_override_constants/separation = 12
 
 [node name="RecentPlayBtn" type="Button" parent="PageContent/History/HistoryPanel/TopBar/TopBtns" unique_id=1473519099]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(200, 0)
+custom_minimum_size = Vector2(140, 44)
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_colors/font_pressed_color = Color(1, 1, 1, 1)
 theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
 theme_override_colors/font_hover_pressed_color = Color(1, 1, 1, 1)
-theme_override_font_sizes/font_size = 36
+theme_override_font_sizes/font_size = 20
 theme_override_styles/normal = SubResource("StyleBoxEmpty_i6pqd")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_j02sm")
 theme_override_styles/hover = SubResource("StyleBoxFlat_hs1if")
@@ -1390,13 +1415,13 @@ text = "最近游玩"
 
 [node name="BestPlayBtn" type="Button" parent="PageContent/History/HistoryPanel/TopBar/TopBtns" unique_id=477589048]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(200, 0)
+custom_minimum_size = Vector2(140, 44)
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_colors/font_pressed_color = Color(1, 1, 1, 1)
 theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
 theme_override_colors/font_hover_pressed_color = Color(1, 1, 1, 1)
-theme_override_font_sizes/font_size = 36
+theme_override_font_sizes/font_size = 20
 theme_override_styles/normal = SubResource("StyleBoxEmpty_i6pqd")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_j02sm")
 theme_override_styles/hover = SubResource("StyleBoxFlat_hs1if")
@@ -1407,13 +1432,13 @@ text = "最佳记录"
 
 [node name="MostPlayBtn" type="Button" parent="PageContent/History/HistoryPanel/TopBar/TopBtns" unique_id=343271832]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(200, 0)
+custom_minimum_size = Vector2(140, 44)
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_colors/font_pressed_color = Color(1, 1, 1, 1)
 theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
 theme_override_colors/font_hover_pressed_color = Color(1, 1, 1, 1)
-theme_override_font_sizes/font_size = 36
+theme_override_font_sizes/font_size = 20
 theme_override_styles/normal = SubResource("StyleBoxEmpty_i6pqd")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_j02sm")
 theme_override_styles/hover = SubResource("StyleBoxFlat_hs1if")
@@ -1423,7 +1448,7 @@ button_group = SubResource("ButtonGroup_3y6u5")
 text = "最多游玩"
 
 [node name="MarginRight" type="Control" parent="PageContent/History/HistoryPanel/TopBar" unique_id=288929981]
-custom_minimum_size = Vector2(40, 0)
+custom_minimum_size = Vector2(16, 0)
 layout_mode = 2
 mouse_filter = 2
 
@@ -1438,18 +1463,18 @@ layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 40.0
-offset_top = 30.0
-offset_right = -40.0
-offset_bottom = -40.0
+offset_left = 32.0
+offset_top = 24.0
+offset_right = -32.0
+offset_bottom = -32.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/separation = 20
+theme_override_constants/separation = 16
 
 [node name="AvatarColumn" type="VBoxContainer" parent="PageContent/Edit/Columns" unique_id=990003002]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_constants/separation = 20
+theme_override_constants/separation = 16
 
 [node name="AvatarCard" type="Panel" parent="PageContent/Edit/Columns/AvatarColumn" unique_id=1254361823]
 layout_mode = 2
@@ -1492,7 +1517,7 @@ text = "头像"
 
 [node name="AvatarPreviewBorder" type="PanelContainer" parent="PageContent/Edit/Columns/AvatarColumn/AvatarCard/Box" unique_id=1644323787]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(400, 400)
+custom_minimum_size = Vector2(320, 320)
 clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 4
@@ -1517,18 +1542,18 @@ alignment = 1
 
 [node name="AvatarUploadBtn" type="Button" parent="PageContent/Edit/Columns/AvatarColumn/AvatarCard/Box/Btns" unique_id=907560232]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(180, 62)
+custom_minimum_size = Vector2(150, 48)
 layout_mode = 2
 theme_type_variation = &"ButtonPrimary"
-theme_override_font_sizes/font_size = 30
+theme_override_font_sizes/font_size = 20
 text = "选取头像"
 
 [node name="AvatarSaveBtn" type="Button" parent="PageContent/Edit/Columns/AvatarColumn/AvatarCard/Box/Btns" unique_id=228919255]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(130, 62)
+custom_minimum_size = Vector2(110, 48)
 layout_mode = 2
 theme_type_variation = &"ButtonPrimary"
-theme_override_font_sizes/font_size = 30
+theme_override_font_sizes/font_size = 20
 text = "保存"
 
 [node name="NicknameCard" type="Panel" parent="PageContent/Edit/Columns/AvatarColumn" unique_id=930669385]
@@ -1576,23 +1601,23 @@ theme_override_constants/separation = 16
 
 [node name="NicknameEdit" type="LineEdit" parent="PageContent/Edit/Columns/AvatarColumn/NicknameCard/Box/Nickname" unique_id=752248277]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 56)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 4
 
 [node name="NicknameConfirmBtn" type="Button" parent="PageContent/Edit/Columns/AvatarColumn/NicknameCard/Box/Nickname" unique_id=190632065]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(110, 56)
+custom_minimum_size = Vector2(96, 44)
 layout_mode = 2
 theme_type_variation = &"ButtonPrimary"
-theme_override_font_sizes/font_size = 28
+theme_override_font_sizes/font_size = 20
 text = "保存"
 
 [node name="InfoColumn" type="VBoxContainer" parent="PageContent/Edit/Columns" unique_id=990003030]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_constants/separation = 20
+theme_override_constants/separation = 16
 
 [node name="DescCard" type="Panel" parent="PageContent/Edit/Columns/InfoColumn" unique_id=1531597313]
 custom_minimum_size = Vector2(0, 450)
@@ -1645,12 +1670,12 @@ tab_input_mode = false
 
 [node name="DescConfirmBtn" type="Button" parent="PageContent/Edit/Columns/InfoColumn/DescCard/Box" unique_id=2128739761]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(110, 56)
+custom_minimum_size = Vector2(96, 44)
 layout_mode = 2
 size_flags_horizontal = 8
 size_flags_vertical = 8
 theme_type_variation = &"ButtonPrimary"
-theme_override_font_sizes/font_size = 28
+theme_override_font_sizes/font_size = 20
 text = "保存"
 
 [node name="PasswordCard" type="Panel" parent="PageContent/Edit/Columns/InfoColumn" unique_id=1279065737]
@@ -1704,7 +1729,7 @@ text = "原密码"
 
 [node name="PasswordEdit" type="LineEdit" parent="PageContent/Edit/Columns/InfoColumn/PasswordCard/Box/OldPasswordField" unique_id=195476193]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 56)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 
 [node name="NewPasswordField" type="VBoxContainer" parent="PageContent/Edit/Columns/InfoColumn/PasswordCard/Box" unique_id=990003049]
@@ -1723,17 +1748,17 @@ theme_override_constants/separation = 16
 
 [node name="NewPasswordEdit" type="LineEdit" parent="PageContent/Edit/Columns/InfoColumn/PasswordCard/Box/NewPasswordField/NewPassword" unique_id=120020574]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 56)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 4
 
 [node name="PasswordConfirmBtn" type="Button" parent="PageContent/Edit/Columns/InfoColumn/PasswordCard/Box/NewPasswordField/NewPassword" unique_id=1395434135]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(110, 56)
+custom_minimum_size = Vector2(96, 44)
 layout_mode = 2
 theme_type_variation = &"ButtonPrimary"
-theme_override_font_sizes/font_size = 28
+theme_override_font_sizes/font_size = 20
 text = "保存"
 
 [node name="Hint" type="Label" parent="PageContent/Edit/Columns/InfoColumn/PasswordCard/Box" unique_id=990003074]
@@ -1813,25 +1838,25 @@ autowrap_mode = 2
 
 [node name="Navi" type="PanelContainer" parent="." unique_id=2000610427]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 150)
+custom_minimum_size = Vector2(0, 104)
 layout_mode = 1
 anchors_preset = 12
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_top = -150.0
+offset_top = -104.0
 grow_horizontal = 2
 grow_vertical = 0
 theme_override_styles/panel = SubResource("StyleBoxFlat_3y6u5")
 
 [node name="Btns" type="HBoxContainer" parent="Navi" unique_id=1048938432]
 layout_mode = 2
-theme_override_constants/separation = -4
+theme_override_constants/separation = 8
 alignment = 1
 
 [node name="ProfileBtn" type="Button" parent="Navi/Btns" unique_id=1802481391]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(150, 0)
+custom_minimum_size = Vector2(120, 0)
 layout_mode = 2
 theme_override_styles/normal = SubResource("StyleBoxFlat_gvb4a")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_evr7o")
@@ -1845,7 +1870,7 @@ icon_alignment = 1
 
 [node name="HistoryBtn" type="Button" parent="Navi/Btns" unique_id=413016997]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(150, 0)
+custom_minimum_size = Vector2(120, 0)
 layout_mode = 2
 theme_override_styles/normal = SubResource("StyleBoxFlat_gvb4a")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_evr7o")
@@ -1859,7 +1884,7 @@ icon_alignment = 1
 
 [node name="EditBtn" type="Button" parent="Navi/Btns" unique_id=328915796]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(150, 0)
+custom_minimum_size = Vector2(120, 0)
 layout_mode = 2
 theme_override_styles/normal = SubResource("StyleBoxFlat_gvb4a")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_evr7o")

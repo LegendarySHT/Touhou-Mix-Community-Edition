@@ -470,13 +470,50 @@ func _count_default_chart_folders() -> int:
 	source_dir.list_dir_end()
 	return count
 
+## 统计目录下所有非隐藏文件数（递归，供复制进度条使用）
+func _count_files_recursive(dir_path: String) -> int:
+	var dir := DirAccess.open(dir_path)
+	if dir == null:
+		return 0
+	var count := 0
+	dir.list_dir_begin()
+	var entry_name := dir.get_next()
+	while entry_name != "":
+		if not entry_name.begins_with("."):
+			if dir.current_is_dir():
+				count += _count_files_recursive(dir_path.path_join(entry_name))
+			else:
+				count += 1
+		entry_name = dir.get_next()
+	dir.list_dir_end()
+	return count
+
+## 统计目录顶层匹配扩展名的文件数（判定规则与 _copy_directory_contents_async 一致）
+func _count_directory_files(dir_path: String, extensions: String) -> int:
+	var dir := DirAccess.open(dir_path)
+	if dir == null:
+		return 0
+	var ext_list := extensions.split(",")
+	var count := 0
+	dir.list_dir_begin()
+	var entry_name := dir.get_next()
+	while entry_name != "":
+		if not dir.current_is_dir() and not entry_name.begins_with("."):
+			var original_name := _strip_import_suffix(entry_name) if _is_image_import_file(entry_name) else entry_name
+			if ext_list.has(original_name.get_extension().to_lower()):
+				count += 1
+		entry_name = dir.get_next()
+	dir.list_dir_end()
+	return count
+
 ## 异步复制所有默认谱面（在每个文件夹复制后让步）
-## progress_bar: 非空则每复制完一个谱面目录推进一次进度；返回实际复制的目录数
+## progress_bar: 非空则每复制完一个谱面目录推进一次进度；progress_cb: 可选，每处理一个目录回调 1 次
+## 返回实际复制的目录数
 ## skip_existing=true 时只补"目标目录里一个文件都没有"的谱面（修复用）：
 ##   修复可能被玩家中途退出/系统杀进程打断，必须可续跑 —— 每次启动只补剩下的空目录，
 ##   已恢复的跳过，直到全部补完。绝不能"整体判一次空壳"就决定做不做：
 ##   部分恢复后整体不再算空壳，剩下的目录就永远补不回来了（实测踩过）。
-func _copy_default_charts_async(progress_bar: ProgressBar = null, skip_existing: bool = false) -> int:
+func _copy_default_charts_async(progress_bar: ProgressBar = null, skip_existing: bool = false, progress_cb: Callable = Callable()) -> int:
 	var source_base = DEFAULT_CHARTS_SRC
 	var dest_base = CHARTS_DIR
 	
@@ -504,6 +541,8 @@ func _copy_default_charts_async(progress_bar: ProgressBar = null, skip_existing:
 				DirAccess.make_dir_absolute(dest_chart_path)
 			elif skip_existing and not _is_directory_empty(dest_chart_path):
 				# 已有内容：修复模式下不动它（可能是玩家自己改过的谱面）
+				if progress_cb.is_valid():
+					progress_cb.call(1)
 				chart_folder = source_dir.get_next()
 				continue
 			
@@ -516,6 +555,8 @@ func _copy_default_charts_async(progress_bar: ProgressBar = null, skip_existing:
 
 			if progress_bar:
 				progress_bar.value = minf(copied_count, progress_bar.max_value)
+			if progress_cb.is_valid():
+				progress_cb.call(1)
 			
 			# 每处理完一个 chart 文件夹，让出一帧，保持界面响应
 			await get_tree().process_frame
@@ -840,7 +881,7 @@ func _is_charts_dir_hollow(dir_path: String) -> bool:
 	return false
 
 ## 异步复制目录内容（仅顶层文件）
-func _copy_directory_contents_async(src_dir: String, dest_dir: String, extensions: String) -> void:
+func _copy_directory_contents_async(src_dir: String, dest_dir: String, extensions: String, progress_cb: Callable = Callable()) -> void:
 	if src_dir.begins_with("res://"):
 		if not DirAccess.dir_exists_absolute(src_dir):
 			GLogger.warning("Source directory not found in PCK: %s" % src_dir, "FileSystemMGR")
@@ -866,6 +907,8 @@ func _copy_directory_contents_async(src_dir: String, dest_dir: String, extension
 					var dest_path = dest_dir.path_join(original_name)
 					if _copy_image_via_resource_loader(src_resource, dest_path):
 						copied_count += 1
+					if progress_cb.is_valid():
+						progress_cb.call(1)
 			else:
 				var file_ext = file_name.get_extension().to_lower()
 				if ext_list.has(file_ext):
@@ -873,6 +916,8 @@ func _copy_directory_contents_async(src_dir: String, dest_dir: String, extension
 					var dest_path = dest_dir.path_join(file_name)
 					if _copy_file_from_pck(src_path, dest_path):
 						copied_count += 1
+					if progress_cb.is_valid():
+						progress_cb.call(1)
 			
 			# 每复制一个文件后让步
 			await get_tree().process_frame
@@ -883,7 +928,7 @@ func _copy_directory_contents_async(src_dir: String, dest_dir: String, extension
 	GLogger.info("Copied %d files from %s to %s" % [copied_count, src_dir, dest_dir], "FileSystemMGR")
 
 ## 异步递归复制整个目录（在文件循环中让步）
-func _copy_directory_recursive_async(src_dir: String, dest_dir: String) -> void:
+func _copy_directory_recursive_async(src_dir: String, dest_dir: String, progress_cb: Callable = Callable()) -> void:
 	if src_dir.begins_with("res://"):
 		if not DirAccess.dir_exists_absolute(src_dir):
 			GLogger.warning("Source directory not found in PCK: %s" % src_dir, "FileSystemMGR")
@@ -904,18 +949,22 @@ func _copy_directory_recursive_async(src_dir: String, dest_dir: String) -> void:
 				var src_path = src_dir.path_join(file_name)
 				var dest_path = dest_dir.path_join(file_name)
 				_ensure_directory_exists(dest_path)
-				await _copy_directory_recursive_async(src_path, dest_path)
+				await _copy_directory_recursive_async(src_path, dest_path, progress_cb)
 			elif _is_image_import_file(file_name):
 				var original_name = _strip_import_suffix(file_name)
 				var src_resource = src_dir.path_join(original_name)
 				var dest_path = dest_dir.path_join(original_name)
 				if _copy_image_via_resource_loader(src_resource, dest_path):
 					copied_count += 1
+				if progress_cb.is_valid():
+					progress_cb.call(1)
 			else:
 				var src_path = src_dir.path_join(file_name)
 				var dest_path = dest_dir.path_join(file_name)
 				if _copy_file_from_pck(src_path, dest_path):
 					copied_count += 1
+				if progress_cb.is_valid():
+					progress_cb.call(1)
 			
 			# 每处理一个文件后让步
 			await get_tree().process_frame
@@ -930,7 +979,7 @@ func _copy_directory_recursive_async(src_dir: String, dest_dir: String) -> void:
 ## 阶段 A（主线程，<1秒）：读缓存 → 构建 charts_index → 启动 skins/sf/bg 并行扫描 → emit resources_ready
 ## 阶段 B（后台 worker）：校验 charts 缓存有效性 → 发现差异时 emit charts_cache_validated
 ## 用户在阶段 A 后即可操作，阶段 B 异步刷新 UI
-func _scan_all_resources() -> void:
+func _scan_all_resources(show_overlay_ui: bool = true) -> void:
 	if is_scanning:
 		return
 	# 若后台缓存校验仍在进行，先等其完成再开始 rescan，避免与校验协程并发 clobber charts_index
@@ -1029,7 +1078,7 @@ func _scan_all_resources() -> void:
 		var total_folders: int = all_chart_folders.size()
 		var ui := {}
 		var bar: ProgressBar = null
-		if total_folders > 0:
+		if total_folders > 0 and show_overlay_ui:
 			ui = show_progress_ui(SCAN_TIP_TEXT, total_folders)
 			bar = ui["bar"]
 		var scan_progress := func(done: int, total: int) -> void:
@@ -1037,7 +1086,7 @@ func _scan_all_resources() -> void:
 				bar.max_value = maxf(total, 1)
 				bar.value = minf(done, total)
 		await _scan_charts_full_sync(scan_progress)
-		if total_folders > 0:
+		if total_folders > 0 and show_overlay_ui:
 			hide_progress_ui()
 
 	# === 阶段 A.6：等待 skins/sf/bg 完成 ===
@@ -2456,24 +2505,39 @@ func reinitialize_after_storage_change() -> void:
 ## 与 _copy_default_resources_async 不同，此方法不检查目录是否为空，强制覆盖
 func reload_default_resources() -> void:
 	GLogger.info("Reloading built-in resources...", "FileSystemMGR")
+	await await_busy_done()
 
 	# 强制覆盖会重新落一大批封面/背景图；标记缺失时先补上，否则它们会出现在系统相册里
 	_ensure_media_scanner_guard()
+	clear_cover_cache()
+
+	# 顶部细条进度：复制阶段按各来源实际项目数推进
+	var chart_total := _count_default_chart_folders()
+	var skins_total := _count_files_recursive(SkinManager.DEFAULT_SKINS_SRC)
+	var bg_total := _count_directory_files(DEFAULT_BACKGROUND_SRC, "jpg,jpeg,png,webp")
+	var copy_total := maxi(chart_total + skins_total + bg_total, 1)
+	var progress_state := {"done": 0}
+	var copy_progress := func(count: int) -> void:
+		progress_state["done"] += count
+		_task_progress_set(int(progress_state["done"]))
+	_task_progress_begin(copy_total)
 
 	# 复制默认谱面（强制，不检查空目录）
 	GLogger.info("Copying default charts...", "FileSystemMGR")
-	await _copy_default_charts_async()
+	await _copy_default_charts_async(null, false, copy_progress)
 
 	# 复制默认皮肤（强制）
 	GLogger.info("Copying default skins...", "FileSystemMGR")
-	await _copy_directory_recursive_async(SkinManager.DEFAULT_SKINS_SRC, SKINS_DIR)
+	await _copy_directory_recursive_async(SkinManager.DEFAULT_SKINS_SRC, SKINS_DIR, copy_progress)
 
 	# 复制默认背景图（强制）
 	GLogger.info("Copying default backgrounds...", "FileSystemMGR")
-	await _copy_directory_contents_async(DEFAULT_BACKGROUND_SRC, BACKGROUND_DIR, "jpg,jpeg,png,webp")
+	await _copy_directory_contents_async(DEFAULT_BACKGROUND_SRC, BACKGROUND_DIR, "jpg,jpeg,png,webp", copy_progress)
+	_task_progress_end()
 
-	# 重新扫描所有资源
-	await _scan_all_resources()
+	# 强制全量扫描，确保覆盖后的内置文件被重新读入；扫描进度沿用顶部细条
+	force_full_rescan = true
+	await _scan_all_resources(false)
 
 	GLogger.info("Built-in resources reloaded", "FileSystemMGR")
 
@@ -2779,6 +2843,7 @@ func delete_charts_batch(chart_ids: Array) -> Array:
 	var db_keys: Array = []
 	var folders: Array = []
 	var i := 0
+	_task_progress_begin(chart_ids.size())
 	for chart_id in chart_ids:
 		# 音频速查库的删除攒到最后一次性提交（见 _delete_single_chart_files 的 persist_audio）
 		var info := _delete_single_chart_files(chart_id, false)
@@ -2787,6 +2852,7 @@ func delete_charts_batch(chart_ids: Array) -> Array:
 			db_keys.append(info["meta"].id)
 			folders.append(info["folder_name"])
 		i += 1
+		_task_progress_set(i)
 		if i % 3 == 0:
 			await get_tree().process_frame
 	if ChartDB and ChartDB.IsOpen() and not db_keys.is_empty():
@@ -2794,6 +2860,7 @@ func delete_charts_batch(chart_ids: Array) -> Array:
 		ChartDB.RemoveCharts(db_keys)
 	clear_cover_cache()
 	invalidate_cover_path_memo()
+	_task_progress_end()
 	GLogger.info("Batch deleted %d charts" % removed.size(), "FileSystemMGR")
 	return removed
 

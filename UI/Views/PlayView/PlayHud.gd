@@ -18,7 +18,7 @@ signal pause_requested
 
 @onready var progress_bar: ProgressBar = %TopProgressBar
 
-const PROGRESS_BAR_IDLE_COLOR: Color = Color.BLACK
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 
 ## 判定色（与 ScoreView / recordListItem 保持一致）
 const color_map = {
@@ -167,6 +167,7 @@ func _spawn(item: Dictionary) -> HudComponent:
 	add_child(comp)
 	comp.setup(item, edit_mode)
 	comp.action_requested.connect(_on_component_action)
+	comp.visibility_changed.connect(_on_component_visibility_changed.bind(id))
 	_components[id] = comp
 	_order.append(id)
 	return comp
@@ -244,16 +245,23 @@ func apply_all_layouts() -> void:
 
 func _refresh_all() -> void:
 	for id in _order:
-		var c := get_component(id)
-		if c != null:
+		var c: HudComponent = _components.get(id)
+		if c != null and is_instance_valid(c) and c.visible:
 			c.on_state(_state)
 
 
 func _refresh(ids: Array) -> void:
 	for id in ids:
-		var c := get_component(String(id))
-		if c != null:
+		var c: HudComponent = _components.get(id)
+		if c != null and is_instance_valid(c) and c.visible:
 			c.on_state(_state)
+
+
+## 组件重新显示时补刷一次当前状态，避免隐藏期间跳过刷新导致内容过期
+func _on_component_visibility_changed(id: String) -> void:
+	var c: HudComponent = _components.get(id)
+	if c != null and is_instance_valid(c) and c.is_visible_in_tree():
+		c.on_state(_state)
 
 
 func _on_component_action(action: String, _payload: Variant) -> void:
@@ -342,8 +350,8 @@ func _score_set_target(target: int) -> void:
 func _drain_score(delta: float) -> void:
 	var dur := SCORE_DRAIN_SEC
 	var ease_idx := 0
-	var comp := get_component("score")
-	if comp != null:
+	var comp: HudComponent = _components.get("score")
+	if comp != null and is_instance_valid(comp):
 		dur = float(comp.get_param("roll_duration", SCORE_DRAIN_SEC))
 		ease_idx = int(comp.get_param("roll_easing", 0))
 	if dur <= 0.0:
@@ -434,6 +442,18 @@ func _apply_judge_ui() -> void:
 
 # ==================== 进度条分段 ====================
 
+## 进度条尚未命中判定的区段颜色：跟随主题主色
+func _progress_idle_color() -> Color:
+	var c := GlassStyle.accent_source("violet")
+	return Color(c.r, c.g, c.b, 0.82)
+
+
+## 主题切换时刷新各 HUD 组件的主题色
+func apply_theme() -> void:
+	for c in get_components():
+		if c != null:
+			c.on_theme_changed()
+
 func _on_progress_bar_value_changed(value: float) -> void:
 	if get_parent().is_pause:
 		return
@@ -443,7 +463,7 @@ func _on_progress_bar_value_changed(value: float) -> void:
 		_current_rect = ColorRect.new()
 
 		_current_rect.anchor_left = anchor_l if anchor_l < 0.002 else anchor_l - 0.001
-		_current_rect.color = PROGRESS_BAR_IDLE_COLOR if not _last_rect else _last_rect.color
+		_current_rect.color = _progress_idle_color() if not _last_rect else _last_rect.color
 		_current_rect.size.y = progress_bar.size.y
 
 		_last_rect = _current_rect

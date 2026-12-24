@@ -3,12 +3,14 @@ extends Control
 ## 横向计量条：单色填充（连击保持率）与居中发散（Early / Late 偏移分布）两种模式。
 ## 自绘而不复用 ProgressBar，避免改动全局 Theme 里的进度条样式。
 
-## Early / Late 配色（与 PlayView 的偏移指示保持一致）
-const EARLY_COLOR := Color("#6FC3FF")
-const LATE_COLOR := Color("#FF7B7B")
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 
-## 填充色取用的主题令牌（primary / warning / success 等），随主题刷新
-@export var fill_role: String = "primary"
+## Early / Late 语义色（与分布直方图保持一致）
+const EARLY_COLOR := Color("#22D3EE")
+const LATE_COLOR := Color("#F472B6")
+
+## 填充色强调色键（violet / cyan / pink），随主题刷新
+@export var fill_role: String = "violet"
 ## 单色模式填充比例 0..1
 var _ratio: float = 0.0
 ## 发散模式两侧数值
@@ -19,10 +21,9 @@ var _diverging: bool = false
 ## 入场生长进度 0..1
 var _reveal: float = 1.0
 
-var _track_color: Color = Color(0, 0, 0, 0.4)
-## 零点刻度色
-var _center_color: Color = Color(1, 1, 1, 0.5)
-var _fill_color: Color = Color.WHITE
+var _track_color: Color = Color(1, 1, 1, 0.08)
+var _center_color: Color = Color(1, 1, 1, 0.35)
+var _fill_color: Color = Color("#7C5CFF")
 var _early_color: Color = EARLY_COLOR
 var _late_color: Color = LATE_COLOR
 var _sb := StyleBoxFlat.new()
@@ -42,17 +43,20 @@ func _exit_tree() -> void:
 
 
 func apply_theme() -> void:
-	if ThemeMGR == null:
-		return
-	var is_light := ThemeMGR.get_appearance() == "light"
-	# 槽底：深色下用凹陷板面，浅色下用半透明黑，保证在浅色板面上仍有层次
-	_track_color = Color(0, 0, 0, 0.12) if is_light else ThemeMGR.get_color("surface_low")
-	_center_color = ThemeMGR.get_color("border")
-	var role: Color = ThemeMGR.get_color(fill_role)
-	# 浅色板面上提亮填充、压暗偏移色，避免饱和色在浅底上刺眼
-	_fill_color = role.lightened(0.12) if is_light else role
-	_early_color = EARLY_COLOR.darkened(0.35) if is_light else EARLY_COLOR
-	_late_color = LATE_COLOR.darkened(0.3) if is_light else LATE_COLOR
+	var light := GlassStyle.is_light()
+	_track_color = Color(0.05, 0.06, 0.1, 0.10) if light else Color(1, 1, 1, 0.08)
+	_center_color = Color(0.05, 0.06, 0.1, 0.35) if light else Color(1, 1, 1, 0.38)
+	var role_key := "violet"
+	match fill_role:
+		"cyan", "info":
+			role_key = "cyan"
+		"pink", "danger", "warning":
+			role_key = "pink"
+		_:
+			role_key = "violet"
+	_fill_color = GlassStyle.accent_fill(role_key)
+	_early_color = GlassStyle.accent_fill("cyan")
+	_late_color = GlassStyle.accent_fill("pink")
 	queue_redraw()
 
 
@@ -81,40 +85,36 @@ func _draw() -> void:
 	var h := size.y
 	if h <= 0.0 or size.x <= 0.0:
 		return
-	var radius := int(h * 0.5)
-	_sb.set_corner_radius_all(radius)
+	_sb.set_corner_radius_all(0)
 	_sb.bg_color = _track_color
 	draw_style_box(_sb, Rect2(Vector2.ZERO, size))
 	if _reveal <= 0.0:
 		return
 	if _diverging:
-		_draw_diverging(h, radius)
+		_draw_diverging(h)
 	else:
-		_draw_single(h, radius)
+		_draw_single(h)
 
 
-func _draw_single(h: float, radius: int) -> void:
+func _draw_single(h: float) -> void:
 	if _ratio <= 0.0:
 		return
 	var w := size.x * _ratio * _reveal
-	# 圆角半径不能超过半宽，否则极小的填充会画不出来
-	_sb.set_corner_radius_all(mini(radius, int(w * 0.5)))
+	_sb.set_corner_radius_all(0)
 	_sb.bg_color = _fill_color
-	draw_style_box(_sb, Rect2(0.0, 0.0, maxf(w, float(radius)), h))
+	draw_style_box(_sb, Rect2(0.0, 0.0, maxf(w, 1.0), h))
 
 
-func _draw_diverging(h: float, radius: int) -> void:
+func _draw_diverging(h: float) -> void:
 	var total := _early + _late
-	# 中线刻度：无偏移时的零点位置，两侧都没有偏移时它就是唯一的视觉元素
 	var center := size.x * 0.5
-	_sb.set_corner_radius_all(mini(radius, 2))
+	_sb.set_corner_radius_all(0)
 	_sb.bg_color = _center_color
 	draw_style_box(_sb, Rect2(center - 1.0, 0.0, 2.0, h))
 	if total <= 0:
 		return
 	var early_w := center * float(_early) / float(total) * _reveal
 	var late_w := center * float(_late) / float(total) * _reveal
-	_sb.set_corner_radius_all(radius)
 	if early_w > 0.0:
 		_sb.bg_color = _early_color
 		draw_style_box(_sb, Rect2(center - early_w, 0.0, early_w, h))

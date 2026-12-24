@@ -110,26 +110,26 @@ func test_长条主体高度_扣掉头尾且不为负() -> void:
 
 ## 屏幕固定映射：贴图纵向映射到 [0, ref_h]，任意身体高度下缩放系数恒定。
 func test_屏幕映射_参数无效返回空字典() -> void:
-	assert_eq(calc.compute_screen_span_rect(0, 10, 0, 0, 1080, 100, 100), {}, "body_h=0")
-	assert_eq(calc.compute_screen_span_rect(0, 10, 0, 100, 0, 100, 100), {}, "ref_h=0")
-	assert_eq(calc.compute_screen_span_rect(0, 10, 0, 100, 1080, 0, 100), {}, "tex_w=0")
-	assert_eq(calc.compute_screen_span_rect(0, 10, 0, 100, 1080, 100, 0), {}, "tex_h=0")
+	assert_eq(NoteFallCalculator.compute_screen_span_rect(0, 10, 0, 0, 1080, 100, 100), {}, "body_h=0")
+	assert_eq(NoteFallCalculator.compute_screen_span_rect(0, 10, 0, 100, 0, 100, 100), {}, "ref_h=0")
+	assert_eq(NoteFallCalculator.compute_screen_span_rect(0, 10, 0, 100, 1080, 0, 100), {}, "tex_w=0")
+	assert_eq(NoteFallCalculator.compute_screen_span_rect(0, 10, 0, 100, 1080, 100, 0), {}, "tex_h=0")
 
 func test_屏幕映射_缩放系数与身体高度无关() -> void:
 	var ref_h := 1080.0
 	var tex_h := 2160.0
-	var small := calc.compute_screen_span_rect(0, 10, 0, 100, ref_h, 100, tex_h)
-	var large := calc.compute_screen_span_rect(0, 10, 0, 400, ref_h, 100, tex_h)
+	var small := NoteFallCalculator.compute_screen_span_rect(0, 10, 0, 100, ref_h, 100, tex_h)
+	var large := NoteFallCalculator.compute_screen_span_rect(0, 10, 0, 400, ref_h, 100, tex_h)
 	var small_ratio: float = small["dst"].size.y / small["src"].size.y
 	var large_ratio: float = large["dst"].size.y / large["src"].size.y
 	assert_near(small_ratio, large_ratio, "两种身体高度下 屏幕px/贴图px 必须一致")
 
 ## 长度映射：贴图按 ref_len 固定比例，不随身体收缩变形。
 func test_长度映射_参数无效返回空字典() -> void:
-	assert_eq(calc.compute_length_span_rect(0, 10, 0, 0, 100, 100, 100), {}, "body_h=0")
-	assert_eq(calc.compute_length_span_rect(0, 10, 0, 100, 0, 100, 100), {}, "ref_len=0")
+	assert_eq(NoteFallCalculator.compute_length_span_rect(0, 10, 0, 0, 100, 100, 100), {}, "body_h=0")
+	assert_eq(NoteFallCalculator.compute_length_span_rect(0, 10, 0, 100, 0, 100, 100), {}, "ref_len=0")
 
 func test_长度映射_贴图顶部锚定身体上端() -> void:
-	var got := calc.compute_length_span_rect(0, 10, 250, 100, 400, 100, 400)
+	var got := NoteFallCalculator.compute_length_span_rect(0, 10, 250, 100, 400, 100, 400)
 	assert_eq(got["dst"].position.y, 250.0, "dst 顶边对齐 body_top")
 	assert_eq(got["src"].position.y, 0.0, "src 从贴图顶部开始取")

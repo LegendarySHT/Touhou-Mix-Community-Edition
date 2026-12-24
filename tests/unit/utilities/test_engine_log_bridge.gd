@@ -59,10 +59,10 @@ func test_脚本错误被记录为错误级() -> void:
 
 func test_位置与来源取自引擎参数() -> void:
 	_emit_error("boom", "res://Core/ScoreManager.gd", 612, 2)
-	var call: Dictionary = _recorder.calls[0]
-	assert_eq(str(call["file"]), "res://Core/ScoreManager.gd", "file 应透传")
-	assert_eq(int(call["line"]), 612, "line 应透传")
-	assert_eq(str(call["source"]), "ScoreManager.gd", "来源应是脚本文件名")
+	var recorded_call: Dictionary = _recorder.calls[0]
+	assert_eq(str(recorded_call["file"]), "res://Core/ScoreManager.gd", "file 应透传")
+	assert_eq(int(recorded_call["line"]), 612, "line 应透传")
+	assert_eq(str(recorded_call["source"]), "ScoreManager.gd", "来源应是脚本文件名")
 
 
 func test_引擎内部错误来源标记为Engine() -> void:
@@ -113,9 +113,9 @@ func test_过滤GLogger自身输出行() -> void:
 
 func test_调用栈被格式化保留() -> void:
 	_emit_error("boom", "res://X.gd", 5, 2)
-	var call: Dictionary = _recorder.calls[0]
+	var recorded_call: Dictionary = _recorder.calls[0]
 	# 假 backtraces 为空时栈应为空而不是报错
-	assert_eq(str(call["stack"]), "", "无调用栈时为空串")
+	assert_eq(str(recorded_call["stack"]), "", "无调用栈时为空串")
 
 
 func test_统计计数正确() -> void:
@@ -135,6 +135,5 @@ func test_挂载标记() -> void:
 ## 自激防线：即使 _log_error 内部再次触发 _log_error（理论上不应发生），
 ## 重入标志也必须挡住，不能让面板无限增长
 func test_重入保护避免无限递归() -> void:
-	var nested := {"count": 0}
 	_emit_error("outer", "res://X.gd", 1, 2)
 	assert_eq(_recorder.calls.size(), 1, "正常情况只记一次")

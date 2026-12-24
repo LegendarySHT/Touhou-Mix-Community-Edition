@@ -4,15 +4,22 @@
 [ext_resource type="Theme" uid="uid://cm3mry6cxo28t" path="res://UI/Theme/BtnTheme/ListBtn-ColorBorder.tres" id="1_krpnw"]
 [ext_resource type="Script" uid="uid://kvvwetb1qkcl" path="res://UI/Components/TextScrollHelper.gd" id="5_3ky2n"]
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_xw3gp"]
-bg_color = Color(0.2784, 0.4431, 0.8627, 0.9)
+[sub_resource type="Gradient" id="Gradient_scrim"]
+colors = PackedColorArray(0.02, 0.02, 0.03, 0, 0.02, 0.02, 0.03, 0.78)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_scrim"]
+gradient = SubResource("Gradient_scrim")
+width = 8
+height = 64
+fill_from = Vector2(0, 0)
+fill_to = Vector2(0, 1)
 
 [node name="SongNode" type="Button" unique_id=1363007175]
-custom_minimum_size = Vector2(900, 140)
+custom_minimum_size = Vector2(0, 108)
 propagate_maximum_size = true
-offset_right = 900.0
-offset_bottom = 140.0
-size_flags_horizontal = 0
+offset_right = 0.0
+offset_bottom = 108.0
+size_flags_horizontal = 1
 size_flags_vertical = 0
 mouse_filter = 1
 theme = ExtResource("1_krpnw")
@@ -25,10 +32,10 @@ layout_mode = 1
 anchors_preset = -1
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 8.0
-offset_top = 8.0
-offset_right = -8.0
-offset_bottom = -8.0
+offset_left = 6.0
+offset_top = 6.0
+offset_right = -6.0
+offset_bottom = -6.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
@@ -44,7 +51,7 @@ mouse_filter = 2
 layout_mode = 1
 anchors_preset = 10
 anchor_right = 1.0
-offset_bottom = 740.0
+offset_bottom = 592.0
 grow_horizontal = 2
 size_flags_horizontal = 3
 size_flags_vertical = 0
@@ -54,48 +61,64 @@ expand_mode = 5
 stretch_mode = 6
 metadata/_edit_use_anchors_ = true
 
-[node name="SongName" type="Label" parent="HBoxC/C" unique_id=22989094]
-custom_minimum_size = Vector2(600, 45)
+[node name="Scrim" type="TextureRect" parent="HBoxC/C" unique_id=300200001]
 layout_mode = 1
 anchors_preset = 12
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_top = -46.0
+offset_top = -67.0
+offset_bottom = 3.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+texture = SubResource("GradientTexture2D_scrim")
+expand_mode = 1
+stretch_mode = 0
+
+[node name="SongName" type="Label" parent="HBoxC/C" unique_id=22989094]
+custom_minimum_size = Vector2(360, 44)
+layout_mode = 1
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -44.0
 grow_horizontal = 2
 grow_vertical = 0
 theme_override_colors/font_color = Color(1, 1, 1, 1)
-theme_override_font_sizes/font_size = 40
+theme_override_font_sizes/font_size = 24
 text = "Test Title"
 vertical_alignment = 2
 clip_text = true
 script = ExtResource("5_3ky2n")
-outline_size = 8
+outline_size = 2
+outline_color = Color(0.02, 0.02, 0.04, 0.72)
+end_padding = 0.0
 metadata/_edit_use_anchors_ = true
 
 [node name="NameBox" type="Control" parent="HBoxC/C" unique_id=22989093]
-custom_minimum_size = Vector2(600, 45)
+custom_minimum_size = Vector2(360, 36)
 clip_contents = true
 layout_mode = 1
 anchors_preset = 10
 anchor_right = 1.0
-offset_left = 20.0
-offset_top = 78.0
-offset_bottom = 123.0
+offset_left = 16.0
+offset_top = 62.0
+offset_bottom = 98.0
 grow_horizontal = 2
 mouse_filter = 2
 
 [node name="SongCount" type="Label" parent="HBoxC" unique_id=1861393487]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(160, 0)
-custom_maximum_size = Vector2(-1, 140)
+custom_minimum_size = Vector2(116, 0)
+custom_maximum_size = Vector2(-1, 108)
 propagate_maximum_size = true
 layout_mode = 2
 size_flags_horizontal = 8
 size_flags_vertical = 1
 theme_override_colors/font_color = Color(1, 1, 1, 1)
-theme_override_font_sizes/font_size = 80
-theme_override_styles/normal = SubResource("StyleBoxFlat_xw3gp")
+theme_override_font_sizes/font_size = 58
 text = "9"
 horizontal_alignment = 1
 vertical_alignment = 1

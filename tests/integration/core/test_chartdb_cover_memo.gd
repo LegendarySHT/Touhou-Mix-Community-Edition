@@ -30,8 +30,8 @@ func after_each() -> void:
 	# 关库再删文件：LiteDB 持有文件句柄时删不掉
 	if ChartDB != null and ChartDB.IsOpen():
 		ChartDB.CloseDb()
-	for name in ["charts.ldb", "charts.ldb-log.ldb"]:
-		var p := DB_DIR.path_join(name)
+	for file_name in ["charts.ldb", "charts.ldb-log.ldb"]:
+		var p := DB_DIR.path_join(file_name)
 		if FileAccess.file_exists(p):
 			DirAccess.remove_absolute(p)
 	if DirAccess.dir_exists_absolute(DB_DIR):
@@ -73,7 +73,8 @@ func _chart_doc(folder_name: String, cover_path: String) -> Dictionary:
 
 
 func _open_db_with(charts: Dictionary) -> bool:
-	ChartDB.CloseDb() if ChartDB.IsOpen() else null
+	if ChartDB.IsOpen():
+		ChartDB.CloseDb()
 	var opened: bool = ChartDB.OpenDb(ProjectSettings.globalize_path(DB_FILE), "")
 	assert_true(opened, "必须能打开临时 LiteDB：%s" % DB_FILE)
 	if not opened:

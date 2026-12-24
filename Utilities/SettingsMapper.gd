@@ -12,6 +12,8 @@ class_name SettingsMapper
 static var mappings: Dictionary = {
 	# ========== 常规设置（General）==========
 	"show_advanced_settings": {"key": "show_advanced_settings", "value_type": "int"},
+	"ui_scale_mode": {"key": "ui_scale_mode", "value_type": "int"},
+	"split_song_list": {"key": "split_song_list", "value_type": "int"},
 	"display_debug_info": {"key": "display_debug_info", "value_type": "int"},
 	"enable_log_console": {"key": "enable_log_console", "value_type": "int"},
 	"language": {"key": "language", "value_type": "int"},
@@ -102,6 +104,8 @@ static var mappings: Dictionary = {
 	"long_block_color": {"key": "long_block_color", "value_type": "color"},
 	"note_glow_intensity": {"key": "note_glow_intensity", "value_type": "float"},
 	"note_glow_size": {"key": "note_glow_size", "value_type": "float"},
+	"note_glow_mode": {"key": "note_glow_mode", "value_type": "int"},
+	"note_glow_layer": {"key": "note_glow_layer", "value_type": "int"},
 	"connect_parallel_notes": {"key": "connect_parallel_notes", "value_type": "int"},
 	"connect_line_thickness": {"key": "connect_line_thickness", "value_type": "float"},
 	"perfect_spark_preset": {"key": "perfect_spark_preset", "value_type": "string"},
@@ -178,15 +182,13 @@ static func ini_to_settings(config: Dictionary) -> Dictionary:
 				"string":
 					result[setting_id] = str(value)
 	
-	# 特殊处理：Browse 设置从字符串值转换为选项索引（顺序: creation_time=0, download_time=1）
+	# 专辑排序统一为配置实际值，兼容旧版本写入的选项索引
 	if result.has("album_sort_method"):
-		if result["album_sort_method"] == "download_time":
-			result["album_sort_method"] = "1"
-		else:
-			result["album_sort_method"] = "0"
-	
+		var method_val := str(result["album_sort_method"])
+		result["album_sort_method"] = "download_time" if method_val in ["download_time", "1"] else "creation_time"
 	if result.has("album_sort_direction"):
-		result["album_sort_direction"] = "0" if result["album_sort_direction"] == "asc" else "1"
+		var dir_val := str(result["album_sort_direction"])
+		result["album_sort_direction"] = "asc" if dir_val in ["asc", "0"] else "desc"
 
 	return result
 
@@ -197,6 +199,10 @@ static func ini_to_settings(config: Dictionary) -> Dictionary:
 static func validate_value(setting_id: String, value: Variant) -> bool:
 	# 基本验证规则
 	match setting_id:
+		"ui_scale_mode":
+			return int(value) in [0, 1, 3, 4]
+		"split_song_list":
+			return int(value) in [0, 1]
 		"lane_count":
 			return int(value) > 0 and int(value) <= 24
 		"audio_sync_threshold":

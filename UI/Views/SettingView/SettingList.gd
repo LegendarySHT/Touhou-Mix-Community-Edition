@@ -5,6 +5,7 @@ var item_separator: String = "res://UI/Views/SettingView/Seperator.tscn"
 var setting_items: Dictionary = {}  # 存储所有设置项，键为id，值为SettingItem
 
 const OnlineCache := preload("res://Core/OnlineContentCache.gd")
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 const VALUE_BUTTON_SCENE := preload("res://UI/Views/SettingView/ValueButton.tscn")
 var _value_button_instance: Button = null
 
@@ -33,6 +34,8 @@ const NOTE_COLOR_SINGLE_IDS: Array[String] = [
 var _initial_config: Dictionary = {}
 # 当前待保存的配置（setting_id → 已转换好类型的最终值）
 var _pending_config: Dictionary = {}
+# 防止「重置内置资源」执行期间重复点击
+var _reload_builtin_running: bool = false
 
 # 即时型设置的运行时应用器注册表（由设置数据的 "applier" 字段引用）
 # 键为 applier 名，值为 Callable(id, converted_value)；仅负责把变更应用到运行时
@@ -275,17 +278,23 @@ func _setup_static_options(setting_item: SettingItem, setting_data: Dictionary, 
 			if easing_options[i].name.to_upper() == initial_value.to_upper():
 				default_index = i
 				break
-	elif initial_value is String and initial_value.is_valid_int():
-		default_index = int(initial_value)
 	elif initial_value is String:
 		var matched_index = -1
-		for i in range(setting_data.get("options", []).size()):
-			var option_data = setting_data.get("options", [])[i]
-			if option_data.has("value") and str(option_data["value"]).to_lower() == initial_value.to_lower():
+		var option_values: Array = setting_data.get("option_values", [])
+		for i in range(option_values.size()):
+			if str(option_values[i]).to_lower() == initial_value.to_lower():
 				matched_index = i
 				break
+		if matched_index < 0:
+			for i in range(setting_data.get("options", []).size()):
+				var option_data = setting_data.get("options", [])[i]
+				if option_data.has("value") and str(option_data["value"]).to_lower() == initial_value.to_lower():
+					matched_index = i
+					break
 		if matched_index >= 0:
 			default_index = matched_index
+		elif initial_value.is_valid_int():
+			default_index = int(initial_value)
 		else:
 			var idx = option_texts.find(initial_value)
 			default_index = idx if idx >= 0 else 0
@@ -366,6 +375,17 @@ func _convert_setting_value(id: String, value: Variant) -> Variant:
 		if actual_name.ends_with(".sf2"):
 			actual_name = actual_name.get_basename()
 		return actual_name
+	# 声明了 option_values 的选项：索引→配置实际值
+	if not setting_data.is_empty() and setting_data.get("type", "") == "TYPE_OPTION":
+		var option_values: Array = setting_data.get("option_values", [])
+		if not option_values.is_empty():
+			if value is int:
+				if value >= 0 and value < option_values.size():
+					return option_values[value]
+				return null
+			if value is String and option_values.has(value):
+				return value
+
 	# 其他走 SettingsMapper 类型转换
 	if SettingsMapper.mappings.has(id):
 		var info = SettingsMapper.mappings[id]
@@ -719,10 +739,18 @@ func _refresh_connection_item() -> void:
 
 # 重置内置资源：调用 FileSystemManager 重新复制默认资源
 func _reload_builtin_resources() -> void:
+	if _reload_builtin_running:
+		return
 	if ServiceHub.fs:
+		_reload_builtin_running = true
 		GLogger.info("Reloading built-in resources...", "SettingList")
+		if EvtBus:
+			EvtBus.notify("正在重置内置资源…")
 		await ServiceHub.fs.reload_default_resources()
+		_reload_builtin_running = false
 		GLogger.info("Built-in resources reloaded", "SettingList")
+		if EvtBus:
+			EvtBus.notify("内置资源已重置")
 	else:
 		push_warning("[SettingList] FileSystemManager not available")
 
@@ -1241,14 +1269,24 @@ func _apply_note_color_dependency_state() -> void:
 ## 注意：必须直接操作按钮自带 Theme 资源的 StyleBox（而非 Control.get_theme_stylebox）——
 ## 临时刻件未入树时 get_theme_stylebox 会沿引擎默认主题链解析，既不生效也触发
 ## "Viewport Texture must be set to use it" 报错；theme.get_stylebox 才是共享引用改色的正确入口
-func apply_button_theme(color: Color) -> void:
+func apply_button_theme(_color: Color) -> void:
 	if not _value_button_instance:
 		return
 	var button_theme: Theme = _value_button_instance.theme
-	button_theme.get_stylebox("normal", "Button").bg_color = color
-	button_theme.get_stylebox("pressed", "Button").bg_color = color.darkened(0.25)
-	button_theme.get_stylebox("hover", "Button").bg_color = color.lightened(0.15)
-	button_theme.get_stylebox("focus", "Button").border_color = color
+	var light := GlassStyle.is_light()
+	var accent := GlassStyle.accent_fill("violet")
+	var glass := Color(1, 1, 1, 0.45) if light else Color(1, 1, 1, 0.07)
+	var normal := button_theme.get_stylebox("normal", "Button")
+	var hover := button_theme.get_stylebox("hover", "Button")
+	var pressed := button_theme.get_stylebox("pressed", "Button")
+	var focus := button_theme.get_stylebox("focus", "Button")
+	normal.bg_color = glass
+	normal.border_color = Color(accent.r, accent.g, accent.b, 0.45)
+	hover.bg_color = Color(accent.r, accent.g, accent.b, 0.18)
+	hover.border_color = Color(accent.r, accent.g, accent.b, 0.65)
+	pressed.bg_color = Color(accent.r, accent.g, accent.b, 0.28)
+	pressed.border_color = Color(accent.r, accent.g, accent.b, 0.85)
+	focus.border_color = accent
 
 ## 供 SettingListItem.setup_item 调用：从场景直接 instantiate 出 TYPE_BUTTON 的 value_node
 func make_value_button() -> Button:

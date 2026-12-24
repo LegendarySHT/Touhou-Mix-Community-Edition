@@ -14,6 +14,9 @@ var engine_log_bridge = null
 var _is_reloading_settings: bool = false
 ## 存储根恢复/解析的返回值，供随后 FS 全量重扫与配置提交使用（跨 on_started 闭包共享）
 var _storage_resolve: Dictionary = {}
+# 随机选专辑按钮的设计基准尺寸与距专辑列表的固定间距
+const RANDOM_SELECT_BTN_SIZE := 110.0
+const RANDOM_SELECT_BTN_GAP := 30.0
 
 ## 鼠标按在可聚焦控件上时，ScrollContainer.follow_focus 会在按下瞬间自动滚动并取消刚开始的拖拽，
 ## 暂时关闭鼠标下方滚动容器的焦点跟随，等这一帧的按下处理完再恢复
@@ -40,6 +43,7 @@ func _enter_tree() -> void:
 	GlobalNodes.rb_btn = %RBBtn as RB_Btn
 	GlobalNodes.character = %CharaDisplay
 	GlobalNodes.random_select_btn = %RandomSelectBtn
+	(%AlbumList as Control).resized.connect(_position_random_select_btn)
 	GlobalNodes.popup_window_shader = %PopupWindowShader
 	GlobalNodes.task_progress = %TaskProgress
 	GlobalNodes.process_tip = %ProcessTip
@@ -58,6 +62,7 @@ func _ready():
 		GLogger.info("Base dir: %s" % PathHelper.get_base_dir(), "Main")
 
 	_initialize_core_systems()
+	_position_random_select_btn.call_deferred()
 
 ## Android 系统返回键
 func _notification(what: int) -> void:
@@ -295,6 +300,8 @@ func _initialize_core_systems() -> void:
 		if ThemeMGR and ThemeMGR.is_loaded():
 			GLogger.info("ThemeManager initialized with theme: %s (appearance=%s)" %
 				[ThemeMGR.get_theme_name(), ThemeMGR.get_appearance()], "Main")
+			# UI 缩放档位需在读配置后应用；ThemeMGR 是早于 core 段的 autoload，不能在 _ready 里读配置
+			ThemeMGR.apply_configured_ui_scale()
 	hub.register(config_def)
 
 	# ---- 轻量内容管理器（原薄 autoload）：改为 core 阶段实例化，经静态 instance 访问 ----
@@ -483,13 +490,29 @@ func apply_theme() -> void:
 		sb.bg_color = surface
 		sb.border_color = Color(primary.r, primary.g, primary.b, 0.7)
 
+	_apply_random_select_btn_scale()
+
+## 随机选专辑按钮使用设计基准尺寸
+func _apply_random_select_btn_scale() -> void:
+	var btn := GlobalNodes.random_select_btn
+	btn.custom_minimum_size = Vector2.ONE * RANDOM_SELECT_BTN_SIZE
+	_position_random_select_btn()
+
+## 随机选专辑按钮固定在专辑列表右侧固定间距处
+func _position_random_select_btn() -> void:
+	var btn := %RandomSelectBtn as Control
+	var album_list := %AlbumList as Control
+	var x := album_list.size.x + RANDOM_SELECT_BTN_GAP
+	btn.offset_left = x
+	btn.offset_right = x + RANDOM_SELECT_BTN_SIZE
+
 ## 左上(LT_Btn)/右下(RB_Btn)导航按钮入场动画
 func _play_corner_buttons_entrance() -> void:
 	var lt := get_node_or_null("LTBtn") as Control
 	var rb := get_node_or_null("RBBtn") as Control
 	if lt == null or rb == null:
 		return
-	# 离屏起点需与 Main.tscn 中设置的 offset_transform_position 保持一致
+	# 离屏起点与 Main.tscn 中设置的 offset_transform_position 保持同一基准
 	var lt_from := Vector2(-600, -1600)
 	var rb_from := Vector2(800, 2000)
 	if AniMGR != null:

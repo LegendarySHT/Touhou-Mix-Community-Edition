@@ -6,6 +6,7 @@ class_name StoreCategoryCard
 extends Button
 
 const StoreIconsLib := preload("res://UI/Views/StoreView/StoreIcons.gd")
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 
 signal detail_requested(item: Dictionary, source_rect: Rect2)
 signal download_requested(item: Dictionary)
@@ -21,6 +22,7 @@ var _press_pos := Vector2.INF
 
 func _ready() -> void:
 	_has_ready = true
+	_apply_fonts()
 
 	button_down.connect(func() -> void: _press_pos = get_global_mouse_position())
 	pressed.connect(_on_pressed)
@@ -142,8 +144,8 @@ func _apply_state() -> void:
 	%DownloadBtn.tooltip_text = tip
 	%StateLabel.text = label_text
 	%DownloadBtn.theme_type_variation = variant
-	%StateLabel.add_theme_color_override("font_color",
-		ThemeMGR.get_color("text_secondary") if ThemeMGR else Color(0.7, 0.75, 0.85))
+	_style_download_button(variant)
+	%StateLabel.add_theme_color_override("font_color", GlassStyle.text_secondary())
 
 
 func _on_pressed() -> void:
@@ -164,19 +166,127 @@ func _on_download_pressed() -> void:
 	download_requested.emit(item)
 
 
+func _apply_fonts() -> void:
+	GlassStyle.apply_font(%Type, "label", 15)
+	GlassStyle.apply_font(%Title, "semibold", 26)
+	GlassStyle.apply_font(%Desc, "regular", 17)
+	GlassStyle.apply_font(%Meta, "regular", 17)
+	GlassStyle.apply_font(%KindChip, "medium", 14)
+	GlassStyle.apply_font(%StateLabel, "medium", 17)
+
+func _glass_box(bg: Color, border: Color, shadow: bool = true, radius: float = 4.0) -> StyleBoxFlat:
+	return GlassStyle.glass_box(bg, border, radius, 10 if shadow else 0)
+
+func _focus_box(color: Color) -> StyleBoxFlat:
+	return GlassStyle.focus_box(color)
+
+func _apply_card_style() -> void:
+	var light := GlassStyle.is_light()
+	var accent := GlassStyle.accent_fill("violet")
+	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.15)
+	var hover_border := Color(accent.r, accent.g, accent.b, 0.75)
+	var normal_bg := Color(1, 1, 1, 0.42) if light else Color(0.031, 0.035, 0.051, 0.34)
+	var hover_bg := Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.44)
+	var pressed_bg := Color(accent.r, accent.g, accent.b, 0.22 if light else 0.24)
+	add_theme_stylebox_override("normal", _glass_box(normal_bg, border))
+	add_theme_stylebox_override("hover", _glass_box(hover_bg, hover_border))
+	add_theme_stylebox_override("pressed", _glass_box(pressed_bg, hover_border))
+	add_theme_stylebox_override("hover_pressed", _glass_box(pressed_bg, hover_border))
+	add_theme_stylebox_override("disabled", _glass_box(normal_bg, border))
+	add_theme_stylebox_override("focus", _focus_box(accent))
+
+func _style_download_button(variant: StringName) -> void:
+	var key := "violet"
+	if variant == &"ButtonDownloadDone":
+		key = "cyan"
+	elif variant == &"ButtonDownloadError":
+		key = "pink"
+	var accent := GlassStyle.accent_fill(key)
+	var light := GlassStyle.is_light()
+	var border := Color(accent.r, accent.g, accent.b, 0.62)
+	var hover_border := Color(accent.r, accent.g, accent.b, 0.9)
+	var normal := _glass_box(Color(accent.r, accent.g, accent.b, 0.22 if light else 0.20), border, false)
+	var hover := _glass_box(Color(accent.r, accent.g, accent.b, 0.34 if light else 0.32), hover_border, false)
+	var pressed_style := _glass_box(Color(accent.r, accent.g, accent.b, 0.44), hover_border, false)
+	for sb in [normal, hover, pressed_style]:
+		sb.content_margin_left = 12.0
+		sb.content_margin_right = 12.0
+		sb.content_margin_top = 12.0
+		sb.content_margin_bottom = 12.0
+	var btn := %DownloadBtn
+	btn.add_theme_stylebox_override("normal", normal)
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("pressed", pressed_style)
+	btn.add_theme_stylebox_override("hover_pressed", pressed_style)
+	btn.add_theme_stylebox_override("focus", _focus_box(accent))
+	var icon_col := GlassStyle.accent_text(key)
+	btn.add_theme_color_override("icon_normal_color", icon_col)
+	btn.add_theme_color_override("icon_hover_color", icon_col)
+	btn.add_theme_color_override("icon_pressed_color", icon_col)
+	btn.add_theme_color_override("icon_focus_color", icon_col)
+	btn.add_theme_color_override("icon_disabled_color", GlassStyle.text_dim())
+
 func apply_theme() -> void:
-	if not _has_ready or not ThemeMGR:
+	if not _has_ready:
 		return
-	var is_light := ThemeMGR.get_appearance() == "light"
-
-	# Type / Desc 走 LabelAccent / LabelMuted 变体
-	# 分类角标固定深蓝底，字色必须固定白色（LabelOnAccent 变体，tscn 里挂）
-	%Placeholder.modulate = ThemeMGR.get_color("text_secondary") if is_light \
-		else ThemeMGR.get_color("text_dim")
+	_apply_card_style()
+	var light := GlassStyle.is_light()
+	var primary := GlassStyle.text_primary()
+	var secondary := GlassStyle.text_secondary()
+	var dim := GlassStyle.text_dim()
+	var cover_bg := Color(1, 1, 1, 0.30) if light else Color(0.031, 0.035, 0.051, 0.42)
+	var cover_border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.14)
+	%CoverWrap.add_theme_stylebox_override("panel", _glass_box(cover_bg, cover_border, false))
+	%Type.add_theme_color_override("font_color", GlassStyle.accent_text("violet"))
+	%Title.call("set_locked_color", primary)
+	%Desc.add_theme_color_override("font_color", secondary)
+	%Meta.call("set_locked_color", dim)
+	GlassStyle.apply_label_glass(%KindChip, "violet", 4.0, 10.0, 2.0)
+	%Placeholder.modulate = dim
 	%Placeholder.modulate.a = 0.55
-
+	_apply_layout()
 	_apply_state()
 
+
+func _apply_layout() -> void:
+	custom_minimum_size = Vector2(600.0, 204.0)
+	var hbox := get_node("HBox") as HBoxContainer
+	hbox.offset_left = 12.0
+	hbox.offset_top = 12.0
+	hbox.offset_right = -12.0
+	hbox.offset_bottom = -12.0
+	hbox.add_theme_constant_override("separation", 12)
+	var cover_wrap := %CoverWrap as Control
+	cover_wrap.custom_minimum_size = Vector2(176.0, 176.0)
+	var cover := %Cover as Control
+	cover.offset_left = 10.0
+	cover.offset_top = 10.0
+	cover.offset_right = -10.0
+	cover.offset_bottom = -10.0
+	var placeholder := %Placeholder as Control
+	placeholder.custom_minimum_size = Vector2(72.0, 72.0)
+	placeholder.offset_left = -36.0
+	placeholder.offset_top = -36.0
+	placeholder.offset_right = 36.0
+	placeholder.offset_bottom = 36.0
+	var kind_chip := %KindChip as Control
+	kind_chip.offset_left = 10.0
+	kind_chip.offset_top = 10.0
+	kind_chip.offset_right = 88.0
+	kind_chip.offset_bottom = 32.0
+	var info := hbox.get_node("Info") as VBoxContainer
+	info.add_theme_constant_override("separation", 3)
+	var desc := info.get_node("Desc") as Control
+	desc.custom_minimum_size.y = 44.0
+	var spacer := info.get_node("Spacer") as Control
+	spacer.custom_minimum_size.y = 2.0
+	var right := hbox.get_node("RightCol") as VBoxContainer
+	right.custom_minimum_size.x = 80.0
+	right.add_theme_constant_override("separation", 8)
+	var btn := %DownloadBtn as Button
+	btn.custom_minimum_size = Vector2(68.0, 68.0)
+	btn.add_theme_constant_override("icon_max_width", 36)
+	(%StateLabel as Control).custom_minimum_size.x = 80.0
 
 func _exit_tree() -> void:
 	if ThemeMGR:

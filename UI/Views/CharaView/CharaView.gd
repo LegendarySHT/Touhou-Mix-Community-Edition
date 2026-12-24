@@ -4,6 +4,7 @@ class_name CharaView
 
 ## CharaListItem 场景（用于动态构建角色列表）
 const CHARA_ITEM_SCENE := preload("res://UI/Views/CharaView/CharaListItem.tscn")
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 
 ## 详情里立绘的浮动振幅（px）与周期（s）
 const FLOAT_AMPLITUDE := 10.0
@@ -20,24 +21,45 @@ const PAN_HINT_HEIGHT := 400.0
 func _on_view_ready() -> void:
 	_build_chara_list()
 
-## 应用主题色（由 ThemeManager 广播调用 + _ready 首次自调）：
-## 只重着色「跟随主题」的 UI 元素（标题下划线、选择按钮），角色立绘与文字保持原方案。
+## 应用主题：标题玻璃条、详情文字/按钮、角色列表与装饰点均跟随主题色与明暗外观。
 func apply_theme() -> void:
 	if not ThemeMGR:
 		return
-	# 标题下划线 → 强调色
-	var tsb: StyleBoxFlat = %CharaViewTitle.get_theme_stylebox("normal")
-	tsb.border_color = ThemeMGR.get_color("primary_light")
-	# 选择按钮：实心强调色填充，禁用态用凹陷面
-	var p := ThemeMGR.get_color("primary")
-	for state in ["normal", "pressed", "hover"]:
-		if not ThemeMGR.has_local_stylebox(%SelectBtn, state):
-			continue
-		var sb = %SelectBtn.get_theme_stylebox(state)
-		sb.bg_color = ThemeMGR._tint_keep_alpha(p, sb.bg_color.a)
-	if ThemeMGR.has_local_stylebox(%SelectBtn, "disabled"):
-		var dsb: StyleBoxFlat = %SelectBtn.get_theme_stylebox("disabled")
-		dsb.bg_color = ThemeMGR._tint_keep_alpha(ThemeMGR.get_color("surface_low"), dsb.bg_color.a)
+	var light := GlassStyle.is_light()
+	var accent := GlassStyle.accent_fill("violet")
+	var accent_text := GlassStyle.accent_text("violet")
+	# 标题：毛玻璃横条 + 底部强调线
+	var title_sb := StyleBoxFlat.new()
+	title_sb.bg_color = Color(1, 1, 1, 0.56) if light else Color(0.031, 0.035, 0.051, 0.52)
+	title_sb.border_color = Color(accent.r, accent.g, accent.b, 0.75)
+	title_sb.border_width_bottom = 2
+	title_sb.set_corner_radius_all(4)
+	title_sb.content_margin_left = 32.0
+	title_sb.content_margin_right = 32.0
+	title_sb.content_margin_top = 10.0
+	title_sb.content_margin_bottom = 8.0
+	%CharaViewTitle.add_theme_stylebox_override("normal", title_sb)
+	%CharaViewTitle.add_theme_color_override("font_color", GlassStyle.display_text_color())
+	GlassStyle.apply_font(%CharaViewTitle, "display", 60)
+
+	# 选择按钮：主按钮使用主题色实心样式，已选中/禁用态使用玻璃禁用底
+	GlassStyle.apply_violet_button(%SelectBtn)
+	var disabled_sb := StyleBoxFlat.new()
+	disabled_sb.bg_color = Color(1, 1, 1, 0.08) if not light else Color(0.05, 0.06, 0.1, 0.10)
+	disabled_sb.border_color = Color(1, 1, 1, 0.14) if not light else Color(0.05, 0.06, 0.1, 0.14)
+	disabled_sb.set_border_width_all(1)
+	disabled_sb.set_corner_radius_all(4)
+	%SelectBtn.add_theme_stylebox_override("disabled", disabled_sb)
+	%SelectBtn.add_theme_color_override("font_color", Color.WHITE)
+	%SelectBtn.add_theme_color_override("font_hover_color", Color.WHITE)
+	%SelectBtn.add_theme_color_override("font_pressed_color", Color.WHITE)
+	%SelectBtn.add_theme_color_override("font_disabled_color", GlassStyle.text_dim())
+	GlassStyle.apply_font(%SelectBtn, "semibold", 20)
+
+	# 详情背景点阵装饰跟随主题亮色
+	var mesh_mat := %MeshDot.material as ShaderMaterial
+	if mesh_mat != null:
+		mesh_mat.set_shader_parameter("dot_color", Color(accent_text.r, accent_text.g, accent_text.b, 0.34))
 
 ## 构建角色列表（清空占位项，按 CharaMGR 扫描结果重新生成）
 func _build_chara_list() -> void:

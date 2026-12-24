@@ -24,19 +24,19 @@ content_margin_left = 20.0
 content_margin_right = 20.0
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_3y6u5"]
-bg_color = Color(0.0941, 0.1176, 0.1686, 0.98)
+bg_color = Color(0.031, 0.035, 0.051, 0.86)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.1686, 0.2039, 0.2745, 1)
-corner_radius_top_left = 20
-corner_radius_top_right = 20
-corner_radius_bottom_right = 20
-corner_radius_bottom_left = 20
+border_color = Color(1, 1, 1, 0.16)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 corner_detail = 4
-shadow_color = Color(0, 0, 0, 0.39215687)
-shadow_size = 18
+shadow_color = Color(0, 0, 0, 0.45)
+shadow_size = 20
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_accent"]
 bg_color = Color(0.58, 0.72, 1, 1)
@@ -284,10 +284,10 @@ unique_name_in_owner = true
 layout_mode = 1
 anchors_preset = 10
 anchor_right = 1.0
-offset_left = 30.0
-offset_top = 18.0
-offset_right = -30.0
-offset_bottom = 21.0
+offset_left = 24.0
+offset_top = 14.0
+offset_right = -24.0
+offset_bottom = 17.0
 grow_horizontal = 2
 mouse_filter = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_accent")
@@ -296,29 +296,29 @@ theme_override_styles/panel = SubResource("StyleBoxFlat_accent")
 layout_mode = 1
 anchors_preset = 10
 anchor_right = 1.0
-offset_left = 30.0
-offset_top = 28.0
-offset_right = -30.0
-offset_bottom = 86.0
+offset_left = 24.0
+offset_top = 22.0
+offset_right = -24.0
+offset_bottom = 66.0
 grow_horizontal = 2
-theme_override_constants/separation = 16
+theme_override_constants/separation = 12
 
 [node name="WindowTitle" type="Label" parent="Window/WindowBG/Header" unique_id=733659220]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 34
+theme_override_font_sizes/font_size = 24
 vertical_alignment = 1
 clip_text = true
 
 [node name="CloseBtn" type="Button" parent="Window/WindowBG/Header" unique_id=733659221]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(58, 58)
+custom_minimum_size = Vector2(44, 44)
 layout_mode = 2
 size_flags_vertical = 4
 mouse_default_cursor_shape = 2
 theme_type_variation = &"ButtonClose"
-theme_override_constants/icon_max_width = 30
+theme_override_constants/icon_max_width = 24
 icon = SubResource("AtlasTexture_popupclose")
 icon_alignment = 1
 expand_icon = true
@@ -328,10 +328,10 @@ unique_name_in_owner = true
 layout_mode = 1
 anchors_preset = 10
 anchor_right = 1.0
-offset_left = 30.0
-offset_top = 96.0
-offset_right = -30.0
-offset_bottom = 97.0
+offset_left = 24.0
+offset_top = 76.0
+offset_right = -24.0
+offset_bottom = 77.0
 grow_horizontal = 2
 mouse_filter = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_headerline")
@@ -342,10 +342,10 @@ layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 30.0
-offset_top = 106.0
-offset_right = -30.0
-offset_bottom = -22.0
+offset_left = 24.0
+offset_top = 86.0
+offset_right = -24.0
+offset_bottom = -18.0
 grow_horizontal = 2
 grow_vertical = 2
 offset_transform_enabled = true
@@ -367,7 +367,7 @@ offset_left = 50.0
 offset_right = -50.0
 offset_bottom = -50.0
 grow_horizontal = 2
-theme_override_font_sizes/font_size = 30
+theme_override_font_sizes/font_size = 20
 text = "请选择要删除的内容"
 horizontal_alignment = 1
 vertical_alignment = 2
@@ -375,7 +375,7 @@ autowrap_mode = 3
 
 [node name="MessageOption" type="OptionButton" parent="Window/WindowBG/Tabs/MessagePage" unique_id=2033029588]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 64)
+custom_minimum_size = Vector2(0, 48)
 layout_mode = 1
 anchors_preset = -1
 anchor_top = 0.5
@@ -385,7 +385,7 @@ offset_left = 100.0
 offset_top = -20.0
 offset_right = -80.0
 grow_horizontal = 2
-theme_override_font_sizes/font_size = 26
+theme_override_font_sizes/font_size = 18
 theme_override_styles/normal = SubResource("StyleBoxFlat_x3yn0")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_mplfx")
 theme_override_styles/hover = SubResource("StyleBoxFlat_gyych")
@@ -413,21 +413,22 @@ offset_bottom = -26.0
 grow_horizontal = 2
 grow_vertical = 0
 theme_override_constants/separation = 60
+alignment = 1
 
 [node name="MessageCancelBtn" type="Button" parent="Window/WindowBG/Tabs/MessagePage/MessageBtns" unique_id=231325846]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(200, 0)
+custom_minimum_size = Vector2(160, 44)
 layout_mode = 2
 theme_type_variation = &"ButtonFlat"
-theme_override_font_sizes/font_size = 28
+theme_override_font_sizes/font_size = 19
 text = "取消"
 
 [node name="MessageConfirmBtn" type="Button" parent="Window/WindowBG/Tabs/MessagePage/MessageBtns" unique_id=345503342]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(200, 0)
+custom_minimum_size = Vector2(160, 44)
 layout_mode = 2
 theme_type_variation = &"ButtonPrimary"
-theme_override_font_sizes/font_size = 28
+theme_override_font_sizes/font_size = 19
 text = "确定"
 
 [node name="DelayAdjust" type="Control" parent="Window/WindowBG/Tabs" unique_id=1988689371]
@@ -464,7 +465,7 @@ vertical_alignment = 1
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 30
+theme_override_font_sizes/font_size = 20
 text = "请跟随节奏点击下方按钮或拖动输入延迟"
 horizontal_alignment = 1
 vertical_alignment = 1
@@ -557,7 +558,7 @@ alignment = 1
 unique_name_in_owner = true
 custom_minimum_size = Vector2(120, 44)
 layout_mode = 2
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 18
 placeholder_text = "0"
 alignment = 1
 max_length = 5
@@ -568,16 +569,16 @@ caret_blink = true
 [node name="Unit" type="Label" parent="Window/WindowBG/Tabs/DelayAdjust/Stack/HBoxC" unique_id=503544629]
 layout_mode = 2
 theme_type_variation = &"LabelMuted"
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 18
 text = "ms"
 
 [node name="Button" type="Button" parent="Window/WindowBG/Tabs/DelayAdjust/Stack" unique_id=1959198003]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(220, 64)
+custom_minimum_size = Vector2(220, 48)
 layout_mode = 2
 size_flags_horizontal = 4
 theme_type_variation = &"ButtonPrimary"
-theme_override_font_sizes/font_size = 28
+theme_override_font_sizes/font_size = 19
 action_mode = 0
 shortcut = SubResource("Shortcut_krk8y")
 
@@ -605,7 +606,6 @@ grow_vertical = 2
 alignment_horizontal = 0
 
 [node name="NotePreviewPanel" type="Panel" parent="Window/WindowBG/Tabs/NoteSkinAdjust/CubeAspect" unique_id=2085874910]
-clip_contents = true
 layout_mode = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_nhoxv")
 
@@ -654,7 +654,7 @@ mouse_filter = 2
 expand_mode = 1
 stretch_mode = 5
 
-[node name="NoteBlockGlow" type="ColorRect" parent="Window/WindowBG/Tabs/NoteSkinAdjust/CubeAspect/NotePreviewPanel/NotePreviewRow/NoteShapeColumn/NoteBlock" unique_id=209157114]
+[node name="NoteBlockGlow" type="TextureRect" parent="Window/WindowBG/Tabs/NoteSkinAdjust/CubeAspect/NotePreviewPanel/NotePreviewRow/NoteShapeColumn/NoteBlock" unique_id=209157114]
 unique_name_in_owner = true
 z_as_relative = false
 layout_mode = 1
@@ -666,7 +666,8 @@ anchor_bottom = 2.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-color = Color(1, 1, 1, 0)
+expand_mode = 1
+stretch_mode = 0
 
 [node name="NoteSlide" type="TextureRect" parent="Window/WindowBG/Tabs/NoteSkinAdjust/CubeAspect/NotePreviewPanel/NotePreviewRow/NoteShapeColumn" unique_id=1783439746]
 unique_name_in_owner = true
@@ -692,7 +693,7 @@ mouse_filter = 2
 expand_mode = 1
 stretch_mode = 5
 
-[node name="NoteSlideGlow" type="ColorRect" parent="Window/WindowBG/Tabs/NoteSkinAdjust/CubeAspect/NotePreviewPanel/NotePreviewRow/NoteShapeColumn/NoteSlide" unique_id=1286016111]
+[node name="NoteSlideGlow" type="TextureRect" parent="Window/WindowBG/Tabs/NoteSkinAdjust/CubeAspect/NotePreviewPanel/NotePreviewRow/NoteShapeColumn/NoteSlide" unique_id=1286016111]
 unique_name_in_owner = true
 z_as_relative = false
 layout_mode = 1
@@ -704,13 +705,15 @@ anchor_bottom = 2.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-color = Color(1, 1, 1, 0)
+expand_mode = 1
+stretch_mode = 0
 
 [node name="NoteLong" type="Panel" parent="Window/WindowBG/Tabs/NoteSkinAdjust/CubeAspect/NotePreviewPanel/NotePreviewRow" unique_id=228668982]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(150, 0)
+custom_minimum_size = Vector2(150, 360)
 layout_mode = 2
 size_flags_horizontal = 4
+size_flags_vertical = 4
 offset_transform_enabled = true
 offset_transform_visual_only = false
 mouse_filter = 2
@@ -726,30 +729,32 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("23_drawer")
 
-[node name="NoteLongGlowTail" type="ColorRect" parent="Window/WindowBG/Tabs/NoteSkinAdjust/CubeAspect/NotePreviewPanel/NotePreviewRow/NoteLong" unique_id=1991995202]
+[node name="NoteLongGlowTail" type="TextureRect" parent="Window/WindowBG/Tabs/NoteSkinAdjust/CubeAspect/NotePreviewPanel/NotePreviewRow/NoteLong" unique_id=1991995202]
 unique_name_in_owner = true
 z_index = -1
 layout_mode = 0
 mouse_filter = 2
-color = Color(1, 1, 1, 0)
+expand_mode = 1
+stretch_mode = 0
 
-[node name="NoteLongGlowHead" type="ColorRect" parent="Window/WindowBG/Tabs/NoteSkinAdjust/CubeAspect/NotePreviewPanel/NotePreviewRow/NoteLong" unique_id=2037967465]
+[node name="NoteLongGlowHead" type="TextureRect" parent="Window/WindowBG/Tabs/NoteSkinAdjust/CubeAspect/NotePreviewPanel/NotePreviewRow/NoteLong" unique_id=2037967465]
 unique_name_in_owner = true
 z_index = -1
 layout_mode = 0
 mouse_filter = 2
-color = Color(1, 1, 1, 0)
+expand_mode = 1
+stretch_mode = 0
 
 [node name="NoteSkinOption" type="OptionButton" parent="Window/WindowBG/Tabs/NoteSkinAdjust" unique_id=1009474446]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 1
 anchors_preset = -1
 anchor_left = 0.44
 anchor_right = 1.0
 grow_horizontal = 0
 size_flags_vertical = 0
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 alignment = 1
 clip_text = true
 script = ExtResource("6_fyi7o")
@@ -766,19 +771,19 @@ grow_vertical = 2
 columns = 2
 
 [node name="NoteConnModeLabel" type="Label" parent="Window/WindowBG/Tabs/NoteSkinAdjust/NoteSkinOptionsGrid" unique_id=862109206]
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "长条连接模式"
 vertical_alignment = 1
 
 [node name="NoteConnMode" type="OptionButton" parent="Window/WindowBG/Tabs/NoteSkinAdjust/NoteSkinOptionsGrid" unique_id=1896154549]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_vertical = 4
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 alignment = 1
 clip_text = true
 selected = 0
@@ -790,19 +795,19 @@ popup/item_1/id = 1
 script = ExtResource("6_fyi7o")
 
 [node name="NoteRepeatModeLabel" type="Label" parent="Window/WindowBG/Tabs/NoteSkinAdjust/NoteSkinOptionsGrid" unique_id=1183932734]
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "长条延伸模式"
 vertical_alignment = 1
 
 [node name="NoteRepeatMode" type="OptionButton" parent="Window/WindowBG/Tabs/NoteSkinAdjust/NoteSkinOptionsGrid" unique_id=1635481723]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_vertical = 4
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 alignment = 1
 clip_text = true
 selected = 0
@@ -814,19 +819,19 @@ popup/item_1/id = 1
 script = ExtResource("6_fyi7o")
 
 [node name="NoteStretchModeLabel" type="Label" parent="Window/WindowBG/Tabs/NoteSkinAdjust/NoteSkinOptionsGrid" unique_id=2142203828]
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "长条缩放基准"
 vertical_alignment = 1
 
 [node name="NoteStretchMode" type="OptionButton" parent="Window/WindowBG/Tabs/NoteSkinAdjust/NoteSkinOptionsGrid" unique_id=452651114]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_vertical = 4
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 alignment = 1
 clip_text = true
 selected = 1
@@ -839,39 +844,39 @@ script = ExtResource("6_fyi7o")
 
 [node name="NoteEnableGlow" type="CheckBox" parent="Window/WindowBG/Tabs/NoteSkinAdjust/NoteSkinOptionsGrid" unique_id=1433948797]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(60, 60)
+custom_minimum_size = Vector2(44, 44)
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "启用光效"
 icon_alignment = 1
 expand_icon = true
 
 [node name="NoteCustomColor" type="CheckBox" parent="Window/WindowBG/Tabs/NoteSkinAdjust/NoteSkinOptionsGrid" unique_id=5045338]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "自定义颜色"
 icon_alignment = 1
 expand_icon = true
 
 [node name="NoteBlockColorRow" type="HBoxContainer" parent="Window/WindowBG/Tabs/NoteSkinAdjust/NoteSkinOptionsGrid" unique_id=1200665395]
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 theme_override_constants/separation = 20
 
 [node name="NoteBlockColorCheck" type="CheckBox" parent="Window/WindowBG/Tabs/NoteSkinAdjust/NoteSkinOptionsGrid/NoteBlockColorRow" unique_id=1241234561]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "点块颜色"
 icon_alignment = 1
 expand_icon = true
 
 [node name="NoteBlockColorPicker" type="ColorPickerButton" parent="Window/WindowBG/Tabs/NoteSkinAdjust/NoteSkinOptionsGrid/NoteBlockColorRow" unique_id=983977122]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(60, 60)
+custom_minimum_size = Vector2(44, 44)
 layout_mode = 2
 size_flags_horizontal = 8
 size_flags_vertical = 4
@@ -880,30 +885,30 @@ edit_alpha = false
 
 [node name="NoteRandomBlockColor" type="CheckBox" parent="Window/WindowBG/Tabs/NoteSkinAdjust/NoteSkinOptionsGrid" unique_id=11380007]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "随机颜色"
 icon_alignment = 1
 expand_icon = true
 
 [node name="NoteSlideColorRow" type="HBoxContainer" parent="Window/WindowBG/Tabs/NoteSkinAdjust/NoteSkinOptionsGrid" unique_id=1586968648]
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 theme_override_constants/separation = 20
 
 [node name="NoteSlideColorCheck" type="CheckBox" parent="Window/WindowBG/Tabs/NoteSkinAdjust/NoteSkinOptionsGrid/NoteSlideColorRow" unique_id=668602828]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "滑块颜色"
 icon_alignment = 1
 expand_icon = true
 
 [node name="NoteSlideColorPicker" type="ColorPickerButton" parent="Window/WindowBG/Tabs/NoteSkinAdjust/NoteSkinOptionsGrid/NoteSlideColorRow" unique_id=1235674582]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(60, 60)
+custom_minimum_size = Vector2(44, 44)
 layout_mode = 2
 size_flags_horizontal = 8
 size_flags_vertical = 4
@@ -912,30 +917,30 @@ edit_alpha = false
 
 [node name="NoteRandomSlideColor" type="CheckBox" parent="Window/WindowBG/Tabs/NoteSkinAdjust/NoteSkinOptionsGrid" unique_id=300101144]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "随机颜色"
 icon_alignment = 1
 expand_icon = true
 
 [node name="NoteLongColorRow" type="HBoxContainer" parent="Window/WindowBG/Tabs/NoteSkinAdjust/NoteSkinOptionsGrid" unique_id=369420032]
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 theme_override_constants/separation = 20
 
 [node name="NoteLongColorCheck" type="CheckBox" parent="Window/WindowBG/Tabs/NoteSkinAdjust/NoteSkinOptionsGrid/NoteLongColorRow" unique_id=908554329]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "长条颜色"
 icon_alignment = 1
 expand_icon = true
 
 [node name="NoteLongColorPicker" type="ColorPickerButton" parent="Window/WindowBG/Tabs/NoteSkinAdjust/NoteSkinOptionsGrid/NoteLongColorRow" unique_id=855410856]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(60, 60)
+custom_minimum_size = Vector2(44, 44)
 layout_mode = 2
 size_flags_horizontal = 8
 size_flags_vertical = 4
@@ -944,9 +949,9 @@ edit_alpha = false
 
 [node name="NoteRandomLongColor" type="CheckBox" parent="Window/WindowBG/Tabs/NoteSkinAdjust/NoteSkinOptionsGrid" unique_id=518020625]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "随机颜色"
 icon_alignment = 1
 expand_icon = true
@@ -994,7 +999,7 @@ alignment = 1
 unique_name_in_owner = true
 custom_minimum_size = Vector2(135, 50)
 layout_mode = 2
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 18
 toggle_mode = true
 button_group = SubResource("ButtonGroup_tewhg")
 text = "Perfect"
@@ -1003,7 +1008,7 @@ text = "Perfect"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(135, 50)
 layout_mode = 2
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 18
 toggle_mode = true
 button_group = SubResource("ButtonGroup_tewhg")
 text = "Great"
@@ -1012,7 +1017,7 @@ text = "Great"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(135, 50)
 layout_mode = 2
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 18
 toggle_mode = true
 button_group = SubResource("ButtonGroup_tewhg")
 text = "Good"
@@ -1021,7 +1026,7 @@ text = "Good"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(135, 50)
 layout_mode = 2
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 18
 toggle_mode = true
 button_group = SubResource("ButtonGroup_tewhg")
 text = "Bad"
@@ -1032,10 +1037,10 @@ layout_mode = 2
 columns = 2
 
 [node name="Label4" type="Label" parent="Window/WindowBG/Tabs/ParticleAdjust/VBoxC/Options" unique_id=959754568]
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "整体缩放"
 vertical_alignment = 1
 
@@ -1051,7 +1056,7 @@ clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 placeholder_text = "num..."
 alignment = 1
 max_length = 64
@@ -1061,16 +1066,16 @@ emoji_menu_enabled = false
 custom_minimum_size = Vector2(50, 0)
 layout_mode = 2
 size_flags_horizontal = 0
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "%"
 horizontal_alignment = 1
 vertical_alignment = 1
 
 [node name="Label5" type="Label" parent="Window/WindowBG/Tabs/ParticleAdjust/VBoxC/Options" unique_id=1603251755]
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "不透明度"
 vertical_alignment = 1
 
@@ -1086,7 +1091,7 @@ clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 placeholder_text = "num..."
 alignment = 1
 max_length = 64
@@ -1096,59 +1101,59 @@ emoji_menu_enabled = false
 custom_minimum_size = Vector2(50, 0)
 layout_mode = 2
 size_flags_horizontal = 0
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "%"
 horizontal_alignment = 1
 vertical_alignment = 1
 
 [node name="Control" type="Control" parent="Window/WindowBG/Tabs/ParticleAdjust/VBoxC/Options" unique_id=854976573]
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 
 [node name="Control2" type="Control" parent="Window/WindowBG/Tabs/ParticleAdjust/VBoxC/Options" unique_id=1105439841]
 layout_mode = 2
 
 [node name="Label2" type="Label" parent="Window/WindowBG/Tabs/ParticleAdjust/VBoxC/Options" unique_id=1194043697]
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "基础粒子"
 vertical_alignment = 1
 
 [node name="BasicParticle" type="OptionButton" parent="Window/WindowBG/Tabs/ParticleAdjust/VBoxC/Options" unique_id=1253905083]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(400, 60)
+custom_minimum_size = Vector2(400, 44)
 layout_mode = 2
 size_flags_vertical = 0
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 alignment = 1
 clip_text = true
 script = ExtResource("6_fyi7o")
 
 [node name="Label3" type="Label" parent="Window/WindowBG/Tabs/ParticleAdjust/VBoxC/Options" unique_id=1051359030]
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "散射粒子"
 vertical_alignment = 1
 
 [node name="ParticleEmitter" type="OptionButton" parent="Window/WindowBG/Tabs/ParticleAdjust/VBoxC/Options" unique_id=1371461250]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(400, 60)
+custom_minimum_size = Vector2(400, 44)
 layout_mode = 2
 size_flags_vertical = 0
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 alignment = 1
 clip_text = true
 script = ExtResource("6_fyi7o")
 
 [node name="Label" type="Label" parent="Window/WindowBG/Tabs/ParticleAdjust/VBoxC/Options" unique_id=1288720215]
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "粒子缩放"
 vertical_alignment = 1
 
@@ -1164,7 +1169,7 @@ clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 placeholder_text = "num..."
 alignment = 1
 max_length = 64
@@ -1174,7 +1179,7 @@ emoji_menu_enabled = false
 custom_minimum_size = Vector2(50, 0)
 layout_mode = 2
 size_flags_horizontal = 0
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "%"
 horizontal_alignment = 1
 vertical_alignment = 1
@@ -1212,7 +1217,7 @@ stretch_mode = 5
 
 [node name="ImgType" type="OptionButton" parent="Window/WindowBG/Tabs/ImageAdjust" unique_id=995852388]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 1
 anchors_preset = -1
 anchor_left = 0.44
@@ -1220,7 +1225,7 @@ anchor_right = 1.0
 grow_horizontal = 2
 size_flags_horizontal = 4
 size_flags_vertical = 0
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 alignment = 1
 selected = 0
 item_count = 5
@@ -1251,42 +1256,42 @@ columns = 2
 
 [node name="ImgNameLabel" type="Label" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions" unique_id=261970144]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "图片源文件"
 vertical_alignment = 1
 
 [node name="ImgName" type="OptionButton" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions" unique_id=1506628858]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(380, 60)
+custom_minimum_size = Vector2(380, 44)
 custom_maximum_size = Vector2(500, -1)
 layout_mode = 2
 size_flags_vertical = 4
 mouse_filter = 1
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 alignment = 1
 clip_text = true
 script = ExtResource("6_fyi7o")
 
 [node name="ImgFillModeLabel" type="Label" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions" unique_id=1116681992]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "填充方式"
 vertical_alignment = 1
 
 [node name="ImgFillMode" type="OptionButton" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions" unique_id=2041708569]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(380, 60)
+custom_minimum_size = Vector2(380, 44)
 custom_maximum_size = Vector2(500, -1)
 layout_mode = 2
 size_flags_vertical = 4
 mouse_filter = 1
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 alignment = 1
 clip_text = true
 selected = 0
@@ -1299,17 +1304,17 @@ popup/item_1/id = 1
 [node name="StartColorLabel" type="Label" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions" unique_id=500772920]
 unique_name_in_owner = true
 visible = false
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "起始颜色"
 vertical_alignment = 1
 
 [node name="StartColorRow" type="HBoxContainer" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions" unique_id=810180684]
 unique_name_in_owner = true
 visible = false
-custom_minimum_size = Vector2(200, 0)
+custom_minimum_size = Vector2(160, 44)
 custom_maximum_size = Vector2(500, -1)
 layout_mode = 2
 theme_override_constants/separation = 20
@@ -1318,13 +1323,13 @@ theme_override_constants/separation = 20
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 48
+theme_override_font_sizes/font_size = 22
 alignment = 1
 max_length = 10
 
 [node name="StartColorPicker" type="ColorPickerButton" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions/StartColorRow" unique_id=273998287]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(60, 60)
+custom_minimum_size = Vector2(44, 44)
 layout_mode = 2
 size_flags_horizontal = 8
 size_flags_vertical = 4
@@ -1333,17 +1338,17 @@ color = Color(1, 1, 1, 1)
 [node name="EndColorLabel" type="Label" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions" unique_id=334453555]
 unique_name_in_owner = true
 visible = false
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "结束颜色"
 vertical_alignment = 1
 
 [node name="EndColorRow" type="HBoxContainer" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions" unique_id=850220547]
 unique_name_in_owner = true
 visible = false
-custom_minimum_size = Vector2(200, 0)
+custom_minimum_size = Vector2(160, 44)
 custom_maximum_size = Vector2(500, -1)
 layout_mode = 2
 theme_override_constants/separation = 20
@@ -1352,13 +1357,13 @@ theme_override_constants/separation = 20
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 48
+theme_override_font_sizes/font_size = 22
 alignment = 1
 max_length = 10
 
 [node name="EndColorPicker" type="ColorPickerButton" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions/EndColorRow" unique_id=2076013406]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(60, 60)
+custom_minimum_size = Vector2(44, 44)
 layout_mode = 2
 size_flags_horizontal = 8
 size_flags_vertical = 4
@@ -1376,7 +1381,7 @@ size_flags_vertical = 4
 custom_minimum_size = Vector2(50, 0)
 layout_mode = 2
 size_flags_horizontal = 0
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "起始 X"
 horizontal_alignment = 1
 vertical_alignment = 1
@@ -1387,7 +1392,7 @@ clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "0"
 placeholder_text = "0"
 alignment = 1
@@ -1406,7 +1411,7 @@ size_flags_vertical = 4
 custom_minimum_size = Vector2(50, 0)
 layout_mode = 2
 size_flags_horizontal = 0
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "起始 Y"
 horizontal_alignment = 1
 vertical_alignment = 1
@@ -1417,7 +1422,7 @@ clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "0"
 placeholder_text = "0"
 alignment = 1
@@ -1436,7 +1441,7 @@ size_flags_vertical = 4
 custom_minimum_size = Vector2(50, 0)
 layout_mode = 2
 size_flags_horizontal = 0
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "结束 X"
 horizontal_alignment = 1
 vertical_alignment = 1
@@ -1447,7 +1452,7 @@ clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "0"
 placeholder_text = "0"
 alignment = 1
@@ -1466,7 +1471,7 @@ size_flags_vertical = 4
 custom_minimum_size = Vector2(50, 0)
 layout_mode = 2
 size_flags_horizontal = 0
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "结束 Y"
 horizontal_alignment = 1
 vertical_alignment = 1
@@ -1477,7 +1482,7 @@ clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "0"
 placeholder_text = "0"
 alignment = 1
@@ -1487,17 +1492,17 @@ emoji_menu_enabled = false
 [node name="SolidColorLabel" type="Label" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions" unique_id=1734881506]
 unique_name_in_owner = true
 visible = false
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "颜色"
 vertical_alignment = 1
 
 [node name="SolidColorRow" type="HBoxContainer" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions" unique_id=1665696338]
 unique_name_in_owner = true
 visible = false
-custom_minimum_size = Vector2(200, 0)
+custom_minimum_size = Vector2(160, 44)
 custom_maximum_size = Vector2(500, -1)
 layout_mode = 2
 theme_override_constants/separation = 20
@@ -1506,13 +1511,13 @@ theme_override_constants/separation = 20
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 48
+theme_override_font_sizes/font_size = 22
 alignment = 1
 max_length = 10
 
 [node name="SolidColorPicker" type="ColorPickerButton" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions/SolidColorRow" unique_id=1992204994]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(60, 60)
+custom_minimum_size = Vector2(44, 44)
 layout_mode = 2
 size_flags_horizontal = 8
 size_flags_vertical = 4
@@ -1521,10 +1526,10 @@ color = Color(1, 1, 1, 1)
 [node name="CoverBlurLabel" type="Label" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions" unique_id=1801040894]
 unique_name_in_owner = true
 visible = false
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "封面模糊程度"
 vertical_alignment = 1
 
@@ -1538,7 +1543,7 @@ layout_mode = 2
 size_flags_vertical = 4
 mouse_filter = 1
 mouse_default_cursor_shape = 0
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "0.0"
 placeholder_text = "0"
 alignment = 1
@@ -1548,22 +1553,22 @@ emoji_menu_enabled = false
 [node name="CoverStyleLabel" type="Label" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions" unique_id=211148305]
 unique_name_in_owner = true
 visible = false
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "封面模糊算法"
 vertical_alignment = 1
 
 [node name="CoverStyleOption" type="OptionButton" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions" unique_id=2002083498]
 unique_name_in_owner = true
 visible = false
-custom_minimum_size = Vector2(380, 60)
+custom_minimum_size = Vector2(380, 44)
 custom_maximum_size = Vector2(500, -1)
 layout_mode = 2
 size_flags_vertical = 4
 mouse_filter = 1
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 alignment = 1
 clip_text = true
 selected = 1
@@ -1645,12 +1650,12 @@ theme_override_styles/panel = SubResource("StyleBoxFlat_2xvos")
 
 [node name="KBModeAdjustAddBtn" type="Button" parent="Window/WindowBG/Tabs/KBModeAdjust/KeyArea/KeyBody/KeySequenceFlow" unique_id=977199723]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(100, 100)
+custom_minimum_size = Vector2(56, 56)
 layout_mode = 2
 size_flags_horizontal = 4
 size_flags_vertical = 4
 focus_mode = 0
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 theme_override_styles/normal = SubResource("StyleBoxFlat_addbtn_normal")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_addbtn_pressed")
 theme_override_styles/hover = SubResource("StyleBoxFlat_addbtn_hover")
@@ -1674,7 +1679,7 @@ alignment = 1
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 34)
 layout_mode = 2
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 18
 text = "当前按键： -"
 vertical_alignment = 1
 clip_text = true
@@ -1777,7 +1782,7 @@ mouse_filter = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_headerline")
 
 [node name="ColorRow" type="HBoxContainer" parent="Window/WindowBG/Tabs/KBModeAdjust/Side" unique_id=733659309]
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 theme_override_constants/separation = 12
 
@@ -1907,11 +1912,11 @@ alignment = 1
 
 [node name="FallModeOption" type="OptionButton" parent="Window/WindowBG/Tabs/FallingAdjust/VBoxC" unique_id=1532663810]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 0
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 alignment = 1
 selected = 0
 item_count = 3
@@ -1928,10 +1933,10 @@ theme_override_constants/v_separation = 10
 columns = 2
 
 [node name="Label8" type="Label" parent="Window/WindowBG/Tabs/FallingAdjust/VBoxC/OtherOptions" unique_id=1558397577]
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "音符下落时间"
 vertical_alignment = 1
 
@@ -1947,7 +1952,7 @@ clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "1.0"
 placeholder_text = "1.0"
 alignment = 1
@@ -1958,13 +1963,13 @@ emoji_menu_enabled = false
 custom_minimum_size = Vector2(50, 0)
 layout_mode = 2
 size_flags_horizontal = 0
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "s"
 horizontal_alignment = 1
 vertical_alignment = 1
 
 [node name="Label3" type="Label" parent="Window/WindowBG/Tabs/FallingAdjust/VBoxC/OtherOptions" unique_id=987171216]
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 25
@@ -1975,17 +1980,17 @@ vertical_alignment = 2
 layout_mode = 2
 
 [node name="Label" type="Label" parent="Window/WindowBG/Tabs/FallingAdjust/VBoxC/OtherOptions" unique_id=106138470]
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "下落缓动函数"
 vertical_alignment = 1
 
 [node name="FallFunc" type="OptionButton" parent="Window/WindowBG/Tabs/FallingAdjust/VBoxC/OtherOptions" unique_id=310210819]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 alignment = 1
 selected = 0
 item_count = 10
@@ -2011,10 +2016,10 @@ popup/item_9/text = "Bounce"
 popup/item_9/id = 9
 
 [node name="Label4" type="Label" parent="Window/WindowBG/Tabs/FallingAdjust/VBoxC/OtherOptions" unique_id=134803553]
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "下落缓动相位"
 vertical_alignment = 1
 
@@ -2022,7 +2027,7 @@ vertical_alignment = 1
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 alignment = 1
 selected = 0
 item_count = 3
@@ -2034,7 +2039,7 @@ popup/item_2/text = "InOut"
 popup/item_2/id = 2
 
 [node name="Label2" type="Label" parent="Window/WindowBG/Tabs/FallingAdjust/VBoxC/OtherOptions" unique_id=1845386456]
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 25
@@ -2045,10 +2050,10 @@ vertical_alignment = 2
 layout_mode = 2
 
 [node name="Label7" type="Label" parent="Window/WindowBG/Tabs/FallingAdjust/VBoxC/OtherOptions" unique_id=1723121919]
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "下落速度倍率"
 vertical_alignment = 1
 
@@ -2064,7 +2069,7 @@ clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "1.0"
 placeholder_text = "1.0"
 alignment = 1
@@ -2075,23 +2080,23 @@ emoji_menu_enabled = false
 custom_minimum_size = Vector2(50, 0)
 layout_mode = 2
 size_flags_horizontal = 0
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "x"
 horizontal_alignment = 1
 vertical_alignment = 1
 
 [node name="Label5" type="Label" parent="Window/WindowBG/Tabs/FallingAdjust/VBoxC/OtherOptions" unique_id=1637165813]
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "下落缓动函数"
 vertical_alignment = 1
 
 [node name="FallFunc2" type="OptionButton" parent="Window/WindowBG/Tabs/FallingAdjust/VBoxC/OtherOptions" unique_id=232636450]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 alignment = 1
 selected = 0
 item_count = 10
@@ -2117,10 +2122,10 @@ popup/item_9/text = "Bounce"
 popup/item_9/id = 9
 
 [node name="Label6" type="Label" parent="Window/WindowBG/Tabs/FallingAdjust/VBoxC/OtherOptions" unique_id=1042394427]
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "下落缓动相位"
 vertical_alignment = 1
 
@@ -2128,7 +2133,7 @@ vertical_alignment = 1
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 alignment = 1
 selected = 0
 item_count = 3
@@ -2168,7 +2173,7 @@ text = "存储路径"
 vertical_alignment = 1
 
 [node name="PathHBox" type="HBoxContainer" parent="Window/WindowBG/Tabs/StorageLocationAdjust/Content/VBox" unique_id=1297662432]
-custom_minimum_size = Vector2(0, 60)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 theme_override_constants/separation = 16
 
@@ -2176,7 +2181,7 @@ theme_override_constants/separation = 16
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 18
 placeholder_text = "输入存储路径，或点击浏览选择"
 max_length = 512
 caret_blink = true
@@ -2185,7 +2190,7 @@ caret_blink = true
 custom_minimum_size = Vector2(140, 0)
 layout_mode = 2
 theme_type_variation = &"ButtonFlat"
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 18
 text = "浏览..."
 
 [node name="HintLabel" type="Label" parent="Window/WindowBG/Tabs/StorageLocationAdjust/Content/VBox" unique_id=2093216625]
@@ -2211,17 +2216,17 @@ grow_vertical = 0
 theme_override_constants/separation = 60
 
 [node name="CancelBtn" type="Button" parent="Window/WindowBG/Tabs/StorageLocationAdjust/Btns" unique_id=2144481369]
-custom_minimum_size = Vector2(200, 0)
+custom_minimum_size = Vector2(160, 44)
 layout_mode = 2
 theme_type_variation = &"ButtonFlat"
-theme_override_font_sizes/font_size = 28
+theme_override_font_sizes/font_size = 19
 text = "取消"
 
 [node name="ConfirmBtn" type="Button" parent="Window/WindowBG/Tabs/StorageLocationAdjust/Btns" unique_id=173765801]
-custom_minimum_size = Vector2(200, 0)
+custom_minimum_size = Vector2(160, 44)
 layout_mode = 2
 theme_type_variation = &"ButtonPrimary"
-theme_override_font_sizes/font_size = 28
+theme_override_font_sizes/font_size = 19
 text = "确定"
 
 [node name="StorageConflictAdjust" type="Control" parent="Window/WindowBG/Tabs" unique_id=244650389]
@@ -2284,14 +2289,14 @@ theme_override_constants/separation = 40
 custom_minimum_size = Vector2(280, 0)
 layout_mode = 2
 theme_type_variation = &"ButtonFlat"
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 18
 text = "用当前版本覆盖目标"
 
 [node name="KeepTarget" type="Button" parent="Window/WindowBG/Tabs/StorageConflictAdjust/Btns" unique_id=2078120594]
 custom_minimum_size = Vector2(320, 0)
 layout_mode = 2
 theme_type_variation = &"ButtonPrimary"
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 18
 text = "保留目标已有版本（合并补缺）"
 
 [node name="FavoritePage" type="Control" parent="Window/WindowBG/Tabs" unique_id=1122668452]
@@ -2579,7 +2584,7 @@ text = "上传于 2026-10-30"
 vertical_alignment = 1
 
 [node name="Actions" type="HBoxContainer" parent="Window/WindowBG/Tabs/ChartDetailPage/RightCol" unique_id=171653584]
-custom_minimum_size = Vector2(0, 64)
+custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
 mouse_filter = 2
 theme_override_constants/separation = 16
@@ -2596,13 +2601,13 @@ clip_text = true
 
 [node name="DownloadBtn" type="Button" parent="Window/WindowBG/Tabs/ChartDetailPage/RightCol/Actions" unique_id=1017878009]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(250, 64)
+custom_minimum_size = Vector2(250, 48)
 layout_mode = 2
 size_flags_vertical = 4
 mouse_default_cursor_shape = 2
 theme_type_variation = &"ButtonDownloadIdle"
 theme_override_constants/icon_max_width = 34
-theme_override_font_sizes/font_size = 26
+theme_override_font_sizes/font_size = 18
 text = "下载谱面"
 icon = SubResource("cd_Atlas_download")
 

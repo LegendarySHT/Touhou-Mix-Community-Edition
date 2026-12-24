@@ -107,6 +107,24 @@ const SCROLL_SPEED_SNAP: float = 30.0       # 低于此速度 → 允许吸附
 var _scroll_stable: bool = true
 var _scroll_stable_timer: Timer = null
 
+## 界面缩放因子：以 1920×1080 为设计基准，随逻辑视口缩放
+func get_responsive_scale() -> float:
+	return ThemeMGR.get_design_scale(get_viewport_rect().size)
+
+## 内容区可用宽度：扣除面板内容边距、纵向滚动条与内置水平间距
+func get_content_width() -> float:
+	var panel := get_theme_stylebox("panel")
+	if panel == null:
+		push_error("BaseScrollList: 缺少 panel 样式盒")
+		return maxf(0.0, size.x)
+	var margins := panel.get_margin(SIDE_LEFT) + panel.get_margin(SIDE_RIGHT)
+	var reserved := 0.0
+	if vertical_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED \
+			and vertical_scroll_mode != ScrollContainer.SCROLL_MODE_SHOW_NEVER:
+		reserved = get_v_scroll_bar().get_minimum_size().x + float(get_theme_constant("scrollbar_h_separation"))
+	return maxf(0.0, size.x - margins - reserved)
+
+
 func _ready() -> void:
 	if container_path and container == null:
 		push_error("Container not found at path: %s" % container_path)
@@ -217,7 +235,7 @@ func _on_drag_scroll_ended() -> void:
 
 ## 按住/松开列表内容期间更新指针按下状态（含未越过死区的阶段），fix #72
 func _on_gui_input_event(event: InputEvent) -> void:
-	if work_state != UiStatMGR.current_state:
+	if not _is_active_state(UiStatMGR.current_state):
 		return
 	if work_state in [UIStateManager.UIState.TRACK_VIEW, UIStateManager.UIState.SETTINGS_VIEW]:
 		return
@@ -261,7 +279,7 @@ func is_item_visible(index: int) -> bool:
 
 # 滚动条值变化（scrollbar 自身拖拽时）
 func _on_v_scrollbar_changed(_value: float):
-	if work_state in [UIStateManager.UIState.ALBUM_VIEW] and _is_dragging_bar:
+	if work_state in [UIStateManager.UIState.ALBUM_VIEW] and _is_dragging_bar and _is_active_state(UiStatMGR.current_state):
 		call_deferred("reset_selection")
 
 ## 设置直接相邻状态（用于判定状态切换时是否释放封面）
@@ -269,22 +287,30 @@ func _on_v_scrollbar_changed(_value: float):
 func set_adjacent_states(states: Array[UIStateManager.UIState]) -> void:
 	_adjacent_states = states
 
+## 当前状态是否激活本列表（子类可扩展：如歌曲列表在专辑页以独立面板并排显示）
+func _is_active_state(state: UIStateManager.UIState) -> bool:
+	return state == work_state
+
+## 按当前状态重新应用活跃态（独立面板显隐等不伴随状态切换的场景调用）
+func _refresh_active_state() -> void:
+	_on_state_changed(UiStatMGR.current_state, UiStatMGR.current_state)
+
 func _on_state_changed(_oldState: UIStateManager.UIState, state: UIStateManager.UIState) -> void:
-	var enable:bool = state == work_state
+	var enable: bool = _is_active_state(state)
 
 	# TRACK_VIEW 和 SETTINGS_VIEW 不需要 BaseScrollList 的触摸/滚动逻辑
 	if work_state in [UIStateManager.UIState.TRACK_VIEW, UIStateManager.UIState.SETTINGS_VIEW]:
 		enable = false
 
-	# 离开本视图时清掉拖拽会话标记，避免返回后误以为仍在拖拽
-	if state != work_state:
+	# 离开活跃态时清掉拖拽会话标记，避免返回后误以为仍在拖拽
+	if not enable:
 		_drag_scrolling = false
 		_pointer_pressed = false
 		_pointer_release_observed = false
 
 	# 状态切换封面释放/重载逻辑（仅对设置了邻接状态的列表生效）
 	if work_state != UIStateManager.UIState.NONE and not _adjacent_states.is_empty():
-		if state == work_state:
+		if enable:
 			# 回到本视图：触发未加载项的封面加载
 			_schedule_cover_reload()
 		elif state == UIStateManager.UIState.MIDI_VIEW:
@@ -297,7 +323,7 @@ func _on_state_changed(_oldState: UIStateManager.UIState, state: UIStateManager.
 	# 后台被 MemoryGC 清过缓存：回本视图时把封面状态一并复位并重载。
 	# 只靠上面那一条 _schedule_cover_reload 不够——它走的是视窗对比，
 	# 而节点的 _cover_loaded 仍是 true，会被 start_cover_load 直接挡掉。
-	if state == work_state and ServiceHub.memory != null and ServiceHub.memory.is_trimmed():
+	if enable and ServiceHub.memory.is_trimmed():
 		invalidate_cover_state()
 
 	# 状态未变化时提前返回，避免重复遍历 list_items 和无谓的 set_process 调用
@@ -596,7 +622,7 @@ func _on_v_scrollbar_gui_input(event):
 		_is_dragging_bar = event.pressed
 
 func _gui_input(event: InputEvent) -> void:
-	if work_state != UiStatMGR.current_state:
+	if not _is_active_state(UiStatMGR.current_state):
 		return
 	
 	# TRACK_VIEW 和 SETTINGS_VIEW 不需要 BaseScrollList 的输入处理

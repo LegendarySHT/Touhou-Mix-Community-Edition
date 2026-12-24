@@ -9,13 +9,13 @@ border_color = Color(1, 1, 1, 0.2)
 expand_margin_right = 10.0
 
 [node name="TreeRoot" type="HBoxContainer" unique_id=1731768132]
-custom_minimum_size = Vector2(0, 80)
+custom_minimum_size = Vector2(0, 56)
 offset_right = 455.0
-offset_bottom = 80.0
-theme_override_constants/separation = 20
+offset_bottom = 56.0
+theme_override_constants/separation = 14
 
 [node name="CheckBox" type="CheckBox" parent="." unique_id=1711882960]
-custom_minimum_size = Vector2(60, 60)
+custom_minimum_size = Vector2(36, 36)
 layout_mode = 2
 size_flags_vertical = 4
 
@@ -24,7 +24,7 @@ layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 1
 size_flags_stretch_ratio = 8.0
-theme_override_font_sizes/font_size = 42
+theme_override_font_sizes/font_size = 26
 theme_override_styles/normal = SubResource("StyleBoxFlat_i6pqd")
 text = "TreeRoot"
 vertical_alignment = 1
@@ -33,10 +33,10 @@ script = ExtResource("1_vkwkn")
 end_padding = 0.0
 
 [node name="RightLabel" type="Label" parent="." unique_id=161587948]
-custom_minimum_size = Vector2(180, 0)
+custom_minimum_size = Vector2(150, 0)
 layout_mode = 2
 size_flags_vertical = 1
-theme_override_font_sizes/font_size = 40
+theme_override_font_sizes/font_size = 22
 text = "Num"
 vertical_alignment = 1
 clip_text = true

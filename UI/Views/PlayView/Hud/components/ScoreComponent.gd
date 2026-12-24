@@ -18,8 +18,8 @@ func get_variants() -> Array:
 
 func default_params() -> Dictionary:
 	return {
-		"font_size": 72,
-		"label_size": 36,
+		"font_size": 64,
+		"label_size": 24,
 		"label_text": "SCORE",
 		"grouping": false,
 		"min_digits": 0,
@@ -44,21 +44,27 @@ func get_param_schema() -> Array:
 
 func _build_content() -> void:
 	var v := get_variant()
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 0)
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.alignment = BoxContainer.ALIGNMENT_BEGIN
-	if v == 1:
-		var lab := _make_label(String(get_param("label_text", "SCORE")),
-			maxi(1, int(get_param("label_size", 36))), HORIZONTAL_ALIGNMENT_RIGHT)
-		box.add_child(lab)
-	_num = _make_label("0", maxi(1, int(get_param("font_size", 72))), HORIZONTAL_ALIGNMENT_RIGHT)
+	_num = _make_label("0", maxi(1, int(get_param("font_size", 64))), HORIZONTAL_ALIGNMENT_RIGHT)
 	if v == 2:
 		_num.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
 		_num.add_theme_constant_override("shadow_outline_size", 14)
-	box.add_child(_num)
-	add_child(box)
-	_content = box
+	if v == 0:
+		# 单数字变体直接以 Label 作为内容节点，避免每帧改字触发 VBox 重排
+		add_child(_num)
+		_content = _num
+	else:
+		var box := VBoxContainer.new()
+		box.add_theme_constant_override("separation", 0)
+		box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.alignment = BoxContainer.ALIGNMENT_BEGIN
+		if v == 1:
+			var lab := _make_label(String(get_param("label_text", "SCORE")),
+				maxi(1, int(get_param("label_size", 24))), HORIZONTAL_ALIGNMENT_RIGHT)
+			lab.add_theme_color_override("font_color", HUD_TEXT_DIM)
+			box.add_child(lab)
+		box.add_child(_num)
+		add_child(box)
+		_content = box
 	_num.text = format_score(maxi(_cur, 0))
 
 

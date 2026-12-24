@@ -1,23 +1,24 @@
 [gd_scene format=3 uid="uid://bp0ngpd342feu"]
 
 [node name="ValueColor" type="HBoxContainer" unique_id=2057857977]
-custom_minimum_size = Vector2(200, 0)
+custom_minimum_size = Vector2(180, 0)
 custom_maximum_size = Vector2(500, -1)
-offset_right = 294.0
-offset_bottom = 80.0
-theme_override_constants/separation = 20
+offset_right = 264.0
+offset_bottom = 48.0
+size_flags_vertical = 4
+theme_override_constants/separation = 12
 
 [node name="HexColor" type="LineEdit" parent="." unique_id=142305028]
-custom_minimum_size = Vector2(0, 80)
+custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 4
-theme_override_font_sizes/font_size = 48
+theme_override_font_sizes/font_size = 20
 alignment = 1
 max_length = 10
 
 [node name="ColorPickerButton" type="ColorPickerButton" parent="." unique_id=1080424707]
-custom_minimum_size = Vector2(86, 80)
+custom_minimum_size = Vector2(56, 48)
 layout_mode = 2
 size_flags_horizontal = 8
 size_flags_vertical = 4

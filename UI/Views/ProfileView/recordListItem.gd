@@ -4,6 +4,8 @@ class_name RecordListItem
 ## 记录列表项（ProfileView History 页三个 tab 共用）
 ## 按 RecordMode 自动调整 MainInfo 显示内容与分数旁 PP 标签的可见性
 
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+
 ## 记录列表类型（对应 History/List 的三个 tab）
 enum RecordMode { RECENT, BEST, MOST }
 
@@ -19,6 +21,61 @@ var _record: Dictionary = {}
 
 func _ready() -> void:
 	%Button.pressed.connect(_on_detail_pressed)
+	if ThemeMGR != null:
+		ThemeMGR.register_theme_applier(self)
+	apply_theme()
+
+
+func _exit_tree() -> void:
+	if ThemeMGR != null:
+		ThemeMGR.unregister_theme_applier(self)
+
+
+## 毛玻璃记录行 + 统一字体/配色，随主题刷新
+func apply_theme() -> void:
+	GlassStyle.configure_glass(self, "card")
+	var primary := GlassStyle.text_primary()
+	var secondary := GlassStyle.text_secondary()
+	var dim := GlassStyle.text_dim()
+	GlassStyle.apply_font(%MidiName, "semibold", 28)
+	_set_scroll_color(%MidiName, primary)
+	GlassStyle.apply_font(%MidiAuthor, "regular", 18)
+	_set_scroll_color(%MidiAuthor, secondary)
+	GlassStyle.apply_font(%RecordDate, "regular", 18)
+	%RecordDate.add_theme_color_override("font_color", dim)
+	GlassStyle.apply_font(%Score, "display", 32)
+	%Score.add_theme_color_override("font_color", GlassStyle.display_text_color())
+	GlassStyle.apply_font(%PP, "semibold", 24)
+	%PP.add_theme_color_override("font_color", GlassStyle.accent_text("violet"))
+	GlassStyle.apply_font(%MainInfo, "semibold", 28)
+	%MainInfo.add_theme_color_override("font_color", GlassStyle.accent_text("violet"))
+	for label in [%MaxCombo, %Perfect, %Great, %Good, %Bad, %Miss]:
+		GlassStyle.apply_font(label, "semibold", 20)
+	%MaxCombo.add_theme_color_override("font_color", primary)
+	# 判定色在浅色玻璃底上压暗一档，保证可读
+	var light := GlassStyle.is_light()
+	for pair in [
+		[%Perfect, Color("#FF50FD")],
+		[%Great, Color("#FF7600")],
+		[%Good, Color("#0AE000")],
+		[%Bad, Color("#1CB0FF")],
+		[%Miss, Color("#DC3450")],
+	]:
+		var judge_label := pair[0] as Label
+		var judge_color: Color = pair[1]
+		judge_label.add_theme_color_override("font_color",
+			judge_color.darkened(0.30) if light else judge_color)
+	var upper := %MaxCombo.get_node_or_null("UpperTitle") as Label
+	if upper != null:
+		GlassStyle.apply_font(upper, "label", 13)
+		upper.add_theme_color_override("font_color", dim)
+		upper.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
+
+
+func _set_scroll_color(label: Control, color: Color) -> void:
+	if label.has_method("set_locked_color"):
+		label.call("set_locked_color", color)
+
 
 func _on_detail_pressed() -> void:
 	detail_requested.emit(_record, get_global_rect(), %Button)

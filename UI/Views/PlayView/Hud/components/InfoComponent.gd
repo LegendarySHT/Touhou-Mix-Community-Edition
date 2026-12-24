@@ -23,8 +23,8 @@ func get_variants() -> Array:
 
 func default_params() -> Dictionary:
 	return {
-		"font_size": 32,
-		"label_size": 24,
+		"font_size": 28,
+		"label_size": 18,
 		"label_text": String(LABEL_DEFAULTS.get(component_id, "信息")),
 		"max_width": 0,
 		"align": 0,
@@ -52,7 +52,7 @@ func _align() -> int:
 
 
 func _build_content() -> void:
-	var fs := maxi(1, int(get_param("font_size", 32)))
+	var fs := maxi(1, int(get_param("font_size", 28)))
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 0)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -60,8 +60,10 @@ func _build_content() -> void:
 		var h := HBoxContainer.new()
 		h.add_theme_constant_override("separation", 8)
 		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		h.add_child(_make_label(String(get_param("label_text", "")) + ":", 
-			maxi(1, int(get_param("label_size", 24))), _align()))
+		var key_label := _make_label(String(get_param("label_text", "")) + ":",
+			maxi(1, int(get_param("label_size", 18))), _align())
+		key_label.add_theme_color_override("font_color", HUD_TEXT_DIM)
+		h.add_child(key_label)
 		_value = _make_label("—", fs, _align())
 		h.add_child(_value)
 		box.add_child(h)

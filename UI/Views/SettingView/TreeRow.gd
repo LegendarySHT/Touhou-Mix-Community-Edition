@@ -1,9 +1,8 @@
 ## DelView 统一列表行（组行 / 子行 / 扁平行共用同一场景）
 ##
-## 原来是 TreeRoot(80px) 与 TreeItem(60px) 两个场景，行高不一致导致列表无法用单一行高
-## 做虚拟化（算不出"滚到第几行"）。合并后统一 72px，层级靠**缩进 + 字号**区分：
-##   - 组行 / 扁平行：无缩进，字号 40 / 38
-##   - 子行：缩进 80px，字号 34 / 30
+## 统一行高 52px，层级靠**缩进 + 字号**区分：
+##   - 组行 / 扁平行：无缩进，字号 24 / 20
+##   - 子行：缩进 56px，字号 20 / 18
 ##
 ## 本脚本只管"长什么样"，数据填充由 DelView 在换绑时通过 set_content() 完成。
 ## 行是池化复用的，任何"属于某条数据"的状态都不能存在节点里 —— 一律走
@@ -11,11 +10,11 @@
 extends HBoxContainer
 class_name TreeRow
 
-const CHILD_INDENT := 80.0
-const GROUP_FONT_SIZE := 40
-const CHILD_FONT_SIZE := 34
-const GROUP_SUB_SIZE := 38
-const CHILD_SUB_SIZE := 30
+const CHILD_INDENT := 56.0
+const GROUP_FONT_SIZE := 24
+const CHILD_FONT_SIZE := 20
+const GROUP_SUB_SIZE := 20
+const CHILD_SUB_SIZE := 18
 
 ## 当前是否为子行样式（影响缩进与字号）
 var is_child_row: bool = false

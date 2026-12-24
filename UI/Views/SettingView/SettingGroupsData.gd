@@ -83,6 +83,7 @@ static func get_setting_groups() -> Array:
 			{
 				"id": "album_sort_method",
 				"advanced": true,
+				"apply_mode": "immediate",
 				"name_en": "Album Sort Method",
 				"name_zh": "专辑排序方式",
 				"description": "选择专辑列表的默认排序方式",
@@ -96,6 +97,7 @@ static func get_setting_groups() -> Array:
 			{
 				"id": "album_sort_direction",
 				"advanced": true,
+				"apply_mode": "immediate",
 				"name_en": "Album Sort Direction",
 				"name_zh": "专辑排序方向",
 				"description": "选择专辑列表的正序或倒序排列",
@@ -708,12 +710,35 @@ static func get_setting_groups() -> Array:
 				"range": [0.0, 2.0, 0.1]
 			},
 			{
+				"id": "note_glow_mode",
+				"name_en": "Note Glow Area",
+				"name_zh": "音符发光范围",
+				"description": "选择发光区域：中心点、上色区域（core 轮廓）或整个音符（整体外圈）",
+				"type": "TYPE_OPTION",
+				"options": [
+					{"text_en": "Center Point", "text_zh": "中心点"},
+					{"text_en": "Colored Area", "text_zh": "上色区域"},
+					{"text_en": "Whole Note", "text_zh": "整个音符"}
+				]
+			},
+			{
 				"id": "note_glow_size",
 				"name_en": "Note Glow Size",
-				"name_zh": "音符发光范围",
-				"description": "控制音符发光效果的范围大小，[0, 30]",
+				"name_zh": "音符发光尺寸",
+				"description": "控制音符发光效果的范围大小，[1, 30]",
 				"type": "TYPE_LINE_EDIT",
-				"range": [1.0, 12.0, 1.0]
+				"range": [1.0, 30.0, 1.0]
+			},
+			{
+				"id": "note_glow_layer",
+				"name_en": "Glow Layer",
+				"name_zh": "光效绘制层级",
+				"description": "选择光效绘制在音符下方还是上方",
+				"type": "TYPE_OPTION",
+				"options": [
+					{"text_en": "Below Notes", "text_zh": "音符下"},
+					{"text_en": "Above Notes", "text_zh": "音符上"}
+				]
 			},
 			{
 				"id": "spark_adjust",
@@ -798,6 +823,34 @@ static func get_setting_groups() -> Array:
 				"apply_mode": "immediate",
 				"applier": "appearance",
 				"options_provider": "_provide_appearance_options"
+			},
+			{
+				"id": "ui_scale_mode",
+				"name_en": "UI Scale",
+				"name_zh": "界面缩放",
+				"description": "调整界面整体缩放（倍率越大界面越大）",
+				"type": "TYPE_OPTION",
+				"apply_mode": "immediate",
+				"options": [
+					{"text_en": "0.75x (1440p)", "text_zh": "0.75x（1440p）"},
+					{"text_en": "1.0x (1080p)", "text_zh": "1.0x（1080p）"},
+					{"text_en": "1.25x (864p)", "text_zh": "1.25x（864p）"},
+					{"text_en": "1.5x (720p)", "text_zh": "1.5x（720p）"}
+				],
+				"option_values": [1, 0, 4, 3]
+			},
+			{
+				"id": "split_song_list",
+				"advanced": true,
+				"name_en": "Split Song List",
+				"name_zh": "独立歌曲列表",
+				"description": "界面缩放为 1.0x 及以下时，在专辑列表右侧并排显示歌曲列表",
+				"type": "TYPE_OPTION",
+				"apply_mode": "immediate",
+				"options": [
+					{"text_en": "Off", "text_zh": "关闭"},
+					{"text_en": "On", "text_zh": "开启"}
+				]
 			},
 			{
 				"id": "main_background",

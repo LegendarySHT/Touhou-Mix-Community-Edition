@@ -5,10 +5,11 @@ extends TextureRect
 ##
 ## 给页面背景的 TextureRect 挂上本脚本即可：读 theme.ini 的 [backgrounds] 段 → 选纹理 → 跟随主题自动刷新。
 ## 视图脚本不要再自己 set texture / modulate / stretch_mode，也不要再往背景上叠主题色——
-## 颜色只由 theme.ini 决定；没配置（type=default）时用主题衍生的默认渐变。
+## 颜色只由 theme.ini 决定；没配置（type=default）时用跟随主题色的实时 Shader Gradient 背景。
 ##
 ## view_name 留空表示由外部驱动（Main 的 Background / Background2 双缓冲交叉淡入淡出用 set_view()）。
 
+const ShaderGradientBackgroundScript := preload("res://UI/Components/ShaderGradientBackground.gd")
 const COVER_BLUR_SHADER := "res://UI/Views/PlayView/Shaders/BackgroundBlur.gdshader"
 const COMPOSITE_SHADER := "res://UI/Views/PlayView/Shaders/BackgroundComposite.gdshader"
 ## 封面模糊未配置时的兜底强度
@@ -46,7 +47,13 @@ var _applied_tag: String = ""
 
 var _dim_material: ShaderMaterial = null
 var _flash_color: Color = Color(1, 1, 1, 0)
+var _flash_progress: float = 0.0
+var _dim_color_cached: Color = Color(0, 0, 0, 0)
 var _flash_tween: Tween = null
+## 默认渐变背景是否实时流动（打歌页关闭以降低 GPU 消耗）
+var _realtime_motion: bool = true
+## 跟随主题时的实时渐变背景子节点（type=default 时显示，其它类型隐藏）
+var _shader_bg: Control = null
 
 # 封面模式（play 专用）：纹理由视图通过 set_cover() 提供，模糊在本节点烘焙
 var _cover_texture: Texture2D = null
@@ -67,6 +74,13 @@ var _texture_gen: int = 0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_shader_bg = ShaderGradientBackgroundScript.new()
+	_shader_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_shader_bg.visible = false
+	add_child(_shader_bg)
+	_shader_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if _shader_bg.has_method("set_realtime_enabled"):
+		_shader_bg.call("set_realtime_enabled", _realtime_motion)
 	_view = view_name
 	if ThemeMGR:
 		ThemeMGR.register_background(self)
@@ -139,6 +153,12 @@ func set_cover(tex: Texture2D, key: String = "") -> void:
 ## 不立即释放：调用时本节点通常还在做退出淡出（PlayView 0.45s modulate 淡出后才 visible=false），
 ## 期间纹理还在画面上；一旦提前释放，TextureRect 的 ViewportTexture 就指向已销毁的 viewport，
 ## 采样兜底为白色，再叠上暗化色（#0000007F）就是一整片 #808080 的灰——不是清屏色，看着很突兀。
+## 开关默认渐变背景的实时流动（打歌页切到静态光斑以省掉逐帧全屏渐变着色）
+func set_realtime_motion(enabled: bool) -> void:
+	_realtime_motion = enabled
+	if _shader_bg != null and _shader_bg.has_method("set_realtime_enabled"):
+		_shader_bg.call("set_realtime_enabled", enabled)
+
 func clear_bake() -> void:
 	_bake_free_pending = true
 	_try_free_bake()
@@ -160,31 +180,40 @@ func _notification(what: int) -> void:
 func refresh_dim() -> void:
 	if not use_dim:
 		return
-	var mat := _ensure_dim_material()
-	if mat == null:
-		return
 	var dim_html := ServiceHub.config.get_string("background_dim_color", "#0000007F")
-	var dim := Color(dim_html) if dim_html.is_valid_html_color() else Color(0, 0, 0, 0.5)
-	mat.set_shader_parameter("dim_color", dim)
+	_dim_color_cached = Color(dim_html) if dim_html.is_valid_html_color() else Color(0, 0, 0, 0.5)
 	var flash_html := ServiceHub.config.get_string("background_image_flash_color", "#FFFFFF00")
 	_flash_color = Color(flash_html) if flash_html.is_valid_html_color() else Color(1, 1, 1, 0)
-	mat.set_shader_parameter("flash_color", _flash_color)
+	# 默认渐变背景由子节点着色器承担暗化/闪光，纹理背景才用父层合成材质
+	if not (_shader_bg != null and _shader_bg.visible):
+		var mat := _ensure_dim_material()
+		if mat != null:
+			mat.set_shader_parameter("dim_color", _dim_color_cached)
+			mat.set_shader_parameter("flash_color", _flash_color)
+			mat.set_shader_parameter("flash_progress", _flash_progress)
+	_sync_dim_to_shader_bg()
 
 ## 判定命中闪光
 func flash() -> void:
 	if _flash_color.a <= 0:
 		return
-	var mat := _ensure_dim_material()
-	if mat == null:
-		return
 	if _flash_tween and _flash_tween.is_valid():
 		_flash_tween.kill()
-	mat.set_shader_parameter("flash_progress", 1.0)
+	_set_flash_progress(1.0)
 	_flash_tween = AniMGR.create_managed_tween(self)
 	_flash_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_flash_tween.tween_method(
-		func(v: float) -> void: mat.set_shader_parameter("flash_progress", v), 1.0, 0.0, 1.0
-	)
+	_flash_tween.tween_method(_set_flash_progress, 1.0, 0.0, 1.0)
+
+func _set_flash_progress(v: float) -> void:
+	_flash_progress = v
+	if _dim_material != null:
+		_dim_material.set_shader_parameter("flash_progress", v)
+	if _shader_bg != null and _shader_bg.has_method("set_dim_params"):
+		_shader_bg.call("set_dim_params", _dim_color_cached, _flash_color, v)
+
+func _sync_dim_to_shader_bg() -> void:
+	if _shader_bg != null and _shader_bg.has_method("set_dim_params"):
+		_shader_bg.call("set_dim_params", _dim_color_cached, _flash_color, _flash_progress)
 
 ## 后台线程读完背景图后由 ThemeManager 回调
 func set_background_image(tex: Texture2D, stretch: String) -> void:
@@ -195,10 +224,23 @@ func set_background_image(tex: Texture2D, stretch: String) -> void:
 
 # ============ 各类型应用 ============
 
-## 默认背景：不设置颜色的页面用，颜色随深浅色 + 主题色走（见 ThemeManager.get_default_background_texture）
+## 默认背景：不设置颜色的页面用，替换为跟随主题色的实时 Shader Gradient 背景
 func _apply_default() -> void:
-	_set_texture(ThemeMGR.get_default_background_texture(), TextureRect.STRETCH_SCALE, CanvasItem.TEXTURE_FILTER_LINEAR)
 	_discard_bake()
+	_activate_default_gradient()
+
+## 启用跟随主题的实时渐变背景子节点（清空纹理，保留 modulate.a 供主背景交叉淡入淡出使用）
+func _activate_default_gradient() -> void:
+	texture = null
+	modulate = Color(1, 1, 1, modulate.a)
+	_texture_gen += 1
+	# 默认渐变由其子节点的着色器承担暗化/闪光，父层不再重复跑合成材质
+	material = null
+	if _shader_bg != null:
+		_shader_bg.visible = true
+		if _shader_bg.has_method("set_realtime_enabled"):
+			_shader_bg.call("set_realtime_enabled", _realtime_motion)
+		_sync_dim_to_shader_bg()
 
 func _apply_solid(cfg: Dictionary) -> void:
 	var html := String(cfg.get("solid_color", ""))
@@ -276,6 +318,10 @@ func _set_texture(tex: Texture2D, stretch: TextureRect.StretchMode, filter: Canv
 	texture_filter = filter
 	modulate = Color(1, 1, 1, modulate.a)
 	_texture_gen += 1
+	if _shader_bg != null:
+		_shader_bg.visible = false
+	if use_dim:
+		_ensure_dim_material()
 
 func _ensure_dim_material() -> ShaderMaterial:
 	if _dim_material != null:
@@ -390,8 +436,8 @@ func _discard_bake() -> void:
 			if _cover_texture != null:
 				_set_texture(_cover_texture, TextureRect.STRETCH_KEEP_ASPECT_COVERED, CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS)
 				_ensure_mipmaps(_cover_texture)
-			elif ThemeMGR:
-				_set_texture(ThemeMGR.get_default_background_texture(), TextureRect.STRETCH_SCALE, CanvasItem.TEXTURE_FILTER_LINEAR)
+			else:
+				_activate_default_gradient()
 	# SubViewport 释放后 ViewportTexture 失效，不再可复用
 	_baked_key = ""
 	_baked_blur = -1.0

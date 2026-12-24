@@ -1,18 +1,19 @@
 [gd_scene format=3 uid="uid://gcsnfsagjom5"]
 
 [node name="ValueLineEdit" type="HBoxContainer" unique_id=43757917]
-custom_minimum_size = Vector2(200, 80)
+custom_minimum_size = Vector2(180, 48)
 custom_maximum_size = Vector2(500, -1)
-offset_right = 200.0
-offset_bottom = 80.0
+offset_right = 180.0
+offset_bottom = 48.0
 size_flags_vertical = 4
+theme_override_constants/separation = 8
 
 [node name="LineEdit" type="LineEdit" parent="." unique_id=1158713396]
 clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 22
 placeholder_text = "text..."
 alignment = 1
 max_length = 64
@@ -20,10 +21,10 @@ emoji_menu_enabled = false
 
 [node name="Label" type="Label" parent="." unique_id=407175546]
 visible = false
-custom_minimum_size = Vector2(50, 0)
+custom_minimum_size = Vector2(40, 0)
 layout_mode = 2
 size_flags_horizontal = 0
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 20
 text = "ms"
 horizontal_alignment = 1
 vertical_alignment = 1

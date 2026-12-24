@@ -3,13 +3,13 @@
 [ext_resource type="Script" uid="uid://c2ylo07cj00rw" path="res://UI/Components/TouchScrollOptionButton.gd" id="1_tsopt"]
 
 [node name="ValueOption" type="OptionButton" unique_id=552600227]
-custom_minimum_size = Vector2(200, 80)
+custom_minimum_size = Vector2(180, 48)
 custom_maximum_size = Vector2(500, -1)
-offset_right = 200.0
-offset_bottom = 80.0
+offset_right = 180.0
+offset_bottom = 48.0
 size_flags_vertical = 4
 mouse_filter = 1
-theme_override_font_sizes/font_size = 32
+theme_override_font_sizes/font_size = 22
 alignment = 1
 clip_text = true
 script = ExtResource("1_tsopt")

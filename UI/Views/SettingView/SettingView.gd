@@ -2,6 +2,8 @@ extends ViewBase
 
 class_name SettingView
 
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+
 # 焦点管理器引用了这个
 @onready var short_cut_btns = %ShortCutBtns
 
@@ -101,17 +103,220 @@ func _focus_default() -> Control:
 	return short_cut_btns.get_child(0) if short_cut_btns.get_child_count() > 0 else null
 
 ## 应用主题色（由 ThemeManager 广播调用 + _ready 首次自调）
-## SettingList 的 value_button 主题；ShortCut 导航按钮的 focus 直接复用共享 Theme 的 focus StyleBox
-## （ThemeManager 在 _refresh_theme_colors 里就地改其边框色，不再逐按钮 duplicate 覆盖）
 func apply_theme() -> void:
-	%SettingList.apply_button_theme(ThemeMGR.get_color("primary"))
+	%SettingList.apply_button_theme(GlassStyle.accent_fill("violet"))
+	_style_nav_buttons()
+	_style_setting_list()
+	_style_about_page()
 
-	# 关于页面板：比 TabContainer 内容底(surface)再后退一档——
-	# 暗色模式更深、浅色模式更浅，统一取 surface_low（该 token 在两种模式下都更远离 surface：
-	# 暗色 V 更低、浅色 V 更高）。几何与 alpha 沿用 tscn 的 StyleBoxFlat_xkn3i，仅改 RGB。
-	var sb := (%AboutPage as Panel).get_theme_stylebox("panel")
-	var c := ThemeMGR.get_color("surface_low")
-	sb.bg_color = Color(c.r, c.g, c.b, sb.bg_color.a)
+
+## 毛玻璃样式盒：用于设置页的导航按钮、面板与输入控件
+func _make_glass_box(state: String = "normal", radius: int = 4, with_shadow: bool = true) -> StyleBoxFlat:
+	var light := GlassStyle.is_light()
+	var accent := GlassStyle.accent_fill("violet")
+	var fill := Color(1, 1, 1, 0.44) if light else Color(1, 1, 1, 0.07)
+	var border := Color(0.05, 0.06, 0.1, 0.22) if light else Color(1, 1, 1, 0.16)
+	var shadow := Color(0, 0, 0, 0.16) if light else Color(0, 0, 0, 0.32)
+	var border_width := 1
+	match state:
+		"hover":
+			fill = Color(1, 1, 1, 0.58) if light else Color(1, 1, 1, 0.11)
+			border = Color(accent.r, accent.g, accent.b, 0.55)
+		"pressed":
+			fill = Color(accent.r, accent.g, accent.b, 0.24 if light else 0.30)
+			border = Color(accent.r, accent.g, accent.b, 0.85)
+		"disabled":
+			fill = Color(0.5, 0.5, 0.55, 0.10)
+			border = Color(0.5, 0.5, 0.55, 0.16)
+			shadow = Color(0, 0, 0, 0)
+		"focus":
+			fill = Color(0, 0, 0, 0)
+			border = Color(accent.r, accent.g, accent.b, 0.95)
+			border_width = 2
+			shadow = Color(0, 0, 0, 0)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = fill
+	sb.border_color = border
+	sb.set_border_width_all(border_width)
+	sb.set_corner_radius_all(radius)
+	if state != "focus":
+		sb.content_margin_left = 16.0
+		sb.content_margin_right = 16.0
+		sb.content_margin_top = 8.0
+		sb.content_margin_bottom = 8.0
+	sb.shadow_color = shadow
+	sb.shadow_size = 8 if with_shadow and state == "normal" else 0
+	return sb
+
+
+## 左侧分组导航按钮：半透明玻璃标签，选中态使用主题强调色淡染与描边
+func _style_nav_buttons() -> void:
+	var primary := GlassStyle.text_primary()
+	var accent_text := GlassStyle.accent_text("violet")
+	short_cut_btns.custom_minimum_size.x = 200.0
+	for btn in short_cut_btns.get_children():
+		if not (btn is Button):
+			continue
+		var b := btn as Button
+		b.custom_minimum_size.y = 84.0
+		GlassStyle.apply_font(b, "medium", 28)
+		b.add_theme_stylebox_override("normal", _make_glass_box("normal"))
+		b.add_theme_stylebox_override("hover", _make_glass_box("hover"))
+		b.add_theme_stylebox_override("pressed", _make_glass_box("pressed"))
+		b.add_theme_stylebox_override("hover_pressed", _make_glass_box("pressed"))
+		b.add_theme_stylebox_override("focus", _make_glass_box("focus"))
+		b.add_theme_stylebox_override("disabled", _make_glass_box("disabled"))
+		b.add_theme_color_override("font_color", primary)
+		b.add_theme_color_override("font_hover_color", primary)
+		b.add_theme_color_override("font_pressed_color", accent_text)
+		b.add_theme_color_override("font_hover_pressed_color", accent_text)
+		b.add_theme_color_override("font_focus_color", primary)
+
+
+## 设置列表容器：半透明玻璃面板
+func _style_setting_list() -> void:
+	var light := GlassStyle.is_light()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(1, 1, 1, 0.50) if light else Color(0.031, 0.035, 0.051, 0.52)
+	sb.border_color = Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.14)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(4)
+	sb.shadow_color = Color(0, 0, 0, 0.16) if light else Color(0, 0, 0, 0.35)
+	sb.shadow_size = 16
+	sb.content_margin_left = 28.0
+	sb.content_margin_right = 56.0
+	sb.content_margin_top = 14.0
+	sb.content_margin_bottom = 14.0
+	%SettingList.add_theme_stylebox_override("panel", sb)
+	var grid := %SettingList.get_node("GridC") as GridContainer
+	grid.add_theme_constant_override("h_separation", 32)
+	grid.add_theme_constant_override("v_separation", 18)
+
+
+## 关于页：玻璃面板 + 紧凑头部 + 玻璃标签页与按钮
+func _style_about_page() -> void:
+	var light := GlassStyle.is_light()
+	var primary := GlassStyle.text_primary()
+	var secondary := GlassStyle.text_secondary()
+	var accent_text := GlassStyle.accent_text("violet")
+	var accent := GlassStyle.accent_fill("violet")
+	var panel := StyleBoxFlat.new()
+	panel.bg_color = Color(1, 1, 1, 0.50) if light else Color(0.031, 0.035, 0.051, 0.52)
+	panel.border_color = Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.14)
+	panel.set_border_width_all(1)
+	panel.set_corner_radius_all(4)
+	panel.shadow_color = Color(0, 0, 0, 0.16) if light else Color(0, 0, 0, 0.35)
+	panel.shadow_size = 16
+	%AboutPage.add_theme_stylebox_override("panel", panel)
+
+	# 头部：标题 / 版本
+	var name_label := %AboutPage.get_node("Project/Info/Name") as Label
+	GlassStyle.apply_font(name_label, "semibold", 36)
+	name_label.add_theme_color_override("font_color", primary)
+	var version_label := %AboutPage.get_node("Project/Info/Version") as Label
+	GlassStyle.apply_font(version_label, "regular", 24)
+	version_label.add_theme_color_override("font_color", secondary)
+	var line := %AboutPage.get_node("Line") as PanelContainer
+	var line_sb := StyleBoxFlat.new()
+	line_sb.bg_color = Color(accent.r, accent.g, accent.b, 0.45)
+	line.add_theme_stylebox_override("panel", line_sb)
+
+	# 标签页
+	var tabs := %AboutPage.get_node("TabContainer") as TabContainer
+	tabs.add_theme_font_override("font", GlassStyle.font("medium", 20))
+	tabs.add_theme_font_size_override("font_size", 20)
+	tabs.add_theme_color_override("font_selected_color", accent_text)
+	tabs.add_theme_color_override("font_unselected_color", secondary)
+	tabs.add_theme_color_override("font_hovered_color", primary)
+	tabs.add_theme_stylebox_override("panel", _make_glass_box("normal", 4, false))
+	tabs.add_theme_stylebox_override("tab_selected", _make_glass_box("pressed", 4, false))
+	tabs.add_theme_stylebox_override("tab_unselected", _make_glass_box("normal", 4, false))
+	tabs.add_theme_stylebox_override("tab_hovered", _make_glass_box("hover", 4, false))
+	tabs.add_theme_stylebox_override("tab_focus", _make_glass_box("focus", 4, false))
+	tabs.add_theme_stylebox_override("tab_disabled", _make_glass_box("disabled", 4, false))
+
+	# 更新操作按钮
+	for btn in [%AutoUpdateBtn, %ManualUpdateBtn, %DownloadUpdateBtn]:
+		if btn is Button:
+			var b := btn as Button
+			GlassStyle.apply_font(b, "medium", 22)
+			b.add_theme_stylebox_override("normal", _make_glass_box("normal"))
+			b.add_theme_stylebox_override("hover", _make_glass_box("hover"))
+			b.add_theme_stylebox_override("pressed", _make_glass_box("pressed"))
+			b.add_theme_stylebox_override("hover_pressed", _make_glass_box("pressed"))
+			b.add_theme_stylebox_override("focus", _make_glass_box("focus"))
+			b.add_theme_stylebox_override("disabled", _make_glass_box("disabled"))
+			b.add_theme_color_override("font_color", primary)
+			b.add_theme_color_override("font_hover_color", primary)
+			b.add_theme_color_override("font_pressed_color", accent_text)
+			b.add_theme_color_override("font_hover_pressed_color", accent_text)
+			b.add_theme_color_override("font_focus_color", primary)
+			b.add_theme_color_override("font_disabled_color", GlassStyle.text_dim())
+
+	GlassStyle.apply_font(%UpdateStatusText, "regular", 20)
+	%UpdateStatusText.add_theme_color_override("font_color", secondary)
+
+	var rt_normal := 17
+	var rt_bold := 18
+	for rt in [%AboutProjectText, %LicenseText, %VersionHistoryText]:
+		if rt is RichTextLabel:
+			var label := rt as RichTextLabel
+			label.add_theme_font_override("normal_font", GlassStyle.font("regular", 17))
+			label.add_theme_font_override("bold_font", GlassStyle.font("semibold", 18))
+			label.add_theme_font_size_override("normal_font_size", rt_normal)
+			label.add_theme_font_size_override("bold_font_size", rt_bold)
+			label.add_theme_color_override("default_color", primary)
+	_apply_about_scale()
+
+
+## 关于页头部/标签页/富文本边距使用设计基准尺寸
+func _apply_about_scale() -> void:
+	var about := %AboutPage
+	var project := about.get_node("Project") as Control
+	project.offset_left = -60.0
+	project.offset_top = 18.0
+	project.offset_right = 0.0
+	project.offset_bottom = 174.0
+	project.custom_minimum_size.y = 156.0
+	var icon := project.get_node("Icon") as Control
+	icon.custom_minimum_size = Vector2(120.0, 120.0)
+	var info := project.get_node("Info") as VBoxContainer
+	info.custom_minimum_size.x = 600.0
+	info.add_theme_constant_override("separation", 14)
+	var line := about.get_node("Line") as Control
+	line.offset_top = 182.0
+	line.offset_right = -90.0
+	line.offset_bottom = line.offset_top + 2.0
+	var tabs := about.get_node("TabContainer") as Control
+	tabs.offset_left = 10.0
+	tabs.offset_top = 194.0
+	tabs.offset_right = -100.0
+	for page_name in ["About", "License"]:
+		var page := tabs.get_node(page_name) as Control
+		var margin := page.get_node("Margin") as MarginContainer
+		margin.add_theme_constant_override("margin_left", 20)
+		margin.add_theme_constant_override("margin_top", 14)
+		margin.add_theme_constant_override("margin_right", 20)
+		margin.add_theme_constant_override("margin_bottom", 18)
+	var history := tabs.get_node("History") as Control
+	var update := history.get_node("Update") as Control
+	update.offset_left = 16.0
+	update.offset_top = 12.0
+	update.offset_right = -16.0
+	update.custom_minimum_size.y = 44.0
+	(update as HBoxContainer).add_theme_constant_override("separation", 12)
+	var content := history.get_node("Content") as Control
+	content.offset_left = 16.0
+	content.offset_top = 64.0
+	content.offset_right = -16.0
+	content.offset_bottom = -16.0
+	var hmargin := content.get_node("Margin") as MarginContainer
+	var mv := 8
+	for side in ["margin_left", "margin_top", "margin_right", "margin_bottom"]:
+		hmargin.add_theme_constant_override(side, mv)
+	%AboutProjectText.text = _about_project_bbcode()
+	%LicenseText.text = _license_bbcode()
+	%VersionHistoryText.text = _history_bbcode()
 
 ## 出场：导航栏/设置列表左滑 + 整页淡出。有未保存改动则先落盘。
 ## save_config_to_file 内部已做 soundfont 回退 + 同步应用，磁盘写入与通知推迟到下一帧，
@@ -124,8 +329,8 @@ func _play_exit() -> Tween:
 		else:
 			push_warning("[SettingView] Failed to apply settings")
 
-	AniMGR.animate_offset_to(%ShortCutBtns, Vector2(-500, 0), 0.35, "sv_btns")
-	AniMGR.animate_offset_to(%SettingList, Vector2(-1500, 0), 0.25, "sv_info")
+	AniMGR.animate_offset_to(%ShortCutBtns, AniMGR.offscreen_left_offset(%ShortCutBtns, 40.0), 0.35, "sv_btns")
+	AniMGR.animate_offset_to(%SettingList, AniMGR.offscreen_left_offset(%SettingList, 40.0), 0.25, "sv_info")
 	var tw := AniMGR.animate_fade_out(self, 0.35, "%s_out" % name)
 
 	switch_page_instant()
@@ -133,8 +338,8 @@ func _play_exit() -> Tween:
 
 ## 入场：导航栏/设置列表从左滑回
 func _play_enter() -> Tween:
-	%ShortCutBtns.offset_transform_position = Vector2(-500, 0)
-	%SettingList.offset_transform_position = Vector2(-1500, 0)
+	%ShortCutBtns.offset_transform_position = AniMGR.offscreen_left_offset(%ShortCutBtns, 40.0)
+	%SettingList.offset_transform_position = AniMGR.offscreen_left_offset(%SettingList, 40.0)
 	var tw := AniMGR.animate_offset_back(%ShortCutBtns, 0.25, "sv_btns")
 	AniMGR.animate_offset_back(%SettingList, 0.35, "sv_info")
 	return tw
@@ -180,6 +385,9 @@ func _load_config_from_file() -> void:
 
 	# 转换 INI 格式为 SettingList 格式
 	var settings_dict = SettingsMapper.ini_to_settings(ini_config)
+	# 移动端未显式配置时运行时默认使用更高缩放，设置页显示实际生效档位
+	if settings_dict.has("ui_scale_mode"):
+		settings_dict["ui_scale_mode"] = str(ThemeMGR.get_ui_scale_mode())
 
 	# 加载到 SettingList（内部会触发 options_provider 自动填充下拉选项、应用可见性等）
 	%SettingList.load_settings(settings_dict)
@@ -318,7 +526,7 @@ func _enter_about() -> void:
 	if %AboutPage.visible:
 		return
 	_show_about(true)   # setting_list 隐藏、about_page 显示
-	AniMGR.animate_fade_slide_in(%AboutPage, Vector2(1500, 0), AniMGR.DURATION_NORMAL, "about_enter")
+	AniMGR.animate_fade_slide_in(%AboutPage, _about_slide_offset(), AniMGR.DURATION_NORMAL, "about_enter")
 	_stagger_about_children()
 	# 版本历史只有远端一个来源（本地快照由 VersionManager 自动接管）。
 	# 本次会话还没联网拿到过时（例如关了「启动时自动检查」）静默补拉一次：
@@ -332,9 +540,7 @@ func _stagger_about_children() -> void:
 	var child_names := ["Project", "Line", "TabContainer"]
 	var i := 0
 	for child_name in child_names:
-		var node := %AboutPage.get_node_or_null(child_name)
-		if node == null or not (node is Control):
-			continue
+		var node := %AboutPage.get_node(child_name) as Control
 		node.offset_transform_enabled = true
 		node.offset_transform_position = Vector2(0, 40)
 		var tw := AniMGR.create_managed_tween(node, "about_child_%d" % i)
@@ -346,13 +552,30 @@ func _stagger_about_children() -> void:
 		tw.tween_property(node, "offset_transform_position", Vector2.ZERO, 0.3).set_delay(0.08 * i)
 		i += 1
 
+## 关于页整体滑到画面右边缘之外所需的位移。
+## 首次显示时容器尚未完成排版、AboutPage 尺寸仍为 0，此时按 HBox 剩余宽度推算其布局矩形
+func _about_slide_offset() -> Vector2:
+	var page := %AboutPage as Control
+	if page.size.x > 1.0 and page.size.y > 1.0:
+		return AniMGR.offscreen_right_offset(page, 40.0)
+	var box := %SettingView as Control
+	var btns := %ShortCutBtns as Control
+	var sep: float = float(box.get_theme_constant("separation"))
+	var left: float = btns.position.x + btns.size.x + sep
+	var right: float = maxf(box.size.x, left + 1.0)
+	var xf: Transform2D = box.get_global_transform()
+	var min_x: float = INF
+	for corner: Vector2 in [Vector2(left, 0.0), Vector2(left, box.size.y), Vector2(right, 0.0), Vector2(right, box.size.y)]:
+		min_x = minf(min_x, (xf * corner).x)
+	return Vector2(get_viewport_rect().size.x - min_x + 40.0, 0.0)
+
 ## 关于页出场：滑出 + 淡出，结束后显示设置列表并回调（p_on_done 通常为揭示目标分组）
 func _exit_about(p_on_done: Callable = Callable()) -> void:
 	if not %AboutPage.visible:
 		if p_on_done.is_valid():
 			p_on_done.call()
 		return
-	var tween := AniMGR.animate_fade_slide_out(%AboutPage, Vector2(1500, 0), AniMGR.DURATION_QUICK, "about_exit")
+	var tween := AniMGR.animate_fade_slide_out(%AboutPage, _about_slide_offset(), AniMGR.DURATION_QUICK, "about_exit")
 	if tween and tween.is_valid():
 		tween.finished.connect(func() -> void:
 			%SettingList.visible = true
@@ -386,13 +609,12 @@ func _get_config():
 ## 导出包仍显示 version_history.json 里的真实版本号。
 ## 读不到时明确写「版本信息未获取」，不再显示形如 v1.0.0.645 的占位版本号误导玩家。
 func _refresh_about_version() -> void:
-	var ver_label := %AboutPage.get_node_or_null("Project/Info/Version")
-	if ver_label is Label:
-		if OS.has_feature("editor"):
-			(ver_label as Label).text = "开发版本"
-			return
-		var label := ServiceHub.version.get_version_label()
-		(ver_label as Label).text = label if not label.is_empty() else "版本信息未获取"
+	var ver_label := %AboutPage.get_node("Project/Info/Version") as Label
+	if OS.has_feature("editor"):
+		ver_label.text = "开发版本"
+		return
+	var label := ServiceHub.version.get_version_label()
+	ver_label.text = label if not label.is_empty() else "版本信息未获取"
 
 ## 刷新关于页全部动态内容：版本号、关于项目正文、更新历史、链接与更新按钮。
 ## _ready 时调用一次；外部需要时也可再次调用强制刷新。
@@ -718,8 +940,7 @@ func _set_update_buttons_busy(busy: bool) -> void:
 		%ManualUpdateBtn.disabled = busy
 
 func _set_download_visible(_is_visible: bool) -> void:
-	if %DownloadUpdateBtn:
-		%DownloadUpdateBtn.visible = _is_visible
+	%DownloadUpdateBtn.visible = _is_visible
 
 ## 常规设置里的同名开关改动时，保持关于页开关同步（set_pressed_no_signal 不会反向触发）
 func _on_update_config_changed(key: String, _value: Variant) -> void:
@@ -728,8 +949,6 @@ func _on_update_config_changed(key: String, _value: Variant) -> void:
 
 ## 用配置文件的值回填开关，且不触发 toggled（避免每次进入关于页都主动联网）
 func _sync_auto_update_toggle() -> void:
-	if %AutoUpdateBtn == null:
-		return
 	%AutoUpdateBtn.set_pressed_no_signal(ServiceHub.config.get_int("auto_check_update", 1) == 1)
 
 ## 获取特定设置的值
@@ -764,8 +983,11 @@ func get_setting_value(setting_id: String) -> Variant:
 
 func switch_page(direction: int = 0):
 	var op: bool = true
+	var wid = %SettingView.size.x + 600
 	if direction == -1:
 		op = false
+		# 显示前先放到当前视图宽度对应的屏外位置，避免宽视口下初始偏移不足而露出内容
+		%ResourceView.position = Vector2(-wid, 0)
 		%ResourceView.visible = true
 		ServiceHub.textScroll.resume_page(%ResourceView)
 		# 提前触发构建：页面在左滑入时就已经有内容，不会滑到一半才开始加载卡片
@@ -773,8 +995,6 @@ func switch_page(direction: int = 0):
 	else:
 		%SettingView.visible = true
 		ServiceHub.textScroll.resume_page(%SettingView)
-
-	var wid = %SettingView.size.x + 600
 	AniMGR.animate_position(%SettingView, Vector2(wid * 1 if not op else 0, 0), 0.5, "SV_PAGE_SW_1")
 	await AniMGR.animate_position(%ResourceView, Vector2(-wid * 1 if op else 0, 0), 0.5, "SV_PAGE_SW_2").finished
 

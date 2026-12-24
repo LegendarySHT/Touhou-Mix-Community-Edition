@@ -106,6 +106,19 @@ grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("3_kvdpo")
 
+[node name="GlowLayer" type="Control" parent="FlowArea" unique_id=671733202]
+unique_name_in_owner = true
+visible = false
+material = SubResource("CanvasItemMaterial_glow")
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("8_glow")
+
 [node name="JudgeLine" type="HSeparator" parent="FlowArea" unique_id=1743550222]
 unique_name_in_owner = true
 layout_mode = 1
@@ -129,20 +142,6 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("4_8x7c2")
-
-[node name="GlowLayer" type="Control" parent="FlowArea" unique_id=671733202]
-unique_name_in_owner = true
-visible = false
-z_index = -1
-material = SubResource("CanvasItemMaterial_glow")
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-mouse_filter = 2
-script = ExtResource("8_glow")
 
 [node name="ParticleBatchDrawer" type="Control" parent="FlowArea" unique_id=1460369187]
 unique_name_in_owner = true

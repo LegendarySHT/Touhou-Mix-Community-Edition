@@ -17,6 +17,7 @@ const PlaybackTypesLib := preload("res://Game/PlaybackTypes.gd")
 const RepeatMode := PlaybackTypesLib.RepeatMode
 ## 通用虚拟化列表（与 DelView/曲库/SortedMidi 共用）。preload 而非全局类名，理由同 ITEM_SCRIPT
 const VirtualListLib := preload("res://UI/Components/VirtualList.gd")
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 
 ## 视窗外保留的缓冲行数
 const POOL_MARGIN_ROWS := 3
@@ -58,8 +59,15 @@ var _playlist_total: int = 0
 var _setup_done: bool = false
 
 func _ready() -> void:
+	if ThemeMGR:
+		ThemeMGR.register_theme_applier(self)
+	apply_theme()
 	if not visible:
 		ServiceHub.textScroll.suspend_page(self)
+
+func _exit_tree() -> void:
+	if ThemeMGR:
+		ThemeMGR.unregister_theme_applier(self)
 
 func _ensure_setup() -> void:
 	if _setup_done:
@@ -110,10 +118,57 @@ func _on_reshuffle_pressed() -> void:
 	if mgr != null:
 		mgr.shuffle_playlist_from_head()
 
-## 本面板不需要 apply_theme：它没有自己的 StyleBox，`get_theme_stylebox("panel")` 拿到的是
-## MainTheme.tres 里全场景共享的 `Panel/panel`，而主题本来就把它设成 surface + border_soft ——
-## 原实现等于把同样的颜色往共享实例上再写一遍（改的其实是所有面板，且写一次就要全场景重排）。
-## 外观完全由主题决定，故不再注册主题应用者。
+func _glass_box(bg: Color, border: Color, shadow_size: int = 0) -> StyleBoxFlat:
+	return GlassStyle.glass_box(bg, border, 4.0, shadow_size)
+
+func _style_button(btn: Button) -> void:
+	var light := GlassStyle.is_light()
+	var accent := GlassStyle.accent_fill("violet")
+	var accent_text := GlassStyle.accent_text("violet")
+	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.15)
+	var hover_border := Color(accent.r, accent.g, accent.b, 0.78)
+	var normal := _glass_box(Color(1, 1, 1, 0.34) if light else Color(0.031, 0.035, 0.051, 0.30), border)
+	var hover := _glass_box(Color(1, 1, 1, 0.50) if light else Color(0.031, 0.035, 0.051, 0.42), hover_border)
+	var pressed := _glass_box(Color(accent.r, accent.g, accent.b, 0.22 if light else 0.24), hover_border)
+	for sb in [normal, hover, pressed]:
+		sb.content_margin_left = 10.0
+		sb.content_margin_right = 10.0
+		sb.content_margin_top = 4.0
+		sb.content_margin_bottom = 4.0
+	var focus := GlassStyle.focus_box(accent)
+	btn.add_theme_stylebox_override("normal", normal)
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("pressed", pressed)
+	btn.add_theme_stylebox_override("hover_pressed", pressed)
+	btn.add_theme_stylebox_override("disabled", normal)
+	btn.add_theme_stylebox_override("focus", focus)
+	btn.add_theme_color_override("font_color", GlassStyle.text_primary())
+	btn.add_theme_color_override("font_hover_color", GlassStyle.text_primary())
+	btn.add_theme_color_override("font_pressed_color", accent_text)
+	btn.add_theme_color_override("font_focus_color", GlassStyle.text_primary())
+
+func apply_theme() -> void:
+	var light := GlassStyle.is_light()
+	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.15)
+	add_theme_stylebox_override("panel",
+		_glass_box(Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.48), border, 20))
+	GlassStyle.apply_font(%PlTitle, "semibold", 24)
+	%PlTitle.add_theme_color_override("font_color", GlassStyle.text_primary())
+	GlassStyle.apply_font(%ReshuffleBtn, "medium", 18)
+	_style_button(%ReshuffleBtn)
+	GlassStyle.apply_font(%FavSelectLabel, "medium", 18)
+	%FavSelectLabel.add_theme_color_override("font_color", GlassStyle.text_secondary())
+	_style_button(%FavSelectBtn)
+	%FavSelectBtn.add_theme_color_override("font_color", GlassStyle.text_primary())
+	%FavSelectBtn.add_theme_color_override("font_hover_color", GlassStyle.text_primary())
+	%FavSelectBtn.add_theme_color_override("font_pressed_color", GlassStyle.text_primary())
+	%FavSelectBtn.add_theme_color_override("font_focus_color", GlassStyle.text_primary())
+	GlassStyle.apply_font(%PlaylistAddFavBtn, "medium", 18)
+	_style_button(%PlaylistAddFavBtn)
+	GlassStyle.apply_font(%PlaylistClearBtn, "medium", 18)
+	_style_button(%PlaylistClearBtn)
+	GlassStyle.apply_font(%PlEmpty, "regular", 20)
+	%PlEmpty.add_theme_color_override("font_color", GlassStyle.text_dim())
 
 func _process(delta: float) -> void:
 	if not visible:

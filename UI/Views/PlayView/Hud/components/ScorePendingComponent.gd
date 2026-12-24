@@ -16,7 +16,7 @@ func get_variants() -> Array:
 
 func default_params() -> Dictionary:
 	return {
-		"font_size": 36,
+		"font_size": 28,
 		"hide_when_zero": true,
 		"alpha": 0.75,
 	}
@@ -31,7 +31,7 @@ func get_param_schema() -> Array:
 
 
 func _build_content() -> void:
-	_num = _make_label(_format(0), maxi(1, int(get_param("font_size", 36))),
+	_num = _make_label(_format(0), maxi(1, int(get_param("font_size", 28))),
 		HORIZONTAL_ALIGNMENT_RIGHT)
 	add_child(_num)
 	_content = _num

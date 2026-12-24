@@ -4,34 +4,27 @@
 [ext_resource type="Script" uid="uid://dye4gnjw1k7du" path="res://UI/Views/AlbumView/AlbumListItem.gd" id="1_pxpjj"]
 [ext_resource type="Script" uid="uid://kvvwetb1qkcl" path="res://UI/Components/TextScrollHelper.gd" id="5_fljdd"]
 
-[sub_resource type="FontVariation" id="FontVariation_jttwt"]
-spacing_glyph = 3
-
-[sub_resource type="LabelSettings" id="LabelSettings_u2pgb"]
-font = SubResource("FontVariation_jttwt")
-font_size = 32
-stacked_outline_count = 2
-stacked_outline_0/size = 2
-stacked_outline_0/color = Color(1, 1, 1, 1)
-stacked_outline_1/size = 5
-
 [sub_resource type="StyleBoxLine" id="StyleBoxLine_wrosb"]
-content_margin_top = 15.0
-color = Color(1, 1, 1, 0.7411765)
+content_margin_top = 8.0
+color = Color(0.627, 0.42, 1, 0.85)
 grow_begin = -15.0
 grow_end = -15.0
-thickness = 6
+thickness = 3
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_f1sag"]
-corner_radius_top_left = 75
-corner_radius_top_right = 75
-corner_radius_bottom_right = 75
-corner_radius_bottom_left = 75
+[sub_resource type="Gradient" id="Gradient_scrim"]
+colors = PackedColorArray(0.02, 0.02, 0.03, 0, 0.02, 0.02, 0.03, 0.55)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_scrim"]
+gradient = SubResource("Gradient_scrim")
+width = 8
+height = 64
+fill_from = Vector2(0, 0)
+fill_to = Vector2(0, 1)
 
 [node name="AlbumNode" type="Button" unique_id=1523238690]
-custom_minimum_size = Vector2(600, 150)
-offset_right = 600.0
-offset_bottom = 150.0
+custom_minimum_size = Vector2(660, 108)
+offset_right = 660.0
+offset_bottom = 108.0
 size_flags_horizontal = 0
 size_flags_vertical = 0
 mouse_filter = 1
@@ -68,32 +61,47 @@ mouse_filter = 2
 expand_mode = 5
 stretch_mode = 6
 
+[node name="Scrim" type="TextureRect" parent="." unique_id=300100001]
+show_behind_parent = true
+layout_mode = 1
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -90.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+texture = SubResource("GradientTexture2D_scrim")
+expand_mode = 1
+stretch_mode = 0
+
 [node name="Abbr" type="Label" parent="." unique_id=1130162255]
-custom_minimum_size = Vector2(0, 40)
+custom_minimum_size = Vector2(0, 28)
 layout_mode = 1
 anchors_preset = -1
-offset_left = 30.0
-offset_top = 25.0
-offset_right = 60.0
-offset_bottom = 65.0
+offset_left = 16.0
+offset_top = 8.0
+offset_right = 140.0
+offset_bottom = 36.0
 offset_transform_enabled = true
 offset_transform_pivot_ratio = Vector2(0, 0)
 text = "TH01"
-label_settings = SubResource("LabelSettings_u2pgb")
+vertical_alignment = 1
 
 [node name="Line" type="Panel" parent="." unique_id=1931946045]
 self_modulate = Color(1, 1, 1, 0)
 show_behind_parent = true
-custom_minimum_size = Vector2(0, 70)
+custom_minimum_size = Vector2(0, 0)
 clip_contents = true
 layout_mode = 1
 anchors_preset = -1
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 9.0
-offset_top = -58.0
-offset_right = -12.0
+offset_left = 10.0
+offset_top = -36.0
+offset_right = -14.0
 offset_bottom = -8.0
 grow_horizontal = 2
 grow_vertical = 0
@@ -104,23 +112,25 @@ theme_override_styles/panel = SubResource("StyleBoxLine_wrosb")
 
 [node name="AlbumName" type="Label" parent="." unique_id=1315589163]
 show_behind_parent = true
-custom_minimum_size = Vector2(0, 70)
+custom_minimum_size = Vector2(0, 0)
 layout_mode = 1
 anchors_preset = -1
 anchor_right = 0.99
 anchor_bottom = 1.0
-offset_left = 12.0
-offset_top = 72.0
-offset_right = -70.0
+offset_left = 14.0
+offset_top = 40.0
+offset_right = -84.0
 offset_bottom = -8.0
 grow_horizontal = 2
 grow_vertical = 2
 theme_override_colors/font_color = Color(1, 1, 1, 1)
-theme_override_font_sizes/font_size = 25
+theme_override_font_sizes/font_size = 24
 text = "Album Title"
 vertical_alignment = 2
 script = ExtResource("5_fljdd")
-outline_size = 8
+outline_size = 2
+outline_color = Color(0.02, 0.02, 0.04, 0.72)
+end_padding = 0.0
 
 [node name="SongCount" type="Label" parent="." unique_id=549591743]
 unique_name_in_owner = true
@@ -129,14 +139,13 @@ layout_mode = 1
 anchors_preset = -1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -140.0
+offset_left = -84.0
 offset_top = 10.0
-offset_right = -10.0
-offset_bottom = 140.0
+offset_right = -12.0
+offset_bottom = 82.0
 grow_horizontal = 0
 theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_font_sizes/font_size = 60
-theme_override_styles/normal = SubResource("StyleBoxFlat_f1sag")
 text = "9"
 horizontal_alignment = 1
 vertical_alignment = 1

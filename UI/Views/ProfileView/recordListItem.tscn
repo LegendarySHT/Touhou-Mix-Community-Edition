@@ -5,10 +5,10 @@
 [ext_resource type="Script" uid="uid://kvvwetb1qkcl" path="res://UI/Components/TextScrollHelper.gd" id="3_e3e5v"]
 
 [node name="RecordListItem" type="Panel" unique_id=992292245]
-custom_minimum_size = Vector2(0, 130)
+custom_minimum_size = Vector2(0, 108)
 clip_contents = true
 offset_right = 1585.0
-offset_bottom = 130.0
+offset_bottom = 108.0
 mouse_filter = 1
 theme_type_variation = &"PanelRecordRow"
 script = ExtResource("1_v8uxu")
@@ -26,11 +26,11 @@ flat = true
 
 [node name="Cover" type="TextureRect" parent="." unique_id=1349898086]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(300, 0)
+custom_minimum_size = Vector2(190, 0)
 layout_mode = 1
 anchors_preset = 9
 anchor_bottom = 1.0
-offset_right = 300.0
+offset_right = 190.0
 grow_vertical = 2
 mouse_filter = 2
 expand_mode = 3
@@ -43,11 +43,11 @@ layout_mode = 1
 anchors_preset = -1
 anchor_right = 0.6
 anchor_bottom = 1.0
-offset_left = 310.0
+offset_left = 206.0
 grow_vertical = 2
 size_flags_horizontal = 3
 offset_transform_enabled = true
-offset_transform_position = Vector2(15, 0)
+offset_transform_position = Vector2(8, 0)
 mouse_filter = 2
 theme_override_constants/separation = 0
 alignment = 1
@@ -55,7 +55,7 @@ alignment = 1
 [node name="MidiName" type="Label" parent="Info" unique_id=747897909]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_font_sizes/font_size = 36
+theme_override_font_sizes/font_size = 28
 text = "Midi Name"
 vertical_alignment = 1
 script = ExtResource("3_e3e5v")
@@ -63,9 +63,9 @@ end_padding = 0.0
 
 [node name="MidiAuthor" type="Label" parent="Info" unique_id=165219667]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 40)
+custom_minimum_size = Vector2(0, 28)
 layout_mode = 2
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 18
 text = "Midi Author"
 vertical_alignment = 1
 script = ExtResource("3_e3e5v")
@@ -74,7 +74,7 @@ end_padding = 0.0
 [node name="RecordDate" type="Label" parent="Info" unique_id=924962951]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 18
 text = "2026-01-01 19:00:00"
 vertical_alignment = 1
 
@@ -99,7 +99,7 @@ mouse_filter = 2
 layout_mode = 2
 size_flags_vertical = 3
 mouse_filter = 2
-theme_override_constants/separation = 20
+theme_override_constants/separation = 14
 
 [node name="Score" type="Label" parent="HBox/VBox/Score" unique_id=744592564]
 unique_name_in_owner = true
@@ -107,17 +107,17 @@ layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 5
 size_flags_stretch_ratio = 3.0
-theme_override_font_sizes/font_size = 42
+theme_override_font_sizes/font_size = 32
 text = "999,999,999,999"
 horizontal_alignment = 2
 vertical_alignment = 2
 
 [node name="PP" type="Label" parent="HBox/VBox/Score" unique_id=704681004]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(110, 0)
+custom_minimum_size = Vector2(86, 0)
 layout_mode = 2
 size_flags_vertical = 5
-theme_override_font_sizes/font_size = 36
+theme_override_font_sizes/font_size = 24
 text = "00.00 pp"
 horizontal_alignment = 2
 vertical_alignment = 2
@@ -132,7 +132,7 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(100, 0)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 20
 text = "9999999"
 horizontal_alignment = 1
 vertical_alignment = 1
@@ -146,7 +146,7 @@ grow_horizontal = 2
 grow_vertical = 2
 offset_transform_enabled = true
 offset_transform_position = Vector2(0, -20)
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 13
 text = "Max Combo"
 horizontal_alignment = 1
 
@@ -155,7 +155,7 @@ unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.9999998, 0.31206748, 0.9932019, 1)
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 20
 text = "99999"
 horizontal_alignment = 2
 vertical_alignment = 1
@@ -165,7 +165,7 @@ unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(1, 0.4627451, 0, 1)
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 20
 text = "99999"
 horizontal_alignment = 2
 vertical_alignment = 1
@@ -175,7 +175,7 @@ unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.03921569, 0.8784314, 0, 1)
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 20
 text = "99999"
 horizontal_alignment = 2
 vertical_alignment = 1
@@ -185,7 +185,7 @@ unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.10980392, 0.6901961, 1, 1)
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 20
 text = "99999"
 horizontal_alignment = 2
 vertical_alignment = 1
@@ -195,16 +195,16 @@ unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.8627, 0.2039, 0.3137, 1)
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 20
 text = "99999"
 horizontal_alignment = 2
 vertical_alignment = 1
 
 [node name="MainInfo" type="Label" parent="HBox" unique_id=1529464611]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(200, 100)
+custom_minimum_size = Vector2(150, 80)
 layout_mode = 2
-theme_override_font_sizes/font_size = 42
+theme_override_font_sizes/font_size = 28
 text = "111"
 horizontal_alignment = 1
 vertical_alignment = 1
