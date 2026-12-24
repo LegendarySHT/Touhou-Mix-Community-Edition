@@ -83,6 +83,9 @@ func _pop_up_window(page: int = 0, window_title: String = "", closable: bool = t
 		panel_size = _WINDOW_SIZE[3]
 	else:
 		panel_size = _WINDOW_SIZE[0]
+	# 清掉上一次关闭动画留下的变换，新一次入场由 _window_popup_animate 重新给起点
+	%WindowBG.offset_transform_position = Vector2.ZERO
+	%WindowBG.offset_transform_scale = Vector2.ONE
 	%Window.custom_minimum_size = panel_size
 	_layout_fullscreen_window()
 	await get_tree().process_frame
@@ -114,13 +117,10 @@ func _layout_fullscreen_window() -> void:
 	# %WindowBG 的坐标相对 %Window，而 %Window 的 rect 由 Popup 管着、起点不一定是 0
 	%WindowBG.position = ((screen - panel_size) * 0.5).floor() \
 		- Vector2(_SHADOW_MARGIN, _SHADOW_MARGIN) - %Window.position
-	%WindowBG.pivot_offset = %WindowBG.size * 0.5
 	%WindowBG.offset_transform_enabled = true
-	%WindowBG.offset_transform_scale = Vector2.ONE
 
 func _screen_size() -> Vector2:
-	# 用主界面的 size（Control 逻辑坐标）：root.get_visible_rect() 是物理像素，
-	# canvas_items 缩放后两者不等，直接用它会在屏幕两侧留下没被遮罩盖住的缝
+	# 取主界面的逻辑尺寸，与卡片 get_global_rect() 等节点全局坐标处于同一坐标系
 	var main := GlobalNodes.main
 	if main != null and is_instance_valid(main) and main.size.x > 1.0 and main.size.y > 1.0:
 		return main.size
@@ -719,7 +719,8 @@ func _window_popup_animate(is_popup: bool) -> Tween:
 ## 入场 / 退场起点：有来源矩形就用它的中心与相对尺寸，否则原地缩到 _ENTRY_SCALE
 func _entry_transform() -> Array:
 	if _entry_rect.size.x > 1.0 and _entry_rect.size.y > 1.0:
-		var panel_center: Vector2 = %WindowBG.position + %WindowBG.size * 0.5
+		# 位移作用在 %Window 坐标系里，中心点要加上 %Window 自身的偏移
+		var panel_center: Vector2 = %Window.position + %WindowBG.position + %WindowBG.size * 0.5
 		return [_entry_rect.get_center() - panel_center, _entry_rect.size / %WindowBG.size]
 	return [Vector2.ZERO, _ENTRY_SCALE]
 

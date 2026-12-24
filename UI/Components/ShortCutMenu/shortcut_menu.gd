@@ -388,7 +388,8 @@ const _TAN15 := tan(deg_to_rad(15))
 ## exit=true: 退场（移出 + 隐藏）；exit=false: 入场（显示 + 移回）
 ## 注意：仅做位移与显隐，不重置内部按钮状态（与原 AnimationManager 行为一致）
 func play_transition_animation(exit: bool) -> Tween:
-	var target_offset := Vector2(500 * _TAN15, -500)
+	# 菜单自身按 k 缩放，位移写在父坐标系里也按 k 换算，保持占屏比例一致
+	var target_offset := Vector2(500 * _TAN15, -500) * ThemeMGR.get_design_scale(get_viewport_rect().size)
 	if exit:
 		var t := AniMGR.animate_offset_to(self, target_offset, 0.25, "MenuBarPosition")
 		t.finished.connect(func() -> void:

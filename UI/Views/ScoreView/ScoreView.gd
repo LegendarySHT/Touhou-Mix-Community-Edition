@@ -617,10 +617,26 @@ func _play_loop_ani():
 	_loop_ani_chara.tween_property(%Chara, "position:y", %Chara.position.y + 10, 1.5)
 	_loop_ani_chara.tween_property(%Chara, "position:y", %Chara.position.y - 10, 1.5)
 
-## 整页缩放淡出
+## 整页向中心收缩淡出。
+## 设计画布支点固定在左上角，缩放时同步补上位移，使视觉中心保持在屏幕中心
 func _play_exit() -> Tween:
 	_kill_loop_ani()
-	return ani.animate_fade_scale_out(self, Vector2.ONE * 0.8 * _design_scale, 0.2, "sv_exit")
+	offset_transform_enabled = true
+	var end_scale := Vector2.ONE * 0.8 * _design_scale
+	var end_pos := get_viewport_rect().size * 0.1
+	var tween := ani.create_managed_tween(self, "sv_exit")
+	tween.set_ease(AnimationManager.EASING_STANDARD)
+	tween.set_trans(Tween.TRANS_CUBIC)
+	tween.set_parallel(true)
+	tween.tween_property(self, "modulate:a", 0.0, 0.2)
+	tween.tween_property(self, "offset_transform_scale", end_scale, 0.2)
+	tween.tween_property(self, "offset_transform_position", end_pos, 0.2)
+	tween.finished.connect(func() -> void:
+		if is_instance_valid(self):
+			visible = false
+			ServiceHub.textScroll.suspend_page(self)
+	)
+	return tween
 
 ## 分阶段入场。三段 await 无法用单个 Tween 表达，故返回 null（自管时序）。
 func _play_enter() -> Tween:

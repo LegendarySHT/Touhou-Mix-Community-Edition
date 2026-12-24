@@ -373,7 +373,7 @@ func _play_exit() -> Tween:
 ## 入场：整页淡入 + 从上方滑回
 func _play_enter() -> Tween:
 	AniMGR.animate_fade_in(self, 0.1, "%s_fade_in" % name)
-	offset_transform_position = Vector2(0, -500)
+	offset_transform_position = AniMGR.design_offset(Vector2(0, -500))
 	return AniMGR.animate_offset_back(self, 0.5, "%s_in" % name)
 
 # MIDI 选择变化：加载列表（收藏夹面板/排行榜由 selection_changed 信号统一刷新）

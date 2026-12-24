@@ -168,10 +168,10 @@ func _play_exit() -> Tween:
 ## 入场：顶栏下滑入、底栏上滑入，整页淡入
 func _play_enter() -> Tween:
 	var top_bar := %TopBar
-	top_bar.offset_transform_position = Vector2(0, -500)
+	top_bar.offset_transform_position = AniMGR.design_offset(Vector2(0, -500))
 	AniMGR.animate_offset_back(top_bar, 0.25, "top_bar_in")
 	var bottom := %Bottom
-	bottom.offset_transform_position = Vector2(0, 500)
+	bottom.offset_transform_position = AniMGR.design_offset(Vector2(0, 500))
 	AniMGR.animate_offset_back(bottom, 0.25, "bottom_in")
 	return AniMGR.animate_fade_in(self, 0.45, "%s_in" % name)
 

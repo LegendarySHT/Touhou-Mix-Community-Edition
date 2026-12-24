@@ -357,8 +357,8 @@ func _play_exit() -> Tween:
 		else:
 			push_warning("[SettingView] Failed to apply settings")
 
-	AniMGR.animate_offset_to(%ShortCutBtns, Vector2(-500, 0), 0.35, "sv_btns")
-	AniMGR.animate_offset_to(%SettingList, Vector2(-1500, 0), 0.25, "sv_info")
+	AniMGR.animate_offset_to(%ShortCutBtns, AniMGR.offscreen_left_offset(%ShortCutBtns, 40.0), 0.35, "sv_btns")
+	AniMGR.animate_offset_to(%SettingList, AniMGR.offscreen_left_offset(%SettingList, 40.0), 0.25, "sv_info")
 	var tw := AniMGR.animate_fade_out(self, 0.35, "%s_out" % name)
 
 	switch_page_instant()
@@ -366,8 +366,8 @@ func _play_exit() -> Tween:
 
 ## 入场：导航栏/设置列表从左滑回
 func _play_enter() -> Tween:
-	%ShortCutBtns.offset_transform_position = Vector2(-500, 0)
-	%SettingList.offset_transform_position = Vector2(-1500, 0)
+	%ShortCutBtns.offset_transform_position = AniMGR.offscreen_left_offset(%ShortCutBtns, 40.0)
+	%SettingList.offset_transform_position = AniMGR.offscreen_left_offset(%SettingList, 40.0)
 	var tw := AniMGR.animate_offset_back(%ShortCutBtns, 0.25, "sv_btns")
 	AniMGR.animate_offset_back(%SettingList, 0.35, "sv_info")
 	return tw
@@ -554,7 +554,7 @@ func _enter_about() -> void:
 	if %AboutPage.visible:
 		return
 	_show_about(true)   # setting_list 隐藏、about_page 显示
-	AniMGR.animate_fade_slide_in(%AboutPage, Vector2(1500, 0), AniMGR.DURATION_NORMAL, "about_enter")
+	AniMGR.animate_fade_slide_in(%AboutPage, _about_slide_offset(), AniMGR.DURATION_NORMAL, "about_enter")
 	_stagger_about_children()
 	# 版本历史只有远端一个来源（本地快照由 VersionManager 自动接管）。
 	# 本次会话还没联网拿到过时（例如关了「启动时自动检查」）静默补拉一次：
@@ -582,13 +582,30 @@ func _stagger_about_children() -> void:
 		tw.tween_property(node, "offset_transform_position", Vector2.ZERO, 0.3).set_delay(0.08 * i)
 		i += 1
 
+## 关于页整体滑到画面右边缘之外所需的位移。
+## 首次显示时容器尚未完成排版、AboutPage 尺寸仍为 0，此时按 HBox 剩余宽度推算其布局矩形
+func _about_slide_offset() -> Vector2:
+	var page := %AboutPage as Control
+	if page.size.x > 1.0 and page.size.y > 1.0:
+		return AniMGR.offscreen_right_offset(page, 40.0)
+	var box := %SettingView as Control
+	var btns := %ShortCutBtns as Control
+	var sep: float = float(box.get_theme_constant("separation"))
+	var left: float = btns.position.x + btns.size.x + sep
+	var right: float = maxf(box.size.x, left + 1.0)
+	var xf: Transform2D = box.get_global_transform()
+	var min_x: float = INF
+	for corner: Vector2 in [Vector2(left, 0.0), Vector2(left, box.size.y), Vector2(right, 0.0), Vector2(right, box.size.y)]:
+		min_x = minf(min_x, (xf * corner).x)
+	return Vector2(get_viewport_rect().size.x - min_x + 40.0, 0.0)
+
 ## 关于页出场：滑出 + 淡出，结束后显示设置列表并回调（p_on_done 通常为揭示目标分组）
 func _exit_about(p_on_done: Callable = Callable()) -> void:
 	if not %AboutPage.visible:
 		if p_on_done.is_valid():
 			p_on_done.call()
 		return
-	var tween := AniMGR.animate_fade_slide_out(%AboutPage, Vector2(1500, 0), AniMGR.DURATION_QUICK, "about_exit")
+	var tween := AniMGR.animate_fade_slide_out(%AboutPage, _about_slide_offset(), AniMGR.DURATION_QUICK, "about_exit")
 	if tween and tween.is_valid():
 		tween.finished.connect(func() -> void:
 			%SettingList.visible = true

@@ -43,6 +43,32 @@ func animate_position(target: Node, to_pos: Vector2, duration: float = DURATION_
 	tween.tween_property(target, "position", to_pos, duration)
 	return tween
 
+## 把按 1920×1080 设计基准编写的像素位移换算到当前视口：不同 UI 缩放档位下占屏比例一致
+func design_offset(offset: Vector2) -> Vector2:
+	return offset * ThemeMGR.get_design_scale(get_viewport().get_visible_rect().size)
+
+## 节点在画面中的水平包围范围 [min_x, max_x]（忽略节点自身 offset_transform）
+## 适用节点位于 SkewC / Main 等无缩放坐标空间，父级可能带 15° 倾斜
+func _screen_bounds_x(node: Control) -> Vector2:
+	var parent := node.get_parent() as CanvasItem
+	var xf := parent.get_global_transform() if parent != null else Transform2D.IDENTITY
+	var min_x := INF
+	var max_x := -INF
+	for corner: Vector2 in [Vector2.ZERO, Vector2(node.size.x, 0.0), Vector2(0.0, node.size.y), node.size]:
+		var sx: float = (xf * (node.position + corner)).x
+		min_x = minf(min_x, sx)
+		max_x = maxf(max_x, sx)
+	return Vector2(min_x, max_x)
+
+## 让节点整体停靠到画面左侧之外的位移（从静止位算起）
+func offscreen_left_offset(node: Control, margin: float = 40.0) -> Vector2:
+	return Vector2(-(_screen_bounds_x(node).y + margin), 0.0)
+
+## 让节点整体停靠到画面右侧之外的位移（从静止位算起）
+func offscreen_right_offset(node: Control, margin: float = 40.0) -> Vector2:
+	var vp := get_viewport().get_visible_rect().size
+	return Vector2(vp.x - _screen_bounds_x(node).x + margin, 0.0)
+
 ## 列表项水平滑动动画
 var out_item_idx: int = -1
 func animate_list_item_horizontal(target: BaseScrollList, center_index: int, horizon_delta: int, tween_id: String = "") -> Tween:
@@ -613,8 +639,8 @@ func animate_ui_out(ui_name: String, _old_state: UIStateManager.UIState, new_sta
 					if sa:
 						sa.set_display_album(album_data)
 
-			# 列表项左移退出
-			animate_list_item_horizontal(album_list, sIndex, -1200, tween_id)
+			# 列表项左移退出（按列表当前屏幕位置算出完整移出所需的距离）
+			animate_list_item_horizontal(album_list, sIndex, int(offscreen_left_offset(album_list, 120.0).x), tween_id)
 
 			out_item_idx = sIndex
 			tween = animate_fade_out(album_list, 0.5, "AlbumListFadeOut")
@@ -624,7 +650,7 @@ func animate_ui_out(ui_name: String, _old_state: UIStateManager.UIState, new_sta
 			var sa := GlobalNodes.selected_album
 			if sa:
 				sa.offset_transform_enabled = true
-				var sa_tween := animate_offset_to(sa, Vector2(-1200, 0), 0.25, "SSPosition")
+				var sa_tween := animate_offset_to(sa, offscreen_left_offset(sa, 120.0), 0.25, "SSPosition")
 				sa.modulate.a = 1.0
 				sa_tween.finished.connect(func() -> void:
 					if is_instance_valid(sa):
@@ -639,7 +665,7 @@ func animate_ui_out(ui_name: String, _old_state: UIStateManager.UIState, new_sta
 
 		"Sorted_List":
 			# 池项是滚动容器的子节点，跟着容器一起滑出（无需单独处理覆盖层）
-			tween = animate_offset_to(ani_comp, Vector2(-1500, 0), 0.25, tween_id)
+			tween = animate_offset_to(ani_comp, offscreen_left_offset(ani_comp, 120.0), 0.25, tween_id)
 			tween.finished.connect(func() -> void:
 				ani_comp.visible = false
 				ServiceHub.textScroll.suspend_page(ani_comp)
@@ -721,12 +747,13 @@ func animate_ui_in(ui_name: String, _old_state: UIStateManager.UIState) -> Tween
 				ServiceHub.textScroll.resume_page(sa)
 				sa.modulate.a = 1.0
 				sa.offset_transform_enabled = true
-				sa.offset_transform_position = Vector2(-1200, 0)
+				sa.offset_transform_position = offscreen_left_offset(sa, 120.0)
 				animate_offset_back(sa, 0.35, "SSPosition")
 
 			song_list.visible = true
 			ServiceHub.textScroll.resume_page(song_list)
-			song_list.offset_transform_position = Vector2(0, -1150)
+			# 起点放在列表整体位于画面之上：位移 = 列表顶边 + 自身高度
+			song_list.offset_transform_position = Vector2(0.0, -(song_list.position.y + song_list.size.y))
 			animate_offset_back(song_list, 0.15, tween_id)
 			tween = animate_fade_in(song_list, 0.4, "SongListFadeIn")
 		"Sorted_List":
