@@ -536,6 +536,20 @@ static func get_setting_groups() -> Array:
 				]
 			},
 			{
+				"id": "judge_invalid_timing",
+				"advanced": true,
+				"name_en": "Note Invalid Timing",
+				"name_zh": "音符无效时机",
+				"description": "音符落出屏幕后何时判定为 Miss；选择 Perfect后/Great后/Good后 时，音符出屏后只要仍能获得所选判定就会保留可判定，超出对应判定窗口才失效",
+				"type": "TYPE_OPTION",
+				"options": [
+					{"text_en": "Immediate", "text_zh": "立即"},
+					{"text_en": "After Perfect", "text_zh": "Perfect后"},
+					{"text_en": "After Great", "text_zh": "Great后"},
+					{"text_en": "After Good", "text_zh": "Good后"}
+				]
+			},
+			{
 				"id": "check_instant_blocks_when_finger_up",
 				"name_en": "Check Instant Blocks When Finger Up",
 				"name_zh": "抬手时判定滑块",

@@ -23,6 +23,12 @@ var judge_mode: int = NoteJudger.DEFAULT_MODE
 var judge_window_ms: int = 0
 # 判定有效区选项 -> 时间窗(ms) 映射（索引与设置页 "judge_window_ms" 选项顺序一致）
 const _JUDGE_WINDOW_OPTIONS: Array[int] = [0, 1000, 500, 250]
+# 音符无效时机（0=立即, 1=Perfect后, 2=Great后, 3=Good后）：音符出屏后仍可在所选判定窗口内被判定，超出窗口才判 Miss
+var judge_invalid_timing: int = 1
+# 音符无效窗口（毫秒），-1 = 立即（出屏即失效）
+var _invalid_window_ms: float = -1.0
+# 音符无效时机选项 -> 判定窗口键（索引与设置页 "judge_invalid_timing" 选项顺序一致）
+const _INVALID_TIMING_WINDOW_KEYS: Array[String] = ["", "perfect", "great", "good"]
 var note_judge_width: int = 100  # 统一判定宽度，从 Judge/block_judging_width 配置读取
 var note_visual_width: int = 200  # 从 Appearance/block_size 配置读取
 var glow_intensity: float = 1.0
@@ -444,6 +450,9 @@ func init_flow_area():
 	# 从配置读取判定有效区（时间窗）
 	var judge_window_idx = ServiceHub.config.get_int("judge_window_ms", 0)
 	judge_window_ms = _JUDGE_WINDOW_OPTIONS[clampi(judge_window_idx, 0, _JUDGE_WINDOW_OPTIONS.size() - 1)]
+	# 从配置读取音符无效时机
+	judge_invalid_timing = clampi(ServiceHub.config.get_int("judge_invalid_timing", 1), 0, _INVALID_TIMING_WINDOW_KEYS.size() - 1)
+	_apply_invalid_timing_config()
 	check_slide_when_finger_up = ServiceHub.config.get_int("check_instant_blocks_when_finger_up", 0) == 1
 	only_perfect_slides = ServiceHub.config.get_int("only_perfect_instant_blocks_before_judge", 0) == 1
 
@@ -507,6 +516,13 @@ func _apply_judge_line_position() -> void:
 func _apply_judge_line_thickness() -> void:
 	var thickness : int = max(1, ServiceHub.config.get_int("judge_line_thickness", 2))
 	%JudgeLine.get_theme_stylebox("separator").thickness = thickness
+
+## 解析音符无效窗口：立即失效为 -1，其余取所选判定等级的毫秒窗口
+func _apply_invalid_timing_config() -> void:
+	if judge_invalid_timing <= 0:
+		_invalid_window_ms = -1.0
+	else:
+		_invalid_window_ms = float(judge_windows[_INVALID_TIMING_WINDOW_KEYS[judge_invalid_timing]])
 
 func _apply_note_fall_config_from_settings() -> void:
 	# 不写内联回退：config.ini 是默认值的权威来源，且 ConfigManager.merge_with_defaults
@@ -576,6 +592,9 @@ func _on_config_changed(key: String, value: Variant) -> void:
 		"judge_window_ms":
 			var idx = clampi(int(value), 0, _JUDGE_WINDOW_OPTIONS.size() - 1)
 			judge_window_ms = _JUDGE_WINDOW_OPTIONS[idx]
+		"judge_invalid_timing":
+			judge_invalid_timing = clampi(int(value), 0, _INVALID_TIMING_WINDOW_KEYS.size() - 1)
+			_apply_invalid_timing_config()
 		"judge_criteria":
 			# 判定方式热更新：只影响后续点击，不影响已判定的音符
 			judge_mode = clampi(int(value), 0, NoteJudger.MAX_MODE)
@@ -1080,7 +1099,10 @@ func _apply_block_note_position(note_index: int, current_time_ms: float, center_
 			_auto_click(note_index)
 
 	# Miss 判定: 音符超出窗口底部且未被击打 (原第二 Tween.finished 逻辑)
-	if not (_rt_flags[note_index] & F_JUDGED) and not (_rt_flags[note_index] & F_REMOVED) and center_y >= _cached_viewport_height:
+	# 音符无效时机：出屏时仍在所选判定窗口内则保留可判定，超出窗口后再判 Miss
+	if not (_rt_flags[note_index] & F_JUDGED) and not (_rt_flags[note_index] & F_REMOVED) \
+			and center_y >= _cached_viewport_height \
+			and (_invalid_window_ms < 0.0 or current_time_ms - judge_time_ms > _invalid_window_ms):
 		# 漏击已落到屏幕外：限制失败时闪其轨道，音符照常移除
 		if _should_limit_fail("Miss"):
 			_begin_limit_fail(note_index)
@@ -1146,7 +1168,9 @@ func _apply_long_note_position(note_index: int, head_center: float, tail_center:
 	# 音符主体仍在可视区内、整条尚未结束，应当仍可点击重新接住（按住直到尾部）。
 	# 头部 Miss 仅在该长条「始终未被接住、尾部也落出屏幕」时，随下方尾部分支一并计入。
 	if not (_rt_flags[note_index] & F_TAIL_JUDGED) and not (_rt_flags[note_index] & F_HELD) and _rt_held_by[note_index] < 0:
-		if tail_center >= _cached_viewport_height:
+		# 音符无效时机与首判一致，以头部判定时间计算窗口
+		if tail_center >= _cached_viewport_height \
+				and (_invalid_window_ms < 0.0 or _synced_current_time - _st_start[note_index] > _invalid_window_ms):
 			_judge_long_tail(note_index, "Miss")
 			_remove_note(note_index)
 
