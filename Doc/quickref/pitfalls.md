@@ -347,6 +347,32 @@ offset<0（人声落后）本来没事：偏移门控 `TickVocalOffsetGateInCall
 （起播条件带会话状态 / `play()` 同栈拉起 / 不得复活已唱完的人声）。GUT 跑不到 C# 音频线程，
 行为测试覆盖不到这条不变式，只能靠它防回退。
 
+## 15. 客户端 HTTP 连接复用：HTTPRequest 不能 keep-alive（2026-12-24）
+
+**症状**：客户端到服务器延迟高（游戏内显示上千毫秒）、间歇性连接失败，手动重连又常常能连上；
+健康检查、接口调用、封面加载每个请求都慢一截。
+
+**根因**：Godot 4.8 `HTTPRequest` 完成一次请求就走 `_request_done()` → `cancel_request()` →
+`client->close()`，不能跨请求复用连接。旧代码每个请求 `HTTPRequest.new()`，每次重做 DNS +
+TCP + TLS；`HttpImageLoader` 里「Slot 复用连接」的注释是错误假设。
+
+**做法**：高频小请求统一走 `Core/NetworkPool.gd` → `CSharp/HttpConnectionPool.cs`
+（`SocketsHttpHandler` 连接池，优先 HTTP/2 多路复用）。`NetManager._request`、
+`VersionManager.check_for_updates`、`HttpImageLoader` 已接入；池不可用时自动回退原
+`HTTPRequest` 路径。大文件流式下载与 multipart 草稿上传保留 `HTTPRequest`。
+
+**不要**：
+
+- 不要在 `load().new()` 出来的 C# 节点上依赖 `[Signal]`（本项目实测不注册）；C# 侧只写
+  `ConcurrentDictionary`，GDScript 每帧 `take_result` 轮询。
+- 不要在后台线程碰 Godot 对象 / `CallDeferred` 闭包（见第 4 节）。
+- 不要用 `JSON.parse_string()` 解析可能无效的响应体（引擎会 push 一条 ERR_FAIL，GUT 记为
+  Unexpected Errors）；用 `JSON.new().parse()` 判错误码。
+- 不要给 `HttpClient.Timeout` 设短值；每个请求用独立 CTS（`CancelAfter(timeoutMs)`）。
+
+**细节**：`Doc/features/client_network_pool.md`；**回归护栏**：
+`tests/integration/core/test_network_pool.gd`（本机 TCPServer 实测两次连续请求只建 1 条连接）。
+
 ---
 
 ## 相关文档

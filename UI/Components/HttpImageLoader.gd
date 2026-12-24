@@ -9,6 +9,8 @@
 class_name HttpImageLoader
 extends RefCounted
 
+const NetPool := preload("res://Core/NetworkPool.gd")
+
 const MAX_CACHE_SIZE := 128
 
 ## 磁盘缓存容量上限（字节，2026-11-08 封面去重改造）。
@@ -32,14 +34,15 @@ const MAX_CONCURRENT_REQUESTS := 6
 ## 单张图片的请求超时（秒）：占着并发槽位的请求必须有终点，否则一条挂死的连接会永久堵住队列
 const REQUEST_TIMEOUT := 20.0
 
-## 连接槽：一条 HTTPRequest 长期复用。Godot 的 HTTPRequest 在 keep-alive 下允许
-## 对同一节点反复 request()，连接（含 TLS 会话）不会重开——一页 24 张封面只需
-## 建立 6 条连接，翻下一页时这 6 条还是热的，握手次数为 0
+## HTTPRequest 兜底槽位（仅在共享连接池不可用时使用）。
+## 注意：Godot 的 HTTPRequest 每次请求完成都会关闭底层连接（cancel_request → close），
+## 并不能真正 keep-alive；跨请求的连接复用由共享连接池（NetPool）提供。
+## 这里保留槽位结构只是为了兜底路径的并发上限与排队逻辑。
 class Slot:
 	var http: HTTPRequest
 	var host: String = ""
 	var busy: bool = false
-	## 刚刚完成请求的槽要等到下一帧才能再用（此时 requesting 还停在 RS_DONE，立刻 request() 会返回 ERR_BUSY）
+	## 刚完成请求的槽要等到下一帧才能再用（此时 requesting 还停在 RS_DONE，立刻 request() 会返回 ERR_BUSY）
 	var ready_frame: int = 0
 
 static var _texture_cache: Dictionary = {}   # url -> Texture2D
@@ -117,6 +120,37 @@ static func load_cached(url: String, target: Node, on_loaded: Callable) -> void:
 ## 发起一次图片请求。返回 false 表示当前拿不到连接槽（并发已满 / 槽刚完成要等一帧），
 ## 调用方负责把 URL 留在/放进队列，不要在函数内部自行入队（否则会和放行循环互相喂）
 static func _start_request(url: String) -> bool:
+	if _active_requests >= MAX_CONCURRENT_REQUESTS:
+		return false
+	if NetPool.is_available():
+		_active_requests += 1
+		_run_pool_request(url)
+		return true
+	return _start_request_via_http_request(url)
+
+## 共享连接池路径：并发上限仍由 MAX_CONCURRENT_REQUESTS 控制（不会一次性放开大量请求），
+## 但 DNS/TCP/TLS 与 HTTP 连接由 C# HttpClient 统一复用，不再每张图重新握手。
+static func _run_pool_request(url: String) -> void:
+	var raw: Dictionary = await NetPool.request("GET", url, PackedStringArray(), PackedByteArray(), REQUEST_TIMEOUT)
+	_finish_request()
+	var result_code := int(raw.get("result_code", HTTPRequest.RESULT_REQUEST_FAILED))
+	var response_code := int(raw.get("status", 0))
+	var body: PackedByteArray = raw.get("body", PackedByteArray())
+	if result_code == HTTPRequest.RESULT_SUCCESS and response_code == 200 and body.size() > 0:
+		if _write_data(url, body):
+			_load_from_cache_file(url)
+			return
+		# 写盘失败（只读/空间不足）：直接用响应体解码，避免缓存不可用导致图片空白
+		_finish_pending(url, _texture_from_body(body, url))
+		return
+	# 304（内容未变）或下载失败：本地有缓存就先读缓存，避免头像空白
+	if has_cache_file(url):
+		_load_from_cache_file(url)
+		return
+	_finish_pending(url, null)
+
+## HTTPRequest 兜底路径（共享连接池不可用时），保留原有槽位与排队逻辑
+static func _start_request_via_http_request(url: String) -> bool:
 	var holder := _get_holder()
 	if holder == null:
 		_inflight.erase(url)

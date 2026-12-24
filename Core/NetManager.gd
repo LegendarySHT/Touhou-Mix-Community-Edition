@@ -1,6 +1,8 @@
 extends Node
 class_name NetManager
 
+const NetPool := preload("res://Core/NetworkPool.gd")
+
 ## ServiceHub 服务声明：id 与依赖，注册时自动读取（见 Services/ServiceHub.gd）
 const SERVICE_ID := "NetManager"
 const SERVICE_DEPS := ["KeySequenceManager"]
@@ -400,6 +402,8 @@ func _audio_content_type(ext: String) -> String:
 ## 为什么不能复用 _request()：它硬写 Content-Type: application/json，且 body 走
 ## String —— 二进制 MIDI 会被当作 UTF-8 文本处理而损坏。这里必须用
 ## HTTPRequest.request_raw()（body 是 PackedByteArray，原样发送）。
+## 也不走共享连接池（NetworkPool）：草稿最大 75MB、超时 300 秒，属于低频大体积上传，
+## 保留 HTTPRequest 原生 request_raw 路径，不把大 body 塞进共享连接池的连接。
 ## parts: Array[Dictionary]，每项两种形态：
 ##   {"name": String, "value": String}                                     纯文本段
 ##   {"name": String, "filename": String, "content_type": String,
@@ -825,12 +829,12 @@ func check_health() -> Dictionary:
 ## headers: 额外请求头
 ## auth_token: 可选 Bearer token
 ## timeout: 自定义超时（秒），<=0 时用 REQUEST_TIMEOUT
-## 返回：{ "ok": bool, "status": int, "data": Variant, "error": String }
+## 返回：{ "ok": bool, "status": int, "data": Variant, "result_code": int, "error": String }
+##
+## 优先走共享连接池（NetworkPool）：DNS/TCP/TLS 与 HTTP 连接跨请求复用，
+## HTTP/2 下并发请求还可多路复用同一条连接，不再为每次健康检查/接口调用重新握手。
+## 连接池不可用时回退到逐请求 HTTPRequest（行为与旧实现一致）。
 func _request(method: String, url: String, body: Variant, headers: PackedStringArray = PackedStringArray(), auth_token: String = "", timeout: float = 0.0) -> Dictionary:
-	var http = HTTPRequest.new()
-	add_child(http)
-	http.timeout = timeout if timeout > 0.0 else REQUEST_TIMEOUT
-
 	var all_headers = headers.duplicate()
 	all_headers.append("Content-Type: application/json")
 	if not auth_token.is_empty():
@@ -840,40 +844,79 @@ func _request(method: String, url: String, body: Variant, headers: PackedStringA
 	if body is Dictionary and not body.is_empty():
 		body_str = JSON.stringify(body)
 
-	EvtBus.online_request_started.emit(url)
+	var effective_timeout := timeout if timeout > 0.0 else REQUEST_TIMEOUT
+	_emit_request_started(url)
 
-	var err = http.request(url, all_headers, _method_to_http_client(method), body_str)
-	if err != OK:
-		EvtBus.online_request_finished.emit(url, false)
-		http.queue_free()
-		# result_code 用 -1 表示「没能发起请求」，与 HTTPRequest.Result 的取值区间区分开
-		return { "ok": false, "status": 0, "data": null, "result_code": -1, "error": "request_failed: %d" % err }
+	var raw: Dictionary
+	if NetPool.is_available():
+		raw = await NetPool.request(method, url, all_headers, body_str.to_utf8_buffer(), effective_timeout)
+	else:
+		raw = await _request_via_http_request(method, url, all_headers, body_str, effective_timeout)
 
-	var resp = await http.request_completed
-	var result_code = resp[0]
-	var response_code = resp[1]
-	var response_body = resp[3]
+	if int(raw.get("result_code", -1)) == -1:
+		# 仅 HTTPRequest 兜底路径会出现：没能发起请求。保留原返回结构，
+		# result_code 用 -1 与 HTTPRequest.Result 的取值区间区分开
+		_emit_request_finished(url, false)
+		return raw
 
-	http.queue_free()
+	var result_code := int(raw.get("result_code", -1))
+	var response_code := int(raw.get("status", 0))
+	var response_body: Variant = raw.get("body", PackedByteArray())
 
 	var data: Variant = null
 	var json_parse_failed := false
 	var raw_text := ""
 	if response_body is PackedByteArray and response_body.size() > 0:
 		raw_text = response_body.get_string_from_utf8()
-		data = JSON.parse_string(raw_text)
+		# 用 JSON.new().parse() 而不是 JSON.parse_string：后者解析失败会往引擎错误通道
+		# push 一条 ERR_FAIL（GUT 会记为 Unexpected Errors，线上日志多一条无上下文的
+		# ENGINE ERROR）。这里只需要知道「解析失败」并走业务错误码 invalid_json_response。
+		var json := JSON.new()
+		if json.parse(raw_text) == OK:
+			data = json.data
 		if data == null:
 			json_parse_failed = true
-			GLogger.warning("Response is not valid JSON (status=%d, first 200 chars): %s" % [response_code, raw_text.substr(0, 200)], "NetMGR")
+			if GLogger:
+				GLogger.warning("Response is not valid JSON (status=%d, first 200 chars): %s" % [response_code, raw_text.substr(0, 200)], "NetMGR")
 
 	var ok = result_code == HTTPRequest.RESULT_SUCCESS and response_code >= 200 and response_code < 300 and not json_parse_failed
-	EvtBus.online_request_finished.emit(url, ok)
+	_emit_request_finished(url, ok)
 	return {
 		"ok": ok,
 		"status": response_code,
 		"data": data,
 		"result_code": result_code,
 		"error": "" if ok else ("invalid_json_response" if json_parse_failed else "HTTP %d (result=%d)" % [response_code, result_code])
+	}
+
+## 在线请求事件统一出口（时间点：请求发起前 started，完成后 finished）。
+## 单独成方法：GUT 里 autoload 可能不可用，测试可覆写这两个钩子断言事件语义。
+func _emit_request_started(url: String) -> void:
+	if EvtBus:
+		EvtBus.online_request_started.emit(url)
+
+func _emit_request_finished(url: String, ok: bool) -> void:
+	if EvtBus:
+		EvtBus.online_request_finished.emit(url, ok)
+
+## HTTPRequest 回退路径（连接池不可用时）。返回与 NetworkPool.request 同构的原始结果：
+##   { result_code, status, body, error }；连请求都发不出去时 result_code = -1 并带 ok/data。
+func _request_via_http_request(method: String, url: String, all_headers: PackedStringArray,
+		body_str: String, timeout: float) -> Dictionary:
+	var http = HTTPRequest.new()
+	add_child(http)
+	http.timeout = timeout
+	var err = http.request(url, all_headers, _method_to_http_client(method), body_str)
+	if err != OK:
+		http.queue_free()
+		return { "ok": false, "status": 0, "data": null, "result_code": -1, "error": "request_failed: %d" % err }
+	var resp = await http.request_completed
+	http.queue_free()
+	return {
+		"result_code": int(resp[0]),
+		"status": int(resp[1]),
+		"body": resp[3],
+		"error": "",
 	}
 
 func _method_to_http_client(method: String) -> int:

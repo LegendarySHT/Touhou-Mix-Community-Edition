@@ -165,6 +165,28 @@ PathHelper.ensure_nomedia_guard()    # 公共目录必须写 .nomedia
 - 不要用 `DataManager.instance`、`MidiPlaybackManager`、`TextScrollHelper.setup()`
   —— 这些都不存在了
 
+## 网络请求
+
+```gdscript
+const NetPool := preload("res://Core/NetworkPool.gd")
+
+# JSON API / 健康检查：统一走 ServiceHub.net._request()
+# （内部走共享连接池，池不可用时自动回退 HTTPRequest）
+var r: Dictionary = await ServiceHub.net._request(
+    "GET", "%s/api/health" % ServiceHub.net.server_url, null)
+# r = { ok, status, data, result_code, error }
+
+# 非 JSON 小请求（图片、更新清单等）可直接用连接池，返回原始响应：
+if NetPool.is_available():
+    var raw: Dictionary = await NetPool.request("GET", url, PackedStringArray(), PackedByteArray(), 10.0)
+    # raw = { result_code, status, body: PackedByteArray, error, final_url, elapsed_ms }
+# 大文件流式下载（Range/进度）与 multipart 草稿上传继续用 HTTPRequest，不要塞进连接池
+```
+
+- 不要用 `HTTPRequest.new()` 发高频 JSON 请求：Godot 的 `HTTPRequest` 每次完成都会关闭连接，
+  无法 keep-alive，每次都要重做 DNS + TCP + TLS。
+- 详见 `Doc/features/client_network_pool.md`。
+
 ## 快速定位
 
 | 关注点 | 文件 |

@@ -17,6 +17,7 @@
 - `soundfont_selection_feature.md`：SoundFont 扫描、选择与应用
 - `note_visualizer_integration.md`：打歌可视化、毫秒时间轴与预卷机制
 - `realtime_log_console.md`：实时日志面板链路 + **引擎级错误能否覆盖**（`OS.add_logger` 实测结论）
+- `client_network_pool.md`：客户端共享 HTTP 连接池（`HttpConnectionPool.cs` + `NetworkPool.gd`，第二批网络优化）
 
 ### 3) 快速参考（`quickref/`）
 - `quick_start.md`：新开发者上手路径

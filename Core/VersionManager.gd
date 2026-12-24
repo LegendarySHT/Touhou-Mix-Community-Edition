@@ -16,6 +16,8 @@
 class_name VersionManager
 extends Node
 
+const NetPool := preload("res://Core/NetworkPool.gd")
+
 ## ServiceHub 服务声明：id 与依赖，注册时自动读取（见 Services/ServiceHub.gd）
 const SERVICE_ID := "VersionManager"
 const SERVICE_DEPS := []
@@ -325,6 +327,21 @@ func check_for_updates() -> Dictionary:
 			"current": get_version_string()})
 
 	_check_state = "checking"
+	if NetPool.is_available():
+		var raw: Dictionary = await NetPool.request(
+			"GET", url, PackedStringArray(), PackedByteArray(), UPDATE_TIMEOUT_SEC)
+		var final_url := str(raw.get("final_url", ""))
+		if not final_url.is_empty() and not final_url.begins_with(HTTPS_PREFIX):
+			# 只允许 HTTPS：自动重定向若落到明文 http 直接拒绝
+			return _finish_check({"ok": false, "has_update": false, "reason": "insecure_redirect",
+				"current": get_version_string()})
+		return _finish_check(_evaluate_response([
+			int(raw.get("result_code", HTTPRequest.RESULT_REQUEST_FAILED)),
+			int(raw.get("status", 0)),
+			PackedStringArray(),
+			raw.get("body", PackedByteArray()),
+		]))
+
 	var http := HTTPRequest.new()
 	http.timeout = UPDATE_TIMEOUT_SEC
 	add_child(http)
