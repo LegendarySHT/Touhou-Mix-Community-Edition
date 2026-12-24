@@ -111,6 +111,20 @@ var _scroll_stable_timer: Timer = null
 func get_responsive_scale() -> float:
 	return ThemeMGR.get_design_scale(get_viewport_rect().size)
 
+## 内容区可用宽度：扣除面板内容边距、纵向滚动条与内置水平间距
+func get_content_width() -> float:
+	var panel := get_theme_stylebox("panel")
+	if panel == null:
+		push_error("BaseScrollList: 缺少 panel 样式盒")
+		return maxf(0.0, size.x)
+	var margins := panel.get_margin(SIDE_LEFT) + panel.get_margin(SIDE_RIGHT)
+	var reserved := 0.0
+	if vertical_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED \
+			and vertical_scroll_mode != ScrollContainer.SCROLL_MODE_SHOW_NEVER:
+		reserved = get_v_scroll_bar().get_minimum_size().x + float(get_theme_constant("scrollbar_h_separation"))
+	return maxf(0.0, size.x - margins - reserved)
+
+
 func _ready() -> void:
 	if container_path and container == null:
 		push_error("Container not found at path: %s" % container_path)

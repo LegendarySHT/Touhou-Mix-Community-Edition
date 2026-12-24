@@ -138,6 +138,15 @@ func _restore_saved_navigation_impl() -> void:
 		return
 
 	var midi_id := NavigationState.get_midi_id() if not song_id.is_empty() else ""
+	# 双列可用时直接从 MIDI_VIEW 返回 ALBUM_VIEW 并恢复独立歌曲列表，跳过单列 SongView
+	if not song_id.is_empty() and GlobalNodes.album_view != null \
+			and GlobalNodes.album_view.prepare_split_startup(album_id, song_id):
+		state_history.clear()
+		state_history.append(UIState.ALBUM_VIEW)
+		EvtBus.album_selected.emit(album_id)
+		change_state(UIState.MIDI_VIEW, false)
+		EvtBus.emit_song_selected(song_id)
+		return
 	navigate_to_album_song(album_id, song_id, midi_id)
 
 ## 公共导航：从任意页面进入指定专辑/歌曲

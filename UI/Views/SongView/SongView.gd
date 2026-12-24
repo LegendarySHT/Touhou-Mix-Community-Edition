@@ -49,6 +49,29 @@ func set_split_panel_active(active: bool) -> void:
 		return
 	split_panel_active = active
 	_refresh_active_state()
+	_apply_item_layout()
+	_update_list_height()
+
+## 独立面板激活时列表内部尺寸随设计缩放系数收缩，普通歌曲页保持 UI 缩放后的基准尺寸
+func _layout_scale() -> float:
+	if split_panel_active:
+		return ThemeMGR.get_design_scale(get_viewport_rect().size)
+	return 1.0
+
+## 按当前布局刷新全部歌曲项缩放与内部尺寸（项宽由列表容器自动填充）
+func _apply_item_layout() -> void:
+	var scale := _layout_scale()
+	for item in list_items:
+		if item is SongListItem:
+			(item as SongListItem).apply_list_layout(scale)
+
+## 布局尺寸变化后刷新列表项缩放与容器高度
+func update_responsive_metrics() -> void:
+	_apply_item_layout()
+	_update_list_height()
+
+func _on_song_view_resized() -> void:
+	update_responsive_metrics()
 
 ## 为独立歌曲列表面板加载指定专辑的歌曲（不走 album_selected 导航链路）
 func load_album_for_split(album_id: String) -> void:
@@ -101,6 +124,8 @@ func _ready() -> void:
 	)
 	# 就地搜索：当前为歌曲视图时过滤当前列表
 	event_bus.search_query_changed.connect(_on_search_query_changed)
+	if not resized.is_connected(_on_song_view_resized):
+		resized.connect(_on_song_view_resized)
 
 	super._ready()
 
@@ -116,13 +141,17 @@ func apply_theme() -> void:
 
 ## 列表项行高与原始长宽比保持紧凑尺寸
 func _row_height() -> float:
-	return 114.0
+	return 108.0 * _layout_scale()
+
+
+func _row_spacing() -> float:
+	return 20.0 * _layout_scale()
 
 
 func _update_list_height() -> void:
 	if container == null:
 		return
-	container.custom_minimum_size.y = (_row_height() + 23.0) * (current_songs.size() + 1)
+	container.custom_minimum_size.y = (_row_height() + _row_spacing()) * (current_songs.size() + 1)
 
 ## 把跟随主题的强调色写入全部歌曲列表项的计数角标
 func _apply_item_accent() -> void:
@@ -208,7 +237,7 @@ func _refresh_display() -> void:
 	for song in current_songs:
 		var item = create_and_add_item(String(song.get("id", "")), "song")
 		if item:
-			item.custom_minimum_size.y = _row_height()
+			(item as SongListItem).apply_list_layout(_layout_scale())
 			item.setup_with_dict(self, song, counter, bg)
 			if counter == 0:
 				_apply_item_accent()

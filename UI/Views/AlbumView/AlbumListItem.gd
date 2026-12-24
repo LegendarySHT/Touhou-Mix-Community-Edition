@@ -7,14 +7,14 @@ extends CoverListItemBase
 const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 
 ## 标题字号（折叠 / 展开）
-const TITLE_FONT_COLLAPSED := 24
-const TITLE_FONT_EXPANDED := 32
+const TITLE_FONT_COLLAPSED := 22
+const TITLE_FONT_EXPANDED := 29
 ## 静态选中专辑头卡标题字号与尺寸
-const TITLE_FONT_HEADER := 32
-const HEADER_SIZE := Vector2(760.0, 320.0)
+const TITLE_FONT_HEADER := 29
+const HEADER_SIZE := Vector2(700.0, 300.0)
 ## 列表项尺寸：未展开项与 Song/SortedMidi 列表项同宽高，展开项宽高同时增大
-const ITEM_SIZE_COLLAPSED := Vector2(684.0, 114.0)
-const ITEM_SIZE_EXPANDED := Vector2(760.0, 320.0)
+const ITEM_SIZE_COLLAPSED := Vector2(660.0, 108.0)
+const ITEM_SIZE_EXPANDED := Vector2(700.0, 300.0)
 ## 展开态标题与分隔线、底边的统一间距
 const EXPANDED_TEXT_MARGIN := 18.0
 const EXPANDED_LINE_THICKNESS := 3.0
@@ -49,6 +49,11 @@ var _abbr_sb: StyleBoxFlat = null
 
 ## 展开动画补间
 var expand_tween: Tween
+## 当前自适应宽度下的项尺寸与内部缩放系数
+var item_size_collapsed: Vector2 = ITEM_SIZE_COLLAPSED
+var item_size_expanded: Vector2 = ITEM_SIZE_EXPANDED
+var header_size: Vector2 = HEADER_SIZE
+var layout_scale: float = 1.0
 
 ## 是否已 ready 且填充过显示（fill_display 后置 true；bind 阶段保持 false 等待 Phase B）
 var _has_ready: bool = false
@@ -64,6 +69,7 @@ var _base_title_valign: int = VERTICAL_ALIGNMENT_BOTTOM
 func _ready() -> void:
 	cover_texture = $C/Cover
 	_setup_item_styles()
+	_apply_internal_metrics()
 	if _is_header():
 		_apply_header_layout()
 	_save_text_layout_baseline()
@@ -74,6 +80,59 @@ func _ready() -> void:
 		on_item_button_toggled(true)
 
 
+## 按列宽与内部缩放系数更新列表项尺寸
+func apply_list_widths(collapsed_w: float, expanded_w: float, header_w: float, scale: float = 1.0) -> void:
+	var new_scale := maxf(scale, 0.01)
+	var new_collapsed := Vector2(collapsed_w, ITEM_SIZE_COLLAPSED.y * new_scale)
+	var new_expanded := Vector2(expanded_w, ITEM_SIZE_EXPANDED.y * new_scale)
+	var new_header := Vector2(header_w, HEADER_SIZE.y * new_scale)
+	if is_equal_approx(layout_scale, new_scale) \
+			and item_size_collapsed.is_equal_approx(new_collapsed) \
+			and item_size_expanded.is_equal_approx(new_expanded) \
+			and header_size.is_equal_approx(new_header):
+		return
+	var scale_changed := not is_equal_approx(layout_scale, new_scale)
+	layout_scale = new_scale
+	item_size_collapsed = new_collapsed
+	item_size_expanded = new_expanded
+	header_size = new_header
+	if is_node_ready():
+		_apply_internal_metrics()
+		if expand_tween == null or not expand_tween.is_valid():
+			if _is_header():
+				custom_minimum_size = header_size
+			elif button != null and button.button_pressed:
+				custom_minimum_size = item_size_expanded
+			else:
+				custom_minimum_size = item_size_collapsed
+			# 仅缩放系数或展开态/头卡需要重排字体与分隔线；纯宽度变化只更新内部偏移
+			if scale_changed or _is_header() or (button != null and button.button_pressed):
+				apply_theme()
+	else:
+		# 节点尚未 ready 时由 _ready 按缓存的尺寸与缩放系数完成应用
+		pass
+
+## 更新随布局缩放系数变化的内部节点尺寸与偏移
+func _apply_internal_metrics() -> void:
+	var k := layout_scale
+	abbr_label.custom_minimum_size = Vector2(0.0, 28.0 * k)
+	abbr_label.offset_left = 16.0 * k
+	abbr_label.offset_top = 8.0 * k
+	abbr_label.offset_right = 140.0 * k
+	abbr_label.offset_bottom = 36.0 * k
+	line.offset_left = 10.0 * k
+	line.offset_top = -36.0 * k
+	line.offset_right = -14.0 * k
+	line.offset_bottom = -8.0 * k
+	album_name_label.offset_left = 14.0 * k
+	album_name_label.offset_top = 40.0 * k
+	album_name_label.offset_right = -84.0 * k
+	album_name_label.offset_bottom = -8.0 * k
+	song_count_label.offset_left = -84.0 * k
+	song_count_label.offset_top = 10.0 * k
+	song_count_label.offset_right = -12.0 * k
+	song_count_label.offset_bottom = 82.0 * k
+
 ## 是否为 SongView 过渡展示的静态选中专辑头卡
 func _is_header() -> bool:
 	return name == "SelectedAlbum"
@@ -81,7 +140,7 @@ func _is_header() -> bool:
 
 ## 静态头卡沿用展开态尺寸与内部排版，与列表项的紧凑布局区分
 func _apply_header_layout() -> void:
-	custom_minimum_size = HEADER_SIZE
+	custom_minimum_size = header_size
 	abbr_label.custom_minimum_size = Vector2(0, 26)
 	abbr_label.offset_left = 16.0
 	abbr_label.offset_top = 13.0
@@ -103,36 +162,40 @@ func _apply_header_layout() -> void:
 	song_count_label.offset_bottom = 112.0
 
 func _save_text_layout_baseline() -> void:
+	var k := layout_scale
 	_base_title_min_y = album_name_label.custom_minimum_size.y
-	_base_title_top = album_name_label.offset_top
-	_base_title_bottom = album_name_label.offset_bottom
+	_base_title_top = 40.0 * k
+	_base_title_bottom = -8.0 * k
 	_base_title_valign = album_name_label.vertical_alignment
 	_base_line_min_y = line.custom_minimum_size.y
-	_base_line_top = line.offset_top
-	_base_line_bottom = line.offset_bottom
+	_base_line_top = -36.0 * k
+	_base_line_bottom = -8.0 * k
 
 func _restore_text_layout() -> void:
-	album_name_label.custom_minimum_size.y = _base_title_min_y
-	album_name_label.offset_top = _base_title_top
-	album_name_label.offset_bottom = _base_title_bottom
-	album_name_label.vertical_alignment = _base_title_valign as VerticalAlignment
-	line.custom_minimum_size.y = _base_line_min_y
-	line.offset_top = _base_line_top
-	line.offset_bottom = _base_line_bottom
+	var k := layout_scale
+	album_name_label.custom_minimum_size.y = 0.0
+	album_name_label.offset_top = 40.0 * k
+	album_name_label.offset_bottom = -8.0 * k
+	album_name_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	line.custom_minimum_size.y = 0.0
+	line.offset_top = -36.0 * k
+	line.offset_bottom = -8.0 * k
 
 ## 展开态下让标题被分隔线与底边夹住，并且上下间距相等
 func _layout_expanded_title(height: float, font_size: int = -1) -> void:
 	var fs := font_size if font_size > 0 else album_name_label.get_theme_font_size("font_size")
 	var font := album_name_label.get_theme_font("font")
 	var text_h := font.get_height(fs)
-	var line_y := height - EXPANDED_TEXT_MARGIN * 2.0 - text_h - EXPANDED_LINE_THICKNESS
+	var margin := EXPANDED_TEXT_MARGIN * layout_scale
+	var thickness := EXPANDED_LINE_THICKNESS * layout_scale
+	var line_y := height - margin * 2.0 - text_h - thickness
 	line.custom_minimum_size.y = 0.0
 	line.offset_top = line_y - height
-	line.offset_bottom = line_y + EXPANDED_LINE_THICKNESS - height
+	line.offset_bottom = line_y + thickness - height
 	album_name_label.custom_minimum_size.y = 0.0
 	album_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	album_name_label.offset_top = line_y + EXPANDED_LINE_THICKNESS + EXPANDED_TEXT_MARGIN
-	album_name_label.offset_bottom = -EXPANDED_TEXT_MARGIN
+	album_name_label.offset_top = line_y + thickness + margin
+	album_name_label.offset_bottom = -margin
 
 func _exit_tree() -> void:
 	ThemeMGR.unregister_theme_applier(self)
@@ -196,33 +259,37 @@ func apply_theme() -> void:
 	_frame_selected.shadow_color = Color(accent.r, accent.g, accent.b, 0.38)
 	_frame_focus.border_color = accent
 	# 计数角标：圆形主题色底 + 白色数字
-	GlassStyle.apply_font(song_count_label, "semibold", 48)
+	var k := layout_scale
+	var count_fs := maxi(1, roundi(44.0 * k))
+	GlassStyle.apply_font(song_count_label, "semibold", count_fs)
 	song_count_label.add_theme_color_override("font_color", Color("#FFFFFF"))
 	# 专辑缩写标签：半透明玻璃小标签
 	_abbr_sb.bg_color = Color(0.02, 0.02, 0.03, 0.52) if not light else Color(0.04, 0.04, 0.08, 0.60)
 	_abbr_sb.border_color = Color(1, 1, 1, 0.26)
-	GlassStyle.apply_font(abbr_label, "label", 20)
+	GlassStyle.apply_font(abbr_label, "label", maxi(1, roundi(18.0 * k)))
 	abbr_label.add_theme_color_override("font_color", COVER_TEXT_COLOR)
 	# 展开时底部主题色分隔线
 	var line_sb := line.get_theme_stylebox("panel") as StyleBoxLine
 	if line_sb != null:
 		line_sb.color = Color(accent.r, accent.g, accent.b, 0.85)
-		line_sb.thickness = 3
+		line_sb.thickness = maxi(1, roundi(3.0 * k))
 	# 专辑标题：字体随当前展开态保持大小，颜色固定为封面上的浅色
-	var title_size := TITLE_FONT_COLLAPSED
+	var title_size := maxi(1, roundi(float(TITLE_FONT_COLLAPSED) * k))
+	var expanded_size := maxi(1, roundi(float(TITLE_FONT_HEADER) * k))
 	if _is_header():
-		title_size = TITLE_FONT_HEADER
+		title_size = expanded_size
 	elif self.button_pressed:
-		title_size = TITLE_FONT_EXPANDED
+		expanded_size = maxi(1, roundi(float(TITLE_FONT_EXPANDED) * k))
+		title_size = expanded_size
 	GlassStyle.apply_font(album_name_label, "semibold", title_size)
 	if album_name_label.has_method("set_locked_color"):
 		album_name_label.call("set_locked_color", COVER_TEXT_COLOR)
 	if album_name_label.has_method("refresh"):
 		album_name_label.call("refresh")
 	if _is_header():
-		_layout_expanded_title(HEADER_SIZE.y, TITLE_FONT_HEADER)
+		_layout_expanded_title(header_size.y, expanded_size)
 	elif self.button_pressed:
-		_layout_expanded_title(ITEM_SIZE_EXPANDED.y, TITLE_FONT_EXPANDED)
+		_layout_expanded_title(item_size_expanded.y, expanded_size)
 	else:
 		_restore_text_layout()
 	_apply_badge_style()
@@ -302,8 +369,8 @@ func _refresh_display() -> void:
 		and parent_node.selected_item == item_index \
 		and button.button_pressed
 	if keep_expanded:
-		var expanded_size := HEADER_SIZE if _is_header() else ITEM_SIZE_EXPANDED
-		var expanded_font := TITLE_FONT_HEADER if _is_header() else TITLE_FONT_EXPANDED
+		var expanded_size := header_size if _is_header() else item_size_expanded
+		var expanded_font := maxi(1, roundi(float(TITLE_FONT_HEADER if _is_header() else TITLE_FONT_EXPANDED) * layout_scale))
 		custom_minimum_size = expanded_size
 		GlassStyle.apply_font(album_name_label, "semibold", expanded_font)
 		_layout_expanded_title(expanded_size.y, expanded_font)
@@ -312,8 +379,8 @@ func _refresh_display() -> void:
 		button.set_pressed_no_signal(true)
 		is_selected = true
 	else:
-		custom_minimum_size = ITEM_SIZE_COLLAPSED
-		GlassStyle.apply_font(album_name_label, "semibold", TITLE_FONT_COLLAPSED)
+		custom_minimum_size = item_size_collapsed
+		GlassStyle.apply_font(album_name_label, "semibold", maxi(1, roundi(float(TITLE_FONT_COLLAPSED) * layout_scale)))
 		_restore_text_layout()
 		line.self_modulate.a = 0.0
 		abbr_label.offset_transform_scale = Vector2.ONE
@@ -355,15 +422,16 @@ func on_item_button_toggled(toggled_on: bool) -> void:
 	expand_tween.set_parallel(true)
 	
 	var expa: int = 1 if toggled_on else 0
-	var target_size := ITEM_SIZE_COLLAPSED
+	var target_size := item_size_collapsed
 	if _is_header():
-		target_size = HEADER_SIZE
+		target_size = header_size
 	elif toggled_on:
-		target_size = ITEM_SIZE_EXPANDED
-	var expanded_font := TITLE_FONT_HEADER if _is_header() else TITLE_FONT_EXPANDED
+		target_size = item_size_expanded
+	var base_font := maxi(1, roundi(float(TITLE_FONT_COLLAPSED) * layout_scale))
+	var expanded_font := maxi(1, roundi(float(TITLE_FONT_HEADER if _is_header() else TITLE_FONT_EXPANDED) * layout_scale))
 	expand_tween.tween_property(self,"custom_minimum_size",target_size,0.15)
 	expand_tween.tween_property(album_name_label,"theme_override_font_sizes/font_size",
-		TITLE_FONT_COLLAPSED + (expanded_font - TITLE_FONT_COLLAPSED) * expa, 0.15)
+		base_font + (expanded_font - base_font) * expa, 0.15)
 	expand_tween.tween_property(line, "self_modulate:a", float(expa), 0.15)
 	# abbr 标签：展开放大到 1.5，收起还原 1
 	expand_tween.tween_property(abbr_label, "offset_transform_scale", Vector2.ONE * (1.0 + 0.5 * expa), 0.15)

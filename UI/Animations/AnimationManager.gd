@@ -320,6 +320,39 @@ func animate_offset_and_ratio_to(target: Control, to_offset: Vector2, to_ratio: 
 	tween.parallel().tween_property(target, "offset_transform_position_ratio", to_ratio, duration)
 	return tween
 
+## 淡入 + 从指定起点滑到指定终点（保留节点在目标位置的固定位移）
+func animate_fade_slide_offset_in(target: Control, from_offset: Vector2, to_offset: Vector2,
+		duration: float = DURATION_NORMAL, tween_id: String = "") -> Tween:
+	var tween := _create_tween(tween_id)
+	tween.set_ease(EASING_STANDARD)
+	tween.set_trans(Tween.TRANS_CUBIC)
+	if not target.visible:
+		target.visible = true
+	ServiceHub.textScroll.resume_page(target)
+	target.modulate.a = 0.0
+	target.offset_transform_enabled = true
+	target.offset_transform_position = from_offset
+	tween.tween_property(target, "modulate:a", 1.0, duration)
+	tween.parallel().tween_property(target, "offset_transform_position", to_offset, duration)
+	return tween
+
+## 淡出 + 从指定起点滑到指定终点
+func animate_fade_slide_offset_out(target: Control, from_offset: Vector2, to_offset: Vector2,
+		duration: float = DURATION_NORMAL, tween_id: String = "") -> Tween:
+	var tween := _create_tween(tween_id)
+	tween.set_ease(EASING_STANDARD)
+	tween.set_trans(Tween.TRANS_CUBIC)
+	target.offset_transform_enabled = true
+	target.offset_transform_position = from_offset
+	tween.tween_property(target, "modulate:a", 0.0, duration)
+	tween.parallel().tween_property(target, "offset_transform_position", to_offset, duration)
+	tween.finished.connect(func() -> void:
+		if is_instance_valid(target):
+			target.visible = false
+			ServiceHub.textScroll.suspend_page(target)
+	)
+	return tween
+
 ## 淡出 + 位移滑出（to_offset），作为 fade_slide_in 的反向动画
 func animate_fade_slide_out(target: Control, to_offset: Vector2,
 							 duration: float = DURATION_NORMAL, tween_id: String = "") -> Tween:

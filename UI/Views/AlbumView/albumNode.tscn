@@ -22,9 +22,9 @@ fill_from = Vector2(0, 0)
 fill_to = Vector2(0, 1)
 
 [node name="AlbumNode" type="Button" unique_id=1523238690]
-custom_minimum_size = Vector2(684, 114)
-offset_right = 684.0
-offset_bottom = 114.0
+custom_minimum_size = Vector2(660, 108)
+offset_right = 660.0
+offset_bottom = 108.0
 size_flags_horizontal = 0
 size_flags_vertical = 0
 mouse_filter = 1
@@ -124,7 +124,7 @@ offset_bottom = -8.0
 grow_horizontal = 2
 grow_vertical = 2
 theme_override_colors/font_color = Color(1, 1, 1, 1)
-theme_override_font_sizes/font_size = 26
+theme_override_font_sizes/font_size = 24
 text = "Album Title"
 vertical_alignment = 2
 script = ExtResource("5_fljdd")

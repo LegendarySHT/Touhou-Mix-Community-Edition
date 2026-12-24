@@ -16,7 +16,7 @@ var _is_reloading_settings: bool = false
 var _storage_resolve: Dictionary = {}
 # 随机选专辑按钮的设计基准尺寸与距列表右边缘的固定间距
 const RANDOM_SELECT_BTN_SIZE := 110.0
-const RANDOM_SELECT_BTN_GAP := 66.0
+const RANDOM_SELECT_BTN_GAP := 30.0
 
 ## 鼠标按在可聚焦控件上时，ScrollContainer.follow_focus 会在按下瞬间自动滚动并取消刚开始的拖拽，
 ## 暂时关闭鼠标下方滚动容器的焦点跟随，等这一帧的按下处理完再恢复

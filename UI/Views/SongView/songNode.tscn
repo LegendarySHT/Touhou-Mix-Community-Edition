@@ -15,11 +15,11 @@ fill_from = Vector2(0, 0)
 fill_to = Vector2(0, 1)
 
 [node name="SongNode" type="Button" unique_id=1363007175]
-custom_minimum_size = Vector2(684, 114)
+custom_minimum_size = Vector2(0, 108)
 propagate_maximum_size = true
-offset_right = 684.0
-offset_bottom = 114.0
-size_flags_horizontal = 0
+offset_right = 0.0
+offset_bottom = 108.0
+size_flags_horizontal = 1
 size_flags_vertical = 0
 mouse_filter = 1
 theme = ExtResource("1_krpnw")
@@ -77,7 +77,7 @@ expand_mode = 1
 stretch_mode = 0
 
 [node name="SongName" type="Label" parent="HBoxC/C" unique_id=22989094]
-custom_minimum_size = Vector2(480, 44)
+custom_minimum_size = Vector2(360, 44)
 layout_mode = 1
 anchors_preset = 12
 anchor_top = 1.0
@@ -87,7 +87,7 @@ offset_top = -44.0
 grow_horizontal = 2
 grow_vertical = 0
 theme_override_colors/font_color = Color(1, 1, 1, 1)
-theme_override_font_sizes/font_size = 26
+theme_override_font_sizes/font_size = 24
 text = "Test Title"
 vertical_alignment = 2
 clip_text = true
@@ -98,7 +98,7 @@ end_padding = 0.0
 metadata/_edit_use_anchors_ = true
 
 [node name="NameBox" type="Control" parent="HBoxC/C" unique_id=22989093]
-custom_minimum_size = Vector2(480, 36)
+custom_minimum_size = Vector2(360, 36)
 clip_contents = true
 layout_mode = 1
 anchors_preset = 10
@@ -111,14 +111,14 @@ mouse_filter = 2
 
 [node name="SongCount" type="Label" parent="HBoxC" unique_id=1861393487]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(128, 0)
-custom_maximum_size = Vector2(-1, 112)
+custom_minimum_size = Vector2(116, 0)
+custom_maximum_size = Vector2(-1, 108)
 propagate_maximum_size = true
 layout_mode = 2
 size_flags_horizontal = 8
 size_flags_vertical = 1
 theme_override_colors/font_color = Color(1, 1, 1, 1)
-theme_override_font_sizes/font_size = 64
+theme_override_font_sizes/font_size = 58
 text = "9"
 horizontal_alignment = 1
 vertical_alignment = 1

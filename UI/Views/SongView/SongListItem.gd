@@ -9,9 +9,41 @@ const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 const FRAME_RADIUS := 4.0
 ## 封面/遮罩上的固定浅色文字
 const COVER_TEXT_COLOR := Color("#F4F5FA")
+## 布局缩放系数（普通歌曲页为 1，独立面板随设计缩放收缩）
+var layout_scale: float = 1.0
+var _pending_list_layout: bool = false
+
+## 按当前缩放系数调整列表项内部尺寸，项宽由列表容器自动填充
+func apply_list_layout(scale: float = 1.0) -> void:
+	layout_scale = maxf(scale, 0.01)
+	_pending_list_layout = true
+	custom_minimum_size = Vector2(0.0, 108.0 * layout_scale)
+	if not is_node_ready():
+		return
+	_apply_internal_layout()
+
+func _apply_internal_layout() -> void:
+	hbox.offset_left = 6.0 * layout_scale
+	hbox.offset_top = 6.0 * layout_scale
+	hbox.offset_right = -6.0 * layout_scale
+	hbox.offset_bottom = -6.0 * layout_scale
+	scrim.offset_top = -67.0 * layout_scale
+	scrim.offset_bottom = 3.0 * layout_scale
+	song_name_label.custom_minimum_size = Vector2(0.0, 44.0 * layout_scale)
+	song_name_label.offset_top = -44.0 * layout_scale
+	name_box.custom_minimum_size = Vector2(0.0, 36.0 * layout_scale)
+	name_box.offset_left = 16.0 * layout_scale
+	name_box.offset_top = 62.0 * layout_scale
+	name_box.offset_bottom = 98.0 * layout_scale
+	midi_count_label.custom_minimum_size = Vector2(116.0 * layout_scale, 0.0)
+	midi_count_label.custom_maximum_size = Vector2(-1.0, 108.0 * layout_scale)
+	_apply_item_fonts()
 
 ## 引用节点（需要根据实际场景结构调整）
+@onready var hbox: HBoxContainer = $HBoxC
 @onready var song_name_label: Label = $HBoxC/C/SongName
+@onready var name_box: Control = $HBoxC/C/NameBox
+@onready var scrim: TextureRect = $HBoxC/C/Scrim
 @onready var midi_count_label: Label = %SongCount
 @onready var cover: TextureRect = $HBoxC/C/Cover
 
@@ -35,6 +67,8 @@ var _badge_sb: StyleBoxFlat = null
 signal _init_fin
 
 func _ready() -> void:
+	if _pending_list_layout:
+		_apply_internal_layout()
 	# SongListItem 不使用视差滚动（封面静态显示）
 	_parallax_enabled = false
 	# 给基类 cover_texture 赋值，启用封面加载/释放机制
@@ -129,14 +163,17 @@ func apply_theme() -> void:
 	_badge_sb.border_width_right = 0
 	_badge_sb.border_width_bottom = 0
 	_badge_sb.shadow_size = 0
-	GlassStyle.apply_font(midi_count_label, "semibold", 64)
-	midi_count_label.add_theme_color_override("font_color", Color("#FFFFFF"))
-	GlassStyle.apply_font(song_name_label, "semibold", 30)
+	_apply_item_fonts()
 	if song_name_label.has_method("set_locked_color"):
 		song_name_label.call("set_locked_color", COVER_TEXT_COLOR)
 	if song_name_label.has_method("refresh"):
 		song_name_label.call("refresh")
 	midi_count_accent = GlassStyle.accent_fill("violet")
+
+func _apply_item_fonts() -> void:
+	GlassStyle.apply_font(midi_count_label, "semibold", maxi(1, roundi(58.0 * layout_scale)))
+	midi_count_label.add_theme_color_override("font_color", Color("#FFFFFF"))
+	GlassStyle.apply_font(song_name_label, "semibold", maxi(1, roundi(28.0 * layout_scale)))
 
 func _apply_badge_style() -> void:
 	if _badge_sb == null:
