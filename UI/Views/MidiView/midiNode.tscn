@@ -1,7 +1,6 @@
 [gd_scene format=3 uid="uid://dcmlyvps8badu"]
 
 [ext_resource type="Script" uid="uid://cax20p7g1wjmk" path="res://UI/Views/MidiView/MidiListItem.gd" id="1_t5w3i"]
-[ext_resource type="FontFile" uid="uid://drybvx6hogl55" path="res://Resources/Fonts/方正黑体_GBK.ttf" id="3_jdrqc"]
 [ext_resource type="Script" uid="uid://kvvwetb1qkcl" path="res://UI/Components/TextScrollHelper.gd" id="4_u2pgb"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_pxpjj"]
@@ -101,7 +100,6 @@ size_flags_vertical = 8
 theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.85)
 theme_override_constants/shadow_outline_size = 2
-theme_override_fonts/font = ExtResource("3_jdrqc")
 theme_override_font_sizes/font_size = 22
 text = "Midi Author"
 vertical_alignment = 2
