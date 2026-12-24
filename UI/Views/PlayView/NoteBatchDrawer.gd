@@ -135,7 +135,7 @@ var _draw_type_order: Array = _DRAW_TYPE_ORDER_LONG_BOTTOM
 # 平行数组宿主（FlowArea 注入）：_draw 读 flow_area._rt_* 取运行态，无需音符对象
 var flow_area: Object = null
 
-# 并排音符连接线粗细（边表由 _draw 直接从 flow_area._connect_edges 读取，避免 PackedArray 拷贝失效）
+# 并排音符连接线粗细（邻接表由 _draw 直接从 flow_area._connect_next 读取，避免 PackedArray 拷贝失效）
 var _connect_line_thickness: float = 4.0
 
 ## 设置连接线粗细并重绘。
@@ -694,32 +694,40 @@ func _draw_connect_lines(fa: Object, flags: PackedByteArray, rt_cy: PackedFloat3
 		rt_color: PackedColorArray, removed: int, top_limit: float, bottom_limit: float) -> void:
 	if not fa._connect_lines_enabled:
 		return
-	var edges: PackedInt32Array = fa._connect_edges
-	if edges.is_empty():
+	var connect_next: PackedInt32Array = fa._connect_next
+	if connect_next.is_empty():
 		return
 	var rt_cx: PackedFloat32Array = fa._rt_cx
+	var spawned: int = fa.note_idx
 	# 分段数随粗细增长但设上限，避免粗线时每条边产生过多 draw_line 调用
 	var segments: int = clampi(int(_connect_line_thickness), 1, 16)
-	for i in range(0, edges.size(), 2):
-		var a: int = edges[i]
-		var b: int = edges[i + 1]
-		if (flags[a] & removed) != 0 or (flags[b] & removed) != 0:
-			continue
-		var ay: float = rt_cy[a]
-		var by: float = rt_cy[b]
-		# 两端都在视口外（含裁剪余量）才跳过；一端在外仍要画，才能接住屏幕内那端
-		if (ay < top_limit and by < top_limit) or (ay > bottom_limit and by > bottom_limit):
-			continue
-		var a_pos := Vector2(rt_cx[a], ay)
-		var b_pos := Vector2(rt_cx[b], by)
-		var a_col: Color = rt_color[a]
-		var b_col: Color = rt_color[b]
-		var prev := a_pos
-		for s in range(1, segments + 1):
-			var t := float(s) / float(segments)
-			var curr := a_pos.lerp(b_pos, t)
-			draw_line(prev, curr, a_col.lerp(b_col, t), _connect_line_thickness, true)
-			prev = curr
+	# 只遍历当前活跃音符（已生成且未移除），未生成音符没有坐标数据，不参与绘制
+	for type_key in _draw_type_order:
+		var order: Array = _draw_order[type_key]
+		for i in range(order.size() - 1, -1, -1):
+			var a: int = order[i]
+			if (flags[a] & removed) != 0:
+				continue
+			var b: int = connect_next[a]
+			if b < 0 or b >= spawned:
+				continue
+			if (flags[b] & removed) != 0:
+				continue
+			var ay: float = rt_cy[a]
+			var by: float = rt_cy[b]
+			# 两端都在视口外（含裁剪余量）才跳过；一端在外仍要画，才能接住屏幕内那端
+			if (ay < top_limit and by < top_limit) or (ay > bottom_limit and by > bottom_limit):
+				continue
+			var a_pos := Vector2(rt_cx[a], ay)
+			var b_pos := Vector2(rt_cx[b], by)
+			var a_col: Color = rt_color[a]
+			var b_col: Color = rt_color[b]
+			var prev := a_pos
+			for s in range(1, segments + 1):
+				var t := float(s) / float(segments)
+				var curr := a_pos.lerp(b_pos, t)
+				draw_line(prev, curr, a_col.lerp(b_col, t), _connect_line_thickness, true)
+				prev = curr
 
 ## 绘制 Long body（长条连接部分）：
 ## repeat → 按贴图原始高度分条重复；stretch → 固定比例映射 + 按身体区间裁剪（不随身体压缩/拉伸）。

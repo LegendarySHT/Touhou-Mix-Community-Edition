@@ -152,11 +152,11 @@ var _active_note_count: int = 0  # 活跃音符计数
 var _notes_by_lane: Dictionary = {}  # 按轨道分组索引：{lane: Array[int]}，加速音符判定查找
 
 # ===== 并排音符连接线 =====
-# 出现时间相同的音符两两相连（按轨道从左到右连成一条折线）。边在 build_seq_data 时
-# 一次性预建，运行期只按端点存活状态决定画不画，避免每帧重新聚类。
-# 存储为扁平的 seq 索引对：[a0, b0, a1, b1, ...]
+# 出现时间相同的音符两两相连（按轨道从左到右连成一条折线）。邻接关系在 build_seq_data 时
+# 一次性预建，运行期按活跃音符直接查 next 绘制，避免每帧遍历整张谱面的边。
+# 存储为每音符的右侧相邻 seq 索引（-1 = 无连接）
 const _CONNECT_TIME_TOLERANCE_MS: float = 12.0  # 同刻判定容差，覆盖生成器的 10ms 和弦批
-var _connect_edges: PackedInt32Array = PackedInt32Array()
+var _connect_next: PackedInt32Array = PackedInt32Array()
 var _connect_lines_enabled: bool = false
 
 
@@ -315,9 +315,11 @@ func build_seq_data() -> void:
 ## 预建并排音符连接边：按出现时间聚类（序列按 start 升序，线性扫描即可），
 ## 同刻的音符按轨道从左到右排序后相邻两两连一条边。长条按其头部时刻参与同刻判定。
 func _build_connect_edges() -> void:
-	_connect_edges = PackedInt32Array()
+	_connect_next = PackedInt32Array()
 	if not _connect_lines_enabled or _count < 2:
 		return
+	_connect_next.resize(_count)
+	_connect_next.fill(-1)
 	# 索引按 start 升序排序（C# 输出本身有序，这里再排保证稳）
 	var indices: Array[int] = []
 	indices.resize(_count)
@@ -338,16 +340,14 @@ func _build_connect_edges() -> void:
 		var start := _st_start[idx]
 		if not group.is_empty() and start - group_time > _CONNECT_TIME_TOLERANCE_MS:
 			for j in group.size() - 1:
-				_connect_edges.append(group[j])
-				_connect_edges.append(group[j + 1])
+				_connect_next[group[j]] = group[j + 1]
 			group.clear()
 		if group.is_empty():
 			group_time = start
 		group.append(idx)
 	# 收尾最后一组
 	for j in group.size() - 1:
-		_connect_edges.append(group[j])
-		_connect_edges.append(group[j + 1])
+		_connect_next[group[j]] = group[j + 1]
 
 ## C# BlockType → FlowNote.NoteType（三种枚举已统一同名同值，仅做防御性映射）
 func _seq_type_to_int(t: int) -> int:
@@ -887,7 +887,7 @@ func clear_flow_area():
 	_axis_pressed.clear()
 	note_idx = 0
 	_needs_bucket_sweep = false
-	_connect_edges = PackedInt32Array()  # 清掉上一局的连接线边表
+	_connect_next = PackedInt32Array()  # 清掉上一局的连接线邻接表
 	_reset_seq_arrays()
 	_reset_limit_fail_state()
 	# 清掉上一局可能残留的轨道强制闪烁（失败演出被中途打断时）
