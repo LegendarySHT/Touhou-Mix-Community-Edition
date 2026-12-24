@@ -858,7 +858,7 @@ static func get_setting_groups() -> Array:
 				"advanced": true,
 				"name_en": "Split Song List",
 				"name_zh": "独立歌曲列表",
-				"description": "界面缩放为 1.0x 及以下时，在专辑列表右侧并排显示歌曲列表",
+				"description": "空间充足时，在专辑列表右侧并排显示歌曲列表",
 				"type": "TYPE_OPTION",
 				"apply_mode": "immediate",
 				"options": [
