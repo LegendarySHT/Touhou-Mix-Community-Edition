@@ -512,13 +512,14 @@ func _process(delta: float) -> void:
 func _find_snap_target_from_visible() -> int:
 	var view_top = global_position.y
 	# 只要列表项的顶部在可视区域内，就认为它是吸附目标
-	for it in container.get_children():
-		if it.global_position.y > view_top:
-			return it.get_index()
+	for i in list_items.size():
+		var it := list_items[i]
+		if is_instance_valid(it) and it.global_position.y > view_top:
+			return i
 	# 底部边界兜底：没有项顶部低于视口顶部时（列表滚到末尾），以最后一项为目标，
 	# 吸附会被滚动范围钳制在末尾，避免"特定位置松手后不吸附"（fix #72 跟进）
-	if container.get_child_count() > 0:
-		return container.get_child_count() - 1
+	if not list_items.is_empty():
+		return list_items.size() - 1
 	return -1
 
 ## 逐帧吸附处理
@@ -533,8 +534,11 @@ func _process_snap(delta: float) -> void:
 			_finish_snap()
 			return
 
-	var snap_node := container.get_child(selected_item)
-	if not snap_node:
+	if selected_item < 0 or selected_item >= list_items.size():
+		_finish_snap()
+		return
+	var snap_node: Control = list_items[selected_item]
+	if not is_instance_valid(snap_node):
 		_finish_snap()
 		return
 
@@ -664,10 +668,13 @@ func select_item(index: int) -> int:
 	index = (index + list_items.size()) % list_items.size()
 	# 程序化选中前清理目标项残留的鼠标按压标记（拖拽结束后会残留 _mouse_press 与旧按位置，
 	# 使 _on_toggled 误判 final 为 false，导致吸附选中后该项不展开）
-	var item: ListItemBase = container.get_child(index)
+	var item: ListItemBase = list_items[index]
 	if is_instance_valid(item) and item.has_method("clear_mouse_press_state"):
 		item.call("clear_mouse_press_state")
-	item.button.button_pressed = true
+	if is_instance_valid(item) and item.button != null:
+		item.button.button_pressed = true
+	else:
+		push_warning("BaseScrollList.select_item: item %d has no valid button" % index)
 	selected_item = index
 
 	return index
@@ -713,9 +720,10 @@ func preset_scroll_vertical(value: int) -> void:
 		_scroll_stable_timer.stop()
 
 func get_selected_node() -> Control:
-	if selected_item == -1:
+	if selected_item < 0 or selected_item >= list_items.size():
 		return null
-	return container.get_child(selected_item)
+	var item: ListItemBase = list_items[selected_item]
+	return item if is_instance_valid(item) else null
 
 ## 添加列表项
 func add_list_item(item: ListItemBase) -> void:
@@ -752,6 +760,9 @@ func clear_items() -> void:
 
 	for item in list_items:
 		if item:
+			# 先移出容器再延迟释放，保证 container 子项始终与 list_items 一一对应
+			if item.get_parent() == container:
+				container.remove_child(item)
 			item.queue_free()
 
 	list_items.clear()

@@ -240,6 +240,8 @@ func _refresh_display_async(my_generation: int, keep_album_id: String = "") -> v
 			if is_instance_valid(extra_item):
 				if extra_item is CoverListItemBase:
 					(extra_item as CoverListItemBase).release_cover()
+				if extra_item.get_parent() == container:
+					container.remove_child(extra_item)
 				extra_item.queue_free()
 			list_items.remove_at(i)
 		# 裁剪后等待一帧：让 queue_free 的节点从容器移除，再继续建新项/连头尾
@@ -271,16 +273,17 @@ func _refresh_display_async(my_generation: int, keep_album_id: String = "") -> v
 			if not had_items and counter == 0:
 				_on_album_first_step()
 			built += 1
-			if built % BUILD_BATCH_SIZE == 0:
-				await get_tree().process_frame
-				if my_generation != _load_generation:
-					return
 		item.bind_with_dict(self, album, counter, _album_build_bg)
 		var widths := _current_album_widths()
 		item.apply_list_widths(widths[0], widths[1], widths[2], widths[3])
 		if counter == 0:
 			_apply_item_accent()
 		counter += 1
+		# 每建满一批让出一帧；放在 bind 之后，确保中途被新 generation 取代时不会留下未绑定按钮的残项
+		if built > 0 and built % BUILD_BATCH_SIZE == 0:
+			await get_tree().process_frame
+			if my_generation != _load_generation:
+				return
 
 	# 保留原有选中（返回本页时）：必须在 Phase B 之前选中，
 	# 否则 fill_display 会先把该项按折叠态复位，画面上一收一张
@@ -326,8 +329,11 @@ func _gui_input(event: InputEvent) -> void:
 func reset_selection():
 	if selected_item == -1:
 		return
-	get_selected_node().button.button_pressed = false
-
+	var node: Variant = get_selected_node()
+	if node != null and node.button != null:
+		node.button.button_pressed = false
+	else:
+		push_warning("AlbumView.reset_selection: selected item unavailable")
 	selected_item= -1
 
 ## 从浅层视图退回 AlbumView 时恢复选中
