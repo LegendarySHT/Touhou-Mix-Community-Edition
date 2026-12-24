@@ -511,7 +511,7 @@ func _update_drag(gpos: Vector2) -> void:
 		return
 	var delta := gpos - _drag_start_pos
 	# 组件偏移存于 HUD 本地设计坐标；HUD 根节点带设计缩放时按缩放换算位移
-	if hud != null and is_instance_valid(hud):
+	if is_instance_valid(hud):
 		var s := hud.offset_transform_scale
 		if absf(s.x) > 0.001:
 			delta.x /= s.x
@@ -702,8 +702,7 @@ func _make_param_row(e: Dictionary) -> Control:
 			cp.custom_minimum_size = Vector2(110, 36)
 			cp.edit_alpha = true
 			cp.color = Color.from_string(String(_selected.get_param(key, "#FFFFFF")), Color.WHITE)
-			if ThemeMGR:
-				ThemeMGR.setup_color_picker(cp, true)
+			ThemeMGR.setup_color_picker(cp, true)
 			cp.color_changed.connect(_on_param_color.bind(key))
 			row.add_child(cp)
 		_:

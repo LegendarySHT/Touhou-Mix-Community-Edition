@@ -205,8 +205,6 @@ func _apply_scrim(light: bool) -> void:
 ## 准确率大字填充渐变：随明暗外观切换白/紫/青渐变
 func _apply_accuracy_gradient(light: bool) -> void:
 	var fill := %AccuracyText.get_child(0) as TextureRect
-	if fill == null:
-		return
 	var gradient := Gradient.new()
 	if light:
 		gradient.colors = PackedColorArray([
@@ -228,14 +226,10 @@ func _apply_accuracy_gradient(light: bool) -> void:
 
 ## 旗帜样式盒
 func _apply_flag_style(label: Label, accent_key: String) -> void:
-	if label == null:
-		return
 	GlassStyle.apply_label_glass(label, accent_key, 4.0, 16.0, 5.0)
 
 ## 上传状态提示：纯文字显示，仅按语气调整文字颜色
 func _apply_upload_state_style() -> void:
-	if %UploadState == null:
-		return
 	%UploadState.add_theme_color_override("font_color", GlassStyle.status_text_color(_upload_tone))
 
 ## 更新上传状态文本与语气：neutral / accent / success / error
@@ -246,25 +240,21 @@ func _set_upload_state(text: String, tone: String = "neutral") -> void:
 
 ## 在线排名提示样式：纯文字强调色，随主题刷新
 func _apply_rank_info_style() -> void:
-	if %RankInfo == null:
-		return
 	%RankInfo.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
 	%RankInfo.add_theme_color_override("font_color", GlassStyle.accent_text("violet"))
 
 ## 是否处于在线模式（关闭线上模式时不显示在线排名）
 func _is_online_mode_enabled() -> bool:
-	return ServiceHub.net != null \
-		and ServiceHub.net.connect_state != NetManager.ConnectState.OFFLINE_MODE
+	return ServiceHub.net.connect_state != NetManager.ConnectState.OFFLINE_MODE
 
 ## 隐藏在线排名提示并终止其动画/丢弃在途查询
 func _hide_rank_info() -> void:
 	_kill_rank_tween()
 	_rank_fetch_seq += 1
 	_rank_last_key = 0
-	if %RankInfo != null:
-		%RankInfo.visible = false
-		%RankInfo.modulate.a = 1.0
-		%RankInfo.offset_transform_position = Vector2.ZERO
+	%RankInfo.visible = false
+	%RankInfo.modulate.a = 1.0
+	%RankInfo.offset_transform_position = Vector2.ZERO
 
 ## 终止排名入场动画
 func _kill_rank_tween() -> void:
@@ -276,7 +266,7 @@ func _kill_rank_tween() -> void:
 func _fetch_score_rank(midi: MidiData, snapshot: Dictionary, gen: int) -> void:
 	if midi == null or midi.file_hash.is_empty():
 		return
-	if not _is_online_mode_enabled() or ServiceHub.score == null:
+	if not _is_online_mode_enabled():
 		return
 	if str(snapshot.get("rank", "")) == "W":
 		_hide_rank_info()
@@ -323,12 +313,9 @@ func _resolve_rank_from_leaderboard(scores: Array, snapshot: Dictionary) -> Dict
 	var my_pp := float(snapshot.get("pp", 0.0))
 	var my_acc := float(snapshot.get("accuracy", 0.0))
 	var username := ""
-	if ServiceHub.auth != null and ServiceHub.auth.is_logged_in \
-			and ServiceHub.auth.current_user != null:
+	if ServiceHub.auth.is_logged_in and ServiceHub.auth.current_user != null:
 		username = str(ServiceHub.auth.current_user.get("username", ""))
-	var device_id := ""
-	if ServiceHub.score != null:
-		device_id = ServiceHub.score.get_device_id()
+	var device_id := ServiceHub.score.get_device_id()
 	var valid_entries: Array[Dictionary] = []
 	for i in scores.size():
 		var entry = scores[i]
@@ -383,9 +370,7 @@ func _animate_rank_info() -> void:
 
 ## 难度标签：读取当前游玩难度配置
 func _update_difficulty() -> void:
-	var difficulty_id := 1
-	if ServiceHub.config != null:
-		difficulty_id = ServiceHub.config.get_int(DIFFICULTY_CFG_KEY, 1)
+	var difficulty_id := ServiceHub.config.get_int(DIFFICULTY_CFG_KEY, 1)
 	if difficulty_id >= 0 and difficulty_id < DIFFICULTY_NAMES.size():
 		%Difficulty.text = DIFFICULTY_NAMES[difficulty_id]
 
@@ -406,10 +391,7 @@ func _disconnect_stats_refreshed() -> void:
 
 ## 获取 PlayerInfoContent 节点（可能在不同路径下）
 func _get_player_info_content() -> PlayerInfoContent:
-	var node = GlobalNodes.player_info_tabs
-	if node:
-		return node as PlayerInfoContent
-	return null
+	return GlobalNodes.player_info_tabs as PlayerInfoContent
 
 ## 统计刷新回调：重新同步玩家信息（头像、名称、等级、进度条）
 func _on_stats_refreshed() -> void:
@@ -490,7 +472,7 @@ func _set_score_text(text: String) -> void:
 
 ## 按评级合成并切换人物立绘（人物未就绪或合成失败时静默跳过，保留原立绘）
 func _update_chara_art(rank_str: String) -> void:
-	if ServiceHub.chara == null or ServiceHub.chara.charas_index.is_empty():
+	if ServiceHub.chara.charas_index.is_empty():
 		return
 	var tex := ServiceHub.chara.get_current_portrait_by_rank(rank_str)
 	if tex:
@@ -500,8 +482,7 @@ func _update_chara_art(rank_str: String) -> void:
 func _update_song_info(midi: MidiData) -> void:
 	if midi == null:
 		return
-	if ServiceHub.fs != null:
-		%SongCover.texture = ServiceHub.fs.get_cover_by_midiData(midi)
+	%SongCover.texture = ServiceHub.fs.get_cover_by_midiData(midi)
 	%Album.set_scroll_text(midi.album_name if not midi.album_name.is_empty() else midi.artist_name)
 	%Song.set_scroll_text(midi.song_name)
 	%MidiName.set_scroll_text(midi.name)
@@ -522,8 +503,6 @@ func _update_flags(result: ScoreData, is_auto: bool) -> void:
 ## 也在 stats_refreshed 信号回调中调用，成绩上传后自动刷新（此时 pp 变化触发上涨动画）
 func _update_player_info() -> void:
 	_pic = _get_player_info_content()
-	if _pic == null:
-		return
 	# 头像
 	%Avatar.texture = _pic.mini_avatar_rect.texture
 	# 名称

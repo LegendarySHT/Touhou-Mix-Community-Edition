@@ -10,46 +10,36 @@ signal interaction_invalidated(result: Dictionary)
 
 
 func _ready() -> void:
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
+	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 
 ## 按当前界面比例缩放评论卡片最小尺寸、内边距与字号
 func _apply_layout_scale(k: float) -> void:
 	custom_minimum_size = Vector2(540.0 * k, 112.0 * k)
-	var hbox := get_node_or_null("HBox") as Control
-	if hbox:
-		hbox.add_theme_constant_override("separation", roundi(16.0 * k))
-	var avatar := get_node_or_null("HBox/Avator") as Control
-	if avatar:
-		avatar.custom_minimum_size = Vector2(56.0 * k, 56.0 * k)
-	var vbox := get_node_or_null("HBox/VBox") as Control
-	if vbox:
-		vbox.add_theme_constant_override("separation", roundi(6.0 * k))
-	var head := get_node_or_null("HBox/VBox/Head") as Control
-	if head:
-		head.add_theme_constant_override("separation", roundi(8.0 * k))
+	var hbox := get_node("HBox") as Control
+	hbox.add_theme_constant_override("separation", roundi(16.0 * k))
+	var avatar := get_node("HBox/Avator") as Control
+	avatar.custom_minimum_size = Vector2(56.0 * k, 56.0 * k)
+	var vbox := get_node("HBox/VBox") as Control
+	vbox.add_theme_constant_override("separation", roundi(6.0 * k))
+	var head := get_node("HBox/VBox/Head") as Control
+	head.add_theme_constant_override("separation", roundi(8.0 * k))
 	for path in ["HBox/VBox/Head/Name", "HBox/VBox/Head/Time"]:
-		var lbl := get_node_or_null(path) as Control
-		if lbl:
-			lbl.custom_minimum_size.y = 30.0 * k
-	var content := get_node_or_null("HBox/VBox/Content") as Control
-	if content:
-		content.custom_minimum_size.x = 100.0 * k
-	var foot := get_node_or_null("HBox/VBox/Foot") as Control
-	if foot:
-		foot.add_theme_constant_override("separation", roundi(8.0 * k))
-	if like_btn != null:
-		like_btn.custom_minimum_size = Vector2(64.0 * k, 32.0 * k)
-		like_btn.add_theme_constant_override("h_separation", roundi(8.0 * k))
-		like_btn.add_theme_constant_override("icon_max_width", roundi(18.0 * k))
-		like_btn.add_theme_font_size_override("font_size", maxi(1, roundi(16.0 * k)))
+		var lbl := get_node(path) as Control
+		lbl.custom_minimum_size.y = 30.0 * k
+	var content := get_node("HBox/VBox/Content") as Control
+	content.custom_minimum_size.x = 100.0 * k
+	var foot := get_node("HBox/VBox/Foot") as Control
+	foot.add_theme_constant_override("separation", roundi(8.0 * k))
+	like_btn.custom_minimum_size = Vector2(64.0 * k, 32.0 * k)
+	like_btn.add_theme_constant_override("h_separation", roundi(8.0 * k))
+	like_btn.add_theme_constant_override("icon_max_width", roundi(18.0 * k))
+	like_btn.add_theme_font_size_override("font_size", maxi(1, roundi(16.0 * k)))
 
 ## 应用 Shader Gradient 毛玻璃卡片样式
 func apply_theme() -> void:
@@ -85,13 +75,12 @@ func apply_theme() -> void:
 	like_btn.add_theme_color_override("font_disabled_color", GlassStyle.text_dim())
 	like_btn.add_theme_color_override("icon_normal_color", GlassStyle.text_secondary())
 	like_btn.add_theme_color_override("icon_pressed_color", GlassStyle.accent_text("violet"))
-	var avatar_node := get_node_or_null("HBox/Avator") as PanelContainer
-	if avatar_node:
-		var avatar_sb := avatar_node.get_theme_stylebox("panel") as StyleBoxFlat
-		if avatar_sb:
-			avatar_sb.border_color = Color(accent.r, accent.g, accent.b, 0.65)
-			avatar_sb.set_border_width_all(1)
-			avatar_sb.set_corner_radius_all(4)
+	var avatar_node := get_node("HBox/Avator") as PanelContainer
+	var avatar_sb := avatar_node.get_theme_stylebox("panel") as StyleBoxFlat
+	if avatar_sb:
+		avatar_sb.border_color = Color(accent.r, accent.g, accent.b, 0.65)
+		avatar_sb.set_border_width_all(1)
+		avatar_sb.set_corner_radius_all(4)
 
 var _comment_id: int = 0
 var _liked_by_me: bool = false

@@ -25,8 +25,7 @@ var _has_ready: bool = false
 func _ready() -> void:
 	_has_ready = true
 	_apply_fonts()
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
+	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 	%NextBtn.pressed.connect(func(): play_next_requested.emit(item))
 	%AddBtn.pressed.connect(func(): add_to_playlist_requested.emit(item))
@@ -83,8 +82,7 @@ func _cover_path_of(midi_item: Dictionary) -> String:
 		String(midi_item.get("id", "")))
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 	CoverLoader.cancel(COVER_ITEM_PREFIX + str(get_instance_id()))
 
 ## 后台内存回收用（见 Core/MemoryGC.gd）：放掉封面纹理引用，并作废在途请求。
@@ -169,16 +167,14 @@ func _apply_layout() -> void:
 	cover.custom_minimum_size = Vector2(176.0, 176.0)
 	cover.custom_maximum_size = Vector2(-1.0, 176.0)
 	cover.offset_right = 176.0
-	var info := get_node_or_null("Info") as Control
-	if info != null:
-		info.offset_left = 188.0
-		info.offset_top = 16.0
-		info.offset_right = -68.0
-		info.offset_bottom = -16.0
-	var btns := get_node_or_null("Btns") as Control
-	if btns != null:
-		btns.offset_left = -64.0
-		btns.add_theme_constant_override("separation", 8)
+	var info := get_node("Info") as Control
+	info.offset_left = 188.0
+	info.offset_top = 16.0
+	info.offset_right = -68.0
+	info.offset_bottom = -16.0
+	var btns := get_node("Btns") as Control
+	btns.offset_left = -64.0
+	btns.add_theme_constant_override("separation", 8)
 	for b in [%NextBtn, %AddBtn, %FavBtn]:
 		var btn := b as Button
 		btn.custom_minimum_size = Vector2(52.0, 44.0)

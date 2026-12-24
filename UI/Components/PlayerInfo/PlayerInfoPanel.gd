@@ -57,9 +57,8 @@ func _ready() -> void:
 		_animate_to_state(State.LOGGED_IN)
 	else:
 		_animate_to_state(State.LOGGED_OUT)
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
-		apply_theme()
+	ThemeMGR.register_theme_applier(self)
+	apply_theme()
 
 func _design_k() -> float:
 	return ThemeMGR.get_design_scale(get_viewport_rect().size)
@@ -67,8 +66,6 @@ func _design_k() -> float:
 ## 面板按设计画布比例缩放，保持与 1x 相同的物理尺寸
 func _apply_design_scale() -> void:
 	var btn := %InfoPanelBtn as Control
-	if btn == null:
-		return
 	var k := _design_k()
 	btn.offset_transform_enabled = true
 	btn.offset_transform_visual_only = false
@@ -102,13 +99,10 @@ func _apply_geometry_now() -> void:
 
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 ## 应用主题色：面板按钮改为跟随主题的斜切毛玻璃底
 func apply_theme() -> void:
-	if ThemeMGR == null:
-		return
 	var light := GlassStyle.is_light()
 	var accent := GlassStyle.accent_fill("violet")
 	for state in ["normal", "hover", "pressed"]:

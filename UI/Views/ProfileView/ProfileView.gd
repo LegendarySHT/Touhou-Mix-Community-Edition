@@ -222,8 +222,6 @@ func _apply_design_scale() -> void:
 
 ## 历史列表起点跟随顶栏实际高度，避免与列表内容重叠
 func _update_history_tabs_offset() -> void:
-	if %HistoryPanel == null or %HistoryTabs == null:
-		return
 	var top_h := maxf(%HistoryPanel.size.y, %HistoryPanel.get_combined_minimum_size().y)
 	%HistoryTabs.offset_top = top_h + 12.0
 
@@ -241,7 +239,7 @@ func _setup_focus_tabs() -> void:
 	FocusMGR.register_tab_bar(bar)
 
 func _connect_scan_ready() -> void:
-	if ServiceHub.fs and not ServiceHub.fs.resources_ready.is_connected(_load_chara_display):
+	if not ServiceHub.fs.resources_ready.is_connected(_load_chara_display):
 		ServiceHub.fs.resources_ready.connect(_load_chara_display)
 
 ## 角色切换（[Chara] chara_id）时刷新展示
@@ -294,26 +292,21 @@ func _play_enter() -> Tween:
 	# 成绩上传/登出清空过，_ensure_history_loaded 会按已加载标记决定是否重拉）。
 	_ensure_history_loaded()
 	var navi := %Navi
-	if navi:
-		navi.offset_transform_position = Vector2.ZERO
+	navi.offset_transform_position = Vector2.ZERO
 	var screen_h := get_viewport_rect().size.y
 	offset_transform_enabled = true
 	offset_transform_visual_only = false
 	offset_transform_position = Vector2(0, screen_h + 32.0)
 	var tw := AniMGR.animate_offset_back(self, 0.35, "%s_in_offset" % name)
 	var content := %PageContent
-	if content != null:
-		content.modulate.a = 0.0
-		AniMGR.animate_fade_in(content, 0.35, "%s_in" % name)
+	content.modulate.a = 0.0
+	AniMGR.animate_fade_in(content, 0.35, "%s_in" % name)
 	return tw
 
 # ========== 主题色应用 ==========
 
 func apply_theme() -> void:
-	if not ThemeMGR:
-		return
-	if %Background != null:
-		%Background.color = ThemeMGR.get_color("surface")
+	%Background.color = ThemeMGR.get_color("surface")
 	_apply_glass_panels()
 	_apply_avatar_theme()
 	_apply_navi_theme()
@@ -334,19 +327,17 @@ func _apply_glass_panels() -> void:
 		[%JudgmentPanel, "card"],
 		[%HistoryPanel, "card"],
 	]
-	var history_stats: Node = %HistoryPanel.get_node_or_null("TopBar/HistoryStatsPanel")
-	if history_stats != null:
-		entries.append([history_stats, "card"])
-	var edit_root: Node = %PageContent.get_node_or_null("Edit")
-	if edit_root != null:
-		for card_name in ["AvatarCard", "NicknameCard", "DescCard", "PasswordCard", "DraftCard"]:
-			var card := _find_descendant_named(edit_root, card_name)
-			if card != null:
-				entries.append([card, "card"])
+	var history_stats: Node = %HistoryPanel.get_node("TopBar/HistoryStatsPanel")
+	entries.append([history_stats, "card"])
+	var edit_root: Node = %PageContent.get_node("Edit")
+	for card_name in ["AvatarCard", "NicknameCard", "DescCard", "PasswordCard", "DraftCard"]:
+		var card := _find_descendant_named(edit_root, card_name)
+		if card == null:
+			push_error("ProfileView: Edit card not found: %s" % card_name)
+		else:
+			entries.append([card, "card"])
 	for entry in entries:
 		var node := entry[0] as Control
-		if node == null:
-			continue
 		_prepare_glass_stylebox(node)
 		GlassStyle.configure_glass(node, String(entry[1]))
 	# 年度排名卡片：底部语义强调线区分总榜/往届
@@ -357,11 +348,10 @@ func _apply_glass_panels() -> void:
 	_prepare_glass_stylebox(%RankPast2)
 	GlassStyle.configure_glass(%RankPast2, "card", "pink")
 	# 数据概览小格：本地半透明玻璃底 + 1px 描边
-	var grid: Node = %StatsPanel.get_node_or_null("Box/StatGrid")
-	if grid != null:
-		for tile in grid.get_children():
-			if tile is Panel and String(tile.name).begins_with("StatTile"):
-				_apply_glass_tile(tile as Control)
+	var grid: Node = %StatsPanel.get_node("Box/StatGrid")
+	for tile in grid.get_children():
+		if tile is Panel and String(tile.name).begins_with("StatTile"):
+			_apply_glass_tile(tile as Control)
 
 
 func _prepare_glass_stylebox(node: Control) -> void:
@@ -429,8 +419,6 @@ func _apply_avatar_theme() -> void:
 	var light := GlassStyle.is_light()
 	var ring := _avatar_ring_color()
 	for node in [%CharaCardBorder, %ProfileAvatarBorder, avatar_preview]:
-		if node == null:
-			continue
 		var sb := node.get_theme_stylebox("panel") as StyleBoxFlat
 		if sb == null:
 			continue
@@ -492,10 +480,9 @@ func _apply_navi_theme() -> void:
 		focus.set_border_width_all(2)
 		focus.set_corner_radius_all(4)
 	for btn in [%ProfileBtn, %HistoryBtn, %EditBtn]:
-		if btn != null:
-			btn.add_theme_color_override("icon_normal_color", GlassStyle.text_secondary())
-			btn.add_theme_color_override("icon_pressed_color", accent_text)
-			btn.add_theme_color_override("icon_hover_color", accent_text)
+		btn.add_theme_color_override("icon_normal_color", GlassStyle.text_secondary())
+		btn.add_theme_color_override("icon_pressed_color", accent_text)
+		btn.add_theme_color_override("icon_hover_color", accent_text)
 
 
 ## 历史页顶部筛选按钮：统一为半透明玻璃胶囊按钮
@@ -515,8 +502,6 @@ func _apply_history_theme() -> void:
 	focus.set_border_width_all(2)
 	focus.set_corner_radius_all(4)
 	for btn in [%RecentPlayBtn, %BestPlayBtn, %MostPlayBtn]:
-		if btn == null:
-			continue
 		btn.custom_minimum_size = Vector2(140, 44)
 		btn.add_theme_stylebox_override("normal", normal)
 		btn.add_theme_stylebox_override("pressed", pressed)

@@ -322,8 +322,6 @@ func _stage_glass_box(accent_key: String = "violet", corner: float = 4.0,
 
 ## 舞台玻璃按钮样式（固定暗色玻璃 + 浅色图标文字，悬浮/按压边框使用主题强调色）
 func _apply_stage_glass_button(btn: Button, accent_key: String = "violet") -> void:
-	if btn == null:
-		return
 	var ac := GlassStyle.accent_source(accent_key)
 	var normal := _stage_glass_box(accent_key, 4.0, 8.0, 6.0)
 	var hover := _stage_glass_box(accent_key, 4.0, 8.0, 6.0)

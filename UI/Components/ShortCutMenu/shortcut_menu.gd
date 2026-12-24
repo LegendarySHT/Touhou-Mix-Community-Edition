@@ -37,9 +37,8 @@ func _ready() -> void:
 	EvtBus.favorite_list_deleted.connect(_refresh_favor_list)
 	EvtBus.favorite_list_renamed.connect(_refresh_favor_list)
 	EvtBus.favorite_midi_changed.connect(_refresh_favor_list)
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
-		apply_theme()
+	ThemeMGR.register_theme_applier(self)
+	apply_theme()
 	if not get_viewport().size_changed.is_connected(_apply_design_scale):
 		get_viewport().size_changed.connect(_apply_design_scale)
 	_apply_design_scale.call_deferred()
@@ -66,13 +65,10 @@ func _apply_design_scale() -> void:
 			child.set_design_scale(_content_scale_factor())
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 ## 应用主题：快捷菜单面板与搜索框改为毛玻璃样式
 func apply_theme() -> void:
-	if ThemeMGR == null:
-		return
 	var light := GlassStyle.is_light()
 	var accent := GlassStyle.accent_fill("violet")
 	var bg_raw: StyleBox = %BgPanel.get_theme_stylebox("panel")
@@ -103,14 +99,13 @@ func apply_theme() -> void:
 	var border_color := ThemeMGR.get_color("border")
 	for tab_btn in [%SortTabBtn, %FavorListTabBtn]:
 		var b := tab_btn as Button
-		var border := b.get_node_or_null("Border") as PanelContainer
-		if border:
-			var bsb := border.get_theme_stylebox("panel")
-			if bsb is StyleBoxFlat:
-				(bsb as StyleBoxFlat).border_color = Color(1, 1, 1, 0.16) if not light else Color(0.05, 0.06, 0.1, 0.16)
-				(bsb as StyleBoxFlat).set_corner_radius_all(4)
-				(bsb as StyleBoxFlat).shadow_color = Color(0, 0, 0, 0.18) if light else Color(0, 0, 0, 0.36)
-				(bsb as StyleBoxFlat).shadow_size = 8
+		var border := b.get_node("Border") as PanelContainer
+		var bsb := border.get_theme_stylebox("panel")
+		if bsb is StyleBoxFlat:
+			(bsb as StyleBoxFlat).border_color = Color(1, 1, 1, 0.16) if not light else Color(0.05, 0.06, 0.1, 0.16)
+			(bsb as StyleBoxFlat).set_corner_radius_all(4)
+			(bsb as StyleBoxFlat).shadow_color = Color(0, 0, 0, 0.18) if light else Color(0, 0, 0, 0.36)
+			(bsb as StyleBoxFlat).shadow_size = 8
 		# 按钮样式与 Border 统一为 4px 圆角，避免选中态/阴影轮廓圆角不一致
 		b.add_theme_stylebox_override("normal", _tab_box(surface, border_color))
 		b.add_theme_stylebox_override("hover", _tab_box(surface_hover, primary_color))
@@ -119,43 +114,34 @@ func apply_theme() -> void:
 		b.add_theme_stylebox_override("focus", _tab_box(Color(0, 0, 0, 0), primary_color))
 		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 			tab_btn.add_theme_color_override(state, GlassStyle.text_primary())
-	var line := %SortPage.get_node_or_null("Line") as ColorRect
-	if line:
-		line.color = Color(1, 1, 1, 0.12) if not light else Color(0.05, 0.06, 0.1, 0.14)
+	var line := %SortPage.get_node("Line") as ColorRect
+	line.color = Color(1, 1, 1, 0.12) if not light else Color(0.05, 0.06, 0.1, 0.14)
 	_apply_tab_layout()
 	_apply_content_scaling()
 
 ## 菜单内部文字与搜索/操作控件随界面缩放倍率放大，菜单面板尺寸保持固定
 func _apply_content_scaling() -> void:
 	var fs := _content_scale_factor()
-	if %SearchEdit != null:
-		GlassStyle.apply_font(%SearchEdit, "medium", maxi(1, roundi(20.0 * fs)))
-		var search_edit := %SearchEdit as LineEdit
-		search_edit.custom_minimum_size.y = 56.0 * fs
-	var search_btn := get_node_or_null("BgPanel/Clip/PageContent/SortPage/SearchBox/SearchBtn") as Button
-	if search_btn != null:
-		search_btn.custom_minimum_size = Vector2(56.0, 56.0) * fs
-	var line := %SortPage.get_node_or_null("Line") as Control
-	if line != null:
-		line.custom_minimum_size.y = maxf(1.0, 2.0 * fs)
-	var sort_buttons := %SortPage.get_node_or_null("SortButtons") as HBoxContainer
-	if sort_buttons != null:
-		sort_buttons.custom_minimum_size.y = 56.0 * fs
-		sort_buttons.add_theme_constant_override("separation", maxi(1, roundi(24.0 * fs)))
-		for btn_name in ["StateBtn", "DataBtn", "OrderingBtn"]:
-			var btn := sort_buttons.get_node_or_null(btn_name) as Control
-			if btn != null:
-				btn.custom_minimum_size = Vector2(56.0, 56.0) * fs
-		var right_gap := sort_buttons.get_node_or_null("RightGap") as Control
-		if right_gap != null:
-			right_gap.custom_minimum_size.x = 20.0 * fs
-	if %NameEdit != null:
-		GlassStyle.apply_font(%NameEdit, "medium", maxi(1, roundi(18.0 * fs)))
-		var name_edit := %NameEdit as LineEdit
-		name_edit.custom_minimum_size.y = 44.0 * fs
-	var add_btn := %FavorPage.get_node_or_null("CreateList/AddBtn") as Control
-	if add_btn != null:
-		add_btn.custom_minimum_size = Vector2(56.0, 56.0) * fs
+	GlassStyle.apply_font(%SearchEdit, "medium", maxi(1, roundi(20.0 * fs)))
+	var search_edit := %SearchEdit as LineEdit
+	search_edit.custom_minimum_size.y = 56.0 * fs
+	var search_btn := get_node("BgPanel/Clip/PageContent/SortPage/SearchBox/SearchBtn") as Button
+	search_btn.custom_minimum_size = Vector2(56.0, 56.0) * fs
+	var line := %SortPage.get_node("Line") as Control
+	line.custom_minimum_size.y = maxf(1.0, 2.0 * fs)
+	var sort_buttons := %SortPage.get_node("SortButtons") as HBoxContainer
+	sort_buttons.custom_minimum_size.y = 56.0 * fs
+	sort_buttons.add_theme_constant_override("separation", maxi(1, roundi(24.0 * fs)))
+	for btn_name in ["StateBtn", "DataBtn", "OrderingBtn"]:
+		var btn := sort_buttons.get_node(btn_name) as Control
+		btn.custom_minimum_size = Vector2(56.0, 56.0) * fs
+	var right_gap := sort_buttons.get_node("RightGap") as Control
+	right_gap.custom_minimum_size.x = 20.0 * fs
+	GlassStyle.apply_font(%NameEdit, "medium", maxi(1, roundi(18.0 * fs)))
+	var name_edit := %NameEdit as LineEdit
+	name_edit.custom_minimum_size.y = 44.0 * fs
+	var add_btn := %FavorPage.get_node("CreateList/AddBtn") as Control
+	add_btn.custom_minimum_size = Vector2(56.0, 56.0) * fs
 	for tab_btn in [%SortTabBtn, %FavorListTabBtn]:
 		GlassStyle.apply_font(tab_btn, "medium", maxi(1, roundi(16.0 * fs)))
 

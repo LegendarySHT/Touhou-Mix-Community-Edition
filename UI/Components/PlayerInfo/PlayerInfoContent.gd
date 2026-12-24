@@ -552,8 +552,6 @@ func _reset_login_form() -> void:
 func _show_hint(text: String, is_error: bool) -> void:
 	%ErrorText.text = text
 	var hint_color := ThemeMGR.get_color("danger") if is_error else GlassStyle.accent_text("cyan")
-	if ThemeMGR == null:
-		hint_color = HINT_COLOR if not is_error else Color(1, 0.3, 0.3, 1.0)
 	%ErrorText.add_theme_color_override("font_color", hint_color)
 
 func _on_submit_btn_pressed() -> void:

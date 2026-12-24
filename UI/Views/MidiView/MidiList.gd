@@ -77,13 +77,10 @@ func refresh_responsive_layout() -> void:
 		_last_item_width = size.x
 	var item_w := get_item_width()
 	for item in list_items:
-		if item != null and item.has_method("apply_responsive_layout"):
-			item.call("apply_responsive_layout", item_w)
+		item.call("apply_responsive_layout", item_w)
 	_update_indicator_layout()
 
 func _update_indicator_layout() -> void:
-	if GlobalNodes.midi_view == null or GlobalNodes.midi_view.indicators == null:
-		return
 	var k := get_responsive_scale()
 	var ind: VBoxContainer = GlobalNodes.midi_view.indicators
 	ind.add_theme_constant_override("separation", roundi(9.0 * k))

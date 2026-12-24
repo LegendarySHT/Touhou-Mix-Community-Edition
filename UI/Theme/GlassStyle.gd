@@ -22,7 +22,7 @@ static var _base_cache: Dictionary = {}
 
 ## 当前是否浅色外观
 static func is_light() -> bool:
-	return ThemeMGR != null and ThemeMGR.get_appearance() == "light"
+	return ThemeMGR.get_appearance() == "light"
 
 ## 主文字色
 static func text_primary() -> Color:
@@ -54,10 +54,9 @@ static func status_text_color(tone: String = "neutral") -> Color:
 
 ## 当前主题主强调色（ThemeMGR 未就绪时退回 Shader Gradient 默认紫色）
 static func _theme_primary() -> Color:
-	if ThemeMGR != null:
-		var primary: Color = ThemeMGR.get_color("primary")
-		if primary.a > 0.0:
-			return primary
+	var primary: Color = ThemeMGR.get_color("primary")
+	if primary.a > 0.0:
+		return primary
 	return VIOLET
 
 ## 主题邻近强调色源色：violet=主色，cyan=向冷色偏移，pink=向暖色偏移
@@ -101,16 +100,13 @@ static func gradient_palette() -> Dictionary:
 	var primary := accent_source("violet")
 	var cool := accent_source("cyan")
 	var warm := accent_source("pink")
+	var h := primary.h
+	var s := primary.s
 	var base: Color
-	if ThemeMGR != null:
-		var h := primary.h
-		var s := primary.s
-		if light:
-			base = Color.from_hsv(h, clampf(s * 0.22, 0.03, 0.16), 0.95)
-		else:
-			base = Color.from_hsv(h, clampf(s * 0.45, 0.12, 0.50), 0.055)
+	if light:
+		base = Color.from_hsv(h, clampf(s * 0.22, 0.03, 0.16), 0.95)
 	else:
-		base = LIGHT_BASE if light else CANVAS_BLACK
+		base = Color.from_hsv(h, clampf(s * 0.45, 0.12, 0.50), 0.055)
 	return {
 		"bg": base,
 		"primary": primary,
@@ -229,6 +225,7 @@ static func _base_font(kind: String) -> SystemFont:
 ## 给控件写入字体与字号
 static func apply_font(control: Control, kind: String, size: int) -> void:
 	if control == null:
+		push_error("GlassStyle.apply_font: control is null")
 		return
 	control.add_theme_font_override("font", _font_for(kind, size))
 	control.add_theme_font_size_override("font_size", size)
@@ -236,6 +233,7 @@ static func apply_font(control: Control, kind: String, size: int) -> void:
 ## 给弹出菜单写入字体与字号（PopupMenu 不是 Control，单独设置主题覆盖）
 static func apply_popup_font(menu: PopupMenu, kind: String, size: int) -> void:
 	if menu == null:
+		push_error("GlassStyle.apply_popup_font: menu is null")
 		return
 	menu.add_theme_font_override("font", _font_for(kind, size))
 	menu.add_theme_font_size_override("font_size", size)
@@ -245,6 +243,7 @@ static func apply_popup_font(menu: PopupMenu, kind: String, size: int) -> void:
 static func configure_glass(control: Control, variant: String = "panel", accent_key: String = "",
 		accent_override: Color = Color(0, 0, 0, 0)) -> ShaderMaterial:
 	if control == null:
+		push_error("GlassStyle.configure_glass: control is null")
 		return null
 	var mat: ShaderMaterial = null
 	if control.has_meta("_glass_mat"):
@@ -319,6 +318,7 @@ static func _sync_glass_size(control: Control, mat: ShaderMaterial) -> void:
 static func apply_label_glass(label: Label, accent_key: String = "", radius: float = 4.0,
 		margin_h: float = 16.0, margin_v: float = 6.0, dark_fill: bool = false) -> void:
 	if label == null:
+		push_error("GlassStyle.apply_label_glass: label is null")
 		return
 	var light := is_light()
 	var sb := StyleBoxFlat.new()
@@ -342,6 +342,7 @@ static func apply_label_glass(label: Label, accent_key: String = "", radius: flo
 ## 主操作按钮（重试上传）：唯一的紫色实心 CTA，白图标，带柔和紫色发光
 static func apply_violet_button(button: Button) -> void:
 	if button == null:
+		push_error("GlassStyle.apply_violet_button: button is null")
 		return
 	var light := is_light()
 	var base := accent_fill("violet")
@@ -365,6 +366,7 @@ static func apply_violet_button(button: Button) -> void:
 ## 次要/幽灵按钮：半透明玻璃底 + 细描边，悬浮时描边转为强调色
 static func apply_ghost_button(button: Button) -> void:
 	if button == null:
+		push_error("GlassStyle.apply_ghost_button: button is null")
 		return
 	var light := is_light()
 	var border := Color(0.05, 0.06, 0.1, 0.24) if light else Color(1, 1, 1, 0.20)
@@ -444,6 +446,7 @@ static func make_skew_strip() -> StyleBoxFlat:
 ## 难度标签样式盒
 static func apply_difficulty_style(label: Label) -> void:
 	if label == null:
+		push_error("GlassStyle.apply_difficulty_style: label is null")
 		return
 	var light := is_light()
 	var accent := accent_text("violet")

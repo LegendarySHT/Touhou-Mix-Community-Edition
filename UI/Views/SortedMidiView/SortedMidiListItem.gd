@@ -47,8 +47,7 @@ var _status_sb: StyleBoxFlat = null
 func _ready() -> void:
 	cover_texture = $C/Cover
 	_setup_item_styles()
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
+	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 	await _init_fin
 	# 先置位 _has_ready 再刷新：_refresh_display 里据此走"复用"分支（含播放入场动画），
@@ -57,8 +56,7 @@ func _ready() -> void:
 	_refresh_display()
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 ## 创建列表项边框、数据标签与状态标签的本地样式盒
 func _setup_item_styles() -> void:

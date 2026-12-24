@@ -25,8 +25,7 @@ const ICON_SHIFT := 340.0
 func _ready() -> void:
 	instance = self
 	UiStatMGR.state_changed.connect(_on_state_change)
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
+	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 
 	# 右下角按钮点击事件
@@ -38,8 +37,7 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 
 ## 主题刷新：底座与图标使用设计基准几何

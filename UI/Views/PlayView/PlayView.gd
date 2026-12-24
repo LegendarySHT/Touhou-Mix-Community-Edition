@@ -135,9 +135,8 @@ func _enter_tree() -> void:
 func apply_theme() -> void:
 	if not is_inside_tree():
 		return
-	if %Hud != null:
-		%Hud.apply_theme()
-	if _hud_editor != null and _hud_editor.has_method("apply_theme"):
+	%Hud.apply_theme()
+	if _hud_editor.has_method("apply_theme"):
 		_hud_editor.call("apply_theme")
 
 func _on_view_ready() -> void:
@@ -226,25 +225,23 @@ func _apply_overlay_design_scale() -> void:
 	var vp := get_viewport_rect().size
 	var k_raw := ThemeMGR.get_design_scale(vp)
 	var hud: Control = %Hud
-	if hud != null:
-		var design_hud := vp / k_raw
-		var margin := 10.0
-		hud.anchor_left = 0.0
-		hud.anchor_top = 0.0
-		hud.anchor_right = 0.0
-		hud.anchor_bottom = 0.0
-		hud.offset_left = margin * k_raw
-		hud.offset_top = 0.0
-		hud.offset_right = margin * k_raw + design_hud.x - margin * 2.0
-		hud.offset_bottom = design_hud.y
-		hud.offset_transform_enabled = true
-		hud.offset_transform_visual_only = false
-		hud.offset_transform_pivot = Vector2.ZERO
-		hud.offset_transform_pivot_ratio = Vector2.ZERO
-		hud.offset_transform_scale = Vector2(k_raw, k_raw)
-	var overlay: Control = %CenterBackground.get_node_or_null("VBox") as Control
-	if overlay != null:
-		ThemeMGR.apply_design_canvas(overlay, vp, 1.0)
+	var design_hud := vp / k_raw
+	var margin := 10.0
+	hud.anchor_left = 0.0
+	hud.anchor_top = 0.0
+	hud.anchor_right = 0.0
+	hud.anchor_bottom = 0.0
+	hud.offset_left = margin * k_raw
+	hud.offset_top = 0.0
+	hud.offset_right = margin * k_raw + design_hud.x - margin * 2.0
+	hud.offset_bottom = design_hud.y
+	hud.offset_transform_enabled = true
+	hud.offset_transform_visual_only = false
+	hud.offset_transform_pivot = Vector2.ZERO
+	hud.offset_transform_pivot_ratio = Vector2.ZERO
+	hud.offset_transform_scale = Vector2(k_raw, k_raw)
+	var overlay: Control = %CenterBackground.get_node("VBox") as Control
+	ThemeMGR.apply_design_canvas(overlay, vp, 1.0)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
@@ -318,7 +315,7 @@ func _process(delta: float) -> void:
 			# 音频栈崩溃时判定钟由墙钟继续推进，不能让它把进度条推到曲终而误触发结算；
 			# 转为强制暂停并让设备健康评估走恢复流程。
 			if _session_started and _pre_roll_remaining_ms <= 0.0 \
-					and playback_mgr != null and playback_mgr.is_playing \
+					and playback_mgr.is_playing \
 					and playback_mgr.is_audio_output_failed():
 				_on_audio_output_lost(-1)
 				return
@@ -785,8 +782,7 @@ func _on_audio_output_lost(reason: int) -> void:
 	if _auto_pause_on_background("audio_output_lost"):
 		_interrupted_pause = true
 		# 暂停完成后立刻修设备；修好会发 audio_device_recovered 自动继续本局
-		if playback_mgr:
-			playback_mgr.evaluate_audio_device_health("output_lost")
+		playback_mgr.evaluate_audio_device_health("output_lost")
 
 ## 音频输出设备已恢复：由 C# 完成就地重启或整桥重建，恢复游玩。
 func _on_audio_output_recovered(_rebuilt: bool) -> void:
@@ -1368,7 +1364,7 @@ func _on_game_finished() -> void:
 	if _is_finishing_game:
 		return
 	# 音频栈崩溃导致墙钟判定钟/进度条走到曲尾时，不结算；转为强制暂停等待恢复
-	if _session_started and playback_mgr != null and playback_mgr.is_audio_output_failed():
+	if _session_started and playback_mgr.is_audio_output_failed():
 		_on_audio_output_lost(-1)
 		return
 	_is_finishing_game = true

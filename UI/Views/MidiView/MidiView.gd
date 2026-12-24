@@ -169,13 +169,12 @@ func _apply_layout() -> void:
 	# 左右翻页/信息/删除按钮列宽与滚动区左右留白
 	var col_w := 64.0 * k
 	for node_name in ["Left", "Right"]:
-		var col := %InfoWindow.get_node_or_null(node_name) as Control
-		if col != null:
-			col.custom_minimum_size.x = col_w
-			if node_name == "Left":
-				col.offset_right = col_w
-			else:
-				col.offset_left = -col_w
+		var col := %InfoWindow.get_node(node_name) as Control
+		col.custom_minimum_size.x = col_w
+		if node_name == "Left":
+			col.offset_right = col_w
+		else:
+			col.offset_left = -col_w
 	for btn in left_btns + [%InfoBtn, %DeleteBtn]:
 		(btn as Button).custom_minimum_size.y = 56.0 * k
 		(btn as Button).add_theme_constant_override("icon_max_width", roundi(40.0 * k))
@@ -213,9 +212,7 @@ func _apply_layout() -> void:
 	# 面板内数值与说明文字按实际字高上下排布，避免说明文字压在数字上
 	for value_node in [%Duration, %NoteTotal, %NotePerMinute]:
 		var value := value_node as Label
-		var cap := value.get_node_or_null("Label") as Label
-		if cap == null:
-			continue
+		var cap := value.get_node("Label") as Label
 		var vh := value.get_theme_font("font").get_height(value.get_theme_font_size("font_size"))
 		var ch := cap.get_theme_font("font").get_height(cap.get_theme_font_size("font_size"))
 		var gap := 4.0 * k

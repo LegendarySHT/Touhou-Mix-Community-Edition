@@ -371,13 +371,12 @@ func apply_theme() -> void:
 
 func _apply_layout() -> void:
 	custom_minimum_size = Vector2(600.0, 204.0)
-	var hbox := get_node_or_null("HBox") as HBoxContainer
-	if hbox != null:
-		hbox.offset_left = 12.0
-		hbox.offset_top = 12.0
-		hbox.offset_right = -12.0
-		hbox.offset_bottom = -12.0
-		hbox.add_theme_constant_override("separation", 14)
+	var hbox := get_node("HBox") as HBoxContainer
+	hbox.offset_left = 12.0
+	hbox.offset_top = 12.0
+	hbox.offset_right = -12.0
+	hbox.offset_bottom = -12.0
+	hbox.add_theme_constant_override("separation", 14)
 	var cover_wrap := %CoverWrap as Control
 	cover_wrap.custom_minimum_size = Vector2(176.0, 176.0)
 	var placeholder := %Placeholder as Control
@@ -392,12 +391,10 @@ func _apply_layout() -> void:
 	duration.offset_right = 166.0
 	duration.offset_bottom = 170.0
 	duration.add_theme_constant_override("outline_size", 4)
-	var info := hbox.get_node_or_null("Info") as VBoxContainer
-	if info != null:
-		info.add_theme_constant_override("separation", 2)
-		var spacer := info.get_node_or_null("Spacer") as Control
-		if spacer != null:
-			spacer.custom_minimum_size.y = 4.0
+	var info := hbox.get_node("Info") as VBoxContainer
+	info.add_theme_constant_override("separation", 2)
+	var spacer := info.get_node("Spacer") as Control
+	spacer.custom_minimum_size.y = 4.0
 	var stats := %Stats as HBoxContainer
 	stats.add_theme_constant_override("separation", 12)
 	for row in stats.get_children():
@@ -405,10 +402,9 @@ func _apply_layout() -> void:
 			(row as HBoxContainer).add_theme_constant_override("separation", 4)
 	for icon_node in stats.find_children("*", "TextureRect", true, false):
 		(icon_node as TextureRect).custom_minimum_size = Vector2(18.0, 18.0)
-	var right := hbox.get_node_or_null("RightCol") as VBoxContainer
-	if right != null:
-		right.custom_minimum_size.x = 84.0
-		right.add_theme_constant_override("separation", 8)
+	var right := hbox.get_node("RightCol") as VBoxContainer
+	right.custom_minimum_size.x = 84.0
+	right.add_theme_constant_override("separation", 8)
 	var btn := %DownloadBtn as Button
 	btn.custom_minimum_size = Vector2(72.0, 72.0)
 	btn.add_theme_constant_override("icon_max_width", 38)

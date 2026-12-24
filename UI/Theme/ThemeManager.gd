@@ -419,8 +419,6 @@ func _on_ui_scale_config_changed(key: String, value: Variant) -> void:
 ## 冷启动应用：由 Main 在配置预加载后调用。平台默认只在用户未显式配置时生效。
 func apply_configured_ui_scale() -> void:
 	var cfg := ServiceHub.config
-	if cfg == null:
-		return
 	var platform_default := UI_SCALE_DEFAULT_MOBILE if OS.has_feature("mobile") else UI_SCALE_DEFAULT_DESKTOP
 	var mode := cfg.get_int("ui_scale_mode", platform_default)
 	if not _user_config_has_key("ui_scale_mode"):
@@ -429,7 +427,7 @@ func apply_configured_ui_scale() -> void:
 
 func _user_config_has_key(key: String) -> bool:
 	var cfg := ServiceHub.config
-	if not cfg or not FileAccess.file_exists(ConfigManager.USER_CONFIG_PATH):
+	if not FileAccess.file_exists(ConfigManager.USER_CONFIG_PATH):
 		return false
 	var user_cfg: Dictionary = cfg.load_config(ConfigManager.USER_CONFIG_PATH)
 	for section in user_cfg.keys():
@@ -451,9 +449,7 @@ func set_ui_scale(mode: int) -> void:
 		GLogger.info("UI 缩放档位已切换: %d×%d" % [res.x, res.y], "ThemeManager")
 
 func _apply_ui_scale_resolution() -> void:
-	var win := get_window()
-	if win != null:
-		win.content_scale_size = UI_SCALE_RESOLUTIONS[_ui_scale_mode]
+	get_window().content_scale_size = UI_SCALE_RESOLUTIONS[_ui_scale_mode]
 
 # ============ 背景管理 ============
 #

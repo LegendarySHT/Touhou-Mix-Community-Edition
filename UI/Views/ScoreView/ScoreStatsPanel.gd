@@ -66,15 +66,13 @@ var _reveal_pending: bool = false
 
 func _ready() -> void:
 	_bind_nodes()
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
+	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 	_refresh_views()
 
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 	_kill_reveal()
 
 
@@ -145,14 +143,10 @@ func apply_theme() -> void:
 		dot_sb.set_corner_radius_all(2)
 		(chip.title as Label).add_theme_color_override("font_color", accent)
 		(chip.value as Label).add_theme_color_override("font_color", text_primary)
-	if _combo_value:
-		_combo_value.add_theme_color_override("font_color", text_primary)
-	if _std_value:
-		_std_value.add_theme_color_override("font_color", text_primary)
-	if _early_value:
-		_early_value.add_theme_color_override("font_color", GlassStyle.accent_text("cyan"))
-	if _late_value:
-		_late_value.add_theme_color_override("font_color", GlassStyle.accent_text("pink"))
+	_combo_value.add_theme_color_override("font_color", text_primary)
+	_std_value.add_theme_color_override("font_color", text_primary)
+	_early_value.add_theme_color_override("font_color", GlassStyle.accent_text("cyan"))
+	_late_value.add_theme_color_override("font_color", GlassStyle.accent_text("pink"))
 	for caption in _captions:
 		caption.add_theme_color_override("font_color", text_secondary)
 	for sub in _sub_captions:
@@ -162,8 +156,6 @@ func apply_theme() -> void:
 
 ## 偏移均值着色：明显偏早（正值）偏青，偏迟（负值）偏粉，无明显偏向保持主文字色
 func _refresh_mean_color() -> void:
-	if _mean_value == null:
-		return
 	var color := GlassStyle.text_primary()
 	if _timing_sample_count > 0:
 		if _timing_mean_ms > MEAN_BIAS_THRESHOLD_MS:
@@ -227,8 +219,6 @@ func _refresh_views() -> void:
 
 ## 仅在字号真正变化时写 override，避免逐帧重复插入
 func _set_font_size(label: Label, font_size: int) -> void:
-	if not is_instance_valid(label):
-		return
 	label.set_meta(&"glass_font_size", font_size)
 	if label.get_theme_font_size("font_size") != font_size:
 		label.add_theme_font_size_override("font_size", font_size)

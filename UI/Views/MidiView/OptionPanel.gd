@@ -36,14 +36,12 @@ func _ready():
 	_sync_mode_from_config()
 	_sync_difficulty_from_config()
 	_sync_limit_from_config()
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
+	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 
 ## 应用 Shader Gradient 毛玻璃主题样式并随主题刷新
@@ -69,15 +67,14 @@ func apply_theme() -> void:
 
 	var k := _layout_k()
 	# 汇总行与页签图标按当前布局缩放
-	var total_lbl := get_node_or_null("OptTabs/RankPanel/Total") as Label
-	if total_lbl != null:
-		GlassStyle.apply_font(total_lbl, "label", maxi(1, roundi(16.0 * k)))
-		if total_lbl.has_method("set_locked_color"):
-			total_lbl.call("set_locked_color", secondary)
-		else:
-			total_lbl.add_theme_color_override("font_color", secondary)
-		if total_lbl.has_method("refresh"):
-			total_lbl.call("refresh")
+	var total_lbl := get_node("OptTabs/RankPanel/Total") as Label
+	GlassStyle.apply_font(total_lbl, "label", maxi(1, roundi(16.0 * k)))
+	if total_lbl.has_method("set_locked_color"):
+		total_lbl.call("set_locked_color", secondary)
+	else:
+		total_lbl.add_theme_color_override("font_color", secondary)
+	if total_lbl.has_method("refresh"):
+		total_lbl.call("refresh")
 	for i in %OptTabBtns.get_children():
 		if not i is Button:
 			continue
@@ -105,10 +102,9 @@ func apply_theme() -> void:
 		_style_option_button(ob as OptionButton)
 	_style_option_popups()
 
-	var fail_lbl := get_node_or_null("OptTabs/FailMessage") as Label
-	if fail_lbl:
-		GlassStyle.apply_font(fail_lbl, "medium", maxi(1, roundi(28.0 * k)))
-		fail_lbl.add_theme_color_override("font_color", GlassStyle.text_dim())
+	var fail_lbl := get_node("OptTabs/FailMessage") as Label
+	GlassStyle.apply_font(fail_lbl, "medium", maxi(1, roundi(28.0 * k)))
+	fail_lbl.add_theme_color_override("font_color", GlassStyle.text_dim())
 	_apply_layout()
 
 
@@ -139,73 +135,60 @@ func _apply_layout() -> void:
 		tabs_sb.content_margin_top = 28.0 * k
 		tabs_sb.content_margin_bottom = 16.0 * k
 	# 排行榜顶部汇总行在页签条与列表之间垂直居中，列表边距随基准高度缩放
-	var total_lbl := get_node_or_null("OptTabs/RankPanel/Total") as Label
-	if total_lbl != null:
-		total_lbl.offset_transform_enabled = false
-		total_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var score_list := get_node_or_null("OptTabs/RankPanel/ScoreList") as ScrollContainer
-	if score_list != null:
-		var score_sb := score_list.get_theme_stylebox("panel").duplicate() as StyleBox
-		score_sb.content_margin_left = 24.0 * k
-		score_sb.content_margin_top = 32.0 * k
-		score_sb.content_margin_right = 24.0 * k
-		score_sb.content_margin_bottom = 8.0 * k
-		score_list.add_theme_stylebox_override("panel", score_sb)
-	var hflow := get_node_or_null("OptTabs/ModePanel/HFlowC") as HFlowContainer
-	if hflow != null:
-		hflow.alignment = FlowContainer.ALIGNMENT_BEGIN
-		hflow.add_theme_constant_override("h_separation", roundi(12.0 * k))
-		hflow.add_theme_constant_override("v_separation", roundi(12.0 * k))
+	var total_lbl := get_node("OptTabs/RankPanel/Total") as Label
+	total_lbl.offset_transform_enabled = false
+	total_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var score_list := get_node("OptTabs/RankPanel/ScoreList") as ScrollContainer
+	var score_sb := score_list.get_theme_stylebox("panel").duplicate() as StyleBox
+	score_sb.content_margin_left = 24.0 * k
+	score_sb.content_margin_top = 32.0 * k
+	score_sb.content_margin_right = 24.0 * k
+	score_sb.content_margin_bottom = 8.0 * k
+	score_list.add_theme_stylebox_override("panel", score_sb)
+	var hflow := get_node("OptTabs/ModePanel/HFlowC") as HFlowContainer
+	hflow.alignment = FlowContainer.ALIGNMENT_BEGIN
+	hflow.add_theme_constant_override("h_separation", roundi(12.0 * k))
+	hflow.add_theme_constant_override("v_separation", roundi(12.0 * k))
 	# 第二页面板内容留白与按钮网格随基准高度缩放
-	var mode_panel := get_node_or_null("OptTabs/ModePanel") as PanelContainer
-	if mode_panel != null:
-		var mode_sb := mode_panel.get_theme_stylebox("panel").duplicate() as StyleBox
-		mode_sb.content_margin_left = 28.0 * k
-		mode_sb.content_margin_right = 28.0 * k
-		mode_sb.content_margin_top = 20.0 * k
-		mode_sb.content_margin_bottom = 20.0 * k
-		mode_panel.add_theme_stylebox_override("panel", mode_sb)
-	if hflow != null and not hflow.resized.is_connected(_apply_option_grid):
+	var mode_panel := get_node("OptTabs/ModePanel") as PanelContainer
+	var mode_sb := mode_panel.get_theme_stylebox("panel").duplicate() as StyleBox
+	mode_sb.content_margin_left = 28.0 * k
+	mode_sb.content_margin_right = 28.0 * k
+	mode_sb.content_margin_top = 20.0 * k
+	mode_sb.content_margin_bottom = 20.0 * k
+	mode_panel.add_theme_stylebox_override("panel", mode_sb)
+	if not hflow.resized.is_connected(_apply_option_grid):
 		hflow.resized.connect(_apply_option_grid)
 	_apply_option_grid()
 	_apply_option_grid.call_deferred()
 	# 评论页顶部/底部行与失败提示按比例缩放
 	for row_path in ["OptTabs/CommentPanel/Top", "OptTabs/CommentPanel/Bottom"]:
-		var row := get_node_or_null(row_path) as Control
-		if row != null:
-			row.custom_minimum_size.y = 72.0 * k
-	var top_row := get_node_or_null("OptTabs/CommentPanel/Top") as Control
-	if top_row != null:
-		top_row.add_theme_constant_override("separation", roundi(10.0 * k))
-	var top_label := get_node_or_null("OptTabs/CommentPanel/Top/Label") as Control
-	if top_label != null:
-		top_label.custom_minimum_size = Vector2(250.0 * k, 0.0)
-		top_label.add_theme_font_size_override("font_size", maxi(1, roundi(24.0 * k)))
+		var row := get_node(row_path) as Control
+		row.custom_minimum_size.y = 72.0 * k
+	var top_row := get_node("OptTabs/CommentPanel/Top") as Control
+	top_row.add_theme_constant_override("separation", roundi(10.0 * k))
+	var top_label := get_node("OptTabs/CommentPanel/Top/Label") as Control
+	top_label.custom_minimum_size = Vector2(250.0 * k, 0.0)
+	top_label.add_theme_font_size_override("font_size", maxi(1, roundi(24.0 * k)))
 	for path in ["OptTabs/CommentPanel/Top/Like", "OptTabs/CommentPanel/Top/Dislike"]:
-		var like_btn := get_node_or_null(path) as Button
-		if like_btn != null:
-			like_btn.custom_minimum_size = Vector2(120.0 * k, 48.0 * k)
-			like_btn.add_theme_constant_override("icon_max_width", roundi(28.0 * k))
-			like_btn.add_theme_font_size_override("font_size", maxi(1, roundi(20.0 * k)))
+		var like_btn := get_node(path) as Button
+		like_btn.custom_minimum_size = Vector2(120.0 * k, 48.0 * k)
+		like_btn.add_theme_constant_override("icon_max_width", roundi(28.0 * k))
+		like_btn.add_theme_font_size_override("font_size", maxi(1, roundi(20.0 * k)))
 	for path in ["OptTabs/CommentPanel/Top/PadL", "OptTabs/CommentPanel/Top/PadR", "OptTabs/CommentPanel/Bottom/PadL", "OptTabs/CommentPanel/Bottom/PadR"]:
-		var pad := get_node_or_null(path) as Control
-		if pad != null:
-			pad.custom_minimum_size.x = 14.0 * k
-	var bottom_row := get_node_or_null("OptTabs/CommentPanel/Bottom") as Control
-	if bottom_row != null:
-		bottom_row.add_theme_constant_override("separation", roundi(16.0 * k))
-	var line_edit := get_node_or_null("OptTabs/CommentPanel/Bottom/LineEdit") as LineEdit
-	if line_edit != null:
-		line_edit.custom_minimum_size.y = 50.0 * k
-		line_edit.add_theme_font_size_override("font_size", maxi(1, roundi(18.0 * k)))
-	var send_btn := get_node_or_null("OptTabs/CommentPanel/Bottom/Button") as Button
-	if send_btn != null:
-		send_btn.custom_minimum_size = Vector2(104.0 * k, 48.0 * k)
-		send_btn.add_theme_font_size_override("font_size", maxi(1, roundi(22.0 * k)))
-	var fail_lbl := get_node_or_null("OptTabs/FailMessage") as Control
-	if fail_lbl != null:
-		fail_lbl.custom_minimum_size.x = 600.0 * k
-		fail_lbl.offset_transform_position = Vector2(0.0, -50.0 * k)
+		var pad := get_node(path) as Control
+		pad.custom_minimum_size.x = 14.0 * k
+	var bottom_row := get_node("OptTabs/CommentPanel/Bottom") as Control
+	bottom_row.add_theme_constant_override("separation", roundi(16.0 * k))
+	var line_edit := get_node("OptTabs/CommentPanel/Bottom/LineEdit") as LineEdit
+	line_edit.custom_minimum_size.y = 50.0 * k
+	line_edit.add_theme_font_size_override("font_size", maxi(1, roundi(18.0 * k)))
+	var send_btn := get_node("OptTabs/CommentPanel/Bottom/Button") as Button
+	send_btn.custom_minimum_size = Vector2(104.0 * k, 48.0 * k)
+	send_btn.add_theme_font_size_override("font_size", maxi(1, roundi(22.0 * k)))
+	var fail_lbl := get_node("OptTabs/FailMessage") as Control
+	fail_lbl.custom_minimum_size.x = 600.0 * k
+	fail_lbl.offset_transform_position = Vector2(0.0, -50.0 * k)
 	_style_option_popups()
 
 
@@ -233,15 +216,12 @@ func _apply_option_grid() -> void:
 	if not is_inside_tree():
 		return
 	var k := _layout_k()
-	var hflow := get_node_or_null("OptTabs/ModePanel/HFlowC") as HFlowContainer
-	if hflow == null:
-		return
+	var hflow := get_node("OptTabs/ModePanel/HFlowC") as HFlowContainer
 	var gap := 12.0 * k
 	var avail := hflow.size.x
 	if avail <= 1.0:
-		var mode_panel := get_node_or_null("OptTabs/ModePanel") as PanelContainer
-		if mode_panel != null:
-			avail = mode_panel.size.x - 56.0 * k
+		var mode_panel := get_node("OptTabs/ModePanel") as PanelContainer
+		avail = mode_panel.size.x - 56.0 * k
 	if avail <= 1.0:
 		avail = size.x - 56.0 * k
 	var col_w := 0.0
@@ -249,8 +229,6 @@ func _apply_option_grid() -> void:
 		col_w = floorf((avail - gap) * 0.5)
 	for ob in [%DifficultySelect, %LimitSelect, %ModeSelect, %GameModeSelect]:
 		var btn := ob as OptionButton
-		if btn == null:
-			continue
 		if col_w > 0.0:
 			btn.custom_minimum_size = Vector2(col_w, 64.0 * k)
 			btn.custom_maximum_size = Vector2(col_w, 64.0 * k)
@@ -273,8 +251,6 @@ func _style_option_popups() -> void:
 	]
 	for entry in entries:
 		var btn := entry[0] as OptionButton
-		if btn == null:
-			continue
 		var popup := btn.get_popup()
 		GlassStyle.apply_popup_font(popup, "medium", maxi(1, roundi(float(entry[1]) * k)))
 		popup.add_theme_constant_override("icon_max_width", icon_w)

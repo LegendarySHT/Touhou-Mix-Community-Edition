@@ -1969,7 +1969,7 @@ func _style_glass_button(btn: Button, accent_key: String = "violet") -> void:
 func _card_grid_metrics() -> Dictionary:
 	var avail := maxf(get_viewport_rect().size.x - 64.0, 240.0)
 	var col_gap := SONG_COL_GAP
-	var target_cols := 2 if ThemeMGR != null and ThemeMGR.get_ui_scale_mode() == 3 else 3
+	var target_cols := 2 if ThemeMGR.get_ui_scale_mode() == 3 else 3
 	var min_card_w := 300.0
 	var max_cols := maxi(1, int(floor((avail + col_gap) / (min_card_w + col_gap))))
 	var cols := mini(target_cols, max_cols)
@@ -1981,8 +1981,6 @@ func _card_grid_metrics() -> Dictionary:
 
 
 func _configure_card_vlist(vl: VirtualListLib) -> void:
-	if vl == null:
-		return
 	vl.auto_remeasure_on_scale = false
 	var m := _card_grid_metrics()
 	var cols := int(m["columns"])
@@ -2056,8 +2054,7 @@ func _apply_layout() -> void:
 	if sig != _card_layout_sig:
 		_card_layout_sig = sig
 		_configure_card_vlist(_song_vlist)
-		if _song_vlist != null:
-			_song_vlist.remeasure()
+		_song_vlist.remeasure()
 		for vl in _category_vlists.values():
 			_configure_card_vlist(vl)
 			vl.remeasure()

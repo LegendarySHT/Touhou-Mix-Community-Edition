@@ -51,7 +51,7 @@ func design_offset(offset: Vector2) -> Vector2:
 ## 适用节点位于 SkewC / Main 等无缩放坐标空间，父级可能带 15° 倾斜
 func _screen_bounds_x(node: Control) -> Vector2:
 	var parent := node.get_parent() as CanvasItem
-	var xf := parent.get_global_transform() if parent != null else Transform2D.IDENTITY
+	var xf := parent.get_global_transform()
 	var min_x := INF
 	var max_x := -INF
 	for corner: Vector2 in [Vector2.ZERO, Vector2(node.size.x, 0.0), Vector2(0.0, node.size.y), node.size]:
@@ -715,7 +715,7 @@ func animate_ui_in(ui_name: String, _old_state: UIStateManager.UIState) -> Tween
 
 	match ui_name:
 		"Album_List":
-			var split_reopen: bool = album_list != null and album_list.split_panel_should_reopen()
+			var split_reopen: bool = album_list.split_panel_should_reopen()
 			var album_fade_tween := animate_fade_in(album_list, 0.35, "AlbumListFadeIn")
 			if not split_reopen:
 				song_list.visible = false
@@ -740,19 +740,15 @@ func animate_ui_in(ui_name: String, _old_state: UIStateManager.UIState) -> Tween
 			if split_reopen:
 				# 独立歌曲列表面板由 AlbumView 在转场结束后重新展开，期间保持隐藏并隐藏随机按钮
 				var random_btn := GlobalNodes.random_select_btn as Control
-				if random_btn:
-					random_btn.visible = false
-					random_btn.modulate.a = 0.0
+				random_btn.visible = false
+				random_btn.modulate.a = 0.0
 				tween = album_fade_tween
 			else:
 				song_list.clear_items.call_deferred()
 				stop_tween("RandomSelectFadeOut")
-				var random_tween := animate_fade_in(GlobalNodes.random_select_btn, 0.35, "RandomSelectFadeIn")
-				if random_tween != null:
-					tween = random_tween
+				tween = animate_fade_in(GlobalNodes.random_select_btn, 0.35, "RandomSelectFadeIn")
 		"Song_List":
-			if album_list != null:
-				album_list.prepare_songlist_normal_layout()
+			album_list.prepare_songlist_normal_layout()
 			var sa := GlobalNodes.selected_album
 			# 进入 SongView：头部卡片从左侧起步、右移滑入到位（内容在退出时已设置，此处兜底覆盖恢复/直达路径）
 			if sa:

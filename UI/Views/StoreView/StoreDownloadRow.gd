@@ -119,13 +119,12 @@ func apply_theme() -> void:
 
 func _apply_layout() -> void:
 	custom_minimum_size = Vector2(0.0, 68.0)
-	var hbox := get_node_or_null("HBox") as HBoxContainer
-	if hbox != null:
-		hbox.offset_left = 16.0
-		hbox.offset_top = 6.0
-		hbox.offset_right = -16.0
-		hbox.offset_bottom = -6.0
-		hbox.add_theme_constant_override("separation", 12)
+	var hbox := get_node("HBox") as HBoxContainer
+	hbox.offset_left = 16.0
+	hbox.offset_top = 6.0
+	hbox.offset_right = -16.0
+	hbox.offset_bottom = -6.0
+	hbox.add_theme_constant_override("separation", 12)
 	(%StatusIcon as Control).custom_minimum_size = Vector2(28.0, 28.0)
 	(%Status as Control).custom_minimum_size.x = 220.0
 

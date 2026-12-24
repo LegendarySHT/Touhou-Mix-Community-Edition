@@ -151,8 +151,6 @@ func _make_glass_box(state: String = "normal", radius: int = 4, with_shadow: boo
 
 ## 左侧分组导航按钮：半透明玻璃标签，选中态使用主题强调色淡染与描边
 func _style_nav_buttons() -> void:
-	if short_cut_btns == null:
-		return
 	var primary := GlassStyle.text_primary()
 	var accent_text := GlassStyle.accent_text("violet")
 	short_cut_btns.custom_minimum_size.x = 200.0
@@ -190,16 +188,13 @@ func _style_setting_list() -> void:
 	sb.content_margin_top = 14.0
 	sb.content_margin_bottom = 14.0
 	%SettingList.add_theme_stylebox_override("panel", sb)
-	var grid := %SettingList.get_node_or_null("GridC") as GridContainer
-	if grid != null:
-		grid.add_theme_constant_override("h_separation", 32)
-		grid.add_theme_constant_override("v_separation", 18)
+	var grid := %SettingList.get_node("GridC") as GridContainer
+	grid.add_theme_constant_override("h_separation", 32)
+	grid.add_theme_constant_override("v_separation", 18)
 
 
 ## 关于页：玻璃面板 + 紧凑头部 + 玻璃标签页与按钮
 func _style_about_page() -> void:
-	if %AboutPage == null:
-		return
 	var light := GlassStyle.is_light()
 	var primary := GlassStyle.text_primary()
 	var secondary := GlassStyle.text_secondary()
@@ -215,34 +210,30 @@ func _style_about_page() -> void:
 	%AboutPage.add_theme_stylebox_override("panel", panel)
 
 	# 头部：标题 / 版本
-	var name_label := %AboutPage.get_node_or_null("Project/Info/Name") as Label
-	if name_label:
-		GlassStyle.apply_font(name_label, "semibold", 36)
-		name_label.add_theme_color_override("font_color", primary)
-	var version_label := %AboutPage.get_node_or_null("Project/Info/Version") as Label
-	if version_label:
-		GlassStyle.apply_font(version_label, "regular", 24)
-		version_label.add_theme_color_override("font_color", secondary)
-	var line := %AboutPage.get_node_or_null("Line") as PanelContainer
-	if line:
-		var line_sb := StyleBoxFlat.new()
-		line_sb.bg_color = Color(accent.r, accent.g, accent.b, 0.45)
-		line.add_theme_stylebox_override("panel", line_sb)
+	var name_label := %AboutPage.get_node("Project/Info/Name") as Label
+	GlassStyle.apply_font(name_label, "semibold", 36)
+	name_label.add_theme_color_override("font_color", primary)
+	var version_label := %AboutPage.get_node("Project/Info/Version") as Label
+	GlassStyle.apply_font(version_label, "regular", 24)
+	version_label.add_theme_color_override("font_color", secondary)
+	var line := %AboutPage.get_node("Line") as PanelContainer
+	var line_sb := StyleBoxFlat.new()
+	line_sb.bg_color = Color(accent.r, accent.g, accent.b, 0.45)
+	line.add_theme_stylebox_override("panel", line_sb)
 
 	# 标签页
-	var tabs := %AboutPage.get_node_or_null("TabContainer") as TabContainer
-	if tabs:
-		tabs.add_theme_font_override("font", GlassStyle.font("medium", 20))
-		tabs.add_theme_font_size_override("font_size", 20)
-		tabs.add_theme_color_override("font_selected_color", accent_text)
-		tabs.add_theme_color_override("font_unselected_color", secondary)
-		tabs.add_theme_color_override("font_hovered_color", primary)
-		tabs.add_theme_stylebox_override("panel", _make_glass_box("normal", 4, false))
-		tabs.add_theme_stylebox_override("tab_selected", _make_glass_box("pressed", 4, false))
-		tabs.add_theme_stylebox_override("tab_unselected", _make_glass_box("normal", 4, false))
-		tabs.add_theme_stylebox_override("tab_hovered", _make_glass_box("hover", 4, false))
-		tabs.add_theme_stylebox_override("tab_focus", _make_glass_box("focus", 4, false))
-		tabs.add_theme_stylebox_override("tab_disabled", _make_glass_box("disabled", 4, false))
+	var tabs := %AboutPage.get_node("TabContainer") as TabContainer
+	tabs.add_theme_font_override("font", GlassStyle.font("medium", 20))
+	tabs.add_theme_font_size_override("font_size", 20)
+	tabs.add_theme_color_override("font_selected_color", accent_text)
+	tabs.add_theme_color_override("font_unselected_color", secondary)
+	tabs.add_theme_color_override("font_hovered_color", primary)
+	tabs.add_theme_stylebox_override("panel", _make_glass_box("normal", 4, false))
+	tabs.add_theme_stylebox_override("tab_selected", _make_glass_box("pressed", 4, false))
+	tabs.add_theme_stylebox_override("tab_unselected", _make_glass_box("normal", 4, false))
+	tabs.add_theme_stylebox_override("tab_hovered", _make_glass_box("hover", 4, false))
+	tabs.add_theme_stylebox_override("tab_focus", _make_glass_box("focus", 4, false))
+	tabs.add_theme_stylebox_override("tab_disabled", _make_glass_box("disabled", 4, false))
 
 	# 更新操作按钮
 	for btn in [%AutoUpdateBtn, %ManualUpdateBtn, %DownloadUpdateBtn]:
@@ -262,9 +253,8 @@ func _style_about_page() -> void:
 			b.add_theme_color_override("font_focus_color", primary)
 			b.add_theme_color_override("font_disabled_color", GlassStyle.text_dim())
 
-	if %UpdateStatusText:
-		GlassStyle.apply_font(%UpdateStatusText, "regular", 20)
-		%UpdateStatusText.add_theme_color_override("font_color", secondary)
+	GlassStyle.apply_font(%UpdateStatusText, "regular", 20)
+	%UpdateStatusText.add_theme_color_override("font_color", secondary)
 
 	var rt_normal := 17
 	var rt_bold := 18
@@ -282,66 +272,48 @@ func _style_about_page() -> void:
 ## 关于页头部/标签页/富文本边距使用设计基准尺寸
 func _apply_about_scale() -> void:
 	var about := %AboutPage
-	var project := about.get_node_or_null("Project") as Control
-	if project != null:
-		project.offset_left = -60.0
-		project.offset_top = 18.0
-		project.offset_right = 0.0
-		project.offset_bottom = 174.0
-		project.custom_minimum_size.y = 156.0
-	var icon: Control = null
-	if project != null:
-		icon = project.get_node_or_null("Icon") as Control
-	if icon != null:
-		icon.custom_minimum_size = Vector2(120.0, 120.0)
-	var info: VBoxContainer = null
-	if project != null:
-		info = project.get_node_or_null("Info") as VBoxContainer
-	if info != null:
-		info.custom_minimum_size.x = 600.0
-		info.add_theme_constant_override("separation", 14)
-	var line := about.get_node_or_null("Line") as Control
-	if line != null:
-		line.offset_top = 182.0
-		line.offset_right = -90.0
-		line.offset_bottom = line.offset_top + 2.0
-	var tabs := about.get_node_or_null("TabContainer") as Control
-	if tabs != null:
-		tabs.offset_left = 10.0
-		tabs.offset_top = 194.0
-		tabs.offset_right = -100.0
-		for page_name in ["About", "License"]:
-			var page := tabs.get_node_or_null(page_name) as Control
-			if page == null:
-				continue
-			var margin := page.get_node_or_null("Margin") as MarginContainer
-			if margin != null:
-				margin.add_theme_constant_override("margin_left", 20)
-				margin.add_theme_constant_override("margin_top", 14)
-				margin.add_theme_constant_override("margin_right", 20)
-				margin.add_theme_constant_override("margin_bottom", 18)
-	var history: Control = null
-	if tabs != null:
-		history = tabs.get_node_or_null("History") as Control
-	if history != null:
-		var update := history.get_node_or_null("Update") as Control
-		if update != null:
-			update.offset_left = 16.0
-			update.offset_top = 12.0
-			update.offset_right = -16.0
-			update.custom_minimum_size.y = 44.0
-			(update as HBoxContainer).add_theme_constant_override("separation", 12)
-		var content := history.get_node_or_null("Content") as Control
-		if content != null:
-			content.offset_left = 16.0
-			content.offset_top = 64.0
-			content.offset_right = -16.0
-			content.offset_bottom = -16.0
-			var hmargin := content.get_node_or_null("Margin") as MarginContainer
-			if hmargin != null:
-				var mv := 8
-				for side in ["margin_left", "margin_top", "margin_right", "margin_bottom"]:
-					hmargin.add_theme_constant_override(side, mv)
+	var project := about.get_node("Project") as Control
+	project.offset_left = -60.0
+	project.offset_top = 18.0
+	project.offset_right = 0.0
+	project.offset_bottom = 174.0
+	project.custom_minimum_size.y = 156.0
+	var icon := project.get_node("Icon") as Control
+	icon.custom_minimum_size = Vector2(120.0, 120.0)
+	var info := project.get_node("Info") as VBoxContainer
+	info.custom_minimum_size.x = 600.0
+	info.add_theme_constant_override("separation", 14)
+	var line := about.get_node("Line") as Control
+	line.offset_top = 182.0
+	line.offset_right = -90.0
+	line.offset_bottom = line.offset_top + 2.0
+	var tabs := about.get_node("TabContainer") as Control
+	tabs.offset_left = 10.0
+	tabs.offset_top = 194.0
+	tabs.offset_right = -100.0
+	for page_name in ["About", "License"]:
+		var page := tabs.get_node(page_name) as Control
+		var margin := page.get_node("Margin") as MarginContainer
+		margin.add_theme_constant_override("margin_left", 20)
+		margin.add_theme_constant_override("margin_top", 14)
+		margin.add_theme_constant_override("margin_right", 20)
+		margin.add_theme_constant_override("margin_bottom", 18)
+	var history := tabs.get_node("History") as Control
+	var update := history.get_node("Update") as Control
+	update.offset_left = 16.0
+	update.offset_top = 12.0
+	update.offset_right = -16.0
+	update.custom_minimum_size.y = 44.0
+	(update as HBoxContainer).add_theme_constant_override("separation", 12)
+	var content := history.get_node("Content") as Control
+	content.offset_left = 16.0
+	content.offset_top = 64.0
+	content.offset_right = -16.0
+	content.offset_bottom = -16.0
+	var hmargin := content.get_node("Margin") as MarginContainer
+	var mv := 8
+	for side in ["margin_left", "margin_top", "margin_right", "margin_bottom"]:
+		hmargin.add_theme_constant_override(side, mv)
 	%AboutProjectText.text = _about_project_bbcode()
 	%LicenseText.text = _license_bbcode()
 	%VersionHistoryText.text = _history_bbcode()
@@ -414,7 +386,7 @@ func _load_config_from_file() -> void:
 	# 转换 INI 格式为 SettingList 格式
 	var settings_dict = SettingsMapper.ini_to_settings(ini_config)
 	# 移动端未显式配置时运行时默认使用更高缩放，设置页显示实际生效档位
-	if ThemeMGR and settings_dict.has("ui_scale_mode"):
+	if settings_dict.has("ui_scale_mode"):
 		settings_dict["ui_scale_mode"] = str(ThemeMGR.get_ui_scale_mode())
 
 	# 加载到 SettingList（内部会触发 options_provider 自动填充下拉选项、应用可见性等）
@@ -568,9 +540,7 @@ func _stagger_about_children() -> void:
 	var child_names := ["Project", "Line", "TabContainer"]
 	var i := 0
 	for child_name in child_names:
-		var node := %AboutPage.get_node_or_null(child_name)
-		if node == null or not (node is Control):
-			continue
+		var node := %AboutPage.get_node(child_name) as Control
 		node.offset_transform_enabled = true
 		node.offset_transform_position = Vector2(0, 40)
 		var tw := AniMGR.create_managed_tween(node, "about_child_%d" % i)
@@ -639,13 +609,12 @@ func _get_config():
 ## 导出包仍显示 version_history.json 里的真实版本号。
 ## 读不到时明确写「版本信息未获取」，不再显示形如 v1.0.0.645 的占位版本号误导玩家。
 func _refresh_about_version() -> void:
-	var ver_label := %AboutPage.get_node_or_null("Project/Info/Version")
-	if ver_label is Label:
-		if OS.has_feature("editor"):
-			(ver_label as Label).text = "开发版本"
-			return
-		var label := ServiceHub.version.get_version_label()
-		(ver_label as Label).text = label if not label.is_empty() else "版本信息未获取"
+	var ver_label := %AboutPage.get_node("Project/Info/Version") as Label
+	if OS.has_feature("editor"):
+		ver_label.text = "开发版本"
+		return
+	var label := ServiceHub.version.get_version_label()
+	ver_label.text = label if not label.is_empty() else "版本信息未获取"
 
 ## 刷新关于页全部动态内容：版本号、关于项目正文、更新历史、链接与更新按钮。
 ## _ready 时调用一次；外部需要时也可再次调用强制刷新。
@@ -971,8 +940,7 @@ func _set_update_buttons_busy(busy: bool) -> void:
 		%ManualUpdateBtn.disabled = busy
 
 func _set_download_visible(_is_visible: bool) -> void:
-	if %DownloadUpdateBtn:
-		%DownloadUpdateBtn.visible = _is_visible
+	%DownloadUpdateBtn.visible = _is_visible
 
 ## 常规设置里的同名开关改动时，保持关于页开关同步（set_pressed_no_signal 不会反向触发）
 func _on_update_config_changed(key: String, _value: Variant) -> void:
@@ -981,8 +949,6 @@ func _on_update_config_changed(key: String, _value: Variant) -> void:
 
 ## 用配置文件的值回填开关，且不触发 toggled（避免每次进入关于页都主动联网）
 func _sync_auto_update_toggle() -> void:
-	if %AutoUpdateBtn == null:
-		return
 	%AutoUpdateBtn.set_pressed_no_signal(ServiceHub.config.get_int("auto_check_update", 1) == 1)
 
 ## 获取特定设置的值

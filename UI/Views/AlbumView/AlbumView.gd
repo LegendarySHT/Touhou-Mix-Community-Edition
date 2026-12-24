@@ -130,9 +130,8 @@ func _ready() -> void:
 	super._ready()
 
 	# 注册主题色应用器，由 ThemeManager 在主题切换时广播调用
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
-		apply_theme()
+	ThemeMGR.register_theme_applier(self)
+	apply_theme()
 
 ## 应用主题色（由 ThemeManager 广播调用 + _ready 首次自调）
 func apply_theme() -> void:
@@ -142,13 +141,10 @@ func apply_theme() -> void:
 func _apply_item_accent() -> void:
 	var accent := GlassStyle.accent_fill("violet")
 	for item in list_items:
-		var album_item := item as AlbumListItem
-		if is_instance_valid(album_item):
-			album_item.song_count_accent = accent
+		(item as AlbumListItem).song_count_accent = accent
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 ## 加载专辑数据（异步，避免阻塞主线程）
 ## keep_selection：按 id 保留当前选中专辑（从子视图退回时用，避免选中项收起再展开的跳动）
@@ -473,8 +469,6 @@ func _capture_songlist_base_layout() -> void:
 	if not _songlist_base_layout.is_empty():
 		return
 	var sl := _get_song_view()
-	if sl == null:
-		return
 	_songlist_base_layout = {
 		"anchor_left": sl.anchor_left,
 		"anchor_top": sl.anchor_top,
@@ -492,9 +486,6 @@ func prepare_songlist_normal_layout() -> void:
 	if not _songlist_split_layout_active:
 		return
 	var sl := _get_song_view()
-	if sl == null or _songlist_base_layout.is_empty():
-		_songlist_split_layout_active = false
-		return
 	sl.anchor_left = float(_songlist_base_layout["anchor_left"])
 	sl.anchor_top = float(_songlist_base_layout["anchor_top"])
 	sl.anchor_right = float(_songlist_base_layout["anchor_right"])
@@ -513,8 +504,6 @@ func split_panel_should_reopen() -> bool:
 
 func _split_setting_enabled() -> bool:
 	var cfg := ServiceHub.config
-	if cfg == null:
-		return false
 	return cfg.get_bool("split_song_list", true)
 
 func _can_use_split() -> bool:
@@ -525,7 +514,7 @@ func _can_use_split() -> bool:
 ## 独立面板在专辑列表右侧的矩形（空间不足时返回空字典）
 func _compute_split_rect() -> Dictionary:
 	var skew_c := GlobalNodes.skew_c as Control
-	if skew_c == null or skew_c.size.x <= 0.0 or size.x <= 0.0:
+	if skew_c.size.x <= 0.0 or size.x <= 0.0:
 		return {}
 	var left: float = position.x + size.x + SPLIT_GAP
 	var width: float = minf(SPLIT_SONG_WIDTH, skew_c.size.x - left - SPLIT_RIGHT_MARGIN)
@@ -535,8 +524,6 @@ func _compute_split_rect() -> Dictionary:
 
 func _apply_songlist_split_layout() -> bool:
 	var sl := _get_song_view()
-	if sl == null:
-		return false
 	var rect := _compute_split_rect()
 	if rect.is_empty():
 		return false
@@ -575,8 +562,6 @@ func _swap_split_album(album_id: String) -> void:
 	_split_restore_song_id = ""
 	_split_album_id = album_id
 	_last_opened_album_id = album_id
-	if sl == null:
-		return
 	if _split_panel_on_screen and sl.visible:
 		sl.load_album_for_split(album_id)
 	else:
@@ -586,7 +571,7 @@ func _show_split_panel(album_id: String, restore_song_id: String = "", animated:
 	if album_id.is_empty() or not _can_use_split():
 		return false
 	var sl := _get_song_view()
-	if sl == null or not _apply_songlist_split_layout():
+	if not _apply_songlist_split_layout():
 		return false
 	_split_anim_token += 1
 	var token := _split_anim_token
@@ -620,8 +605,6 @@ func _play_split_open_anim(album_id: String, restore_song_id: String, token: int
 	if UiStatMGR.current_state != UIStateManager.UIState.ALBUM_VIEW or not _can_use_split():
 		return
 	var sl := _get_song_view()
-	if sl == null:
-		return
 	var from_offset: Vector2 = AniMGR.offscreen_left_offset(sl, SPLIT_SLIDE_MARGIN)
 	AniMGR.animate_fade_slide_in(sl, from_offset, 0.3, SPLIT_TWEEN_ID)
 	if not restore_song_id.is_empty():
@@ -632,32 +615,20 @@ func _dismiss_split_panel(animated: bool, clear_items: bool, restore_layout: boo
 	_split_panel_on_screen = false
 	_split_anim_token += 1
 	var token := _split_anim_token
-	if sl != null:
-		sl.set_split_panel_active(false)
-	if sl == null:
-		if fade_random_in:
-			_restore_random_select_btn(true)
-		return
+	sl.set_split_panel_active(false)
 	if not animated or not sl.visible:
 		AniMGR.stop_tween(SPLIT_TWEEN_ID)
 		_finish_split_dismiss(sl, clear_items, restore_layout, fade_random_in)
 		return
 	var out_offset: Vector2 = AniMGR.offscreen_left_offset(sl, SPLIT_SLIDE_MARGIN)
 	var tween := AniMGR.animate_fade_slide_out(sl, out_offset, 0.25, SPLIT_TWEEN_ID)
-	if tween != null and tween.is_valid():
-		tween.finished.connect(func() -> void:
-			if not is_instance_valid(self) or token != _split_anim_token:
-				return
-			if not is_instance_valid(sl):
-				return
-			_finish_split_dismiss(sl, clear_items, restore_layout, fade_random_in)
-		)
-	else:
+	tween.finished.connect(func() -> void:
+		if token != _split_anim_token:
+			return
 		_finish_split_dismiss(sl, clear_items, restore_layout, fade_random_in)
+	)
 
 func _finish_split_dismiss(sl: SongView, clear_items: bool, restore_layout: bool, fade_random_in: bool = false) -> void:
-	if not is_instance_valid(sl):
-		return
 	sl.visible = false
 	ServiceHub.textScroll.suspend_page(sl)
 	sl.offset_transform_position = Vector2.ZERO
@@ -685,31 +656,27 @@ func _abort_split_to_normal(show_random: bool = true) -> void:
 	_split_anim_token += 1
 	_split_panel_on_screen = false
 	var sl := _get_song_view()
-	if sl != null:
-		sl.set_split_panel_active(false)
-		sl.visible = false
-		ServiceHub.textScroll.suspend_page(sl)
-		sl.offset_transform_position = Vector2.ZERO
-		sl.modulate.a = 1.0
-		sl.clear_items()
-		sl.current_album_id = ""
-		sl.current_songs = []
+	sl.set_split_panel_active(false)
+	sl.visible = false
+	ServiceHub.textScroll.suspend_page(sl)
+	sl.offset_transform_position = Vector2.ZERO
+	sl.modulate.a = 1.0
+	sl.clear_items()
+	sl.current_album_id = ""
+	sl.current_songs = []
 	prepare_songlist_normal_layout()
 	if show_random:
 		_restore_random_select_btn(false)
 
 func _hide_selected_album_header() -> void:
 	var sa := GlobalNodes.selected_album
-	if sa:
-		sa.visible = false
-		ServiceHub.textScroll.suspend_page(sa)
-		sa.modulate.a = 1.0
-		sa.offset_transform_position = Vector2.ZERO
+	sa.visible = false
+	ServiceHub.textScroll.suspend_page(sa)
+	sa.modulate.a = 1.0
+	sa.offset_transform_position = Vector2.ZERO
 
 func _hide_random_select_btn() -> void:
 	var btn := GlobalNodes.random_select_btn as Control
-	if btn == null:
-		return
 	AniMGR.stop_tween("RandomSelectFadeIn")
 	if btn.visible and btn.modulate.a > 0.001:
 		AniMGR.animate_fade_out(btn, 0.25, "RandomSelectFadeOut")
@@ -721,8 +688,6 @@ func _restore_random_select_btn(fade: bool) -> void:
 	if UiStatMGR.current_state != UIStateManager.UIState.ALBUM_VIEW:
 		return
 	var btn := GlobalNodes.random_select_btn as Control
-	if btn == null:
-		return
 	AniMGR.stop_tween("RandomSelectFadeOut")
 	if fade:
 		AniMGR.animate_fade_in(btn, 0.35, "RandomSelectFadeIn")
@@ -746,7 +711,7 @@ func _on_leave_album_view(new_state: UIStateManager.UIState) -> void:
 		UIStateManager.UIState.SCORE_VIEW,
 	]:
 		var sv := _get_song_view()
-		if sv != null and not sv.last_confirmed_song_id.is_empty():
+		if not sv.last_confirmed_song_id.is_empty():
 			_split_restore_song_id = sv.last_confirmed_song_id
 	if _split_panel_on_screen:
 		_dismiss_split_panel(true, not to_song_view, to_song_view, false)
@@ -805,7 +770,7 @@ func _on_split_setting_changed() -> void:
 		var in_album := UiStatMGR.current_state == UIStateManager.UIState.ALBUM_VIEW
 		var sl := _get_song_view()
 		var was_split_used: bool = _split_open or _split_panel_on_screen \
-			or _songlist_split_layout_active or (sl != null and sl.split_panel_active)
+			or _songlist_split_layout_active or sl.split_panel_active
 		_split_open = false
 		_split_restore_song_id = ""
 		if _split_panel_on_screen:

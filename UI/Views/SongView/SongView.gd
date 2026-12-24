@@ -41,8 +41,7 @@ func _is_active_state(state: UIStateManager.UIState) -> bool:
 
 ## 是否为独立歌曲列表面板上下文（不套用专辑搜索词）
 func _is_split_context() -> bool:
-	return split_panel_active and state_manager != null \
-		and state_manager.current_state == UIStateManager.UIState.ALBUM_VIEW
+	return split_panel_active and state_manager.current_state == UIStateManager.UIState.ALBUM_VIEW
 
 ## 设置独立歌曲列表面板的激活状态并同步列表处理开关
 func set_split_panel_active(active: bool) -> void:
@@ -53,8 +52,6 @@ func set_split_panel_active(active: bool) -> void:
 
 ## 为独立歌曲列表面板加载指定专辑的歌曲（不走 album_selected 导航链路）
 func load_album_for_split(album_id: String) -> void:
-	if not data_manager:
-		return
 	current_album_id = album_id
 	_search_query = ""
 	current_songs = data_manager.get_songs_by_album(album_id)
@@ -185,8 +182,10 @@ func _set_no_items_visible(show: bool) -> void:
 	var label := get_node_or_null("%NoItems") as Control
 	if label == null:
 		label = get_node_or_null("../NoItems") as Control
-	if label != null:
-		label.visible = show
+	if label == null:
+		push_error("SongView: NoItems node not found")
+		return
+	label.visible = show
 
 ## 刷新显示
 func _refresh_display() -> void:

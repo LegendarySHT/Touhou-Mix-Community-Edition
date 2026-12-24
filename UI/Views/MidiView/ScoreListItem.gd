@@ -14,14 +14,12 @@ var player_uid
 func _ready() -> void:
 	resized.connect(_update_scale)
 	call_deferred("_update_scale")
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
+	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 
 ## 应用 Shader Gradient 毛玻璃成绩卡片样式
@@ -100,11 +98,10 @@ func _update_scale() -> void:
 	var k := ThemeMGR.get_design_scale(get_viewport_rect().size)
 	custom_minimum_size = Vector2(500.0 * k, 130.0 * k)
 	var sc := _compute_scale(size.x / k) * k
-	var hbox := get_node_or_null("HBox") as Control
-	if hbox != null:
-		hbox.offset_left = 12.0 * k
-		hbox.offset_right = -140.0 * k
-		hbox.add_theme_constant_override("separation", maxi(1, roundi(12.0 * sc)))
+	var hbox := get_node("HBox") as Control
+	hbox.offset_left = 12.0 * k
+	hbox.offset_right = -140.0 * k
+	hbox.add_theme_constant_override("separation", maxi(1, roundi(12.0 * sc)))
 	var font_sizes := {
 		%Rank: 24.0, %Name: 24.0,
 		%Perfect: 16.0, %Great: 16.0, %Good: 16.0, %Bad: 16.0, %Miss: 16.0, %MaxCombo: 16.0,
@@ -121,12 +118,10 @@ func _update_scale() -> void:
 	%Rank.custom_minimum_size.x = 44.0 * sc
 	%ScoreRank.custom_minimum_size.x = 50.0 * sc
 	%MaxCombo.custom_minimum_size.x = 80.0 * sc
-	var vbox := get_node_or_null("HBox/VBox") as VBoxContainer
-	if vbox != null:
-		vbox.add_theme_constant_override("separation", maxi(1, roundi(20.0 * sc)))
-	var count_box := get_node_or_null("HBox/VBox/Count") as HBoxContainer
-	if count_box != null:
-		count_box.add_theme_constant_override("separation", maxi(1, roundi(10.0 * sc)))
+	var vbox := get_node("HBox/VBox") as VBoxContainer
+	vbox.add_theme_constant_override("separation", maxi(1, roundi(20.0 * sc)))
+	var count_box := get_node("HBox/VBox/Count") as HBoxContainer
+	count_box.add_theme_constant_override("separation", maxi(1, roundi(10.0 * sc)))
 	# 右侧成绩与 PP 使用固定锚点偏移，按基准高度换算避免与相邻文字重叠
 	%Score.offset_left = -194.0 * k
 	%Score.offset_top = 6.0 * k

@@ -130,7 +130,7 @@ func _ready() -> void:
 func apply_theme() -> void:
 	_apply_fonts()
 	_style_view()
-	if _instrument_menu != null and is_instance_valid(_instrument_menu):
+	if is_instance_valid(_instrument_menu):
 		_instrument_menu.call("apply_theme")
 
 ## 统一套用 Shader Gradient 字体层级
@@ -142,8 +142,7 @@ func _apply_fonts() -> void:
 	GlassStyle.apply_font(%VocalEnableBtn, "medium", 38)
 	GlassStyle.apply_font(%VocalLatencyEdit, "regular", 27)
 	var latency_label := %VocalLatencyRow.get_child(1) as Label
-	if latency_label:
-		GlassStyle.apply_font(latency_label, "regular", 27)
+	GlassStyle.apply_font(latency_label, "regular", 27)
 	GlassStyle.apply_font(%MidiVolText, "medium", 30)
 	GlassStyle.apply_font(%VocalVolText, "medium", 30)
 
@@ -170,23 +169,21 @@ func _style_view() -> void:
 			sb.shadow_offset = Vector2(0, 4)
 
 	# 频谱/音符浏览窗与计数面板
-	var flow := %MasterNoteDisplayer.get_node_or_null("NoteFlowArea") as Panel
-	if flow:
-		var flow_sb := flow.get_theme_stylebox("panel") as StyleBoxFlat
-		if flow_sb:
-			flow_sb.bg_color = glass_soft
-			flow_sb.border_color = border
-			flow_sb.set_corner_radius_all(4)
-		var expand := flow.get_node_or_null("ExpandBtn") as Button
-		if expand:
-			for state in ["hover", "hover_pressed"]:
-				var hov := expand.get_theme_stylebox(state) as StyleBoxFlat
-				if hov:
-					hov.border_color = Color(accent.r, accent.g, accent.b, 0.65)
-					hov.set_corner_radius_all(4)
-			var press := expand.get_theme_stylebox("pressed") as StyleBoxFlat
-			if press:
-				press.border_color = Color(accent.r, accent.g, accent.b, 0.45)
+	var flow := %MasterNoteDisplayer.get_node("NoteFlowArea") as Panel
+	var flow_sb := flow.get_theme_stylebox("panel") as StyleBoxFlat
+	if flow_sb:
+		flow_sb.bg_color = glass_soft
+		flow_sb.border_color = border
+		flow_sb.set_corner_radius_all(4)
+	var expand := flow.get_node("ExpandBtn") as Button
+	for state in ["hover", "hover_pressed"]:
+		var hov := expand.get_theme_stylebox(state) as StyleBoxFlat
+		if hov:
+			hov.border_color = Color(accent.r, accent.g, accent.b, 0.65)
+			hov.set_corner_radius_all(4)
+	var press := expand.get_theme_stylebox("pressed") as StyleBoxFlat
+	if press:
+		press.border_color = Color(accent.r, accent.g, accent.b, 0.45)
 	var counter_sb := %NoteCounterPanel.get_theme_stylebox("panel") as StyleBoxFlat
 	if counter_sb:
 		counter_sb.bg_color = glass_soft
@@ -201,14 +198,13 @@ func _style_view() -> void:
 	for lbl in [%CurrentTime, %TotalTime, %NotePassed, %NoteTotal, %MidiVolText, %VocalVolText]:
 		(lbl as Label).add_theme_color_override("font_color", primary)
 	var latency_label := %VocalLatencyRow.get_child(1) as Label
-	if latency_label:
-		latency_label.add_theme_color_override("font_color", secondary)
+	latency_label.add_theme_color_override("font_color", secondary)
 	for slider in [%ProgressBar, %MidiVolSlider, %VocalVolSlider]:
 		_style_slider(slider as HSlider, light, accent)
 
 	# 人声启用按钮（开启=玻璃中性，按下=主题危险色）
 	var ve := %VocalEnableBtn as Button
-	var danger := ThemeMGR.get_color("danger") if ThemeMGR != null else Color("#FF5C6C")
+	var danger := ThemeMGR.get_color("danger")
 	_style_button_box(ve, "normal", glass_bg, border)
 	_style_button_box(ve, "hover", Color(1, 1, 1, 0.66) if light else Color(1, 1, 1, 0.10),
 		Color(accent.r, accent.g, accent.b, 0.55))

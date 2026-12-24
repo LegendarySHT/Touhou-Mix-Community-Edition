@@ -39,14 +39,12 @@ func _ready() -> void:
 	_was_online_ready = _is_online_ready()
 	_set_interaction_enabled(false)
 	_set_counts(0, 0)
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
+	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 
 ## 应用 Shader Gradient 毛玻璃主题
@@ -151,18 +149,15 @@ func apply_theme() -> void:
 	send_btn.add_theme_color_override("font_hover_color", Color.WHITE)
 	send_btn.add_theme_color_override("font_pressed_color", Color.WHITE)
 	var top_row := get_node("Top") as Control
-	if top_row != null:
-		top_row.custom_minimum_size.y = 72.0 * k
+	top_row.custom_minimum_size.y = 72.0 * k
 	var bottom_row := get_node("Bottom") as Control
-	if bottom_row != null:
-		bottom_row.custom_minimum_size.y = 72.0 * k
+	bottom_row.custom_minimum_size.y = 72.0 * k
 
 ## 视口尺寸或 UI 缩放变化后重刷评论区与已有评论项的字号/布局
 func refresh_layout() -> void:
 	apply_theme()
 	for item in comments_list.list_items:
-		if item != null and item.has_method("apply_theme"):
-			item.call("apply_theme")
+		item.call("apply_theme")
 
 
 ## 由 MidiView 在 MIDI 选中变化或重新进入视图时调用。

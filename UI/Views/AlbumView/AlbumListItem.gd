@@ -67,8 +67,7 @@ func _ready() -> void:
 	if _is_header():
 		_apply_header_layout()
 	_save_text_layout_baseline()
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
+	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 	# 显示填充由 fill_display() 统一驱动（Phase B），_ready 不再阻塞等待信号
 	if _is_header() and self.button_pressed:
@@ -136,8 +135,7 @@ func _layout_expanded_title(height: float, font_size: int = -1) -> void:
 	album_name_label.offset_bottom = -EXPANDED_TEXT_MARGIN
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 ## 创建列表项边框、角标与缩写标签的本地样式盒
 func _setup_item_styles() -> void:
@@ -230,7 +228,7 @@ func apply_theme() -> void:
 	_apply_badge_style()
 
 func _apply_badge_style() -> void:
-	if _badge_sb == null or song_count_label == null or not is_instance_valid(song_count_label):
+	if _badge_sb == null:
 		return
 	_badge_sb.bg_color = Color(song_count_accent.r, song_count_accent.g, song_count_accent.b, 0.95)
 
@@ -261,7 +259,7 @@ func setup_with_dict(parent: AlbumView, d: Dictionary, index: int, bg: ButtonGro
 func set_display_album(d: Dictionary) -> void:
 	item_dict = d
 	item_id = String(d.get("id", ""))
-	if not is_inside_tree() or album_name_label == null:
+	if not is_inside_tree():
 		return
 	_refresh_labels()
 	switch_cover_data()

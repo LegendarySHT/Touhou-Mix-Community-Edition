@@ -250,13 +250,12 @@ func apply_theme() -> void:
 
 func _apply_layout() -> void:
 	custom_minimum_size = Vector2(600.0, 204.0)
-	var hbox := get_node_or_null("HBox") as HBoxContainer
-	if hbox != null:
-		hbox.offset_left = 12.0
-		hbox.offset_top = 12.0
-		hbox.offset_right = -12.0
-		hbox.offset_bottom = -12.0
-		hbox.add_theme_constant_override("separation", 12)
+	var hbox := get_node("HBox") as HBoxContainer
+	hbox.offset_left = 12.0
+	hbox.offset_top = 12.0
+	hbox.offset_right = -12.0
+	hbox.offset_bottom = -12.0
+	hbox.add_theme_constant_override("separation", 12)
 	var cover_wrap := %CoverWrap as Control
 	cover_wrap.custom_minimum_size = Vector2(176.0, 176.0)
 	var cover := %Cover as Control
@@ -275,19 +274,15 @@ func _apply_layout() -> void:
 	kind_chip.offset_top = 10.0
 	kind_chip.offset_right = 88.0
 	kind_chip.offset_bottom = 32.0
-	var info := hbox.get_node_or_null("Info") as VBoxContainer
-	if info != null:
-		info.add_theme_constant_override("separation", 3)
-		var desc := info.get_node_or_null("Desc") as Control
-		if desc != null:
-			desc.custom_minimum_size.y = 44.0
-		var spacer := info.get_node_or_null("Spacer") as Control
-		if spacer != null:
-			spacer.custom_minimum_size.y = 2.0
-	var right := hbox.get_node_or_null("RightCol") as VBoxContainer
-	if right != null:
-		right.custom_minimum_size.x = 80.0
-		right.add_theme_constant_override("separation", 8)
+	var info := hbox.get_node("Info") as VBoxContainer
+	info.add_theme_constant_override("separation", 3)
+	var desc := info.get_node("Desc") as Control
+	desc.custom_minimum_size.y = 44.0
+	var spacer := info.get_node("Spacer") as Control
+	spacer.custom_minimum_size.y = 2.0
+	var right := hbox.get_node("RightCol") as VBoxContainer
+	right.custom_minimum_size.x = 80.0
+	right.add_theme_constant_override("separation", 8)
 	var btn := %DownloadBtn as Button
 	btn.custom_minimum_size = Vector2(68.0, 68.0)
 	btn.add_theme_constant_override("icon_max_width", 36)

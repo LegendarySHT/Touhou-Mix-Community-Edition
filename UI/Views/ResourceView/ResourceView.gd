@@ -1143,8 +1143,6 @@ func _card_grid_metrics() -> Dictionary:
 
 
 func _configure_card_vlist(vl: VirtualListLib) -> void:
-	if vl == null:
-		return
 	vl.auto_remeasure_on_scale = false
 	var m := _card_grid_metrics()
 	var cols := int(m["columns"])
@@ -1160,8 +1158,8 @@ func _pending_collapsed_h() -> float:
 
 
 func _pending_expanded_h() -> float:
-	var page := get_node_or_null("Pages/SongsPage") as Control
-	var page_h: float = page.size.y if page != null and page.size.y > 0.0 else get_viewport_rect().size.y
+	var page := get_node("Pages/SongsPage") as Control
+	var page_h: float = page.size.y if page.size.y > 0.0 else get_viewport_rect().size.y
 	return minf(PENDING_EXPANDED_H, maxf(_pending_collapsed_h(), page_h - 8.0))
 
 
@@ -1219,14 +1217,12 @@ func _apply_layout() -> void:
 	if sig != _layout_sig:
 		_layout_sig = sig
 		_configure_card_vlist(_song_vlist)
-		if _song_vlist != null:
-			_song_vlist.remeasure()
+		_song_vlist.remeasure()
 		for vl in _resource_vlists.values():
 			_configure_card_vlist(vl)
 			vl.remeasure()
-		if _pending_vlist != null:
-			_pending_vlist.row_gap = 2.0
-			_pending_vlist.remeasure()
+		_pending_vlist.row_gap = 2.0
+		_pending_vlist.remeasure()
 	call_deferred("_update_tab_underline", true)
 
 
@@ -1317,8 +1313,6 @@ func _input_box(state: String = "normal", right_margin: float = 14.0) -> StyleBo
 
 ## 顶部标签按钮：半透明玻璃底，选中态用主题色淡染
 func _style_tab_button(btn: Button, primary: Color, accent: Color, accent_text: Color) -> void:
-	if btn == null:
-		return
 	var light := GlassStyle.is_light()
 	var normal := _input_box("normal", 14.0)
 	normal.bg_color = Color(1, 1, 1, 0.35) if light else Color(1, 1, 1, 0.05)
@@ -1347,8 +1341,6 @@ func _style_tab_button(btn: Button, primary: Color, accent: Color, accent_text: 
 
 ## 待操作抽屉里的扁平操作按钮：玻璃底，删除类用暖/粉强调色
 func _style_flat_button(btn: Button, primary: Color, accent: Color, accent_text: Color, destructive: bool) -> void:
-	if btn == null:
-		return
 	var base := GlassStyle.accent_fill("pink") if destructive else accent
 	var base_text := GlassStyle.accent_text("pink") if destructive else accent_text
 	var light := GlassStyle.is_light()

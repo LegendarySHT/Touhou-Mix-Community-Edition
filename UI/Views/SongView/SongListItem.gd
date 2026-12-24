@@ -40,8 +40,7 @@ func _ready() -> void:
 	# 给基类 cover_texture 赋值，启用封面加载/释放机制
 	cover_texture = $HBoxC/C/Cover
 	_setup_item_styles()
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
+	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 	await _init_fin
 
@@ -74,8 +73,7 @@ func setup_with_dict(parent: SongView, d: Dictionary, index: int, bg: ButtonGrou
 	_init_fin.emit()
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 ## 创建列表项边框与计数角标的本地样式盒
 func _setup_item_styles() -> void:
@@ -141,7 +139,7 @@ func apply_theme() -> void:
 	midi_count_accent = GlassStyle.accent_fill("violet")
 
 func _apply_badge_style() -> void:
-	if _badge_sb == null or midi_count_label == null or not is_instance_valid(midi_count_label):
+	if _badge_sb == null:
 		return
 	_badge_sb.bg_color = Color(midi_count_accent.r, midi_count_accent.g, midi_count_accent.b, 0.9)
 

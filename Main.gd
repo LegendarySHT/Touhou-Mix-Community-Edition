@@ -500,12 +500,11 @@ func _apply_overlay_design_scale() -> void:
 	var vp := get_viewport_rect().size
 	var k := ThemeMGR.get_design_scale(vp)
 	var chara := %CharaDisplay as Control
-	if chara != null:
-		chara.offset_transform_enabled = true
-		chara.offset_transform_visual_only = false
-		chara.offset_transform_pivot = Vector2.ZERO
-		chara.offset_transform_pivot_ratio = Vector2(1.0, 1.0)
-		chara.offset_transform_scale = Vector2(k, k)
+	chara.offset_transform_enabled = true
+	chara.offset_transform_visual_only = false
+	chara.offset_transform_pivot = Vector2.ZERO
+	chara.offset_transform_pivot_ratio = Vector2(1.0, 1.0)
+	chara.offset_transform_scale = Vector2(k, k)
 	_position_random_select_btn.call_deferred()
 
 ## 随机选专辑按钮：固定在列表滚动条右侧的固定间距处
@@ -515,8 +514,6 @@ func _position_random_select_btn() -> void:
 	var btn := GlobalNodes.random_select_btn as Control
 	var skew_c := GlobalNodes.skew_c as Control
 	var album_list := GlobalNodes.album_view as Control
-	if btn == null or skew_c == null or album_list == null:
-		return
 	if skew_c.size.y <= 0.0 or album_list.size.x <= 0.0:
 		return
 	var btn_size := RANDOM_SELECT_BTN_SIZE
@@ -534,8 +531,6 @@ func _position_random_select_btn() -> void:
 ## 随机选专辑按钮使用设计基准尺寸
 func _apply_random_select_btn_scale() -> void:
 	var btn := GlobalNodes.random_select_btn
-	if btn == null:
-		return
 	btn.custom_minimum_size = Vector2.ONE * RANDOM_SELECT_BTN_SIZE
 	_position_random_select_btn.call_deferred()
 

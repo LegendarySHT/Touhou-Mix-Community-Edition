@@ -55,8 +55,7 @@ func _ready() -> void:
 		ServiceHub.textScroll.suspend_page(self)
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 func _apply_fonts() -> void:
 	GlassStyle.apply_font(%SearchEdit, "medium", 21)
@@ -101,8 +100,6 @@ func _style_glass_button(btn: Button) -> void:
 	btn.add_theme_color_override("icon_focus_color", GlassStyle.text_primary())
 
 func apply_theme() -> void:
-	if ThemeMGR == null:
-		return
 	var light := GlassStyle.is_light()
 	var accent := GlassStyle.accent_fill("violet")
 	var border := Color(0.05, 0.06, 0.1, 0.18) if light else Color(1, 1, 1, 0.16)

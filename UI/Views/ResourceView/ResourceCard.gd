@@ -193,13 +193,12 @@ func apply_theme() -> void:
 ## 设置卡片尺寸与内部间距
 func _apply_layout() -> void:
 	custom_minimum_size = Vector2(600.0, 120.0)
-	var hbox := get_node_or_null("HBox") as HBoxContainer
-	if hbox != null:
-		hbox.offset_left = 12.0
-		hbox.offset_top = 12.0
-		hbox.offset_right = -12.0
-		hbox.offset_bottom = -12.0
-		hbox.add_theme_constant_override("separation", 12)
+	var hbox := get_node("HBox") as HBoxContainer
+	hbox.offset_left = 12.0
+	hbox.offset_top = 12.0
+	hbox.offset_right = -12.0
+	hbox.offset_bottom = -12.0
+	hbox.add_theme_constant_override("separation", 12)
 	var cover_wrap := %CoverWrap as Control
 	cover_wrap.custom_minimum_size = Vector2(96.0, 96.0)
 	var placeholder := %Placeholder as Control
@@ -208,13 +207,11 @@ func _apply_layout() -> void:
 	placeholder.offset_top = -21.0
 	placeholder.offset_right = 21.0
 	placeholder.offset_bottom = 21.0
-	var info := hbox.get_node_or_null("Info") as VBoxContainer
-	if info != null:
-		info.add_theme_constant_override("separation", 2)
-	var right := hbox.get_node_or_null("Right") as VBoxContainer
-	if right != null:
-		right.custom_minimum_size.x = 88.0
-		right.add_theme_constant_override("separation", 6)
+	var info := hbox.get_node("Info") as VBoxContainer
+	info.add_theme_constant_override("separation", 2)
+	var right := hbox.get_node("Right") as VBoxContainer
+	right.custom_minimum_size.x = 88.0
+	right.add_theme_constant_override("separation", 6)
 	(%SelectedMark as Control).custom_minimum_size = Vector2(24.0, 24.0)
 
 

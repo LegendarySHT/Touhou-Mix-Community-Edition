@@ -323,8 +323,6 @@ func _apply_popup_controls(root: Node, sig: String) -> void:
 		_apply_popup_controls(child, sig)
 
 func _style_popup_control(node: Control, sig: String) -> void:
-	if node == null:
-		return
 	if String(node.get_meta("_sg_style_sig", "")) == sig:
 		return
 	node.set_meta("_sg_style_sig", sig)

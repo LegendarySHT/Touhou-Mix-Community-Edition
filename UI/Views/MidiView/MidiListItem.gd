@@ -55,20 +55,18 @@ func _ready() -> void:
 		EvtBus.config_changed.connect(_on_config_changed)
 	if UiStatMGR:
 		UiStatMGR.state_changed.connect(_on_ui_state_changed)
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
+	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 
 ## 当前项可用宽度：优先取宿主列表宽，尚未完成布局时回退到设计基准宽度
 func _resolve_item_width() -> float:
-	if parent_node != null and parent_node.has_method("get_item_width"):
-		var w := float(parent_node.call("get_item_width"))
+	if parent_node != null:
+		var w := float((parent_node as MidiList).get_item_width())
 		if w > 0.0:
 			return w
 	if size.x > 0.0:
@@ -80,19 +78,16 @@ func _apply_visual_scale() -> void:
 	if not is_node_ready():
 		return
 	var s := _layout_scale
-	if %Cover != null:
-		%Cover.custom_minimum_size = Vector2(0.0, DESIGN_COLLAPSED_HEIGHT * s)
-	var vbox := get_node_or_null("VBoxC") as Control
-	if vbox:
-		vbox.custom_minimum_size = Vector2(0.0, 110.0 * s)
-		vbox.offset_left = 20.0 * s
-		vbox.offset_top = -93.0 * s
-		vbox.offset_right = -20.0 * s
+	%Cover.custom_minimum_size = Vector2(0.0, DESIGN_COLLAPSED_HEIGHT * s)
+	var vbox := get_node("VBoxC") as Control
+	vbox.custom_minimum_size = Vector2(0.0, 110.0 * s)
+	vbox.offset_left = 20.0 * s
+	vbox.offset_top = -93.0 * s
+	vbox.offset_right = -20.0 * s
 	%MidiName.custom_minimum_size = Vector2(0.0, 45.0 * s)
 	%MidiName.offset_transform_position = Vector2(12.0 * s, 0.0)
-	var line := get_node_or_null("VBoxC/Line") as Control
-	if line:
-		line.custom_minimum_size = Vector2(0.0, 4.0 * s)
+	var line := get_node("VBoxC/Line") as Control
+	line.custom_minimum_size = Vector2(0.0, 4.0 * s)
 	%UploadInfo.custom_minimum_size = Vector2(0.0, 40.0 * s)
 	%UploadInfo.offset_left = 19.0 * s
 	%UploadInfo.offset_top = 22.0 * s
@@ -142,11 +137,10 @@ func apply_theme() -> void:
 		button.add_theme_stylebox_override("focus", focus)
 	GlassStyle.apply_font(%MidiName, "title", maxi(1, roundi((26.0 + 8.0 * (1.0 if _expanded else 0.0)) * _layout_scale)))
 	_apply_font_sizes()
-	var line := get_node_or_null("VBoxC/Line") as Panel
-	if line:
-		var line_sb := line.get_theme_stylebox("panel") as StyleBoxFlat
-		if line_sb:
-			line_sb.bg_color = Color(accent.r, accent.g, accent.b, 0.8)
+	var line := get_node("VBoxC/Line") as Panel
+	var line_sb := line.get_theme_stylebox("panel") as StyleBoxFlat
+	if line_sb:
+		line_sb.bg_color = Color(accent.r, accent.g, accent.b, 0.8)
 
 
 func _make_card_box(bg: Color, border: Color) -> StyleBoxFlat:

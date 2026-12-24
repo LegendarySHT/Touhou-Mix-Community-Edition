@@ -25,7 +25,7 @@ func _apply_design_scale() -> void:
 	var k := ThemeMGR.get_design_scale(vp)
 	# 本视图挂在 SkewC 下，设计画布取 SkewC 的逻辑尺寸除以当前缩放系数
 	var parent_ctrl := get_parent_control()
-	var design_size := ((parent_ctrl.size if parent_ctrl != null else vp) / k)
+	var design_size := parent_ctrl.size / k
 	anchor_left = 0.0
 	anchor_top = 0.0
 	anchor_right = 0.0
@@ -39,13 +39,12 @@ func _apply_design_scale() -> void:
 	offset_transform_pivot = Vector2.ZERO
 	offset_transform_pivot_ratio = Vector2.ZERO
 	offset_transform_scale = Vector2(k, k)
-	if content != null:
-		content.custom_minimum_size = Vector2.ZERO
-		var h_margin := clampf((design_size.x - 1600.0) * 0.5, 0.0, 30.0)
-		content.offset_left = h_margin
-		content.offset_right = -h_margin
-		content.offset_top = 16.0
-		content.offset_bottom = -16.0
+	content.custom_minimum_size = Vector2.ZERO
+	var h_margin := clampf((design_size.x - 1600.0) * 0.5, 0.0, 30.0)
+	content.offset_left = h_margin
+	content.offset_right = -h_margin
+	content.offset_top = 16.0
+	content.offset_bottom = -16.0
 
 
 ## 主题转发给列表脚本（TrackView.gd 不再自行注册主题应用者）
@@ -56,7 +55,7 @@ func apply_theme() -> void:
 ## 转场位移要按父容器高度换算才是完整的一屏
 func _slide_distance() -> float:
 	var parent_ctrl := get_parent_control()
-	if parent_ctrl != null and parent_ctrl.size.y > 0.0:
+	if parent_ctrl.size.y > 0.0:
 		return parent_ctrl.size.y
 	return get_viewport_rect().size.y
 
