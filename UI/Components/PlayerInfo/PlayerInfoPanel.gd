@@ -52,6 +52,9 @@ var _login_result: bool = false
 var _saved_rb_stat = -1
 
 func _ready() -> void:
+	# 启动时默认隐藏：只能由 AnimationManager 在包含玩家面板的页面入场时显示，
+	# 避免导航直接恢复到 MidiView 等页面时不可见的 InfoPanelBtn 仍可被点击
+	visible = false
 	# 供跨场景读取的页签容器（ScoreView 等）
 	GlobalNodes.player_info_tabs = %Tabs
 	# 跨场景信号：内容容器的登录提交 / 登出 / 详情切换 → 状态机
