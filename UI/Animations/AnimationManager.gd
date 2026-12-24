@@ -709,7 +709,9 @@ func animate_ui_out(ui_name: String, _old_state: UIStateManager.UIState, new_sta
 			ani_comp.offset_transform_visual_only = false
 			tween = AniMGR.animate_fade_slide_out(ani_comp, Vector2(get_viewport().get_visible_rect().size.x + 40.0, 0), 0.4, "PlayerInfoOut")
 		"Character":
-			# 位移量按缩放后的实际视觉高度计算，淡出后隐藏
+			# 位移量按缩放后的实际视觉高度计算，淡出后隐藏；转场期间暂停待机浮动
+			var chara := ani_comp as CharaInteract
+			chara.stop_floating()
 			var scale_y: float = maxf(ani_comp.offset_transform_scale.y, 0.01)
 			ani_comp.offset_transform_visual_only = false
 			tween = AniMGR.animate_fade_slide_out(ani_comp, Vector2(0, ani_comp.size.y * scale_y + 60.0), 0.35, "CharacterOut")
@@ -816,10 +818,16 @@ func animate_ui_in(ui_name: String, _old_state: UIStateManager.UIState) -> Tween
 			ani_comp.offset_transform_position = Vector2(get_viewport().get_visible_rect().size.x + 40.0, 0)
 			tween = animate_offset_back(ani_comp, 0.35, "PlayerInfoIn")
 		"Character":
+			var chara := ani_comp as CharaInteract
+			chara.stop_floating()
 			var scale_y: float = maxf(ani_comp.offset_transform_scale.y, 0.01)
 			ani_comp.offset_transform_visual_only = false
 			var dist: float = ani_comp.size.y * scale_y + 60.0
 			tween = AniMGR.animate_fade_slide_in(ani_comp, Vector2(0, dist), 0.35, "CharacterIn")
+			tween.finished.connect(func() -> void:
+				if is_instance_valid(chara):
+					chara.start_floating()
+			)
 		"Shortcut_Menu":
 			tween = ani_comp.play_transition_animation(false)
 	return tween

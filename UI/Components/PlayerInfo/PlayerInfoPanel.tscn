@@ -80,20 +80,6 @@ shader_parameter/corner_radius = 4.0
 shader_parameter/rect_size = Vector2(200, 200)
 shader_parameter/uv_rect = Vector4(0, 0, 1, 1)
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_3y6u5"]
-draw_center = false
-border_width_top = 2
-border_color = Color(1, 1, 1, 1)
-expand_margin_left = 2.0
-expand_margin_bottom = 2.0
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_b1c4s"]
-draw_center = false
-border_width_bottom = 2
-expand_margin_left = 15.0
-expand_margin_right = 15.0
-expand_margin_bottom = 10.0
-
 [node name="PlayerInfo" type="Control" unique_id=1535960465]
 layout_mode = 3
 anchors_preset = 15
@@ -122,17 +108,14 @@ unique_name_in_owner = true
 propagate_maximum_size = true
 layout_mode = 1
 anchors_preset = -1
-anchor_left = 1.0
-anchor_top = 1.0
+anchor_left = 0.84
+anchor_top = 0.815
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -370.0
-offset_top = -200.0
+offset_left = -2.0
+offset_top = -2.0
 grow_horizontal = 0
 grow_vertical = 0
-offset_transform_enabled = true
-offset_transform_position = Vector2(55, 0)
-offset_transform_visual_only = false
 focus_mode = 0
 theme_override_styles/normal = SubResource("StyleBoxFlat_3ccbu")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_vi5kq")
@@ -145,9 +128,9 @@ layout_mode = 1
 anchors_preset = -1
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 55.0
-offset_top = 10.0
-offset_right = -205.0
+offset_left = 117.0
+offset_top = 12.0
+offset_right = -43.0
 grow_horizontal = 2
 grow_vertical = 2
 theme_override_styles/panel = SubResource("StyleBoxEmpty_3y6u5")
@@ -162,37 +145,33 @@ size_flags_vertical = 3
 mouse_filter = 2
 metadata/_tab_index = 0
 
-[node name="TipText" type="Label" parent="InfoPanelBtn/Tabs/MiniInfo" unique_id=1332056517]
+[node name="Row" type="HBoxContainer" parent="InfoPanelBtn/Tabs/MiniInfo" unique_id=920001]
 unique_name_in_owner = true
 layout_mode = 1
-anchors_preset = 2
-anchor_top = 1.0
+anchors_preset = 15
+anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -20.0
-offset_top = -20.0
-offset_right = 148.0
-offset_bottom = 13.0
-grow_vertical = 0
-rotation = -1.0471976
-offset_transform_enabled = true
-offset_transform_position = Vector2(0, -45)
-text = "点击登录"
+offset_left = 6.0
+offset_top = 6.0
+offset_right = -6.0
+offset_bottom = -6.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/separation = 18
+alignment = 1
 
-[node name="MiniAvatar" type="Panel" parent="InfoPanelBtn/Tabs/MiniInfo" unique_id=1975925770]
+[node name="MiniAvatar" type="Panel" parent="InfoPanelBtn/Tabs/MiniInfo/Row" unique_id=1975925770]
 unique_name_in_owner = true
 visible = false
 custom_minimum_size = Vector2(150, 150)
-layout_mode = 0
-offset_left = 20.0
-offset_top = 20.0
-offset_right = 170.0
-offset_bottom = 170.0
+layout_mode = 2
 size_flags_horizontal = 4
 size_flags_vertical = 4
 mouse_filter = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_hhcpw")
 
-[node name="MiniAvatarTexture" type="TextureRect" parent="InfoPanelBtn/Tabs/MiniInfo/MiniAvatar" unique_id=1555465935]
+[node name="MiniAvatarTexture" type="TextureRect" parent="InfoPanelBtn/Tabs/MiniInfo/Row/MiniAvatar" unique_id=1555465935]
 unique_name_in_owner = true
 material = SubResource("ShaderMaterial_2c5n8")
 layout_mode = 1
@@ -207,112 +186,117 @@ texture = ExtResource("5_eo2i6")
 expand_mode = 3
 stretch_mode = 5
 
-[node name="MiniData" type="VBoxContainer" parent="InfoPanelBtn/Tabs/MiniInfo" unique_id=924422637]
+[node name="MiniData" type="VBoxContainer" parent="InfoPanelBtn/Tabs/MiniInfo/Row" unique_id=924422637]
 unique_name_in_owner = true
 visible = false
-custom_minimum_size = Vector2(0, 160)
-layout_mode = 0
-offset_left = 190.0
-offset_right = 441.0
-offset_bottom = 190.0
+custom_minimum_size = Vector2(0, 150)
+layout_mode = 2
 size_flags_horizontal = 3
+size_flags_vertical = 4
 mouse_filter = 2
+theme_override_constants/separation = 4
 alignment = 1
 
-[node name="MiniName" type="Label" parent="InfoPanelBtn/Tabs/MiniInfo/MiniData" unique_id=1734657356]
+[node name="MiniName" type="Label" parent="InfoPanelBtn/Tabs/MiniInfo/Row/MiniData" unique_id=1734657356]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
-text = "Anonymous Player"
 vertical_alignment = 2
+clip_text = true
+script = ExtResource("6_au6ng")
+end_padding = 0.0
 
-[node name="MiniLevel" type="Label" parent="InfoPanelBtn/Tabs/MiniInfo/MiniData" unique_id=903112923]
+[node name="MiniLevel" type="Label" parent="InfoPanelBtn/Tabs/MiniInfo/Row/MiniData" unique_id=903112923]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
 text = "Lv256"
 vertical_alignment = 2
 
-[node name="MiniPp" type="Label" parent="InfoPanelBtn/Tabs/MiniInfo/MiniData" unique_id=1534731856]
+[node name="MiniPp" type="Label" parent="InfoPanelBtn/Tabs/MiniInfo/Row/MiniData" unique_id=1534731856]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
 text = "114514 pp"
 vertical_alignment = 2
 
-[node name="MiniProgress" type="ProgressBar" parent="InfoPanelBtn/Tabs/MiniInfo/MiniData" unique_id=1208854215]
+[node name="MiniProgress" type="ProgressBar" parent="InfoPanelBtn/Tabs/MiniInfo/Row/MiniData" unique_id=1208854215]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 30)
+custom_minimum_size = Vector2(0, 34)
 layout_mode = 2
 mouse_filter = 2
 
-[node name="LogInPage" type="Control" parent="InfoPanelBtn/Tabs" unique_id=1368427938]
+[node name="TipText" type="Label" parent="InfoPanelBtn/Tabs/MiniInfo" unique_id=1332056517]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+rotation = -1.0471976
+offset_transform_enabled = true
+offset_transform_position = Vector2(-35, 10)
+text = "点击登录"
+
+[node name="LogInPage" type="MarginContainer" parent="InfoPanelBtn/Tabs" unique_id=1368427938]
 visible = false
 layout_mode = 2
 metadata/_tab_index = 1
 
-[node name="LogInSkew" type="Node2D" parent="InfoPanelBtn/Tabs/LogInPage" unique_id=2017607502]
-skew = 0.2617994
-
-[node name="LogInForm" type="VBoxContainer" parent="InfoPanelBtn/Tabs/LogInPage/LogInSkew" unique_id=993086706]
-custom_minimum_size = Vector2(618, 630)
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-offset_left = 50.0
-offset_right = 668.0
-offset_bottom = 630.0
-theme_override_constants/separation = 15
+[node name="LogInForm" type="VBoxContainer" parent="InfoPanelBtn/Tabs/LogInPage" unique_id=993086706]
+layout_mode = 2
+theme_override_constants/separation = 16
 alignment = 1
 
-[node name="AccountText" type="Label" parent="InfoPanelBtn/Tabs/LogInPage/LogInSkew/LogInForm" unique_id=1898126385]
+[node name="AccountText" type="Label" parent="InfoPanelBtn/Tabs/LogInPage/LogInForm" unique_id=1898126385]
 layout_mode = 2
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 20
 text = "帐号"
 
-[node name="AccountEdit" type="LineEdit" parent="InfoPanelBtn/Tabs/LogInPage/LogInSkew/LogInForm" unique_id=1403549710]
+[node name="AccountEdit" type="LineEdit" parent="InfoPanelBtn/Tabs/LogInPage/LogInForm" unique_id=1403549710]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 46)
+custom_minimum_size = Vector2(0, 52)
 layout_mode = 2
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 20
 
-[node name="PasswordText" type="Label" parent="InfoPanelBtn/Tabs/LogInPage/LogInSkew/LogInForm" unique_id=467309134]
+[node name="PasswordText" type="Label" parent="InfoPanelBtn/Tabs/LogInPage/LogInForm" unique_id=467309134]
 layout_mode = 2
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 20
 text = "密码"
 
-[node name="PwdEdit" type="LineEdit" parent="InfoPanelBtn/Tabs/LogInPage/LogInSkew/LogInForm" unique_id=2078018352]
+[node name="PwdEdit" type="LineEdit" parent="InfoPanelBtn/Tabs/LogInPage/LogInForm" unique_id=2078018352]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 46)
+custom_minimum_size = Vector2(0, 52)
 layout_mode = 2
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 20
 secret = true
 
-[node name="FormSpacer" type="Control" parent="InfoPanelBtn/Tabs/LogInPage/LogInSkew/LogInForm" unique_id=698337203]
-custom_minimum_size = Vector2(0, 30)
+[node name="FormSpacer" type="Control" parent="InfoPanelBtn/Tabs/LogInPage/LogInForm" unique_id=698337203]
+custom_minimum_size = Vector2(0, 16)
 layout_mode = 2
 mouse_filter = 2
 
-[node name="SubmitBtn" type="Button" parent="InfoPanelBtn/Tabs/LogInPage/LogInSkew/LogInForm" unique_id=1493588095]
+[node name="SubmitBtn" type="Button" parent="InfoPanelBtn/Tabs/LogInPage/LogInForm" unique_id=1493588095]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 54)
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "登录"
+
+[node name="ErrorText" type="Label" parent="InfoPanelBtn/Tabs/LogInPage/LogInForm" unique_id=1289395384]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.3, 0.3, 1)
+theme_override_font_sizes/font_size = 20
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="RegisterBtn" type="Button" parent="InfoPanelBtn/Tabs/LogInPage/LogInForm" unique_id=2045075451]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
-text = "登录"
-
-[node name="ErrorText" type="Label" parent="InfoPanelBtn/Tabs/LogInPage/LogInSkew/LogInForm" unique_id=1289395384]
-unique_name_in_owner = true
-layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.3, 0.3, 1)
-theme_override_font_sizes/font_size = 18
-horizontal_alignment = 1
-autowrap_mode = 3
-
-[node name="RegisterBtn" type="Button" parent="InfoPanelBtn/Tabs/LogInPage/LogInSkew/LogInForm" unique_id=2045075451]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 44)
-layout_mode = 2
-theme_override_font_sizes/font_size = 16
 theme_override_styles/normal = SubResource("StyleBoxEmpty_link")
 theme_override_styles/pressed = SubResource("StyleBoxEmpty_link")
 theme_override_styles/hover = SubResource("StyleBoxEmpty_link")
@@ -322,118 +306,103 @@ text = "没有账号？前往网页注册"
 visible = false
 layout_mode = 2
 mouse_filter = 2
-theme_override_constants/separation = 20
+theme_override_constants/separation = 12
 metadata/_tab_index = 2
 
-[node name="ProfileAvatarPanel" type="Panel" parent="InfoPanelBtn/Tabs/Summary" unique_id=288038191]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(200, 200)
+[node name="Header" type="HBoxContainer" parent="InfoPanelBtn/Tabs/Summary" unique_id=374052303]
 layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 16
+
+[node name="ProfileAvatarPanel" type="Panel" parent="InfoPanelBtn/Tabs/Summary/Header" unique_id=288038191]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(150, 150)
+layout_mode = 2
+size_flags_horizontal = 0
 size_flags_vertical = 4
 mouse_filter = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_hhcpw")
 
-[node name="ProfileAvatar" type="TextureRect" parent="InfoPanelBtn/Tabs/Summary/ProfileAvatarPanel" unique_id=1217097568]
+[node name="ProfileAvatar" type="TextureRect" parent="InfoPanelBtn/Tabs/Summary/Header/ProfileAvatarPanel" unique_id=1217097568]
 unique_name_in_owner = true
 material = SubResource("ShaderMaterial_yverd")
 layout_mode = 1
-anchors_preset = 9
+anchors_preset = 15
+anchor_right = 1.0
 anchor_bottom = 1.0
-offset_right = 200.0
+grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 texture = ExtResource("5_eo2i6")
 expand_mode = 3
 stretch_mode = 5
 
-[node name="NameLevelBox" type="VBoxContainer" parent="InfoPanelBtn/Tabs/Summary/ProfileAvatarPanel" unique_id=412340895]
-layout_mode = 1
-anchors_preset = -1
-anchor_right = 1.0
-anchor_bottom = 1.0
-offset_left = 230.0
-offset_right = -20.0
-grow_vertical = 2
+[node name="NameLevelBox" type="VBoxContainer" parent="InfoPanelBtn/Tabs/Summary/Header" unique_id=412340895]
+layout_mode = 2
 size_flags_horizontal = 3
-size_flags_vertical = 3
+size_flags_vertical = 4
 mouse_filter = 2
-theme_override_constants/separation = 8
-alignment = 1
+theme_override_constants/separation = 6
 
-[node name="Control" type="HBoxContainer" parent="InfoPanelBtn/Tabs/Summary/ProfileAvatarPanel/NameLevelBox" unique_id=1457840789]
-custom_minimum_size = Vector2(0, 46)
+[node name="NameRow" type="HBoxContainer" parent="InfoPanelBtn/Tabs/Summary/Header/NameLevelBox" unique_id=1457840789]
 layout_mode = 2
 size_flags_vertical = 4
 mouse_filter = 2
-theme_override_constants/separation = 30
+theme_override_constants/separation = 12
 
-[node name="ProfileName" type="Label" parent="InfoPanelBtn/Tabs/Summary/ProfileAvatarPanel/NameLevelBox/Control" unique_id=1139186740]
+[node name="ProfileName" type="Label" parent="InfoPanelBtn/Tabs/Summary/Header/NameLevelBox/NameRow" unique_id=1139186740]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 46)
+custom_minimum_size = Vector2(0, 40)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 18
-text = "Anonymous Player"
+theme_override_font_sizes/font_size = 20
 vertical_alignment = 1
 script = ExtResource("6_au6ng")
+end_padding = 0.0
 
-[node name="ProfileRank" type="Label" parent="InfoPanelBtn/Tabs/Summary/ProfileAvatarPanel/NameLevelBox/Control" unique_id=1477374343]
+[node name="ProfileRank" type="Label" parent="InfoPanelBtn/Tabs/Summary/Header/NameLevelBox/NameRow" unique_id=1477374343]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(100, 0)
 layout_mode = 2
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 20
 text = "Unranked"
 horizontal_alignment = 2
 vertical_alignment = 1
 
-[node name="NameRow" type="HBoxContainer" parent="InfoPanelBtn/Tabs/Summary/ProfileAvatarPanel/NameLevelBox" unique_id=1666975059]
-layout_mode = 2
-size_flags_vertical = 3
-
-[node name="BioColumn" type="VBoxContainer" parent="InfoPanelBtn/Tabs/Summary/ProfileAvatarPanel/NameLevelBox/NameRow" unique_id=1540988350]
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_stretch_ratio = 3.0
-theme_override_constants/separation = 0
-
-[node name="ProfileBio" type="Label" parent="InfoPanelBtn/Tabs/Summary/ProfileAvatarPanel/NameLevelBox/NameRow/BioColumn" unique_id=2047924668]
+[node name="ProfileBio" type="Label" parent="InfoPanelBtn/Tabs/Summary/Header/NameLevelBox" unique_id=2047924668]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(350, 0)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
-size_flags_vertical = 3
-theme_override_font_sizes/font_size = 18
-theme_override_styles/normal = SubResource("StyleBoxFlat_3y6u5")
+theme_override_font_sizes/font_size = 20
 text = "个人简介"
-horizontal_alignment = 1
 vertical_alignment = 1
 autowrap_mode = 1
+clip_text = true
 
-[node name="LevelRow" type="HBoxContainer" parent="InfoPanelBtn/Tabs/Summary/ProfileAvatarPanel/NameLevelBox/NameRow/BioColumn" unique_id=360823389]
+[node name="LevelRow" type="HBoxContainer" parent="InfoPanelBtn/Tabs/Summary/Header/NameLevelBox" unique_id=360823389]
 layout_mode = 2
-theme_override_constants/separation = 0
+mouse_filter = 2
+theme_override_constants/separation = 12
 
-[node name="ProfileLevel" type="Label" parent="InfoPanelBtn/Tabs/Summary/ProfileAvatarPanel/NameLevelBox/NameRow/BioColumn/LevelRow" unique_id=43860547]
+[node name="ProfileLevel" type="Label" parent="InfoPanelBtn/Tabs/Summary/Header/NameLevelBox/LevelRow" unique_id=43860547]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 18
-theme_override_styles/normal = SubResource("StyleBoxFlat_3y6u5")
+theme_override_font_sizes/font_size = 20
 text = "Level 1"
-horizontal_alignment = 1
 
-[node name="ProfilePp" type="Label" parent="InfoPanelBtn/Tabs/Summary/ProfileAvatarPanel/NameLevelBox/NameRow/BioColumn/LevelRow" unique_id=1485913361]
+[node name="ProfilePp" type="Label" parent="InfoPanelBtn/Tabs/Summary/Header/NameLevelBox/LevelRow" unique_id=1485913361]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 18
-theme_override_styles/normal = SubResource("StyleBoxFlat_3y6u5")
+theme_override_font_sizes/font_size = 20
 text = "0 pp"
-horizontal_alignment = 1
+horizontal_alignment = 2
 
 [node name="ProfileProgress" type="ProgressBar" parent="InfoPanelBtn/Tabs/Summary" unique_id=1220632323]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 40)
+custom_minimum_size = Vector2(0, 28)
 layout_mode = 2
 mouse_filter = 2
 rounded = true
@@ -441,68 +410,73 @@ rounded = true
 [node name="ProfileStatsGrid" type="GridContainer" parent="InfoPanelBtn/Tabs/Summary" unique_id=1623544005]
 layout_mode = 2
 mouse_filter = 2
+theme_override_constants/h_separation = 8
+theme_override_constants/v_separation = 8
 columns = 2
 
 [node name="TotalPlaysLabel" type="Label" parent="InfoPanelBtn/Tabs/Summary/ProfileStatsGrid" unique_id=693470566]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 36)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 20
 text = "Total Plays: 0"
-horizontal_alignment = 1
+vertical_alignment = 1
 
 [node name="AccuracyLabel" type="Label" parent="InfoPanelBtn/Tabs/Summary/ProfileStatsGrid" unique_id=1037732186]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 36)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 20
 text = "Accuracy: 0.00%"
-horizontal_alignment = 1
+vertical_alignment = 1
 
 [node name="MaxComboLabel" type="Label" parent="InfoPanelBtn/Tabs/Summary/ProfileStatsGrid" unique_id=927222366]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 36)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 18
-theme_override_styles/normal = SubResource("StyleBoxFlat_b1c4s")
+theme_override_font_sizes/font_size = 20
 text = "Max Combo: 0"
-horizontal_alignment = 1
+vertical_alignment = 1
 
 [node name="PlayTimeLabel" type="Label" parent="InfoPanelBtn/Tabs/Summary/ProfileStatsGrid" unique_id=1130501737]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 36)
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 18
-theme_override_styles/normal = SubResource("StyleBoxFlat_b1c4s")
+theme_override_font_sizes/font_size = 20
 text = "Play Time: 0h"
-horizontal_alignment = 1
+vertical_alignment = 1
 
-[node name="ExpandBtn" type="Button" parent="InfoPanelBtn/Tabs/Summary" unique_id=742963081]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(220, 44)
+[node name="Actions" type="HBoxContainer" parent="InfoPanelBtn/Tabs/Summary" unique_id=742963082]
 layout_mode = 2
-size_flags_horizontal = 0
-offset_transform_enabled = true
-offset_transform_position = Vector2(60, 0)
-offset_transform_position_ratio = Vector2(0, 0.5)
-offset_transform_visual_only = false
-theme_override_font_sizes/font_size = 18
+mouse_filter = 2
+theme_override_constants/separation = 16
+
+[node name="ExpandBtn" type="Button" parent="InfoPanelBtn/Tabs/Summary/Actions" unique_id=742963081]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(180, 48)
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
 text = "展开详情"
 
-[node name="LogoutBtn" type="Button" parent="InfoPanelBtn/Tabs/Summary" unique_id=1561299761]
-custom_minimum_size = Vector2(220, 44)
+[node name="Spacer" type="Control" parent="InfoPanelBtn/Tabs/Summary/Actions" unique_id=506631329]
 layout_mode = 2
-size_flags_horizontal = 0
-offset_transform_enabled = true
-offset_transform_position = Vector2(210, -15)
-offset_transform_position_ratio = Vector2(1, -0.5)
-offset_transform_visual_only = false
-theme_override_font_sizes/font_size = 18
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="LogoutBtn" type="Button" parent="InfoPanelBtn/Tabs/Summary/Actions" unique_id=1561299761]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(180, 48)
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
 text = "退出登录"
 
 [connection signal="gui_input" from="ExpandPanelShader" to="." method="_on_shader_overlay_gui_input"]
 [connection signal="pressed" from="InfoPanelBtn" to="." method="_on_expand_panel_pressed"]
-[connection signal="pressed" from="InfoPanelBtn/Tabs/LogInPage/LogInSkew/LogInForm/SubmitBtn" to="InfoPanelBtn/Tabs" method="_on_submit_btn_pressed"]
-[connection signal="pressed" from="InfoPanelBtn/Tabs/LogInPage/LogInSkew/LogInForm/RegisterBtn" to="InfoPanelBtn/Tabs" method="_on_register_btn_pressed"]
-[connection signal="pressed" from="InfoPanelBtn/Tabs/Summary/ExpandBtn" to="InfoPanelBtn/Tabs" method="_on_expand_btn_pressed"]
-[connection signal="pressed" from="InfoPanelBtn/Tabs/Summary/LogoutBtn" to="InfoPanelBtn/Tabs" method="_on_logout_btn_pressed"]
+[connection signal="pressed" from="InfoPanelBtn/Tabs/LogInPage/LogInForm/SubmitBtn" to="InfoPanelBtn/Tabs" method="_on_submit_btn_pressed"]
+[connection signal="pressed" from="InfoPanelBtn/Tabs/LogInPage/LogInForm/RegisterBtn" to="InfoPanelBtn/Tabs" method="_on_register_btn_pressed"]
+[connection signal="pressed" from="InfoPanelBtn/Tabs/Summary/Actions/ExpandBtn" to="InfoPanelBtn/Tabs" method="_on_expand_btn_pressed"]
+[connection signal="pressed" from="InfoPanelBtn/Tabs/Summary/Actions/LogoutBtn" to="InfoPanelBtn/Tabs" method="_on_logout_btn_pressed"]

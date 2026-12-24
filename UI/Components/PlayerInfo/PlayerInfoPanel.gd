@@ -14,18 +14,31 @@ enum State { LOGGED_OUT, LOGGED_IN, EXPANDED, LOGGED_IN_EXPANDED }
 # ========== 常量 ==========
 const SKEW_COLLAPSED := 0.55
 const SKEW_EXPANDED := 0.268
-const TIP_WIDTH_LOGGED_OUT := 100.0
-const TIP_WIDTH_LOGGED_IN := 0.0
-const MINI_COLLAPSE_OFFSET := Vector2(-300, -200)
-const COLLAPSE_OFFSET := Vector2(-850, -200)
-const EXPAND_OFFSET := Vector2(-1050, -680)
+# 面板内容高度与各状态内容区基准宽度（固定设计尺寸）
+const PANEL_HEIGHT_COLLAPSED := 200.0
+const PANEL_HEIGHT_EXPANDED := 560.0
+const CONTENT_WIDTH_LOGGED_IN := 380.0
+const CONTENT_WIDTH_EXPANDED := 520.0
+const CONTENT_WIDTH_LOGGED_IN_EXPANDED := 640.0
+# 「点击登录」露出宽度 = 字体高度 + 该边距
+const LOGGED_OUT_TEXT_PADDING := 16.0
+# 「点击登录」文字中心在面板高度中的纵向位置（自底部向上）
+const LOGGED_OUT_TEXT_CENTER_RATIO := 0.65
+# 右下按钮左斜边走向斜率（按钮旋转 30°）
+const RB_EDGE_SLOPE := 0.5773502692
+# 「点击登录」内容容器左锚点的额外偏移
+const LOGGED_OUT_TAB_LEFT_OFFSET := 120.0
+# 面板伸展长度下限（相对右下按钮底边长度 a）
+const MIN_EXTEND_RATIO := 1.5
 const ANIM_DURATION := 0.35
-# TabC 展开状态的额外左偏移（相对 margin）和顶偏移
+# 角色立绘宽度占视口比例（与 Main.tscn 中 CharaDisplay 锚点宽度一致）
+const CHARACTER_WIDTH_RATIO := 0.22
+# 对话框底边与个人信息面板顶边的间距（按面板布局缩放）
+const DIALOG_BOTTOM_GAP := 16.0
+# Tabs 展开状态的额外左偏移（相对 margin）和顶偏移
 const TAB_OFFSET_LEFT_EXPANDED := 50.0
 const TAB_OFFSET_TOP_EXPANDED := 50.0
 const TAB_OFFSET_TOP_COLLAPSED := 10.0
-# TabC 右侧预留（给 RB_Btn 等留位置）
-const TAB_RIGHT_RESERVE_NORM := 150.0
 
 # 外部引用
 @onready var info_panel_btn: Button = %InfoPanelBtn
@@ -50,52 +63,43 @@ func _ready() -> void:
 	if not EvtBus.auth_changed.is_connected(_on_auth_changed):
 		EvtBus.auth_changed.connect(_on_auth_changed)
 	# 启动时若已登录（AuthManager 可能已恢复会话），直接进入已登录状态
-	_apply_design_scale()
 	if not get_viewport().size_changed.is_connected(_on_viewport_size_changed):
 		get_viewport().size_changed.connect(_on_viewport_size_changed)
 	if ServiceHub.auth != null and ServiceHub.auth.is_logged_in:
 		_animate_to_state(State.LOGGED_IN)
 	else:
 		_animate_to_state(State.LOGGED_OUT)
+	_apply_geometry_now()
 	ThemeMGR.register_theme_applier(self)
 	apply_theme()
-
-func _design_k() -> float:
-	return ThemeMGR.get_design_scale(get_viewport_rect().size)
-
-## 面板按设计画布比例缩放，保持与 1x 相同的物理尺寸
-func _apply_design_scale() -> void:
-	var btn := %InfoPanelBtn as Control
-	var k := _design_k()
-	btn.offset_transform_enabled = true
-	btn.offset_transform_visual_only = false
-	btn.offset_transform_pivot = Vector2.ZERO
-	btn.offset_transform_pivot_ratio = Vector2(1.0, 1.0)
-	btn.offset_transform_scale = Vector2(k, k)
 
 func _on_viewport_size_changed() -> void:
 	if not is_inside_tree():
 		return
-	_apply_design_scale()
 	_apply_geometry_now()
 
 ## 立刻按当前状态摆放面板几何（窗口尺寸/缩放变化时使用）
 func _apply_geometry_now() -> void:
 	var p := _get_geometry_params(_state)
-	var k := _design_k()
-	%InfoPanelBtn.offset_transform_position = Vector2(p.margin * k, 0.0)
-	%InfoPanelBtn.offset_left = p.offset.x - 10.0
-	%InfoPanelBtn.offset_top = p.offset.y
+	%InfoPanelBtn.anchor_left = 1.0
+	%InfoPanelBtn.anchor_top = 1.0
+	%InfoPanelBtn.anchor_right = 1.0
+	%InfoPanelBtn.anchor_bottom = 1.0
+	%InfoPanelBtn.offset_transform_position = Vector2(p.margin, 0.0)
+	%InfoPanelBtn.offset_left = p.offset_left
+	%InfoPanelBtn.offset_top = p.offset_top
+	%InfoPanelBtn.offset_right = 0.0
+	%InfoPanelBtn.offset_bottom = 0.0
 	for sb in [%InfoPanelBtn.get_theme_stylebox("normal"),
 			%InfoPanelBtn.get_theme_stylebox("pressed"),
 			%InfoPanelBtn.get_theme_stylebox("hover")]:
-		if sb is StyleBoxFlat:
-			(sb as StyleBoxFlat).skew = Vector2(p.skew, 0.0)
+		(sb as StyleBoxFlat).skew = Vector2(p.skew, 0.0)
 	%InfoPanelBtn.skew_x = p.skew
 	%Tabs.offset_top = p.tab_top
 	%Tabs.offset_bottom = 0.0
-	%Tabs.offset_left = p.margin + p.tab_left_extra
-	%Tabs.offset_right = -p.margin - max(TAB_RIGHT_RESERVE_NORM, p.tab_left_extra)
+	%Tabs.offset_left = p.tab_left
+	%Tabs.offset_right = p.tab_right
+	_sync_character_layout(get_viewport_rect().size)
 
 
 func _exit_tree() -> void:
@@ -151,6 +155,7 @@ func _animate_to_state(s: State, skip_shortcut_menu: bool = false) -> void:
 			_setup_rb_btn_for_state(s)
 
 	_state = s
+	shortcut_menu.refresh_layout()
 
 # ========== 内容可见性 ==========
 
@@ -176,49 +181,189 @@ func _apply_content_visibility(s: State) -> void:
 func _get_skew_margin(skew_x: float, target_h: float) -> float:
 	return abs(skew_x) * target_h * 0.5
 
-## 获取状态对应的几何参数：skew、offset、margin、tab_left_extra、tab_top
+## 状态对应的内容布局缩放：以 1.0x 为基准柔和响应界面缩放，展开高度不超过屏幕一半
+func _state_layout_scale(s: State, vp: Vector2) -> float:
+	var damped = ThemeMGR.get_damped_layout_scale(vp)
+	var height_base := PANEL_HEIGHT_EXPANDED if _is_expanded(s) else PANEL_HEIGHT_COLLAPSED
+	var height_scale := minf(1.0, (vp.y * 0.5) / (height_base * damped))
+	return damped * height_scale
+
+## 获取状态对应的几何参数：面板尺寸、斜切边距与 Tabs 内边距
 func _get_geometry_params(s: State) -> Dictionary:
+	var vp := get_viewport_rect().size
+	var triangle_base := RB_Btn.get_triangle_base_length()
+	var layout_scale := _state_layout_scale(s, vp)
+	# 先同步内容缩放，确保「点击登录」字体高度按当前缩放测量
+	%Tabs.set_layout_scale(layout_scale)
 	var skew: float
-	var offset: Vector2
-	var tab_left_extra: float = 0.0
-	var tab_top: float
-	if s == State.EXPANDED or s == State.LOGGED_IN_EXPANDED:
-		skew = SKEW_EXPANDED
-		offset = EXPAND_OFFSET
-		tab_left_extra = TAB_OFFSET_LEFT_EXPANDED
-		tab_top = TAB_OFFSET_TOP_EXPANDED
-	elif s == State.LOGGED_IN:
-		skew = SKEW_COLLAPSED
-		offset = COLLAPSE_OFFSET
-		tab_top = TAB_OFFSET_TOP_COLLAPSED
-	else:  # LOGGED_OUT
-		skew = SKEW_COLLAPSED
-		offset = MINI_COLLAPSE_OFFSET
-		tab_top = TAB_OFFSET_TOP_COLLAPSED
-	var margin := _get_skew_margin(skew, abs(offset.y))
-	return {
+	var height_base: float
+	var content_base: float = 0.0
+	var extra_base: float = 0.0
+	var tab_top_base: float
+	match s:
+		State.EXPANDED:
+			skew = SKEW_EXPANDED
+			height_base = PANEL_HEIGHT_EXPANDED
+			content_base = CONTENT_WIDTH_EXPANDED
+			extra_base = TAB_OFFSET_LEFT_EXPANDED
+			tab_top_base = TAB_OFFSET_TOP_EXPANDED
+		State.LOGGED_IN_EXPANDED:
+			skew = SKEW_EXPANDED
+			height_base = PANEL_HEIGHT_EXPANDED
+			content_base = CONTENT_WIDTH_LOGGED_IN_EXPANDED
+			extra_base = TAB_OFFSET_LEFT_EXPANDED
+			tab_top_base = TAB_OFFSET_TOP_EXPANDED
+		State.LOGGED_IN:
+			skew = SKEW_COLLAPSED
+			height_base = PANEL_HEIGHT_COLLAPSED
+			content_base = CONTENT_WIDTH_LOGGED_IN
+			tab_top_base = TAB_OFFSET_TOP_COLLAPSED
+		_:
+			skew = SKEW_COLLAPSED
+			height_base = PANEL_HEIGHT_COLLAPSED
+			tab_top_base = TAB_OFFSET_TOP_COLLAPSED
+	var height := height_base * layout_scale
+	var margin := _get_skew_margin(skew, height)
+	var extra := extra_base * layout_scale
+	var tab_top := tab_top_base * layout_scale
+	var width: float
+	var tab_left: float
+	var tab_right: float
+	if s == State.LOGGED_OUT:
+		# 未登录只露出竖排提示所在窄条：字体高度加边距后再减掉一个字体高度，仅留边距宽度
+		width = LOGGED_OUT_TEXT_PADDING * layout_scale + triangle_base
+		tab_left = -margin + LOGGED_OUT_TAB_LEFT_OFFSET * layout_scale
+		tab_right = -(margin + triangle_base) + LOGGED_OUT_TAB_LEFT_OFFSET * layout_scale
+	else:
+		var content_w := content_base * layout_scale
+		# 左侧保留斜切补偿，右侧只预留右下按钮底边长度 a
+		width = content_w + margin + extra + triangle_base
+		# 面板伸展长度至少 1.5a，最远到屏幕宽度的一半
+		var max_width := vp.x * 0.5
+		var min_width := triangle_base * (1.0 + MIN_EXTEND_RATIO)
+		width = clampf(width, minf(min_width, max_width), max_width)
+		tab_left = margin + extra
+		tab_right = -triangle_base
+	var params := {
 		"skew": skew,
-		"offset": offset,
+		"offset_left": -width,
+		"offset_top": -height,
 		"margin": margin,
-		"tab_left_extra": tab_left_extra,
+		"tab_left": tab_left,
 		"tab_top": tab_top,
+		"tab_right": tab_right,
+		"layout_scale": layout_scale,
 	}
+	if s == State.LOGGED_OUT:
+		_sync_tip_text_layout(params, vp)
+	return params
+
+## 「点击登录」文字沿面板左斜边与右下按钮斜边之间的通道居中摆放
+func _sync_tip_text_layout(p: Dictionary, vp: Vector2) -> void:
+	var tip := %TipText as Label
+	var font := tip.get_theme_font("font")
+	var font_size := tip.get_theme_font_size("font_size")
+	if font == null:
+		push_error("PlayerInfoPanel: TipText 缺少主题字体")
+		return
+	var text_size := font.get_string_size(tip.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+	var font_height := font.get_height(font_size)
+	var label_size := Vector2(text_size.x, font_height)
+	var layout_scale := float(p.layout_scale)
+	var triangle_base := RB_Btn.get_triangle_base_length()
+	# 以未收缩前“字体高度 + 边距 + a”的参考宽度定位文字，面板左边缘收缩时文字保持不动
+	var width := font_height + LOGGED_OUT_TEXT_PADDING * layout_scale + triangle_base
+	var height := -float(p.offset_top)
+	var y_up := height * LOGGED_OUT_TEXT_CENTER_RATIO
+	var skew := float(p.skew)
+	var panel_left_edge := vp.x - width + skew * y_up
+	var rb_edge := vp.x - triangle_base + RB_EDGE_SLOPE * y_up
+	var center_global := Vector2((panel_left_edge + rb_edge) * 0.5, vp.y - y_up)
+	var tabs_left_global := vp.x - width + float(p.margin) + float(p.tab_left)
+	var tabs_top_global := vp.y - height + float(p.tab_top)
+	var center_local := center_global - Vector2(tabs_left_global, tabs_top_global)
+	tip.anchor_left = 0.0
+	tip.anchor_top = 0.0
+	tip.anchor_right = 0.0
+	tip.anchor_bottom = 0.0
+	tip.size = label_size
+	tip.position = center_local - label_size * 0.5
+	tip.pivot_offset = label_size * 0.5
+	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tip.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+
+## 显示简要信息面板（已登录收起态）的固定参考几何，角色立绘位置不随面板状态切换移动
+func _collapsed_reference_geometry(vp: Vector2) -> Dictionary:
+	var layout_scale := _state_layout_scale(State.LOGGED_IN, vp)
+	var height := PANEL_HEIGHT_COLLAPSED * layout_scale
+	var margin := _get_skew_margin(SKEW_COLLAPSED, height)
+	var content_w := CONTENT_WIDTH_LOGGED_IN * layout_scale
+	var triangle_base := RB_Btn.get_triangle_base_length()
+	var width := content_w + margin + triangle_base
+	var max_width := vp.x * 0.5
+	var min_width := triangle_base * (1.0 + MIN_EXTEND_RATIO)
+	width = clampf(width, minf(min_width, max_width), max_width)
+	return {
+		"width": width,
+		"height": height,
+		"margin": margin,
+		"layout_scale": layout_scale,
+	}
+
+## 同步角色立绘水平居中于简要信息面板顶边，并让对话框底边停在面板顶边上方
+func _sync_character_layout(vp: Vector2) -> void:
+	var chara := GlobalNodes.character
+	if chara == null:
+		push_error("PlayerInfoPanel: 角色立绘节点未注册")
+		return
+	var ref := _collapsed_reference_geometry(vp)
+	var triangle_base := RB_Btn.get_triangle_base_length()
+	var center_x := vp.x - float(ref.width) * 0.5 + float(ref.margin) - triangle_base * 0.5
+	var chara_width := vp.x * CHARACTER_WIDTH_RATIO
+	chara.anchor_left = (center_x - chara_width * 0.5) / vp.x
+	chara.anchor_right = (center_x + chara_width * 0.5) / vp.x
+	chara.offset_left = 0.0
+	chara.offset_right = 0.0
+	var dialog := chara.get_node_or_null("Dialog") as Label
+	if dialog == null:
+		push_error("PlayerInfoPanel: 角色立绘缺少 Dialog 节点")
+		return
+	var chara_top := chara.anchor_top * vp.y + chara.offset_top
+	var chara_height := (chara.anchor_bottom - chara.anchor_top) * vp.y + chara.offset_bottom - chara.offset_top
+	var panel_top := vp.y - float(ref.height)
+	var local_bottom := panel_top - DIALOG_BOTTOM_GAP * float(ref.layout_scale) - chara_top
+	var offset_y := local_bottom - dialog.anchor_bottom * chara_height
+	dialog.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	dialog.offset_top = offset_y
+	dialog.offset_bottom = offset_y
+
+## 当前状态下个人信息面板顶部 y 坐标（逻辑像素）
+func get_panel_top() -> float:
+	var vp := get_viewport_rect().size
+	var height_base := PANEL_HEIGHT_EXPANDED if _is_expanded(_state) else PANEL_HEIGHT_COLLAPSED
+	return vp.y - height_base * _state_layout_scale(_state, vp)
 
 func _animate_panel_geometry(s: State, t: Tween) -> void:
 	var p := _get_geometry_params(s)
-	var k := _design_k()
-	t.tween_property(%InfoPanelBtn, "offset_transform_position", Vector2(p.margin * k, 0), ANIM_DURATION)
-	t.tween_property(%InfoPanelBtn, "offset_left", p.offset.x-10, ANIM_DURATION)
-	t.tween_property(%InfoPanelBtn, "offset_top", p.offset.y, ANIM_DURATION)
+	_sync_character_layout(get_viewport_rect().size)
+	%InfoPanelBtn.anchor_left = 1.0
+	%InfoPanelBtn.anchor_top = 1.0
+	%InfoPanelBtn.anchor_right = 1.0
+	%InfoPanelBtn.anchor_bottom = 1.0
+	t.tween_property(%InfoPanelBtn, "offset_transform_position", Vector2(p.margin, 0), ANIM_DURATION)
+	t.tween_property(%InfoPanelBtn, "offset_left", p.offset_left, ANIM_DURATION)
+	t.tween_property(%InfoPanelBtn, "offset_top", p.offset_top, ANIM_DURATION)
+	t.tween_property(%InfoPanelBtn, "offset_right", 0.0, ANIM_DURATION)
+	t.tween_property(%InfoPanelBtn, "offset_bottom", 0.0, ANIM_DURATION)
 	for sb in [%InfoPanelBtn.get_theme_stylebox("normal"),
 			%InfoPanelBtn.get_theme_stylebox("pressed"),
 			%InfoPanelBtn.get_theme_stylebox("hover")]:
 		t.tween_property(sb, "skew", Vector2(p.skew, 0), ANIM_DURATION)
 	t.tween_property(%InfoPanelBtn, "skew_x", p.skew, ANIM_DURATION)
 	t.tween_property(%Tabs, "offset_top", p.tab_top, ANIM_DURATION)
-	t.tween_property(%Tabs, "offset_bottom", 0, ANIM_DURATION)
-	t.tween_property(%Tabs, "offset_left", p.margin + p.tab_left_extra, ANIM_DURATION)
-	t.tween_property(%Tabs, "offset_right", -p.margin - max(TAB_RIGHT_RESERVE_NORM, p.tab_left_extra), ANIM_DURATION)
+	t.tween_property(%Tabs, "offset_bottom", 0.0, ANIM_DURATION)
+	t.tween_property(%Tabs, "offset_left", p.tab_left, ANIM_DURATION)
+	t.tween_property(%Tabs, "offset_right", p.tab_right, ANIM_DURATION)
 
 # ========== 遮罩 ==========
 

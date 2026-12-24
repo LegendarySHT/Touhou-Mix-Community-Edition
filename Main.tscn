@@ -282,42 +282,21 @@ offset_bottom = 10.0
 grow_horizontal = 2
 show_percentage = false
 
-[node name="CharaDisplay" type="Control" parent="." unique_id=44287360]
+[node name="CharaDisplay" type="TextureButton" parent="." unique_id=174886287]
 unique_name_in_owner = true
 visible = false
-custom_minimum_size = Vector2(800, 1000)
 layout_mode = 1
-anchors_preset = 3
-anchor_left = 1.0
-anchor_top = 1.0
-anchor_right = 1.0
-anchor_bottom = 1.0
-offset_left = -800.0
-offset_top = -1000.0
-grow_horizontal = 0
-grow_vertical = 0
-offset_transform_enabled = true
-offset_transform_position = Vector2(0, 1000)
-offset_transform_visual_only = false
-mouse_filter = 2
-
-[node name="CharaBtn" type="TextureButton" parent="CharaDisplay" unique_id=174886287]
-custom_minimum_size = Vector2(600, 0)
-layout_mode = 1
-anchors_preset = 7
-anchor_left = 0.5
-anchor_top = 1.0
-anchor_right = 0.5
-anchor_bottom = 1.0
-offset_left = -300.0
-offset_top = -855.0
-offset_right = 300.0
-offset_bottom = -0.835022
+anchors_preset = -1
+anchor_left = 0.73
+anchor_top = 0.2
+anchor_right = 0.95
+anchor_bottom = 1.2
 grow_horizontal = 2
-grow_vertical = 0
+grow_vertical = 2
 offset_transform_enabled = true
 offset_transform_pivot_ratio = Vector2(0.5, 1)
 ignore_texture_size = true
+stretch_mode = 5
 script = ExtResource("12_5tuhn")
 
 [node name="Dialog" type="Label" parent="CharaDisplay" unique_id=1574841853]
@@ -325,14 +304,12 @@ visible = false
 custom_minimum_size = Vector2(300, 40)
 layout_mode = 1
 anchors_preset = -1
-anchor_left = 0.1
-anchor_top = 0.5
-anchor_right = 0.9
-anchor_bottom = 0.5
-offset_top = 55.58252
-offset_right = -80.0
-offset_bottom = 95.58252
+anchor_left = 0.15
+anchor_top = 0.6
+anchor_right = 0.85
+anchor_bottom = 0.6
 grow_horizontal = 2
+grow_vertical = 0
 theme_type_variation = &"LabelOnAccent"
 theme_override_font_sizes/font_size = 32
 theme_override_styles/normal = SubResource("StyleBoxFlat_iygje")
@@ -353,22 +330,6 @@ focus_mode = 1
 mouse_filter = 2
 script = ExtResource("8_3b0ty")
 metadata/_edit_lock_ = true
-
-[node name="ShortCutMenu" parent="Skew/SkewC" unique_id=1142631087 instance=ExtResource("5_kjvhd")]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(600, 0)
-layout_mode = 1
-anchors_preset = -1
-anchor_left = 1.0
-anchor_right = 1.0
-offset_left = -600.0
-offset_top = 75.0
-offset_right = 0.0
-offset_bottom = 200.0
-grow_horizontal = 0
-pivot_offset_ratio = Vector2(0.5, 0)
-offset_transform_enabled = true
-offset_transform_position = Vector2(1000, 0)
 
 [node name="SongList" type="ScrollContainer" parent="Skew/SkewC" unique_id=2135907176]
 unique_name_in_owner = true
@@ -461,6 +422,20 @@ size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 2
 
+[node name="ShortCutMenu" parent="Skew/SkewC" unique_id=1142631087 instance=ExtResource("5_kjvhd")]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 0)
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.62
+anchor_right = 1.0
+offset_top = 70.0
+offset_bottom = 190.0
+grow_horizontal = 2
+pivot_offset_ratio = Vector2(0.5, 0)
+offset_transform_enabled = true
+offset_transform_position = Vector2(1000, 0)
+
 [node name="NoItems" type="Label" parent="Skew/SkewC" unique_id=756567896]
 unique_name_in_owner = true
 visible = false
@@ -480,11 +455,8 @@ visible = false
 custom_minimum_size = Vector2(110, 110)
 layout_mode = 1
 anchors_preset = -1
-anchor_left = 0.0
 anchor_top = 1.0
-anchor_right = 0.0
 anchor_bottom = 1.0
-offset_left = 0.0
 offset_top = -110.0
 offset_right = 110.0
 grow_horizontal = 2

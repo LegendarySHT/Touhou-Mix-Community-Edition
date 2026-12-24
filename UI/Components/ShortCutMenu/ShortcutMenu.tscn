@@ -104,10 +104,9 @@ region = Rect2(240, 0, 80, 80)
 margin = Rect2(2, 0, 0, 0)
 
 [node name="ShortcutMenu" type="Control" unique_id=497125838]
-custom_minimum_size = Vector2(600, 120)
+custom_minimum_size = Vector2(0, 120)
 layout_mode = 3
 anchors_preset = 0
-offset_right = 600.0
 offset_bottom = 120.0
 script = ExtResource("1_x2paq")
 
@@ -135,31 +134,31 @@ theme_override_styles/panel = SubResource("StyleBoxTexture_2gh4u")
 
 [node name="PageContent" type="HBoxContainer" parent="BgPanel/Clip" unique_id=526624858]
 unique_name_in_owner = true
-layout_mode = 0
-offset_left = 32.0
-offset_top = 30.0
-offset_right = 1320.0
-offset_bottom = 700.0
-scale = Vector2(0.9, 0.9)
+layout_mode = 1
+anchors_preset = -1
+offset_left = 24.0
+offset_top = 28.0
+offset_right = 624.0
+offset_bottom = 720.0
 offset_transform_enabled = true
-offset_transform_position = Vector2(-655, 0)
 offset_transform_visual_only = false
 mouse_filter = 2
-theme_override_constants/separation = 100
+theme_override_constants/separation = 60
 
 [node name="SortPage" type="VBoxContainer" parent="BgPanel/Clip/PageContent" unique_id=798471166]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(600, 0)
+custom_minimum_size = Vector2(0, 0)
 layout_mode = 2
+size_flags_horizontal = 3
 mouse_filter = 2
-theme_override_constants/separation = 10
+theme_override_constants/separation = 12
 
 [node name="SearchBox" type="HBoxContainer" parent="BgPanel/Clip/PageContent/SortPage" unique_id=571799682]
 layout_mode = 2
 
 [node name="SearchEdit" type="LineEdit" parent="BgPanel/Clip/PageContent/SortPage/SearchBox" unique_id=1738815832]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(420, 56)
+custom_minimum_size = Vector2(0, 56)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_type_variation = &"LineEditDeep"
@@ -176,9 +175,9 @@ icon_alignment = 1
 expand_icon = true
 
 [node name="Line" type="ColorRect" parent="BgPanel/Clip/PageContent/SortPage" unique_id=743645458]
-custom_minimum_size = Vector2(600, 2)
+custom_minimum_size = Vector2(0, 2)
 layout_mode = 2
-size_flags_horizontal = 4
+size_flags_horizontal = 3
 color = Color(0.1686, 0.2039, 0.2745, 1)
 
 [node name="SortButtons" type="HBoxContainer" parent="BgPanel/Clip/PageContent/SortPage" unique_id=1282252243]
@@ -228,13 +227,15 @@ mouse_filter = 2
 [node name="FavorPage" type="VBoxContainer" parent="BgPanel/Clip/PageContent" unique_id=150447382]
 unique_name_in_owner = true
 layout_mode = 2
+size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 2
 theme_override_constants/separation = 12
 
 [node name="FavorList" type="ScrollContainer" parent="BgPanel/Clip/PageContent/FavorPage" unique_id=336093673]
-custom_minimum_size = Vector2(500, 500)
+custom_minimum_size = Vector2(0, 420)
 layout_mode = 2
+size_flags_horizontal = 3
 size_flags_vertical = 3
 theme_override_styles/panel = SubResource("StyleBoxFlat_2gh4u")
 follow_focus = true
@@ -256,9 +257,9 @@ alignment = 1
 [node name="NameEdit" type="LineEdit" parent="BgPanel/Clip/PageContent/FavorPage/CreateList" unique_id=519195992]
 unique_name_in_owner = true
 visible = false
-custom_minimum_size = Vector2(400, 44)
+custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
-size_flags_horizontal = 4
+size_flags_horizontal = 3
 theme_type_variation = &"LineEditDeep"
 placeholder_text = "请输入收藏夹名称"
 

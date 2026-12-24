@@ -19,6 +19,35 @@ const BASE_ICON_SEP := 180.0
 const BASE_ICON_SIZE := 120.0
 const HIDE_OFFSET := Vector2(500, 134)
 const ICON_SHIFT := 300.0
+## 场景中右下按钮的旋转角度（30 度）
+const TRIANGLE_ROTATION := 0.5235988
+
+## 右下按钮旋转后与屏幕底边交线在屏幕内的长度（设计像素）
+static func get_triangle_base_length() -> float:
+	var pivot := Vector2(
+		BASE_OFFSETS.position.x + BASE_PIVOT.x,
+		BASE_OFFSETS.position.y + BASE_PIVOT.y
+	)
+	var corners: Array[Vector2] = [
+		BASE_OFFSETS.position,
+		Vector2(BASE_OFFSETS.end.x, BASE_OFFSETS.position.y),
+		BASE_OFFSETS.end,
+		Vector2(BASE_OFFSETS.position.x, BASE_OFFSETS.end.y),
+	]
+	var rotated: Array[Vector2] = []
+	for corner in corners:
+		rotated.append(pivot + (corner - pivot).rotated(TRIANGLE_ROTATION))
+	var base_left := 0.0
+	for i in range(rotated.size()):
+		var p1 := rotated[i]
+		var p2 := rotated[(i + 1) % rotated.size()]
+		if (p1.y <= 0.0) == (p2.y <= 0.0):
+			continue
+		var t := (0.0 - p1.y) / (p2.y - p1.y)
+		var cross_x := p1.x + (p2.x - p1.x) * t
+		if cross_x <= 0.0 and cross_x < base_left:
+			base_left = cross_x
+	return absf(base_left)
 
 func _ready():
 	instance = self

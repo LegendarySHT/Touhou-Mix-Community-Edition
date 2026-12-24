@@ -834,9 +834,10 @@ static func get_setting_groups() -> Array:
 				"options": [
 					{"text_en": "0.75x (1440p)", "text_zh": "0.75x（1440p）"},
 					{"text_en": "1.0x (1080p)", "text_zh": "1.0x（1080p）"},
+					{"text_en": "1.25x (864p)", "text_zh": "1.25x（864p）"},
 					{"text_en": "1.5x (720p)", "text_zh": "1.5x（720p）"}
 				],
-				"option_values": [1, 0, 3]
+				"option_values": [1, 0, 4, 3]
 			},
 			{
 				"id": "split_song_list",

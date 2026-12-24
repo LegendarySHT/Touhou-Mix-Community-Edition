@@ -39,30 +39,66 @@ func _ready() -> void:
 	EvtBus.favorite_midi_changed.connect(_refresh_favor_list)
 	ThemeMGR.register_theme_applier(self)
 	apply_theme()
-	if not get_viewport().size_changed.is_connected(_apply_design_scale):
-		get_viewport().size_changed.connect(_apply_design_scale)
-	_apply_design_scale.call_deferred()
+	if not get_viewport().size_changed.is_connected(_on_viewport_layout_invalidated):
+		get_viewport().size_changed.connect(_on_viewport_layout_invalidated)
+	if not resized.is_connected(_on_self_resized):
+		resized.connect(_on_self_resized)
+	call_deferred("_apply_responsive_layout")
 
-## 当前界面缩放倍率（相对于 1x 基准）
-func _content_scale_factor() -> float:
-	return 1.0 / ThemeMGR.get_design_scale(get_viewport_rect().size)
+## 菜单内容基础缩放（相对原设计放大一档）与当前视口设计缩放系数
+const BASE_UI_SCALE := 1.1
+const PANEL_TOP_OFFSET := 70.0
+const PAGE_SIDE_MARGIN := 24.0
+const PAGE_GAP := 60.0
+var _layout_k: float = 1.0
+var _ui_scale: float = BASE_UI_SCALE
+var _resize_layout_pending: bool = false
 
-## 按设计画布比例缩放：菜单面板保持与 1x 相同的物理占比，大倍率下不撑出屏幕
-func _apply_design_scale() -> void:
+func _on_viewport_layout_invalidated() -> void:
 	if not is_inside_tree():
 		return
-	var k := ThemeMGR.get_design_scale(get_viewport_rect().size)
-	offset_top = 75.0 * k
-	offset_transform_enabled = true
-	offset_transform_visual_only = false
-	offset_transform_pivot = Vector2.ZERO
-	offset_transform_pivot_ratio = Vector2(1.0, 0.0)
-	offset_transform_scale = Vector2(k, k)
+	_apply_responsive_layout.call_deferred()
+
+## 个人信息面板状态/高度变化后重新计算可用高度
+func refresh_layout() -> void:
+	_apply_responsive_layout.call_deferred()
+
+## 菜单自身尺寸更新后再刷新页宽与收藏项，确保缩放变化后立即生效
+func _on_self_resized() -> void:
+	if _resize_layout_pending:
+		return
+	_resize_layout_pending = true
+	_refresh_after_resize.call_deferred()
+
+func _refresh_after_resize() -> void:
+	_resize_layout_pending = false
+	if not is_inside_tree():
+		return
+	_apply_tab_layout()
+
+## 按父容器锚点宽度与视口高度刷新菜单内部布局
+func _apply_responsive_layout() -> void:
+	if not is_inside_tree():
+		return
+	var parent_ctrl := get_parent_control()
+	if parent_ctrl == null:
+		push_error("ShortcutMenu: 父容器缺失")
+		return
+	var vp := get_viewport_rect().size
+	_layout_k = ThemeMGR.get_design_scale(vp)
+	_ui_scale = BASE_UI_SCALE * _layout_k
+	var margin := vp.y * tan(deg_to_rad(15.0))
+	var right_ratio := ThemeMGR.get_right_region_ratio(vp)
+	var x_right := vp.x * (1.0 - right_ratio) - margin * 0.5
+	var parent_w := maxf(parent_ctrl.size.x, 1.0)
+	anchor_left = clampf((x_right + 6.0 * _layout_k) / parent_w, 0.0, 1.0)
+	anchor_right = 1.0
+	offset_left = 0.0
+	offset_right = 0.0
+	offset_top = PANEL_TOP_OFFSET * _layout_k
 	_apply_tab_layout()
 	_apply_content_scaling()
-	for child in %FavorList.get_children():
-		if child is FavorListItem:
-			child.set_design_scale(_content_scale_factor())
+	_apply_favor_item_widths()
 
 func _exit_tree() -> void:
 	ThemeMGR.unregister_theme_applier(self)
@@ -119,9 +155,9 @@ func apply_theme() -> void:
 	_apply_tab_layout()
 	_apply_content_scaling()
 
-## 菜单内部文字与搜索/操作控件随界面缩放倍率放大，菜单面板尺寸保持固定
+## 菜单内部文字与搜索/操作控件按基础倍率与设计缩放系数放大
 func _apply_content_scaling() -> void:
-	var fs := _content_scale_factor()
+	var fs := _ui_scale
 	GlassStyle.apply_font(%SearchEdit, "medium", maxi(1, roundi(20.0 * fs)))
 	var search_edit := %SearchEdit as LineEdit
 	search_edit.custom_minimum_size.y = 56.0 * fs
@@ -144,6 +180,8 @@ func _apply_content_scaling() -> void:
 	add_btn.custom_minimum_size = Vector2(56.0, 56.0) * fs
 	for tab_btn in [%SortTabBtn, %FavorListTabBtn]:
 		GlassStyle.apply_font(tab_btn, "medium", maxi(1, roundi(16.0 * fs)))
+	var content := %PageContent as Control
+	content.add_theme_constant_override("separation", maxi(1, roundi(PAGE_GAP * _layout_k)))
 
 func _tab_box(bg: Color, border: Color) -> StyleBoxFlat:
 	var sb := GlassStyle.glass_box(bg, border, 4.0)
@@ -187,44 +225,79 @@ func _on_state_changed(old_state: UIStateManager.UIState, new_state: UIStateMana
 			%SortTabBtn.button_pressed = true
 
 ## 展开态面板高度（含顶部标签条）与收起态只剩标签条的高度。
-const PANEL_H_OPEN := 800.0
-const PANEL_H_BAR := 120.0
+const PANEL_H_OPEN := 860.0
+const PANEL_H_BAR := 132.0
 ## 标签条按钮基础尺寸与展开时增加的宽度：两个标签未展开时同尺寸正方形
-const SORT_TAB_BASE := Vector2(120.0, 120.0)
-const FAVOR_TAB_BASE := Vector2(120.0, 120.0)
-const TAB_EXPAND_EXTRA := 260.0
+const SORT_TAB_BASE := Vector2(124.0, 124.0)
+const FAVOR_TAB_BASE := Vector2(124.0, 124.0)
+const TAB_EXPAND_EXTRA := 200.0
 
+
+## 收藏夹列表项按当前菜单页宽与设计缩放收敛，避免窄幅菜单内横向溢出或相对放大
+func _favor_inner_width() -> float:
+	return maxf(120.0 * _layout_k, size.x - PAGE_SIDE_MARGIN * _layout_k * 2.0 - 16.0 * _layout_k)
+
+func _apply_favor_item_widths() -> void:
+	var inner_w := _favor_inner_width()
+	for child in %FavorList.get_children():
+		if child is FavorListItem:
+			var item := child as FavorListItem
+			item.set_design_scale(_ui_scale)
+			item.custom_minimum_size.x = inner_w
 
 func _tab_base(btn: Button) -> Vector2:
 	return SORT_TAB_BASE if btn == %SortTabBtn else FAVOR_TAB_BASE
 
 
-## 展开态面板高度（按可视高度上限收敛，避免超出屏幕）
+## 当前个人信息面板顶部 y 坐标（快捷菜单底部需停在其上方）
+func _player_info_top() -> float:
+	var info := GlobalNodes.player_info
+	if info == null:
+		push_error("ShortcutMenu: 个人信息面板节点未注册")
+		return get_viewport_rect().size.y
+	return info.get_panel_top()
+
+## 展开态面板高度（以个人信息面板顶边为上界，避免两块面板相交）
 func _open_panel_height() -> float:
-	var k := ThemeMGR.get_design_scale(get_viewport_rect().size)
-	var design_top := offset_top / k
-	var max_h := maxf(PANEL_H_BAR, 1080.0 - design_top - 12.0)
-	return minf(PANEL_H_OPEN, max_h)
+	var bar_h := PANEL_H_BAR * _layout_k
+	var max_h := maxf(bar_h, _player_info_top() - offset_top - 12.0 * _layout_k)
+	return minf(PANEL_H_OPEN * _layout_k, max_h)
 
 
 ## 应用标签栏布局
 func _apply_tab_layout() -> void:
 	pivot_offset_ratio = Vector2(0.5, 0.0)
 	scale = Vector2.ONE
+	var k := _layout_k
+	var fs := _ui_scale
+	var bar_h := PANEL_H_BAR * k
 	var btns := %Btns as HBoxContainer
-	btns.custom_minimum_size.y = PANEL_H_BAR
-	btns.offset_bottom = PANEL_H_BAR
-	btns.add_theme_constant_override("separation", 28)
-	(%Clip as Control).offset_top = PANEL_H_BAR + 4.0
+	btns.custom_minimum_size.y = bar_h
+	btns.offset_bottom = bar_h
+	btns.add_theme_constant_override("separation", roundi(28.0 * fs))
+	(%Clip as Control).offset_top = bar_h + 4.0 * k
 	for btn in [%SortTabBtn, %FavorListTabBtn] as Array[Button]:
 		var b: Button = btn
 		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		var base := _tab_base(b)
+		var base := _tab_base(b) * k
 		var pressed := b.button_pressed
-		b.custom_minimum_size = Vector2(base.x + (TAB_EXPAND_EXTRA if pressed else 0.0), base.y)
-		b.add_theme_constant_override("icon_max_width", 96)
+		b.custom_minimum_size = Vector2(base.x + (TAB_EXPAND_EXTRA * k if pressed else 0.0), base.y)
+		b.add_theme_constant_override("icon_max_width", roundi(96.0 * fs))
+	var side := PAGE_SIDE_MARGIN * k
+	var gap := PAGE_GAP * k
+	var page_w := maxf(0.0, size.x - side * 2.0)
+	var open_h := _open_panel_height()
+	var list_h := maxf(200.0 * k, open_h - bar_h - 100.0 * k)
+	%FavorList.custom_minimum_size = Vector2(0.0, minf(420.0 * fs, list_h))
+	_apply_favor_item_widths()
+	var page_content := %PageContent as Control
+	page_content.offset_left = side
+	page_content.offset_top = 28.0 * k
+	page_content.offset_right = side + page_w * 2.0 + gap
+	page_content.offset_bottom = maxf(120.0 * k, open_h - bar_h - 12.0 * k)
+	page_content.offset_transform_position = Vector2(-(page_w + gap) if %FavorListTabBtn.button_pressed else 0.0, 0.0)
 	var closing: bool = not (%SortTabBtn as Button).button_pressed and not (%FavorListTabBtn as Button).button_pressed
-	offset_bottom = offset_top + (PANEL_H_BAR if closing else _open_panel_height())
+	offset_bottom = offset_top + (bar_h if closing else open_h)
 
 ## 展开状态可能在同一帧里连续变化（互斥标签先取消再按下），合并成一次处理：
 ## 否则中间的「两个标签都没按下」会被当成全部收起，面板缩回只剩标签条
@@ -251,16 +324,16 @@ func _apply_menu_state() -> void:
 	tween.set_trans(Tween.TRANS_QUINT)
 	tween.set_parallel(true)
 
-	var extra := TAB_EXPAND_EXTRA
-	var sort_base := _tab_base(%SortTabBtn)
-	var favor_base := _tab_base(%FavorListTabBtn)
+	var extra := TAB_EXPAND_EXTRA * _layout_k
+	var sort_base := _tab_base(%SortTabBtn) * _layout_k
+	var favor_base := _tab_base(%FavorListTabBtn) * _layout_k
 	tween.tween_property(%SortTabBtn, "custom_minimum_size",
 		Vector2(sort_base.x + (extra if sort_pressed else 0.0), sort_base.y), 0.45)
 	tween.tween_property(%FavorListTabBtn, "custom_minimum_size",
 		Vector2(favor_base.x + (extra if favor_pressed else 0.0), favor_base.y), 0.45)
 	# 高度按当前 offset_top 算：面板在 Main 里是"距顶 75"定位的，写死绝对值会错位
 	tween.tween_property(self, "offset_bottom",
-		offset_top + (PANEL_H_BAR if closing else _open_panel_height()), 0.35)
+		offset_top + (PANEL_H_BAR * _layout_k if closing else _open_panel_height()), 0.35)
 	tween.tween_property(%BgPanel, "self_modulate:a", 0.0 if closing else 1.0, 0.45)
 	if closing:
 		tween.chain().tween_callback(func() -> void:
@@ -268,7 +341,8 @@ func _apply_menu_state() -> void:
 				%BgPanel.visible = false
 		)
 	else:
-		tween.tween_property(%PageContent, "offset_transform_position:x", (-655 if favor_pressed else 0), 0.5)
+		var page_w := maxf(0.0, size.x - PAGE_SIDE_MARGIN * _layout_k * 2.0)
+		tween.tween_property(%PageContent, "offset_transform_position:x", (-(page_w + PAGE_GAP * _layout_k) if favor_pressed else 0.0), 0.5)
 
 	# 两页并排，靠平移切换，页内可见性不动，只切焦点：
 	# 没展开的那一页整页不可聚焦，两个标签都收起时除标签按钮外全部不可聚焦
@@ -374,8 +448,7 @@ const _TAN15 := tan(deg_to_rad(15))
 ## exit=true: 退场（移出 + 隐藏）；exit=false: 入场（显示 + 移回）
 ## 注意：仅做位移与显隐，不重置内部按钮状态（与原 AnimationManager 行为一致）
 func play_transition_animation(exit: bool) -> Tween:
-	# 菜单自身按 k 缩放，位移写在父坐标系里也按 k 换算，保持占屏比例一致
-	var target_offset := Vector2(500 * _TAN15, -500) * ThemeMGR.get_design_scale(get_viewport_rect().size)
+	var target_offset := Vector2(500.0 * _TAN15, -500.0) * _layout_k
 	if exit:
 		var t := AniMGR.animate_offset_to(self, target_offset, 0.25, "MenuBarPosition")
 		t.finished.connect(func() -> void:
@@ -485,9 +558,11 @@ func _refresh_favor_list(_arg1 = null, _arg2 = null, _arg3 = null) -> void:
 		child.queue_free()
 	# 重新填充
 	var target_item: FavorListItem = null
+	var inner_w := _favor_inner_width()
 	for fav in ServiceHub.favorite.favorites:
 		var item = FAVOR_ITEM_SCENE.instantiate()
-		item.set_design_scale(_content_scale_factor())
+		item.set_design_scale(_ui_scale)
+		item.custom_minimum_size.x = inner_w
 		%FavorList.add_child(item)
 		item.setup(fav, FavorListItem.Mode.BROWSE)
 		item.favor_item_clicked.connect(_on_favor_item_clicked)

@@ -200,7 +200,7 @@ static func validate_value(setting_id: String, value: Variant) -> bool:
 	# 基本验证规则
 	match setting_id:
 		"ui_scale_mode":
-			return int(value) in [0, 1, 3]
+			return int(value) in [0, 1, 3, 4]
 		"split_song_list":
 			return int(value) in [0, 1]
 		"lane_count":

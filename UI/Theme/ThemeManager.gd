@@ -64,7 +64,7 @@ var _presets: Dictionary = {}
 var _common: Dictionary = {}
 # 外观模式：dark（深色，默认）/ light（浅色）。独立于预设（强调色），可任意组合。
 var _appearance: String = "dark"
-# UI 缩放档位：0=1.0x/1080p，1=0.75x/1440p，3=1.5x/720p（索引 2 已废弃）
+# UI 缩放档位：0=1.0x/1080p，1=0.75x/1440p，3=1.5x/720p，4=1.25x/864p（索引 2 已废弃）
 # 冷启动由 Main 在读配置后调 apply_configured_ui_scale() 注入（ThemeMGR 是早于 core 段的 autoload）
 var _ui_scale_mode: int = 0
 # 主题目 Theme 资源缓存（首次刷新时 load，之后复用同一实例，改色即全局生效）
@@ -365,13 +365,16 @@ func get_font_size(key: String, default: int = 32) -> int:
 # canvas_items 拉伸会按比例缩放全部控件、字体与偏移，各组件以 1920×1080 为 1.0x 设计基准。
 # 倍率越大界面越大，基准分辨率 = 1080p / 倍率。
 
-## 各档位基准分辨率（0=1.0x/1080p，1=0.75x/1440p，3=1.5x/720p；索引 2 保留为废弃位）
+## 各档位基准分辨率（0=1.0x/1080p，1=0.75x/1440p，3=1.5x/720p，4=1.25x/864p；索引 2 保留为废弃位）
 const UI_SCALE_RESOLUTIONS: Array[Vector2i] = [
 	Vector2i(1920, 1080),
 	Vector2i(2560, 1440),
 	Vector2i(1920, 1080),
 	Vector2i(1280, 720),
+	Vector2i(1536, 864),
 ]
+## 组件布局受界面缩放倍率影响的比例（0.5 表示 1.5x 实际放大 1.25 倍）
+const UI_SCALE_LAYOUT_INFLUENCE := 0.5
 ## 已下线的 0.5x 档位索引，读取旧配置时回退到 1.0x
 const UI_SCALE_DEPRECATED_4K := 2
 ## 平台默认档位：桌面 1440p，移动端 720p
@@ -387,6 +390,18 @@ func get_design_scale(vp: Vector2 = Vector2.ZERO) -> float:
 	if vp.x <= 0.0 or vp.y <= 0.0:
 		vp = get_viewport().get_visible_rect().size
 	return maxf(minf(vp.x / 1920.0, vp.y / 1080.0), 0.01)
+
+## 以 1.0x 为基准、压低界面缩放倍率影响的组件布局缩放系数（逻辑像素）。
+## 实际物理尺寸随倍率按 1 + (倍率 - 1) * UI_SCALE_LAYOUT_INFLUENCE 变化。
+func get_damped_layout_scale(vp: Vector2 = Vector2.ZERO) -> float:
+	var k := get_design_scale(vp)
+	return lerpf(1.0, k, UI_SCALE_LAYOUT_INFLUENCE)
+
+## 主界面右侧常驻区占视口宽度的比例。
+## 1.0x 及更小缩放等分三栏；1.5x 等屏幕尺寸下右侧内容逻辑空间收缩，改为左 4 右 3，避免面板内容溢出。
+func get_right_region_ratio(vp: Vector2 = Vector2.ZERO) -> float:
+	var k := get_design_scale(vp)
+	return clampf((1.0 / 3.0) / k, 1.0 / 3.0, 3.0 / 7.0)
 
 ## 把全屏设计画布铺满当前逻辑视口，返回实际缩放系数。
 ## max_scale > 0 时限制最大缩放倍率；design_size = vp / k，节点内按设计尺寸布局。
