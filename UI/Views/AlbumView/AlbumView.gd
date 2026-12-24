@@ -32,6 +32,33 @@ var _search_query: String = ""
 ## 由 album_selected 记下目标专辑，进 SongView 时统一把选中项/滚动/封面摆好
 var _warmup_album_id: String = ""
 
+## 独立歌曲列表面板：用户期望展开状态（离开专辑页后保留，返回时恢复）
+var _split_open: bool = false
+## 独立面板当前显示的专辑
+var _split_album_id: String = ""
+## 独立面板当前是否显示在专辑页上（含入场/退场动画期间）
+var _split_panel_on_screen: bool = false
+## 从 MIDI 等子页返回专辑页时待恢复的歌曲
+var _split_restore_song_id: String = ""
+## 专辑页转场恢复期间忽略选中变化，避免重建列表时误触发面板切换
+var _album_transition_pending: bool = false
+## SongList 在普通歌曲页的原始布局
+var _songlist_base_layout: Dictionary = {}
+## SongList 当前是否套用了独立面板布局
+var _songlist_split_layout_active: bool = false
+## 面板显隐动画 token（防止旧补间回调干扰新状态）
+var _split_anim_token: int = 0
+
+const SPLIT_GAP := 20.0
+const SPLIT_RIGHT_MARGIN := 10.0
+const SPLIT_TOP := 40.0
+const SPLIT_BOTTOM_MARGIN := 20.0
+const SPLIT_SONG_WIDTH := 800.0
+const SPLIT_SONG_MIN_WIDTH := 684.0
+const SPLIT_SLIDE_MARGIN := 120.0
+const SPLIT_TWEEN_ID := "SplitSongSlide"
+const SPLIT_AFFECTING_KEYS: Array[String] = ["split_song_list", "ui_scale_mode"]
+
 func _ready() -> void:
 	if not data_manager or not event_bus:
 		push_error("AlbumView: Missing manager instances")
@@ -39,6 +66,10 @@ func _ready() -> void:
 
 	work_state = UIStateManager.UIState.ALBUM_VIEW
 	snap_offset_y = 100
+	_capture_songlist_base_layout()
+	if not get_viewport().size_changed.is_connected(_on_viewport_size_changed):
+		get_viewport().size_changed.connect(_on_viewport_size_changed)
+	selection_changed.connect(_on_album_selection_changed)
 	# 设置直接相邻状态：切到不在此集合的状态时释放所有列表项封面
 	# ALBUM_VIEW 相邻：SONG_VIEW（点进专辑）、SORTED_VIEW/STORE_VIEW/SETTINGS_VIEW（侧栏切换）
 	set_adjacent_states([
@@ -63,7 +94,10 @@ func _ready() -> void:
 	)
 	# 回到 AlbumView 时补检空列表（midi_deleted 在不活跃时触发刷新，不会显示 NoItems）
 	UiStatMGR.state_changed.connect(func(old, new):
+		if old == UIStateManager.UIState.ALBUM_VIEW and new != UIStateManager.UIState.ALBUM_VIEW:
+			_on_leave_album_view(new)
 		if new == UIStateManager.UIState.ALBUM_VIEW:
+			_album_transition_pending = true
 			# 记录返回前状态：区分"从专辑子视图退回"与"从平行视图退回"
 			_prev_state_on_return = old
 			# 进入专辑视图：应用当前共享搜索词（跨视图就地筛选持久化，仅 SORTED_VIEW 清空）
@@ -71,9 +105,15 @@ func _ready() -> void:
 			# 从子视图退回时保留当前选中专辑：重建会把它清成 -1，
 			# 于是选中项先收起、过渡结束后再展开，看起来像跳了一下
 			var keep: bool = old in [UIStateManager.UIState.SONG_VIEW,
-				UIStateManager.UIState.MIDI_VIEW, UIStateManager.UIState.TRACK_VIEW]
+				UIStateManager.UIState.MIDI_VIEW, UIStateManager.UIState.TRACK_VIEW] or _split_open
 			call_deferred("_load_albums", keep)
 		elif new == UIStateManager.UIState.SONG_VIEW and old != UIStateManager.UIState.ALBUM_VIEW:
+			# 正常进入歌曲页时结束独立面板状态，避免之后返回专辑页误展开
+			if _split_open:
+				_split_open = false
+				_split_restore_song_id = ""
+			if _songlist_split_layout_active:
+				prepare_songlist_normal_layout()
 			# 从 MidiView 退回 SongView：下一步多半是退回本页，趁视图不可见先把位置和封面备好
 			_apply_warmup()
 	)
@@ -83,7 +123,7 @@ func _ready() -> void:
 	# 避免在出场动画期间（视图隐藏、布局未就绪）尝试吸附而落空
 	AniMGR.scene_transition_fin.connect(func():
 		if UiStatMGR.current_state == UIStateManager.UIState.ALBUM_VIEW:
-			_restore_selection_on_return()
+			call_deferred("_on_album_transition_fin")
 	)
 	modulate.a = 0.0
 
@@ -119,20 +159,31 @@ func _load_albums(keep_selection: bool = false) -> void:
 	_search_query = EvtBus.current_search_query
 	# 递增 generation，使之前在途的加载循环自动失效（旧循环检测到不匹配后 return）
 	_load_generation += 1
+	var my_generation := _load_generation
 	var keep_album_id := ""
-	if keep_selection and selected_item >= 0 and selected_item < list_items.size():
+	if _split_open and not _split_album_id.is_empty():
+		keep_album_id = _split_album_id
+	elif keep_selection and selected_item >= 0 and selected_item < list_items.size():
 		keep_album_id = list_items[selected_item].item_id
 	current_albums = data_manager.get_sorted_albums()
 	# 就地搜索：命中专辑 id 集合与当前列表取交集，保留原排序
 	if not _search_query.is_empty():
 		_apply_album_search_filter()
 
-	await _refresh_display_async(_load_generation, keep_album_id)
+	await _refresh_display_async(my_generation, keep_album_id)
+	if my_generation != _load_generation:
+		return
+	_validate_split_album_state()
 
 ## 就地搜索词变化：当前为专辑视图时才过滤当前列表
 func _on_search_query_changed(query: String) -> void:
 	if UiStatMGR.current_state != UIStateManager.UIState.ALBUM_VIEW:
 		return
+	if _split_open:
+		# 搜索会重排专辑列表，先收起独立歌曲列表面板
+		_split_open = false
+		_split_restore_song_id = ""
+		_dismiss_split_panel(_split_panel_on_screen, true, true, true)
 	_search_query = query
 	_load_albums()
 
@@ -153,6 +204,8 @@ const ALBUM_AFFECTING_KEYS: Array[String] = [
 func _on_config_changed(key: String, _value: Variant) -> void:
 	if key in ALBUM_AFFECTING_KEYS:
 		call_deferred("_load_albums")
+	if key in SPLIT_AFFECTING_KEYS:
+		call_deferred("_on_split_setting_changed")
 
 
 ## 异步刷新显示：两阶段构建
@@ -374,7 +427,22 @@ func _preload_album_covers(idx: int) -> void:
 		_cover_chain_generation)
 
 func on_item_button_confirmed(index: int):
+	if index < 0 or index >= current_albums.size():
+		return
 	var album_id: String = String(current_albums[index].get("id", ""))
+	# 独立歌曲列表模式：点击已展开项切换右侧歌曲面板的展开/收起，不切换页面状态
+	if UiStatMGR.current_state == UIStateManager.UIState.ALBUM_VIEW and _can_use_split():
+		if _split_open and _split_panel_on_screen:
+			_split_open = false
+			_split_restore_song_id = ""
+			_dismiss_split_panel(true, true, true, true)
+		else:
+			_split_open = true
+			_split_restore_song_id = ""
+			if not _show_split_panel(album_id, "", true):
+				_split_open = false
+				_abort_split_to_normal(true)
+		return
 	if container.get_child(index).expand_tween:
 		await container.get_child(index).expand_tween.finished
 	# 记录导航位置：进入 SongView 时记录所选专辑（清空更深的 song/midi 记录）
@@ -386,8 +454,395 @@ func on_item_button_confirmed(index: int):
 func _on_random_select_btn_pressed() -> void:
 	if work_state != UiStatMGR.current_state:
 		return
+	if _split_open and _split_panel_on_screen:
+		return
 	if current_albums.is_empty() or list_items.is_empty():
 		return
 	var random_index := randi() % current_albums.size()
 	# 用 force_snap_to：列表滚动中也要立即取消惯性并吸附到随机项（普通 need_snap 会被滚动状态门控）
 	force_snap_to(random_index)
+
+
+# ============================== 独立歌曲列表面板 ==============================
+
+func _get_song_view() -> SongView:
+	return GlobalNodes.song_view as SongView
+
+## 记录 SongList 在普通歌曲页的原始布局（只记录一次）
+func _capture_songlist_base_layout() -> void:
+	if not _songlist_base_layout.is_empty():
+		return
+	var sl := _get_song_view()
+	if sl == null:
+		return
+	_songlist_base_layout = {
+		"anchor_left": sl.anchor_left,
+		"anchor_top": sl.anchor_top,
+		"anchor_right": sl.anchor_right,
+		"anchor_bottom": sl.anchor_bottom,
+		"offset_left": sl.offset_left,
+		"offset_top": sl.offset_top,
+		"offset_right": sl.offset_right,
+		"offset_bottom": sl.offset_bottom,
+		"custom_minimum_size": sl.custom_minimum_size,
+	}
+
+## 恢复 SongList 为普通歌曲页布局（独立面板未激活时安全无操作）
+func prepare_songlist_normal_layout() -> void:
+	if not _songlist_split_layout_active:
+		return
+	var sl := _get_song_view()
+	if sl == null or _songlist_base_layout.is_empty():
+		_songlist_split_layout_active = false
+		return
+	sl.anchor_left = float(_songlist_base_layout["anchor_left"])
+	sl.anchor_top = float(_songlist_base_layout["anchor_top"])
+	sl.anchor_right = float(_songlist_base_layout["anchor_right"])
+	sl.anchor_bottom = float(_songlist_base_layout["anchor_bottom"])
+	sl.offset_left = float(_songlist_base_layout["offset_left"])
+	sl.offset_top = float(_songlist_base_layout["offset_top"])
+	sl.offset_right = float(_songlist_base_layout["offset_right"])
+	sl.offset_bottom = float(_songlist_base_layout["offset_bottom"])
+	sl.custom_minimum_size = _songlist_base_layout["custom_minimum_size"]
+	_songlist_split_layout_active = false
+
+## 进入专辑页的入场动画结束后：是否应恢复独立歌曲列表面板（供 AnimationManager 查询）
+func split_panel_should_reopen() -> bool:
+	return _split_open and _can_use_split() and not _compute_split_rect().is_empty() \
+		and UiStatMGR.current_state == UIStateManager.UIState.ALBUM_VIEW
+
+func _split_setting_enabled() -> bool:
+	var cfg := ServiceHub.config
+	if cfg == null:
+		return false
+	return cfg.get_bool("split_song_list", true)
+
+func _can_use_split() -> bool:
+	if not _split_setting_enabled():
+		return false
+	return ThemeMGR.get_design_scale(get_viewport_rect().size) >= 1.0
+
+## 独立面板在专辑列表右侧的矩形（空间不足时返回空字典）
+func _compute_split_rect() -> Dictionary:
+	var skew_c := GlobalNodes.skew_c as Control
+	if skew_c == null or skew_c.size.x <= 0.0 or size.x <= 0.0:
+		return {}
+	var left: float = position.x + size.x + SPLIT_GAP
+	var width: float = minf(SPLIT_SONG_WIDTH, skew_c.size.x - left - SPLIT_RIGHT_MARGIN)
+	if width < SPLIT_SONG_MIN_WIDTH:
+		return {}
+	return {"left": left, "width": width}
+
+func _apply_songlist_split_layout() -> bool:
+	var sl := _get_song_view()
+	if sl == null:
+		return false
+	var rect := _compute_split_rect()
+	if rect.is_empty():
+		return false
+	_capture_songlist_base_layout()
+	var left: float = float(rect["left"])
+	var width: float = float(rect["width"])
+	sl.custom_minimum_size = Vector2(0.0, 0.0)
+	sl.anchor_left = 0.0
+	sl.anchor_top = 0.0
+	sl.anchor_right = 0.0
+	sl.anchor_bottom = 1.0
+	sl.offset_left = left
+	sl.offset_top = SPLIT_TOP
+	sl.offset_right = left + width
+	sl.offset_bottom = -SPLIT_BOTTOM_MARGIN
+	_songlist_split_layout_active = true
+	return true
+
+## 专辑列表选中项变化：面板展开时切换歌曲内容；面板收起时不自动展开
+func _on_album_selection_changed(index: int) -> void:
+	if _album_transition_pending:
+		return
+	if not _split_open or UiStatMGR.current_state != UIStateManager.UIState.ALBUM_VIEW:
+		return
+	if not _can_use_split() or not _split_panel_on_screen:
+		return
+	if index < 0 or index >= current_albums.size():
+		return
+	var album_id := String(current_albums[index].get("id", ""))
+	if album_id.is_empty() or (album_id == _split_album_id and _split_panel_on_screen):
+		return
+	_swap_split_album(album_id)
+
+func _swap_split_album(album_id: String) -> void:
+	var sl := _get_song_view()
+	_split_restore_song_id = ""
+	_split_album_id = album_id
+	_last_opened_album_id = album_id
+	if sl == null:
+		return
+	if _split_panel_on_screen and sl.visible:
+		sl.load_album_for_split(album_id)
+	else:
+		_open_split_panel_visual(album_id, "")
+
+func _show_split_panel(album_id: String, restore_song_id: String = "", animated: bool = true) -> bool:
+	if album_id.is_empty() or not _can_use_split():
+		return false
+	var sl := _get_song_view()
+	if sl == null or not _apply_songlist_split_layout():
+		return false
+	_split_anim_token += 1
+	var token := _split_anim_token
+	_split_panel_on_screen = true
+	_split_album_id = album_id
+	_last_opened_album_id = album_id
+	_hide_selected_album_header()
+	_hide_random_select_btn()
+	sl.set_split_panel_active(true)
+	sl.load_album_for_split(album_id)
+	if not animated:
+		sl.visible = true
+		sl.modulate.a = 1.0
+		sl.offset_transform_position = Vector2.ZERO
+		ServiceHub.textScroll.resume_page(sl)
+		if not restore_song_id.is_empty():
+			sl._restore_selected_song(restore_song_id, false)
+		return true
+	AniMGR.stop_tween(SPLIT_TWEEN_ID)
+	sl.visible = false
+	call_deferred("_play_split_open_anim", album_id, restore_song_id, token)
+	return true
+
+func _play_split_open_anim(album_id: String, restore_song_id: String, token: int) -> void:
+	# 等一帧让面板布局尺寸生效，再计算离屏起点
+	await get_tree().process_frame
+	if not is_inside_tree() or token != _split_anim_token:
+		return
+	if not _split_panel_on_screen or _split_album_id != album_id:
+		return
+	if UiStatMGR.current_state != UIStateManager.UIState.ALBUM_VIEW or not _can_use_split():
+		return
+	var sl := _get_song_view()
+	if sl == null:
+		return
+	var from_offset: Vector2 = AniMGR.offscreen_left_offset(sl, SPLIT_SLIDE_MARGIN)
+	AniMGR.animate_fade_slide_in(sl, from_offset, 0.3, SPLIT_TWEEN_ID)
+	if not restore_song_id.is_empty():
+		sl._restore_selected_song(restore_song_id, false)
+
+func _dismiss_split_panel(animated: bool, clear_items: bool, restore_layout: bool, fade_random_in: bool) -> void:
+	var sl := _get_song_view()
+	_split_panel_on_screen = false
+	_split_anim_token += 1
+	var token := _split_anim_token
+	if sl != null:
+		sl.set_split_panel_active(false)
+	if sl == null:
+		if fade_random_in:
+			_restore_random_select_btn(true)
+		return
+	if not animated or not sl.visible:
+		AniMGR.stop_tween(SPLIT_TWEEN_ID)
+		_finish_split_dismiss(sl, clear_items, restore_layout, fade_random_in)
+		return
+	var out_offset: Vector2 = AniMGR.offscreen_left_offset(sl, SPLIT_SLIDE_MARGIN)
+	var tween := AniMGR.animate_fade_slide_out(sl, out_offset, 0.25, SPLIT_TWEEN_ID)
+	if tween != null and tween.is_valid():
+		tween.finished.connect(func() -> void:
+			if not is_instance_valid(self) or token != _split_anim_token:
+				return
+			if not is_instance_valid(sl):
+				return
+			_finish_split_dismiss(sl, clear_items, restore_layout, fade_random_in)
+		)
+	else:
+		_finish_split_dismiss(sl, clear_items, restore_layout, fade_random_in)
+
+func _finish_split_dismiss(sl: SongView, clear_items: bool, restore_layout: bool, fade_random_in: bool = false) -> void:
+	if not is_instance_valid(sl):
+		return
+	sl.visible = false
+	ServiceHub.textScroll.suspend_page(sl)
+	sl.offset_transform_position = Vector2.ZERO
+	sl.modulate.a = 1.0
+	if clear_items and not sl.split_panel_active:
+		sl.clear_items()
+		sl.current_album_id = ""
+		sl.current_songs = []
+	if restore_layout:
+		prepare_songlist_normal_layout()
+	if fade_random_in:
+		_restore_random_select_btn(true)
+
+func _open_split_panel_visual(album_id: String, restore_song_id: String = "") -> bool:
+	if _show_split_panel(album_id, restore_song_id, true):
+		return true
+	_split_open = false
+	_split_restore_song_id = ""
+	_abort_split_to_normal(UiStatMGR.current_state == UIStateManager.UIState.ALBUM_VIEW)
+	return false
+
+## 取消面板并恢复普通专辑页（停止动画、清空歌曲、还原布局）
+func _abort_split_to_normal(show_random: bool = true) -> void:
+	AniMGR.stop_tween(SPLIT_TWEEN_ID)
+	_split_anim_token += 1
+	_split_panel_on_screen = false
+	var sl := _get_song_view()
+	if sl != null:
+		sl.set_split_panel_active(false)
+		sl.visible = false
+		ServiceHub.textScroll.suspend_page(sl)
+		sl.offset_transform_position = Vector2.ZERO
+		sl.modulate.a = 1.0
+		sl.clear_items()
+		sl.current_album_id = ""
+		sl.current_songs = []
+	prepare_songlist_normal_layout()
+	if show_random:
+		_restore_random_select_btn(false)
+
+func _hide_selected_album_header() -> void:
+	var sa := GlobalNodes.selected_album
+	if sa:
+		sa.visible = false
+		ServiceHub.textScroll.suspend_page(sa)
+		sa.modulate.a = 1.0
+		sa.offset_transform_position = Vector2.ZERO
+
+func _hide_random_select_btn() -> void:
+	var btn := GlobalNodes.random_select_btn as Control
+	if btn == null:
+		return
+	AniMGR.stop_tween("RandomSelectFadeIn")
+	if btn.visible and btn.modulate.a > 0.001:
+		AniMGR.animate_fade_out(btn, 0.25, "RandomSelectFadeOut")
+	else:
+		btn.visible = false
+		btn.modulate.a = 0.0
+
+func _restore_random_select_btn(fade: bool) -> void:
+	if UiStatMGR.current_state != UIStateManager.UIState.ALBUM_VIEW:
+		return
+	var btn := GlobalNodes.random_select_btn as Control
+	if btn == null:
+		return
+	AniMGR.stop_tween("RandomSelectFadeOut")
+	if fade:
+		AniMGR.animate_fade_in(btn, 0.35, "RandomSelectFadeIn")
+	else:
+		AniMGR.stop_tween("RandomSelectFadeIn")
+		btn.visible = true
+		btn.modulate.a = 1.0
+		ServiceHub.textScroll.resume_page(btn)
+
+## 离开专辑页：收起面板视觉，保留期望状态以便返回时恢复
+func _on_leave_album_view(new_state: UIStateManager.UIState) -> void:
+	_album_transition_pending = false
+	var to_song_view := new_state == UIStateManager.UIState.SONG_VIEW
+	if to_song_view:
+		_split_open = false
+		_split_restore_song_id = ""
+	elif _split_open and new_state in [
+		UIStateManager.UIState.MIDI_VIEW,
+		UIStateManager.UIState.TRACK_VIEW,
+		UIStateManager.UIState.PLAY_VIEW,
+		UIStateManager.UIState.SCORE_VIEW,
+	]:
+		var sv := _get_song_view()
+		if sv != null and not sv.last_confirmed_song_id.is_empty():
+			_split_restore_song_id = sv.last_confirmed_song_id
+	if _split_panel_on_screen:
+		_dismiss_split_panel(true, not to_song_view, to_song_view, false)
+	elif to_song_view and _songlist_split_layout_active:
+		prepare_songlist_normal_layout()
+
+## 专辑页转场结束：恢复选中，并按需重新展开独立歌曲列表面板
+func _on_album_transition_fin() -> void:
+	var wait := 0
+	while list_items.is_empty() and wait < 10:
+		await get_tree().process_frame
+		wait += 1
+	if not is_inside_tree() or UiStatMGR.current_state != UIStateManager.UIState.ALBUM_VIEW:
+		return
+	_restore_selection_on_return()
+	_album_transition_pending = false
+	if _split_open and _can_use_split() and not _compute_split_rect().is_empty():
+		_reopen_split_after_return()
+	else:
+		# 当前缩放/空间不再支持独立面板时清掉期望状态，避免之后恢复条件时跳到陈旧专辑
+		_split_open = false
+		_split_restore_song_id = ""
+		if _split_panel_on_screen:
+			_dismiss_split_panel(false, true, true, false)
+		elif _songlist_split_layout_active:
+			prepare_songlist_normal_layout()
+
+func _reopen_split_after_return() -> void:
+	var id := _split_album_id
+	if id.is_empty() or _album_index(id) < 0:
+		_split_open = false
+		_split_restore_song_id = ""
+		_abort_split_to_normal(true)
+		return
+	var restore_id := _split_restore_song_id
+	_split_restore_song_id = ""
+	_open_split_panel_visual(id, restore_id)
+
+func _validate_split_album_state() -> void:
+	if not _split_open or _album_transition_pending:
+		return
+	if not _split_album_id.is_empty() and _album_index(_split_album_id) >= 0:
+		return
+	_split_open = false
+	_split_restore_song_id = ""
+	_abort_split_to_normal(UiStatMGR.current_state == UIStateManager.UIState.ALBUM_VIEW)
+
+func _on_viewport_size_changed() -> void:
+	call_deferred("_refresh_split_layout_state")
+
+## 配置切换（开关 / 界面缩放）后更新面板状态
+func _on_split_setting_changed() -> void:
+	if not is_inside_tree():
+		return
+	if not _split_setting_enabled():
+		var in_album := UiStatMGR.current_state == UIStateManager.UIState.ALBUM_VIEW
+		var sl := _get_song_view()
+		var was_split_used: bool = _split_open or _split_panel_on_screen \
+			or _songlist_split_layout_active or (sl != null and sl.split_panel_active)
+		_split_open = false
+		_split_restore_song_id = ""
+		if _split_panel_on_screen:
+			_dismiss_split_panel(in_album, true, true, in_album)
+		elif was_split_used:
+			_abort_split_to_normal(in_album)
+		return
+	_refresh_split_layout_state()
+
+## 视口/缩放变化时重算面板可用性与尺寸
+func _refresh_split_layout_state() -> void:
+	if not is_inside_tree():
+		return
+	if UiStatMGR.current_state != UIStateManager.UIState.ALBUM_VIEW:
+		if not _split_setting_enabled():
+			_split_open = false
+			prepare_songlist_normal_layout()
+		return
+	var usable := _can_use_split() and not _compute_split_rect().is_empty()
+	if _split_panel_on_screen:
+		if not usable:
+			_split_open = false
+			_split_restore_song_id = ""
+			_dismiss_split_panel(true, true, true, true)
+		else:
+			_apply_songlist_split_layout()
+		return
+	if not _split_open or _album_transition_pending:
+		return
+	if not usable:
+		_split_open = false
+		_split_restore_song_id = ""
+		prepare_songlist_normal_layout()
+		return
+	var id := _split_album_id
+	if id.is_empty() or _album_index(id) < 0:
+		_split_open = false
+		_abort_split_to_normal(true)
+		return
+	_open_split_panel_visual(id, "")

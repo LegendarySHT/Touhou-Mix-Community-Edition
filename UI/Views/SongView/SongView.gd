@@ -22,10 +22,45 @@ var _pending_restore_song_id: String = ""
 ## 当前就地搜索词（非空时歌曲列表过滤）
 var _search_query: String = ""
 
+## 独立歌曲列表面板激活中（在专辑页右侧并排显示，由 AlbumView 驱动）
+var split_panel_active: bool = false
+
+## 最近一次确认进入的歌曲 id（独立面板返回专辑页时用于恢复选中）
+var last_confirmed_song_id: String = ""
+
 ## 管理器引用
 @onready var data_manager: DataManager = DataMGR
 @onready var event_bus: EventBus = EvtBus
 @onready var state_manager = UiStatMGR
+
+## 独立歌曲列表面板激活时，专辑页状态下也保持本列表可交互
+func _is_active_state(state: UIStateManager.UIState) -> bool:
+	if state == work_state:
+		return true
+	return split_panel_active and state == UIStateManager.UIState.ALBUM_VIEW
+
+## 是否为独立歌曲列表面板上下文（不套用专辑搜索词）
+func _is_split_context() -> bool:
+	return split_panel_active and state_manager != null \
+		and state_manager.current_state == UIStateManager.UIState.ALBUM_VIEW
+
+## 设置独立歌曲列表面板的激活状态并同步列表处理开关
+func set_split_panel_active(active: bool) -> void:
+	if split_panel_active == active:
+		return
+	split_panel_active = active
+	_refresh_active_state()
+
+## 为独立歌曲列表面板加载指定专辑的歌曲（不走 album_selected 导航链路）
+func load_album_for_split(album_id: String) -> void:
+	if not data_manager:
+		return
+	current_album_id = album_id
+	_search_query = ""
+	current_songs = data_manager.get_songs_by_album(album_id)
+	_refresh_display()
+	_update_ss_count()
+	_update_list_height()
 
 func _ready() -> void:
 	# 获取管理器引用
@@ -112,8 +147,10 @@ func _load_songs(album_id: String) -> void:
 	_load_songs_just_called = true  # 标记,供 state_changed lambda 跳过冗余重建
 	current_album_id = album_id
 	current_songs = data_manager.get_songs_by_album(album_id)
-	# 就地搜索：命中歌曲 id 集合与当前列表取交集，保留原顺序
-	if not _search_query.is_empty():
+	# 就地搜索：命中歌曲 id 集合与当前列表取交集，保留原顺序（独立面板不套用专辑搜索词）
+	if _is_split_context():
+		_search_query = ""
+	elif not _search_query.is_empty():
 		_apply_song_search_filter()
 	_refresh_display()
 
@@ -143,19 +180,28 @@ func _apply_song_search_filter() -> void:
 		ids[id] = true
 	current_songs = current_songs.filter(func(s): return ids.has(String(s.get("id", ""))))
 
+## 设置空列表提示的显隐（唯一名解析失败时回退到同级节点）
+func _set_no_items_visible(show: bool) -> void:
+	var label := get_node_or_null("%NoItems") as Control
+	if label == null:
+		label = get_node_or_null("../NoItems") as Control
+	if label != null:
+		label.visible = show
+
 ## 刷新显示
 func _refresh_display() -> void:
 	# 清空现有项
 	clear_items()
 	
 	var is_active := UiStatMGR.current_state == UIStateManager.UIState.SONG_VIEW
-	if current_songs.is_empty():
-		if %NoItems and is_active:
-			%NoItems.visible = true
-		return
-	
-	# 列表非空，隐藏空提示
-	%NoItems.visible = false
+	if not _is_split_context():
+		if current_songs.is_empty():
+			if is_active:
+				_set_no_items_visible(true)
+			return
+		
+		# 列表非空，隐藏空提示
+		_set_no_items_visible(false)
 	
 	var counter:int = 0
 	var bg = ButtonGroup.new()
@@ -183,8 +229,10 @@ func _refresh_from_data() -> void:
 	if current_album_id.is_empty():
 		return
 	current_songs = data_manager.get_songs_by_album(current_album_id)
-	# 就地搜索：命中歌曲 id 集合与当前列表取交集，保留原顺序
-	if not _search_query.is_empty():
+	# 就地搜索：命中歌曲 id 集合与当前列表取交集，保留原顺序（独立面板不套用专辑搜索词）
+	if _is_split_context():
+		_search_query = ""
+	elif not _search_query.is_empty():
 		_apply_song_search_filter()
 	_refresh_display()
 	_update_ss_count()
@@ -217,15 +265,16 @@ func on_item_button_confirmed(index: int):
 		return
 	var song: Dictionary = current_songs[index]
 	GLogger.info("Select Song: %s" % song.get("name", ""), "SongView")
+	last_confirmed_song_id = String(song.get("id", ""))
 	# 记录导航位置：进入 MidiView 时记录歌曲（保留 album；midi 由 MidiList 选中变化记录）
-	NavigationState.save(current_album_id, String(song.get("id", "")), "")
+	NavigationState.save(current_album_id, last_confirmed_song_id, "")
 	# 切换到MIDI视图
 	state_manager.change_state(state_manager.UIState.MIDI_VIEW)
 	event_bus.emit_song_selected(String(song.get("id", "")))
 
 ## 从 MidiView 返回时自动选中上次选中的歌曲
 ## 找到索引后先选中，等 Song_List 入场动画播完（布局已稳定）再平滑滚动到视口中部
-func _restore_selected_song(song_id: String) -> void:
+func _restore_selected_song(song_id: String, wait_transition: bool = true) -> void:
 	if list_items.is_empty() or song_id.is_empty():
 		return
 	var idx := -1
@@ -238,7 +287,8 @@ func _restore_selected_song(song_id: String) -> void:
 		GLogger.info("RestoreSong: id=%s not in list" % song_id, "SongView")
 		return
 	# 等 Song_List 入场动画播完（此时列表布局已稳定），避免过早定位把目标算成 0
-	await AniMGR.scene_transition_fin
+	if wait_transition:
+		await AniMGR.scene_transition_fin
 	await get_tree().process_frame
 	select_item(idx)
 	if not is_inside_tree() or idx >= list_items.size():

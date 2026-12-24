@@ -839,6 +839,19 @@ static func get_setting_groups() -> Array:
 				"option_values": [1, 0, 3]
 			},
 			{
+				"id": "split_song_list",
+				"advanced": true,
+				"name_en": "Split Song List",
+				"name_zh": "独立歌曲列表",
+				"description": "界面缩放为 1.0x 及以下时，在专辑列表右侧并排显示歌曲列表",
+				"type": "TYPE_OPTION",
+				"apply_mode": "immediate",
+				"options": [
+					{"text_en": "Off", "text_zh": "关闭"},
+					{"text_en": "On", "text_zh": "开启"}
+				]
+			},
+			{
 				"id": "main_background",
 				"name_en": "Main Background",
 				"name_zh": "主界面背景",

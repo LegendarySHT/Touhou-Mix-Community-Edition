@@ -13,6 +13,7 @@ static var mappings: Dictionary = {
 	# ========== 常规设置（General）==========
 	"show_advanced_settings": {"key": "show_advanced_settings", "value_type": "int"},
 	"ui_scale_mode": {"key": "ui_scale_mode", "value_type": "int"},
+	"split_song_list": {"key": "split_song_list", "value_type": "int"},
 	"display_debug_info": {"key": "display_debug_info", "value_type": "int"},
 	"enable_log_console": {"key": "enable_log_console", "value_type": "int"},
 	"language": {"key": "language", "value_type": "int"},
@@ -200,6 +201,8 @@ static func validate_value(setting_id: String, value: Variant) -> bool:
 	match setting_id:
 		"ui_scale_mode":
 			return int(value) in [0, 1, 3]
+		"split_song_list":
+			return int(value) in [0, 1]
 		"lane_count":
 			return int(value) > 0 and int(value) <= 24
 		"audio_sync_threshold":

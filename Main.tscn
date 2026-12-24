@@ -373,6 +373,34 @@ pivot_offset_ratio = Vector2(0.5, 0)
 offset_transform_enabled = true
 offset_transform_position = Vector2(1000, 0)
 
+[node name="SongList" type="ScrollContainer" parent="Skew/SkewC" unique_id=2135907176]
+unique_name_in_owner = true
+physics_interpolation_mode = 1
+visible = false
+custom_minimum_size = Vector2(800, 0)
+layout_mode = 1
+anchors_preset = -1
+anchor_bottom = 1.0
+offset_left = 20.0
+offset_top = 360.0
+offset_right = 820.0
+offset_bottom = -20.0
+size_flags_horizontal = 3
+size_flags_vertical = 0
+theme_override_styles/panel = SubResource("StyleBoxEmpty_5tuhn")
+follow_focus = true
+horizontal_scroll_mode = 0
+vertical_scroll_mode = 2
+script = ExtResource("8_w3rk5")
+container_path = NodePath("VBox")
+list_item_class = "res://UI/Views/SongView/songNode.tscn"
+
+[node name="VBox" type="VBoxContainer" parent="Skew/SkewC/SongList" unique_id=170013894]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 23
+alignment = 1
+
 [node name="AlbumList" type="ScrollContainer" parent="Skew/SkewC" unique_id=257977288]
 unique_name_in_owner = true
 physics_interpolation_mode = 1
@@ -408,34 +436,6 @@ alignment = 1
 [node name="MarginBottom" type="Control" parent="Skew/SkewC/AlbumList/VBox" unique_id=273776046]
 custom_minimum_size = Vector2(0, 900)
 layout_mode = 2
-
-[node name="SongList" type="ScrollContainer" parent="Skew/SkewC" unique_id=2135907176]
-unique_name_in_owner = true
-physics_interpolation_mode = 1
-visible = false
-custom_minimum_size = Vector2(800, 0)
-layout_mode = 1
-anchors_preset = -1
-anchor_bottom = 1.0
-offset_left = 20.0
-offset_top = 360.0
-offset_right = 820.0
-offset_bottom = -20.0
-size_flags_horizontal = 3
-size_flags_vertical = 0
-theme_override_styles/panel = SubResource("StyleBoxEmpty_5tuhn")
-follow_focus = true
-horizontal_scroll_mode = 0
-vertical_scroll_mode = 2
-script = ExtResource("8_w3rk5")
-container_path = NodePath("VBox")
-list_item_class = "res://UI/Views/SongView/songNode.tscn"
-
-[node name="VBox" type="VBoxContainer" parent="Skew/SkewC/SongList" unique_id=170013894]
-layout_mode = 2
-mouse_filter = 2
-theme_override_constants/separation = 23
-alignment = 1
 
 [node name="SortedMidisList" type="ScrollContainer" parent="Skew/SkewC" unique_id=1679713169]
 unique_name_in_owner = true

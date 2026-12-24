@@ -644,6 +644,7 @@ func animate_ui_out(ui_name: String, _old_state: UIStateManager.UIState, new_sta
 
 			out_item_idx = sIndex
 			tween = animate_fade_out(album_list, 0.5, "AlbumListFadeOut")
+			stop_tween("RandomSelectFadeIn")
 			animate_fade_out(GlobalNodes.random_select_btn, 0.7, "RandomSelectFadeOut")
 		"Song_List":
 			# 静态 SelectedAlbum：离开 SongView 时左移退出，结束后隐藏并复位（去向一致）
@@ -714,9 +715,11 @@ func animate_ui_in(ui_name: String, _old_state: UIStateManager.UIState) -> Tween
 
 	match ui_name:
 		"Album_List":
-			animate_fade_in(album_list, 0.35, "AlbumListFadeIn")
-			song_list.visible = false
-			ServiceHub.textScroll.suspend_page(song_list)
+			var split_reopen: bool = album_list != null and album_list.split_panel_should_reopen()
+			var album_fade_tween := animate_fade_in(album_list, 0.35, "AlbumListFadeIn")
+			if not split_reopen:
+				song_list.visible = false
+				ServiceHub.textScroll.suspend_page(song_list)
 			
 			# 静态 SelectedAlbum 常驻：回到 AlbumView 时确保隐藏复位（原 SS 为临时节点此处 queue_free）
 			var sa := GlobalNodes.selected_album
@@ -734,9 +737,22 @@ func animate_ui_in(ui_name: String, _old_state: UIStateManager.UIState) -> Tween
 			
 			tween = animate_list_item_horizontal(album_list, sIndex, 0, tween_id)
 			
-			song_list.clear_items.call_deferred()
-			tween = animate_fade_in(GlobalNodes.random_select_btn, 0.35, "RandomSelectFadeIn")
+			if split_reopen:
+				# 独立歌曲列表面板由 AlbumView 在转场结束后重新展开，期间保持隐藏并隐藏随机按钮
+				var random_btn := GlobalNodes.random_select_btn as Control
+				if random_btn:
+					random_btn.visible = false
+					random_btn.modulate.a = 0.0
+				tween = album_fade_tween
+			else:
+				song_list.clear_items.call_deferred()
+				stop_tween("RandomSelectFadeOut")
+				var random_tween := animate_fade_in(GlobalNodes.random_select_btn, 0.35, "RandomSelectFadeIn")
+				if random_tween != null:
+					tween = random_tween
 		"Song_List":
+			if album_list != null:
+				album_list.prepare_songlist_normal_layout()
 			var sa := GlobalNodes.selected_album
 			# 进入 SongView：头部卡片从左侧起步、右移滑入到位（内容在退出时已设置，此处兜底覆盖恢复/直达路径）
 			if sa:
