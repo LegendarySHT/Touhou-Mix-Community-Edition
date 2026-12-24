@@ -82,6 +82,12 @@ const QUICK_RETRY_TIMES: int = 3
 const QUICK_RETRY_INTERVAL: float = 1.0
 ## 定期重试间隔（秒）
 const PERIODIC_RETRY_INTERVAL: float = 30.0
+## 定期重试最大退避间隔（秒）
+const PERIODIC_RETRY_MAX_INTERVAL: float = 120.0
+## 定期重试抖动比例（正负 15%）
+const PERIODIC_RETRY_JITTER: float = 0.15
+## 在线健康检查允许连续失败的次数；单次抖动不立即判离线
+const HEALTH_FAILURE_THRESHOLD: int = 3
 ## 延迟测量间隔（秒）
 const LATENCY_UPDATE_INTERVAL: float = 10.0
 
@@ -92,6 +98,12 @@ var _periodic_retry_timer: Timer = null
 var _latency_timer: Timer = null
 # 标记是否正在执行连接尝试，防止重入
 var _connecting: bool = false
+# 每次手动重试/配置变更/挂起都会递增，旧探测返回后不再改状态
+var _attempt_generation: int = 0
+## 在线健康检查连续失败次数
+var _health_fail_streak: int = 0
+## 定期重试当前退避间隔（含抖动前）
+var _periodic_retry_delay: float = PERIODIC_RETRY_INTERVAL
 ## 挂起来源集合：非空即挂起。仅停定时探测（健康检查/延迟测量），不拦截 _request，
 ## 成绩上传等业务请求仍需照常发出。
 var _suspend_reasons: Dictionary = {}
@@ -490,12 +502,17 @@ func set_online_mode(enabled: bool) -> void:
 	_online_mode_enabled = enabled
 	if enabled:
 		GLogger.info("Online mode enabled, starting quick retry", "NetMGR")
+		_health_fail_streak = 0
+		_periodic_retry_delay = PERIODIC_RETRY_INTERVAL
 		_start_quick_retry()
 	else:
 		GLogger.info("Online mode disabled, stopping all network activity", "NetMGR")
+		_attempt_generation += 1
 		_stop_all_timers()
 		is_online = false
 		_latency_ms = -1
+		_health_fail_streak = 0
+		_periodic_retry_delay = PERIODIC_RETRY_INTERVAL
 		_set_connect_state(ConnectState.OFFLINE_MODE)
 
 ## 挂起/恢复定时网络探测（可嵌套：各调用方登记自己的 reason，全部撤销才真正恢复）
@@ -508,7 +525,9 @@ func set_activity_suspended(suspended: bool, reason: String = "default") -> void
 			return
 		_suspend_reasons[reason] = true
 		if _suspend_reasons.size() == 1:
+			_attempt_generation += 1
 			_stop_all_timers()
+			_health_fail_streak = 0
 			GLogger.info("Network probing suspended (%s)" % reason, "NetMGR")
 	else:
 		if not _suspend_reasons.has(reason):
@@ -537,7 +556,10 @@ func _start_quick_retry() -> void:
 	if is_activity_suspended():
 		return
 	_stop_all_timers()
+	_attempt_generation += 1
 	_quick_retry_count = 0
+	_health_fail_streak = 0
+	_periodic_retry_delay = PERIODIC_RETRY_INTERVAL
 	_set_connect_state(ConnectState.CONNECTING)
 	_quick_retry_timer = _create_timer(QUICK_RETRY_INTERVAL, false)
 	_quick_retry_timer.timeout.connect(_on_quick_retry_timeout)
@@ -549,11 +571,13 @@ func _on_quick_retry_timeout() -> void:
 	if _connecting or is_activity_suspended():
 		return
 	_quick_retry_count += 1
+	var generation := _attempt_generation
 	var ok := await _do_connect_attempt()
-	if not _online_mode_enabled or is_activity_suspended():
+	if generation != _attempt_generation or not _online_mode_enabled or is_activity_suspended():
 		return
 	if ok:
 		_stop_all_timers()
+		_health_fail_streak = 0
 		_set_connect_state(ConnectState.ONLINE)
 		_start_latency_timer()
 		return
@@ -563,6 +587,7 @@ func _on_quick_retry_timeout() -> void:
 		if _quick_retry_timer:
 			_quick_retry_timer.queue_free()
 			_quick_retry_timer = null
+		_periodic_retry_delay = PERIODIC_RETRY_INTERVAL
 		_set_connect_state(ConnectState.FAILED)
 		_start_periodic_retry()
 	else:
@@ -570,34 +595,60 @@ func _on_quick_retry_timeout() -> void:
 		_set_connect_state(ConnectState.CONNECTING)
 
 
-## 启动定期重试：每隔 30 秒重试一次
+## 启动定期重试：从 30 秒开始指数退避，带抖动，上限 120 秒
 func _start_periodic_retry() -> void:
 	if is_activity_suspended():
 		return
 	if _periodic_retry_timer:
 		return
-	_periodic_retry_timer = _create_timer(PERIODIC_RETRY_INTERVAL, false)
+	_schedule_periodic_retry(_periodic_retry_delay)
+
+
+func _schedule_periodic_retry(base_delay: float) -> void:
+	if is_activity_suspended():
+		return
+	if _periodic_retry_timer:
+		_periodic_retry_timer.queue_free()
+		_periodic_retry_timer = null
+	var jitter := randf_range(1.0 - PERIODIC_RETRY_JITTER, 1.0 + PERIODIC_RETRY_JITTER)
+	var wait_time := clampf(
+		base_delay * jitter,
+		1.0,
+		PERIODIC_RETRY_MAX_INTERVAL * (1.0 + PERIODIC_RETRY_JITTER)
+	)
+	_periodic_retry_timer = _create_timer(wait_time, true)
 	_periodic_retry_timer.timeout.connect(_on_periodic_retry_timeout)
 	_periodic_retry_timer.start()
 
 
 func _on_periodic_retry_timeout() -> void:
-	if _connecting or is_activity_suspended():
+	if is_activity_suspended():
 		return
+	if _connecting:
+		_schedule_periodic_retry(1.0)
+		return
+	if _periodic_retry_timer:
+		_periodic_retry_timer.queue_free()
+		_periodic_retry_timer = null
 	_set_connect_state(ConnectState.CONNECTING)
+	var generation := _attempt_generation
 	var ok := await _do_connect_attempt()
-	if not _online_mode_enabled or is_activity_suspended():
+	if generation != _attempt_generation or not _online_mode_enabled or is_activity_suspended():
 		return
 	if ok:
 		# 连接成功，停止定期重试，启动延迟测量
-		if _periodic_retry_timer:
-			_periodic_retry_timer.queue_free()
-			_periodic_retry_timer = null
+		_health_fail_streak = 0
+		_periodic_retry_delay = PERIODIC_RETRY_INTERVAL
 		_set_connect_state(ConnectState.ONLINE)
 		_start_latency_timer()
 	else:
-		# 仍然失败，继续定期重试
+		# 仍然失败，继续退避重试
+		_periodic_retry_delay = minf(
+			PERIODIC_RETRY_MAX_INTERVAL,
+			_periodic_retry_delay * 2.0
+		)
 		_set_connect_state(ConnectState.FAILED)
+		_schedule_periodic_retry(_periodic_retry_delay)
 
 
 ## 启动延迟测量定时器：在线时每 10 秒测量一次延迟
@@ -614,40 +665,68 @@ func _start_latency_timer() -> void:
 func _on_latency_timer_timeout() -> void:
 	if _connecting or is_activity_suspended():
 		return
-	var ok := await _do_connect_attempt()
-	if not _online_mode_enabled or is_activity_suspended():
+	var generation := _attempt_generation
+	var ok := await _do_connect_attempt(true)
+	if generation != _attempt_generation or not _online_mode_enabled or is_activity_suspended():
 		return
 	if ok:
+		if _health_fail_streak > 0:
+			if GLogger:
+				GLogger.info(
+					"Health check recovered after %d failed probe(s)" % _health_fail_streak,
+					"NetMGR"
+				)
+		_health_fail_streak = 0
 		# 仅更新延迟数值，状态保持 ONLINE
-		EvtBus.online_state_changed.emit(connect_state, _latency_ms)
+		if EvtBus:
+			EvtBus.online_state_changed.emit(connect_state, _latency_ms)
 	else:
-		# 连接丢失，停止延迟测量，转入定期重试
+		_health_fail_streak += 1
+		if GLogger:
+			GLogger.warning(
+				"Health check failed (%d/%d), keeping current state" % [
+					_health_fail_streak, HEALTH_FAILURE_THRESHOLD
+				],
+				"NetMGR"
+			)
+		if _health_fail_streak < HEALTH_FAILURE_THRESHOLD:
+			# 单次/短时抖动不判离线，等下一次 10 秒健康检查确认
+			return
+		_health_fail_streak = 0
+		is_online = false
+		_latency_ms = -1
 		if _latency_timer:
 			_latency_timer.queue_free()
 			_latency_timer = null
+		_periodic_retry_delay = PERIODIC_RETRY_INTERVAL
 		_set_connect_state(ConnectState.FAILED)
 		_start_periodic_retry()
 
 
 ## 执行一次连接尝试并测量延迟（私有）
-## 返回 true 表示连接成功
-func _do_connect_attempt() -> bool:
+## keep_online_on_failure=true 时，失败只记录原因，不立即翻转在线状态
+func _do_connect_attempt(keep_online_on_failure: bool = false) -> bool:
 	if is_activity_suspended():
 		return is_online
+	var generation := _attempt_generation
 	_connecting = true
 	var start := Time.get_ticks_msec()
 	var result: Dictionary = await check_health()
+	if generation != _attempt_generation:
+		return false
 	var elapsed := Time.get_ticks_msec() - start
 	_connecting = false
-	if result.get("ok", false):
+	var success: bool = result.get("ok", false)
+	if success:
 		_latency_ms = elapsed
 		is_online = true
 		_last_fail_reason = ""
 		_last_fail_detail = ""
 		GLogger.info("Connection ok (latency=%dms, url=%s)" % [elapsed, server_url], "NetMGR")
 	else:
-		_latency_ms = -1
-		is_online = false
+		if not keep_online_on_failure or not is_online:
+			_latency_ms = -1
+			is_online = false
 		_last_fail_reason = _describe_failure(result)
 		_last_fail_detail = "result=%d http=%d err=%s url=%s/api/health" % [
 			int(result.get("result_code", -1)),
@@ -658,7 +737,7 @@ func _do_connect_attempt() -> bool:
 		# 玩家报障只能拿到这一行：失败原因必须落到日志，否则无法区分
 		# DNS 污染 / 进程被拦 / 证书 / IPv6 超时 / 边缘质询 这几种完全不同的根因
 		GLogger.warning("Connection failed: %s | %s" % [_last_fail_reason, _last_fail_detail], "NetMGR")
-	return is_online
+	return success
 
 ## 把 _request 的失败结果翻译成玩家能看懂、且足以判断根因的短句
 func _describe_failure(result: Dictionary) -> String:
@@ -810,17 +889,21 @@ func _method_to_http_client(method: String) -> int:
 ## 与自动重试的区别：自动流程是「3 次快速尝试 → 30 秒定期重试」，玩家点按钮要的是立刻有反馈，
 ## 因此这里先切到 CONNECTING（界面马上变「连接中…」），马上发一次探测，再按结果落到
 ## ONLINE（转延迟测量）或 FAILED（转定期重试）——后续状态与自动流程保持一致，不会互相打架。
-## 返回值：当前是否在线。在线模式关闭 / 已有探测在途时直接返回，不叠加请求。
+## 返回值：当前是否在线。在线模式关闭时直接返回；已有探测在途时新探测会取代旧结果。
 func retry_now() -> bool:
-	if not _online_mode_enabled or _connecting:
+	if not _online_mode_enabled:
 		return is_online
 	if is_activity_suspended():
 		GLogger.info("Manual retry ignored: network probing suspended", "NetMGR")
 		return is_online
+	_attempt_generation += 1
 	_stop_all_timers()
+	_health_fail_streak = 0
+	_periodic_retry_delay = PERIODIC_RETRY_INTERVAL
 	_set_connect_state(ConnectState.CONNECTING)
+	var generation := _attempt_generation
 	var ok := await _do_connect_attempt()
-	if not _online_mode_enabled:
+	if generation != _attempt_generation or not _online_mode_enabled:
 		return is_online
 	if ok:
 		_set_connect_state(ConnectState.ONLINE)
@@ -833,15 +916,20 @@ func retry_now() -> bool:
 ## 手动测试连接
 ## 更新 is_online 状态并发射信号
 func test_connection() -> bool:
+	var generation := _attempt_generation
 	var ok := await _do_connect_attempt()
+	if generation != _attempt_generation:
+		return is_online
 	if _online_mode_enabled:
 		if ok:
+			_health_fail_streak = 0
 			# 手动测试成功，同步状态
 			if connect_state != ConnectState.ONLINE:
 				_stop_all_timers()
 				_set_connect_state(ConnectState.ONLINE)
 				_start_latency_timer()
 		else:
+			_health_fail_streak = 0
 			# 手动测试失败，若当前不是 ONLINE 则保持原状态
 			if connect_state == ConnectState.ONLINE:
 				# 在线状态下突然失败，转入重试
