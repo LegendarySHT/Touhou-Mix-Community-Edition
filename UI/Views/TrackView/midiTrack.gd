@@ -66,10 +66,12 @@ func _ready():
 
 	GLogger.info("Track %d initialized with %d instrument options" % [track_index, instrument_options.size()], "MidiTrack")
 
-	# 从MidiData读取启用状态
+	# 从MidiData读取启用状态（屏蔽信号，避免初始化回填被当成用户改动）
 	if midi_data:
 		var is_enabled = midi_data.is_track_channel_selected(track_index, track_channel)
+		enable_btn.set_block_signals(true)
 		enable_btn.button_pressed = is_enabled
+		enable_btn.set_block_signals(false)
 	
 ## 轨道色相环（仅取 .h 使用）：现代高饱和但不过分刺眼的 13 色
 const colors_set = [
@@ -354,8 +356,7 @@ func refresh_solo_icon() -> void:
 	solo_btn.texture_normal.region = Rect2(80, 160, 80, 80) if show_mic else Rect2(80, 240, 80, 80)
 
 func _on_enable_toggled(toggle_on: bool):
-	if midi_data:
-		midi_data.set_track_channel_enabled(track_index, track_channel, toggle_on)
+	# MidiData 的启用状态由 TrackView._on_track_enable_toggled 统一更新并判断是否落盘，这里只刷新 UI
 	enable_btn.text = "已启用" if toggle_on else "已禁用"
 
 	note_display.note_color = color_normal if toggle_on else color_dark

@@ -43,7 +43,9 @@ func save_midi_config() -> void:
 
 	# 保存到 chart_runtime（权威 DB）。经 MidiCore.UpdateConfig 走配置权威入口，
 	# 与播放侧/后台换曲读的是同一份数据。
-	var chart_id = current_midi_data.file_hash if not current_midi_data.file_hash.is_empty() else current_midi_data.id
+	var chart_id: String = current_midi_data.chart_key
+	if chart_id.is_empty():
+		chart_id = current_midi_data.file_hash if not current_midi_data.file_hash.is_empty() else current_midi_data.id
 
 	# 脏检查：与上次真正落盘的内容一致就什么都不做
 	var sig := _config_signature(runtime_config)
@@ -159,6 +161,17 @@ func restore_midi_data_config() -> void:
 	# 新一轮水合：进入本页时没有任何"用户显式改动"，退出时不该无条件写库
 	reset_dirty()
 
+	# 未初始化的新 MIDI 在进入本页时就地完成默认初始化（幂等），
+	# 避免 UI 显示全启用、内存标记却仍为未初始化，返回 MidiView 重算时又按默认值重置
+	if not current_midi_data.is_track_config_initialized():
+		var pm = _track_view.midi_playback_manager
+		if pm != null and MidiCore != null and not current_midi_data.midi_file_path.is_empty() \
+				and MidiCore.HasParsed(current_midi_data.midi_file_path):
+			pm.ensure_track_config_initialized(current_midi_data, current_midi_data.parsed_notes)
+		else:
+			# 解析数据不可用时不落盘空配置，否则会被当成"已初始化 + 全部禁用"永久保存
+			GLogger.warning("Track config init skipped: MIDI not parsed", "TrackView")
+
 	var midi_vol_slider = _track_view.midi_vol_slider
 	var vocal_vol_slider = _track_view.vocal_vol_slider
 	var midi_playback_manager = _track_view.midi_playback_manager
@@ -215,14 +228,10 @@ func restore_midi_data_config() -> void:
 	# 恢复独奏状态（到内存，后续UI恢复会用到）
 	_track_view.solo_pairs = current_midi_data.solo_pairs.duplicate()
 
-	# 初始化音轨启用状态：如果是新MIDI（从未配置过），则默认全部启用
-	# 这很重要，因为restore_midi_ui_config()会检查这个值来显示enable按钮状态
+	# 初始化音轨启用状态：未初始化的新 MIDI 已在上方按默认规则初始化，并写入权威配置
 	if not current_midi_data.is_track_config_initialized():
-		# 新MIDI：等待All_Notes加载后进行初始化（在_init_master_note_displayer中）
-		# 但这里需要先设置一个占位符，否则restore_midi_ui_config会显示"禁用"
-		GLogger.info("New MIDI detected (not initialized), will initialize in _init_master_note_displayer", "TrackView")
+		GLogger.warning("Track config not initialized (playback manager unavailable); UI falls back to all enabled", "TrackView")
 	else:
-		# 旧MIDI：selected_track_configs已从JSON恢复（可能为空或有配置），将在restore_midi_ui_config中应用
 		GLogger.info("Existing MIDI config restored: %d tracks have enabled channels" %
 			current_midi_data.selected_track_configs.size(), "TrackView")
 

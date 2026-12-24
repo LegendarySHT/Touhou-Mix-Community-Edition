@@ -345,7 +345,9 @@ func ensure_track_config_initialized(midi_data: MidiData, _notes: Array) -> void
 	if use_recommendation and midi_data.selected_track_configs.is_empty():
 		_apply_recommended_pairs(midi_data, recommended, false)
 	midi_data.set_track_config_initialized(true)
-	var chart_id_cfg = midi_data.file_hash if not midi_data.file_hash.is_empty() else midi_data.id
+	var chart_id_cfg: String = midi_data.chart_key
+	if chart_id_cfg.is_empty():
+		chart_id_cfg = midi_data.file_hash if not midi_data.file_hash.is_empty() else midi_data.id
 	if MidiCore != null and not MidiCore.EnsureDefaultsOnce(chart_id_cfg, midi_data.export_runtime_config()):
 		pass
 
