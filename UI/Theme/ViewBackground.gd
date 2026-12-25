@@ -138,6 +138,8 @@ func apply(force: bool = false) -> void:
 
 ## 设置封面（play 专用）。key 用于复用已烘焙结果，同谱面重试不再重新烘焙。
 func set_cover(tex: Texture2D, key: String = "") -> void:
+	# 重新设置封面取消此前的延后释放请求
+	_bake_free_pending = false
 	var key_changed := key != _cover_key
 	if key_changed:
 		_cover_mip_texture = null
@@ -148,6 +150,21 @@ func set_cover(tex: Texture2D, key: String = "") -> void:
 		_discard_bake()
 	_applied_tag = ""
 	apply()
+
+## 当前封面缓存是否可直接复用：同 key 且烘焙未被释放、当前配置不需要烘焙或烘焙参数依旧匹配。
+func has_valid_cover(key: String) -> bool:
+	if _bake_free_pending or _cover_texture == null or key.is_empty() or _cover_key != key:
+		return false
+	if _view.is_empty() or ThemeMGR == null or not ThemeMGR.is_loaded():
+		return _bake_viewport != null
+	var cfg := ThemeMGR.get_view_background(_view)
+	if String(cfg.get("type", "default")) != "cover":
+		return true
+	var blur := float(cfg.get("cover_blur", DEFAULT_COVER_BLUR))
+	var style := cover_blur_style_index(String(cfg.get("cover_blur_style", DEFAULT_COVER_STYLE)))
+	if blur <= 0.001 or style == 0:
+		return true
+	return _can_reuse_bake(blur, style)
 
 ## 释放封面模糊烘焙的 SubViewport（离开游玩界面时调用）。
 ## 不立即释放：调用时本节点通常还在做退出淡出（PlayView 0.45s modulate 淡出后才 visible=false），

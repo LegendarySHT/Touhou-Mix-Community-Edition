@@ -91,6 +91,9 @@ public partial class MeltySynthPlayer : Node
 	// 【跨线程】_midiFile 由后台换曲线程在 LoadMidiFile 里替换，主线程 get_duration_ms /
 	// get_position_ms / PushMediaState 会读。引用写入原子，volatile 补可见性。
 	private volatile MidiFile _midiFile;
+	private string _midiFilePath = "";
+	// 保护 _midiFile 与 _midiFilePath 成对修改，避免并发加载时路径与解析结果串错
+	private readonly object _midiCacheLock = new();
 	private SoundFont _soundFont;
 
 	private int _sampleRate;
@@ -1165,6 +1168,7 @@ public partial class MeltySynthPlayer : Node
 			_manualSynth = null;
 			_soundFont = null;
 			_midiFile = null;
+			_midiFilePath = "";
 		}
 		else
 		{
@@ -1331,12 +1335,15 @@ public partial class MeltySynthPlayer : Node
 			// 不关设备：换成渲染静默门。必须在下面的 _sequencer.Stop() 之前置位，
 			// 否则回调可能正好渲染到一半、拿到的 sequencer 状态是半停的。
 			maMute.SetRenderMuted(true);
+			// 人声混音由原生回调独立执行，不受渲染静默门控制
+			if (maMute.IsVocalLoaded)
+			{
+				maMute.PauseVocal();
+			}
 		}
-		// 人声也要停：旧实现的 stop() 末尾会 stop_vocal_playback()，而 native 的
-		// ma_bridge_vocal_stop 会停掉解码生产线程并把读写位置/已消费帧归零。
-		// 少了这一步，设备再次启动时人声会从"上次停下的位置"继续（与本曲从头开始不一致），
-		// 而"当前在播位置"与"人声位置"从此长期错开。
-		if (_audioOutput is MiniaudioAudioOutputBridge maStop && maStop.IsVocalLoaded)
+		// 软停（换曲/重试）只暂停人声混音、保留已装载的人声解码器：ApplyChartVocal 随后会对同一人声做
+		// SeekVocalToMidi(0) 回零并重新起播，无需在这里停生产线程再重启。显式 stop 才停掉生产线程。
+		if (stopDevice && _audioOutput is MiniaudioAudioOutputBridge maStop && maStop.IsVocalLoaded)
 		{
 			maStop.StopVocal();
 		}
@@ -3926,8 +3933,25 @@ public partial class MeltySynthPlayer : Node
 			return;
 		}
 
-		using var stream = OpenFileAsStream(path, preferSystemIo);
-		_midiFile = new MidiFile(stream);
+		// 同曲重载（如暂停菜单重试）复用已解析的不可变 MidiFile，省掉整份 .mid 读盘与解析
+		MidiFile cachedMidi;
+		string cachedPath;
+		lock (_midiCacheLock)
+		{
+			cachedMidi = _midiFile;
+			cachedPath = _midiFilePath;
+		}
+		bool reuseMidi = cachedMidi != null && cachedPath == path;
+		if (!reuseMidi)
+		{
+			using var stream = OpenFileAsStream(path, preferSystemIo);
+			var parsed = new MidiFile(stream);
+			lock (_midiCacheLock)
+			{
+				_midiFile = parsed;
+				_midiFilePath = path;
+			}
+		}
 		// 换曲同样丢弃遗留的手动音符事件（后台换曲路径不经过 stop()，故这里也要清）
 		if (_audioOutput is MiniaudioAudioOutputBridge maClearNotes)
 		{

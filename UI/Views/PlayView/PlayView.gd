@@ -50,6 +50,8 @@ var _hud_edit_mode: bool = false
 ## 用户重试（仍停留在 PLAY_VIEW）时失效，避免等待结束后被强切回 ScoreView
 var _game_generation: int = 0
 
+## 同谱面后跨场景初始化的复用状态：重试或限制重来时保留，离开打歌页去其它页面或结算页再离开时失效
+var _reuse_session_valid: bool = false
 
 ## 本次游玩是否开启 AUTO 模式（开局时快照，AUTO 模式成绩不上传）
 var _is_auto_mode_play: bool = false
@@ -478,6 +480,9 @@ func _set_game_signal_subscribed(on: bool) -> void:
 		playback_mgr.midi_finished.disconnect(_on_game_finished)
 
 func _on_state_changed(_oldState: UIStateManager.UIState, state: UIStateManager.UIState) -> void:
+	# 离开打歌页/结算页到其它页面后，下一局重新做展示初始化，避免复用已被释放或改变的资源
+	if state != UIStateManager.UIState.PLAY_VIEW and state != UIStateManager.UIState.SCORE_VIEW:
+		_reuse_session_valid = false
 	var enable:bool = state == UIStateManager.UIState.PLAY_VIEW
 	_apply_input_low_latency(enable)
 	set_process(enable)
@@ -868,6 +873,10 @@ func _prepare_game(midi:MidiData = current_midi) -> void:
 	# 没有守卫时两轮会各自 seek + build_seq_data + _finish_playback_setup，
 	# 交错覆盖 FlowArea 快照与后端播放位置 —— 表现为"音符显示不对劲、位置像有残留"。
 	var my_gen := _game_generation
+	var cur_key := _midi_key(current_midi)
+	var next_key := _midi_key(midi)
+	var same_chart := _reuse_session_valid and not cur_key.is_empty() and cur_key == next_key
+	_reuse_session_valid = false
 	current_midi = midi
 	play_result = ScoreView.ScoreData.new()
 	_is_finishing_game = false
@@ -891,14 +900,16 @@ func _prepare_game(midi:MidiData = current_midi) -> void:
 	# 歌曲信息面板开始显示的时刻（遮罩期起点，用于动态计算剩余等待时长）
 	var panel_start_ms := Time.get_ticks_msec()
 	# 初始化显示；开启准备动画时显示歌曲信息面板
-	_init_display(play_ready_animation)
+	_init_display(play_ready_animation, same_chart)
 
 	# 重置 ScoreCalculator
 	if score_calc:
 		score_calc.reset()
 	# 生成随机颜色（若皮肤配置启用）— 必须在 init_flow_area 前完成，使新音符按新颜色生成
-	_regenerate_random_note_colors()
-	_regenerate_global_random_colors()
+	# 同谱面重试保留上一局的颜色方案与已烘焙图集，避免随机色变化触发图集重建
+	if not same_chart:
+		_regenerate_random_note_colors()
+		_regenerate_global_random_colors()
 	# 确保皮肤贴图就绪：正常情况下命中缓存；后台 GC 释放过皮肤贴图时在此重建，
 	# 避免释放后重进打歌出现音符无贴图
 	_do_load_note_skin()
@@ -969,6 +980,7 @@ func _prepare_game(midi:MidiData = current_midi) -> void:
 	# 全量快照：把 C# KeySequenceCore 全部序列的静态数据一次写入平行数组 + 结算总音符数
 	flow_area.build_seq_data()
 	_finish_playback_setup()
+	_reuse_session_valid = true
 	GLogger.info("FlowArea prebuilt seq data = %d" % flow_area.get_sequence_count(), "PlayView")
 	# 设置进度条最大值
 	%Hud.set_progress_max(current_midi.duration_ms)
@@ -977,8 +989,10 @@ func _prepare_game(midi:MidiData = current_midi) -> void:
 	# 见 C# ApplyChartVocal 的会话状态门控 —— 此刻设备已被 prewarm 开流，
 	# 一放行就变成"准备动画期间人声先唱"）。起播交给预卷到期的那次 play()。
 	# 此处主线程可阻塞（有歌曲信息面板遮罩），消除起播时才装载/解码的卡顿
-	# 同时预热演奏模式手动音符触发路径（首次点击的一次性 JIT/通道分配成本移到开局前）
-	playback_mgr.warmup_manual_path()
+	# 同时预热演奏模式手动音符触发路径（首次点击的一次性 JIT/通道分配成本移到开局前）；
+	# 同谱面重试时合成器通道状态已预热，跳过
+	if not same_chart:
+		playback_mgr.warmup_manual_path()
 	# 输出设备开流是 ~30ms 的阻塞 native 调用。
 	playback_mgr.prewarm_audio_device()
 	await get_tree().process_frame
@@ -1521,16 +1535,17 @@ func _midi_key(midi: MidiData) -> String:
 	return midi.chart_key if not midi.chart_key.is_empty() else midi.file_hash
 
 # 初始化分数等内容的显示
-func _init_display(show_ready_animation: bool = true):
+func _init_display(show_ready_animation: bool = true, same_chart: bool = false):
 	_is_finishing_game = false
 	%Hud.init_display()
 
-	# 设置歌曲信息（封面只加载一次，同时传给信息面板和背景）
-	var cover_texture = ServiceHub.fs.get_cover_by_midiData(current_midi)
-	if cover_texture:
-		%Cover.texture = cover_texture
-	# 背景自己按 play 段配置取用（默认 cover + 模糊），没封面时自动退回默认背景
-	bg.set_cover(cover_texture, _midi_key(current_midi))
+	# 同谱面重试复用已加载的封面与已烘焙的背景；背景烘焙已被释放或配置变更时重新应用
+	var bg_key := _midi_key(current_midi)
+	if not same_chart or not bg.has_valid_cover(bg_key):
+		var cover_texture = ServiceHub.fs.get_cover_by_midiData(current_midi)
+		if cover_texture:
+			%Cover.texture = cover_texture
+		bg.set_cover(cover_texture, bg_key)
 
 	if show_ready_animation:
 		AniMGR.animate_fade_in(%CenterBackground, 0.2, "_show_bg")
@@ -1564,7 +1579,8 @@ func _init_display(show_ready_animation: bool = true):
 	# 恢复flow_area显示
 	flow_area.visible = true
 
-	_init_lane_display()
+	if not same_chart:
+		_init_lane_display()
 
 	%AutoLabel.visible = flow_area.auto_mode
 
