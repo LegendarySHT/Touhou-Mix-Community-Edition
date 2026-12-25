@@ -1262,26 +1262,29 @@ func _handle_release(touch_id: int, input_time_ms: float = NAN, released_lane: i
 	core.ClearHeld(note_index)
 	_emit_long_hold_progress(core, note_index, judge_time_ms)
 
-	# 长条双判定：中途松开按距结束的提前量判尾——不超过 Good 窗口视为接住尾部，
+	# 中途松开按距结束的提前量判尾——不超过 Good 窗口视为接住尾部，
 	# 按偏差落入 Perfect/Great/Good；超出 Good 窗口才计 Miss（计入评分与 combo，断开即断 combo）。
-	# 尾部已完成的同帧竞态（渲染钟已到结束时刻但 _process 尚未派发 Perfect）不补 Miss，
-	# 交给 active_holds 完成路径；按住的时长不足一个画面帧时也不会误判
+	# 已到结束时刻但 _process 尚未结算的同帧竞态按完整按住处理，补尾部 Perfect 判定
 	var long_end_time = core.GetStartMs(note_index) + max(0.0, core.GetDurMs(note_index))
-	if not (core.GetFlags(note_index) & F_TAIL_JUDGED) and _game_clock_ms < long_end_time:
-		var remaining_ms: float = long_end_time - judge_time_ms
-		if remaining_ms <= float(judge_windows["good"]):
-			var tail_result: String = "Good"
-			if remaining_ms <= float(judge_windows["perfect"]):
-				tail_result = "Perfect"
-			elif remaining_ms <= float(judge_windows["great"]):
-				tail_result = "Great"
-			_judge_long_tail(note_index, tail_result, absf(remaining_ms) / 1000.0, remaining_ms / 1000.0)
+	if not (core.GetFlags(note_index) & F_TAIL_JUDGED):
+		if _game_clock_ms < long_end_time:
+			var remaining_ms: float = long_end_time - judge_time_ms
+			if remaining_ms <= float(judge_windows["good"]):
+				var tail_result: String = "Good"
+				if remaining_ms <= float(judge_windows["perfect"]):
+					tail_result = "Perfect"
+				elif remaining_ms <= float(judge_windows["great"]):
+					tail_result = "Great"
+				_judge_long_tail(note_index, tail_result, absf(remaining_ms) / 1000.0, remaining_ms / 1000.0)
+			else:
+				_judge_long_tail(note_index, "Miss")
+				# 演奏模式：按压中断立即 NoteOff——否则合成器里的原音符会一直响到
+				# （可能被压缩/缩放的）结束时刻，听感上"手已松开声音还在继续"
+				if parent_node.play_mode:
+					_manual_off_scheduler.trigger_off_now(note_index)
 		else:
-			_judge_long_tail(note_index, "Miss")
-			# 演奏模式：按压中断立即 NoteOff——否则合成器里的原音符会一直响到
-			# （可能被压缩/缩放的）结束时刻，听感上"手已松开声音还在继续"
-			if parent_node.play_mode:
-				_manual_off_scheduler.trigger_off_now(note_index)
+			_emit_long_hold_progress(core, note_index, long_end_time)
+			_judge_long_tail(note_index, "Perfect")
 
 	# 移除音符
 	_remove_note(note_index)
@@ -1720,7 +1723,7 @@ func _process(delta: float) -> void:
 		var long_end_time = core.GetStartMs(note_index) + max(0.0, core.GetDurMs(note_index))
 		if _game_clock_ms >= long_end_time:
 			_emit_long_hold_progress(core, note_index, long_end_time)
-			# 长条双判定：持续按完整个长条 = 尾部 Perfect（计入评分与 combo）
+			# 长条双判定：持续按完整个长条 = 尾部 Perfect（计入评分与 combo，类比尾部 Slide）
 			_judge_long_tail(note_index, "Perfect")
 			if not spark_presets.get("Perfect", "").is_empty() or not spark_emitters.get("Perfect", "").is_empty():
 				_generate_particle("Perfect", Vector2(core.GetCenterX(note_index), core.GetTailCenterY(note_index)))
