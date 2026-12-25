@@ -204,6 +204,11 @@ func load_scores(midi: MidiData) -> void:
 			_show_message("无法获取 MIDI 信息")
 		return
 
+	# 与排行榜刷新同一时机：顺带把服务端最新谱面统计写回本地
+	# （下载/游玩/赞踩/平均准度），供排序筛选页与详情使用。不 await，不阻塞榜单渲染。
+	if ServiceHub.resource != null:
+		ServiceHub.resource.refresh_chart_stats(midi.file_hash)
+
 	if ServiceHub.score == null:
 		_fail_stats(_STATS_UNAVAILABLE)
 		if not _cache_rendered:

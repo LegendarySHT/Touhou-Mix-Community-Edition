@@ -422,6 +422,59 @@ public partial class ChartDb : Node
     }
 
     /// <summary>
+    /// 在线刷新后写回本地谱面统计（下载数 / 游玩数 / 赞数 / 踩数 / 平均准度）。
+    /// 只更新统计字段，不重算 albums/songs 聚合；返回 true 表示有字段变化。
+    /// </summary>
+    public bool UpdateChartStats(string key, long downloadCount, long playCount, long likeCount,
+        long dislikeCount, double avgAccuracy, long jsonMtime = 0)
+    {
+        if (!IsOpen() || string.IsNullOrEmpty(key)) return false;
+        lock (_lock)
+        {
+            var folderName = LookupChartKey(key);
+            if (string.IsNullOrEmpty(folderName)) return false;
+            var doc = _charts.FindById(folderName);
+            if (doc == null) return false;
+
+            bool changed = false;
+            long download = Math.Max(0, downloadCount);
+            if (BsonConvert.GetLong(doc, "download_count") != download)
+            {
+                doc["download_count"] = download;
+                changed = true;
+            }
+            long plays = Math.Max(0, playCount);
+            if (BsonConvert.GetLong(doc, "trial_count") != plays)
+            {
+                doc["trial_count"] = plays;
+                changed = true;
+            }
+            long likes = Math.Max(0, likeCount);
+            if (BsonConvert.GetLong(doc, "up_count") != likes)
+            {
+                doc["up_count"] = likes;
+                changed = true;
+            }
+            long dislikes = Math.Max(0, dislikeCount);
+            if (BsonConvert.GetLong(doc, "down_count") != dislikes)
+            {
+                doc["down_count"] = dislikes;
+                changed = true;
+            }
+            double accuracy = Math.Clamp(avgAccuracy, 0.0, 1.0);
+            if (Math.Abs(BsonConvert.GetDouble(doc, "avg_accuracy") - accuracy) > 1e-9)
+            {
+                doc["avg_accuracy"] = accuracy;
+                changed = true;
+            }
+            if (!changed) return false;
+            if (jsonMtime > 0) doc["_json_mtime"] = jsonMtime;
+            _charts.Update(doc);
+            return true;
+        }
+    }
+
+    /// <summary>
     /// 增量维护 albums/songs 聚合（只更新受影响的那一两个文档）。
     /// 场景：下载落盘 / 单文件导入——每次新增都整表重建是 O(全库)，批量下载时逐首累积成卡顿。
     /// 前提由调用方保证：全部是新谱面、且都不是孤儿（孤儿要走整表重建来归组）。
@@ -2065,6 +2118,7 @@ public partial class ChartDb : Node
         if (!doc.ContainsKey("download_count")) doc["download_count"] = (long)0;
         if (!doc.ContainsKey("up_count")) doc["up_count"] = (long)0;
         if (!doc.ContainsKey("down_count")) doc["down_count"] = (long)0;
+        if (!doc.ContainsKey("avg_accuracy")) doc["avg_accuracy"] = 0.0;
 
         // 派生分组键：优先子文档，缺省保留现有值（孤儿由 RebuildAlbumsSongs 改写为 __unknown）
         string songId = BsonConvert.GetStr(doc, "song_id");

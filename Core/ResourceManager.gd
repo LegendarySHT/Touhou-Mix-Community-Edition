@@ -45,6 +45,9 @@ var _local_vocal_memo: Dictionary = {}
 ## 曲库重载倒计时（见 _schedule_data_reload）
 var _data_reload_delay := 0.0
 
+## 谱面统计在线刷新在途表（hash -> true）：同一 hash 不重复发请求
+var _chart_stats_inflight: Dictionary = {}
+
 ## 封面并行下载信箱（download_chart 与 _on_cover_downloaded 回调之间传递结果）。
 ## _cover_done 初始 true（无任务），启动封面下载时置 false，回调置 true 并写 _cover_result。
 var _cover_done := true
@@ -103,6 +106,34 @@ func get_chart_list(page: int = 1, limit: int = 20, search: String = "",
 		search.uri_encode(), sort.uri_encode(), order.uri_encode()
 	]
 	return await ServiceHub.net._request("GET", url, null)
+
+## 在线刷新已下载谱面的统计字段（下载数 / 游玩数 / 赞踩 / 平均准度）。
+## 由 MidiView 刷新排行榜在线信息时顺带调用（见 ScoreList.load_scores），
+## 把服务端权威值写回本地 info.json + ChartDB + 已水合 MidiData，供筛选排序使用。
+## 离线 / 404 / 网络错误一律静默保留本地旧值；同一 hash 在途时不重复发请求。
+func refresh_chart_stats(chart_hash: String) -> void:
+	var hash_key := chart_hash.strip_edges().to_lower()
+	if hash_key.is_empty() or ServiceHub.net == null or not ServiceHub.net.is_online:
+		return
+	if _chart_stats_inflight.has(hash_key):
+		return
+	_chart_stats_inflight[hash_key] = true
+	var url := "%s/api/charts/%s" % [ServiceHub.net.server_url, hash_key.uri_encode()]
+	var result: Dictionary = await ServiceHub.net._request("GET", url, null)
+	_chart_stats_inflight.erase(hash_key)
+	if not result.get("ok", false):
+		return
+	var data: Variant = result.get("data")
+	if not data is Dictionary:
+		return
+	if ServiceHub.fs == null:
+		return
+	if not ServiceHub.fs.update_chart_stats(hash_key, data as Dictionary):
+		return
+	# 统计字段变了：若当前排序键正是下载/游玩/赞数，重排一次，让排序页与曲库拿到新数值
+	var sort_engine: SortingEngine = ServiceHub.sort
+	if sort_engine != null:
+		sort_engine.refresh_after_chart_stats_changed()
 
 ## 下载 MIDI 到本地
 ## on_progress: 可选进度回调 Callable(stage: int, percent: float)——阶段见 DownloadStage，
@@ -552,9 +583,12 @@ func _build_local_json(chart_data: Dictionary) -> Dictionary:
 		"approvedDate": str(chart_data.get("approvedAt", "")),
 		"status": str(chart_data.get("status", "APPROVED")),
 		"downloadCount": int(chart_data.get("downloadCount", 0)),
-		"trialCount": int(chart_data.get("trialCount", 0)),
-		"upCount": int(chart_data.get("upCount", 0)),
-		"downCount": int(chart_data.get("downCount", 0)),
+		# 服务端字段是 playCount/likeCount/dislikeCount；trialCount/upCount/downCount
+		# 是旧命名，保留兜底（与 StoreView 的归一化口径一致）
+		"trialCount": int(chart_data.get("playCount", chart_data.get("trialCount", 0))),
+		"upCount": int(chart_data.get("likeCount", chart_data.get("upCount", 0))),
+		"downCount": int(chart_data.get("dislikeCount", chart_data.get("downCount", 0))),
+		"avgAccuracy": float(chart_data.get("avgAccuracy", 0.0)),
 		# 嵌套 song/album 供 ChartNormalizer/ChartDb 派生读取；author 写入 song.author（不在顶层）
 		"song": {
 			"_id": str(chart_data.get("songId", "")),

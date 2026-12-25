@@ -58,6 +58,8 @@ const FILTER_BATCH_SIZE := 100
 ## 排序任务状态
 var _sort_request_id: int = 0
 var is_sorting_active: bool = false
+## 最近一次排序使用的搜索词（统计更新后重排时保持当前搜索条件）
+var _active_query: String = ""
 
 ## 当前的midi列表
 var current_midis: Array[MidiData] = []
@@ -234,6 +236,23 @@ func set_sort_mode_with_query(query: String) -> void:
 	is_sorting_active = true
 	_sort_mode_task(request_id, current_sort_stat_field, current_sort_field, current_sort_direction, null, query)
 
+## 本地谱面统计（下载/游玩/赞踩）更新后重新执行当前排序。
+## 仅当前排序键为统计字段时生效；结果经 sort_finished 广播，
+## 排序页与曲库据此刷新（不在排序页时由视图标记进页补建）。
+func refresh_after_chart_stats_changed() -> void:
+	if not current_sort_field in [
+		SortDataField.DOWNLOAD_COUNT,
+		SortDataField.UP_COUNT,
+		SortDataField.TRIAL_COUNT,
+	]:
+		return
+	if current_items.is_empty() and current_midis.is_empty() and not is_sorting_active:
+		return
+	if _active_query.is_empty():
+		set_sort_mode(current_sort_stat_field, current_sort_field, current_sort_direction)
+	else:
+		set_sort_mode_with_query(_active_query)
+
 ## 排序任务收尾
 func _finish_sort_task(request_id: int, should_emit_signal: bool) -> void:
 	if request_id != _sort_request_id:
@@ -258,6 +277,7 @@ func _sort_mode_task(
 	current_sort_field = sort_field
 	current_sort_direction = sort_direction
 	current_sort_stat_field = status
+	_active_query = query
 
 	# 兼容路径：显式传入的 midis 列表走原内存排序
 	if midis != null:

@@ -1887,6 +1887,93 @@ func refresh_chart_folders(folders: Array) -> void:
 	_refresh_vocal_paths(data.keys())
 	GLogger.info("Incremental chart refresh: %d folder(s)" % data.size(), "FileSystemMGR")
 
+## 把服务端谱面统计合并进本地 info.json 字典（就地更新），返回是否有字段变化。
+## 服务端字段：downloadCount / playCount / likeCount / dislikeCount / avgAccuracy；
+## 本地 info.json 与 MidiData 沿用旧键名：downloadCount / trialCount / upCount / downCount / avgAccuracy。
+## 服务端缺字段（或为 null）时保留本地原值；旧键名（trialCount 等）仅在服务端键缺失时兜底。
+static func apply_chart_stats_to_local_json(json: Dictionary, stats: Dictionary) -> bool:
+	var changed := false
+	var new_download := maxi(0, int(_stat_or(stats, "downloadCount", json.get("downloadCount", 0))))
+	if int(json.get("downloadCount", 0)) != new_download:
+		json["downloadCount"] = new_download
+		changed = true
+	var new_play := maxi(0, int(_stat_or(stats, "playCount",
+		_stat_or(stats, "trialCount", json.get("trialCount", 0)))))
+	if int(json.get("trialCount", 0)) != new_play:
+		json["trialCount"] = new_play
+		changed = true
+	var new_like := maxi(0, int(_stat_or(stats, "likeCount",
+		_stat_or(stats, "upCount", json.get("upCount", 0)))))
+	if int(json.get("upCount", 0)) != new_like:
+		json["upCount"] = new_like
+		changed = true
+	var new_dislike := maxi(0, int(_stat_or(stats, "dislikeCount",
+		_stat_or(stats, "downCount", json.get("downCount", 0)))))
+	if int(json.get("downCount", 0)) != new_dislike:
+		json["downCount"] = new_dislike
+		changed = true
+	var new_avg := clampf(float(_stat_or(stats, "avgAccuracy", json.get("avgAccuracy", 0.0))), 0.0, 1.0)
+	if not is_equal_approx(float(json.get("avgAccuracy", 0.0)), new_avg):
+		json["avgAccuracy"] = new_avg
+		changed = true
+	return changed
+
+static func _stat_or(stats: Dictionary, key: String, fallback: Variant) -> Variant:
+	if stats.has(key) and stats[key] != null:
+		return stats[key]
+	return fallback
+
+## 把服务端谱面统计写回本地：info.json + ChartDB + 已水合的 MidiData。
+## 返回 true 表示有字段变化并已落盘；字段无变化时不写盘、不刷 DB。
+func update_chart_stats(chart_id: String, stats: Dictionary) -> bool:
+	if chart_id.is_empty() or stats.is_empty():
+		return false
+	var found := lookup_chart(chart_id)
+	if found.is_empty():
+		return false
+	var folder_name := str(found.get("folder_name", ""))
+	var meta: ChartMetadata = found["metadata"]
+	var json_path: String = meta.json_path
+	if json_path.is_empty():
+		json_path = meta.path.path_join("info.json")
+	if json_path.is_empty() or not FileAccess.file_exists(json_path):
+		return false
+	var rf := FileAccess.open(json_path, FileAccess.READ)
+	if rf == null:
+		return false
+	var parsed: Variant = JSON.parse_string(rf.get_as_text())
+	rf.close()
+	if not parsed is Dictionary:
+		return false
+	var json: Dictionary = parsed
+	if not apply_chart_stats_to_local_json(json, stats):
+		return false
+	var wf := FileAccess.open(json_path, FileAccess.WRITE)
+	if wf == null:
+		return false
+	wf.store_string(JSON.stringify(json, "\t", false))
+	wf.close()
+	var json_mtime := FileAccess.get_modified_time(json_path)
+	var download_count := int(json.get("downloadCount", 0))
+	var trial_count := int(json.get("trialCount", 0))
+	var up_count := int(json.get("upCount", 0))
+	var down_count := int(json.get("downCount", 0))
+	var avg_accuracy := float(json.get("avgAccuracy", 0.0))
+	if ChartDB != null and ChartDB.IsOpen():
+		ChartDB.UpdateChartStats(folder_name, download_count, trial_count, up_count,
+			down_count, avg_accuracy, json_mtime)
+	if DataMGR != null and DataMGR.midis.has(folder_name):
+		var midi: MidiData = DataMGR.midis[folder_name]
+		if midi != null:
+			midi.download_count = download_count
+			midi.trial_count = trial_count
+			midi.up_count = up_count
+			midi.down_count = down_count
+			midi.avg_accuracy = avg_accuracy
+	GLogger.info("Refreshed chart stats: %s (downloads=%d plays=%d likes=%d dislikes=%d)" % [
+		folder_name, download_count, trial_count, up_count, down_count], "FileSystemMGR")
+	return true
+
 ## 加载谱面元数据（从谱面文件夹）
 ## 文件夹命名格式：{hash}_{song_name}_{difficulty}/
 ## 文件标准命名：info.json / song.mid / cover.jpg / vocal.<ext>
@@ -2078,6 +2165,7 @@ static func _extract_chart_fields(json: Dictionary) -> Dictionary:
 	flat["download_count"] = int(json.get("downloadCount", 0))
 	flat["up_count"] = int(json.get("upCount", 0))
 	flat["down_count"] = int(json.get("downCount", 0))
+	flat["avg_accuracy"] = float(json.get("avgAccuracy", 0.0))
 	flat["hash"] = str(json.get("hash", ""))
 	var fh: String = str(json.get("file_hash", ""))
 	flat["file_hash"] = fh if not fh.is_empty() else str(json.get("hash", ""))
