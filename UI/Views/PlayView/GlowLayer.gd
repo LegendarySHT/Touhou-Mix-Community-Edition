@@ -107,11 +107,11 @@ func _draw() -> void:
 
 ## 绘制单个方形光效：取音符宽高较大值 × 动态 quad 倍率，避免方形纹理被非均匀拉伸
 func _draw_glow_quad(glow_tex: Texture2D, mask_tex: Texture2D, use_mask: bool, region: Rect2,
-		cx: float, cy: float, half_h: float, note_width: float, quad_scale: float, modulate: Color) -> void:
+		cx: float, cy: float, half_h: float, note_width: float, quad_scale: float, draw_modulate: Color) -> void:
 	var glow_size: float = maxf(note_width, half_h * 2.0) * quad_scale
 	var rect := Rect2(cx - glow_size * 0.5, cy - glow_size * 0.5, glow_size, glow_size)
 	if use_mask:
-		draw_texture_rect_region(mask_tex, rect, region, modulate)
+		draw_texture_rect_region(mask_tex, rect, region, draw_modulate)
 	elif glow_tex != null:
 		# 强度只乘 alpha 通道：加色混合按 src.rgb * src.a 计算，若 RGB 和 alpha 都乘强度会被平方
-		draw_texture_rect(glow_tex, rect, false, modulate)
+		draw_texture_rect(glow_tex, rect, false, draw_modulate)

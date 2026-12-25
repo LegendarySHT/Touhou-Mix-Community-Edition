@@ -116,8 +116,8 @@ func _bind_profile_view() -> void:
 var _layout_scale: float = 1.0
 
 ## 同步面板几何缩放，使内容尺寸随面板约束等比变化
-func set_layout_scale(scale: float) -> void:
-	var next := maxf(scale, 0.01)
+func set_layout_scale(target_scale: float) -> void:
+	var next := maxf(target_scale, 0.01)
 	if is_equal_approx(next, _layout_scale):
 		return
 	_layout_scale = next

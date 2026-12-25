@@ -60,10 +60,10 @@ func _layout_scale() -> float:
 
 ## 按当前布局刷新全部歌曲项缩放与内部尺寸（项宽由列表容器自动填充）
 func _apply_item_layout() -> void:
-	var scale := _layout_scale()
+	var item_scale := _layout_scale()
 	for item in list_items:
 		if item is SongListItem:
-			(item as SongListItem).apply_list_layout(scale)
+			(item as SongListItem).apply_list_layout(item_scale)
 
 ## 布局尺寸变化后刷新列表项缩放与容器高度
 func update_responsive_metrics() -> void:
@@ -207,14 +207,14 @@ func _apply_song_search_filter() -> void:
 	current_songs = current_songs.filter(func(s): return ids.has(String(s.get("id", ""))))
 
 ## 设置空列表提示的显隐（唯一名解析失败时回退到同级节点）
-func _set_no_items_visible(show: bool) -> void:
+func _set_no_items_visible(should_show: bool) -> void:
 	var label := get_node_or_null("%NoItems") as Control
 	if label == null:
 		label = get_node_or_null("../NoItems") as Control
 	if label == null:
 		push_error("SongView: NoItems node not found")
 		return
-	label.visible = show
+	label.visible = should_show
 
 ## 刷新显示
 func _refresh_display() -> void:

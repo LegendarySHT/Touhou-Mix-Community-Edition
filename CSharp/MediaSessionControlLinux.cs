@@ -81,8 +81,6 @@ public partial class MediaSessionControlLinux : Node, IMprisPlayer, IMprisMediaP
 	// ---- D-Bus 信号（调用即发出对应 D-Bus 信号）----
 	// PropertyChanged 对应 org.mpris.MediaPlayer2.Player.PropertiesChanged
 	public event Action<PropertyChanges> PropertyChanged;
-	// BoringPropertyChanged 对应 org.mpris.MediaPlayer2.PropertiesChanged（Identity 等，几乎不变）
-	public event Action<PropertyChanges> BoringPropertyChanged;
 	public event Action<long> Seeked;
 
 	public override void _Ready()
@@ -752,8 +750,8 @@ public partial class MediaSessionControlLinux : Node, IMprisPlayer, IMprisMediaP
 
 	Task<IDisposable> IMprisMediaPlayer2.WatchPropertiesAsync(Action<PropertyChanges> handler)
 	{
-		BoringPropertyChanged += handler;
-		return Task.FromResult<IDisposable>(new HandlerDisposable(() => BoringPropertyChanged -= handler));
+		// MediaPlayer2 的 Identity/DesktopEntry 等属性固定不变，不会发出 PropertiesChanged
+		return Task.FromResult<IDisposable>(new HandlerDisposable(() => { }));
 	}
 
 	public ObjectPath ObjectPath => MprisPath;

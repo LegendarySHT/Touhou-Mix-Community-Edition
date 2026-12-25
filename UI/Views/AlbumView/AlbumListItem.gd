@@ -81,8 +81,8 @@ func _ready() -> void:
 
 
 ## 按列宽与内部缩放系数更新列表项尺寸
-func apply_list_widths(collapsed_w: float, expanded_w: float, header_w: float, scale: float = 1.0) -> void:
-	var new_scale := maxf(scale, 0.01)
+func apply_list_widths(collapsed_w: float, expanded_w: float, header_w: float, target_scale: float = 1.0) -> void:
+	var new_scale := maxf(target_scale, 0.01)
 	var new_collapsed := Vector2(collapsed_w, ITEM_SIZE_COLLAPSED.y * new_scale)
 	var new_expanded := Vector2(expanded_w, ITEM_SIZE_EXPANDED.y * new_scale)
 	var new_header := Vector2(header_w, HEADER_SIZE.y * new_scale)

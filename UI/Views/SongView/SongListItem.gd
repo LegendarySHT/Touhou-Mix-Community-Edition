@@ -14,8 +14,8 @@ var layout_scale: float = 1.0
 var _pending_list_layout: bool = false
 
 ## 按当前缩放系数调整列表项内部尺寸，项宽由列表容器自动填充
-func apply_list_layout(scale: float = 1.0) -> void:
-	layout_scale = maxf(scale, 0.01)
+func apply_list_layout(target_scale: float = 1.0) -> void:
+	layout_scale = maxf(target_scale, 0.01)
 	_pending_list_layout = true
 	custom_minimum_size = Vector2(0.0, 108.0 * layout_scale)
 	if not is_node_ready():

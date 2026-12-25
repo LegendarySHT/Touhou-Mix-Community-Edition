@@ -221,10 +221,10 @@ func seq_type(i: int) -> int: return _core.SeqType(i)
 func seq_lane(i: int) -> int: return _core.SeqLane(i)
 
 ## 把当前输出序列直接构建到 FlowAreaCore（静态序列由 C# 持有，GDScript 不再保存快照）
-func build_flow_core(core: FlowAreaCore, lane_count: int, connect_lines: bool) -> void:
+func build_flow_core(core: FlowAreaCore, target_lane_count: int, connect_lines: bool) -> void:
 	if core == null:
 		return
-	_get_core().BuildFlowAreaCore(core, lane_count, connect_lines)
+	_get_core().BuildFlowAreaCore(core, target_lane_count, connect_lines)
 
 ## 批量快照（SOA 整条数组）：FlowArea.build_seq_data 用。
 ## 逐 index 访问器每次跨 C#/GDScript 边界约 17us，506 音符 × 5 次 ≈ 35ms 整帧冻结；

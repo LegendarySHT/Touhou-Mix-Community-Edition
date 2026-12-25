@@ -10,6 +10,8 @@
     <RootNamespace>TouhouMixCommunityEdition</RootNamespace>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+    <!-- 仅启用可空引用注解语法（?），不启用可空警告，兼容第三方 Meltysynth 源码 -->
+    <Nullable>annotations</Nullable>
     <SupportedOSPlatformVersion Condition=" '$(GodotTargetPlatform)' == 'windows' ">10.0.17763.0</SupportedOSPlatformVersion>
   </PropertyGroup>
   <!-- 平台 TFM 覆盖。GodotTargetPlatform 由 Godot.NET.Sdk 从宿主 OS 或导出目标推导：

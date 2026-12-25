@@ -890,7 +890,7 @@ public partial class MeltySynthPlayer : Node
 	{
 		// 刷新主循环活性时间戳：后台独立线程据此判定"主循环是否已停摆"（深后台自动切歌）。
 		System.Threading.Volatile.Write(ref _lastProcessTicks, System.Diagnostics.Stopwatch.GetTimestamp());
-		if (_chartDbCached == null)
+		if (System.Threading.Volatile.Read(ref _chartDbCached) == null)
 		{
 			System.Threading.Volatile.Write(ref _chartDbCached, GetNodeOrNull<ChartDb>("/root/ChartDB"));
 		}

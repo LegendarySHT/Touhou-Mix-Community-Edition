@@ -52,11 +52,11 @@ public partial class MeltySynthPlayer
 	/// 后台线程要用的 ChartDb 引用：节点/场景树只应主线程访问，故在 _Process 里缓存，
 	/// 后台线程只拿它做纯数据读取（SQLite 元数据），不自己 GetNodeOrNull。
 	///
-	/// volatile：主线程写、后台线程读。陈旧读只可能是启动初期的 null（ChartDb 是 autoload，
-	/// 身份永不变），而 null 会让后台换曲拿不到标题 → 媒体状态文件干脆不写，
-	/// 表现就是"熄屏切歌后通知栏不更新"。一个关键字消除这种偶发，值。
+	/// 主线程用 Volatile.Write 写入、后台线程用 Volatile.Read 读取。陈旧读只可能是启动初期的
+	/// null（ChartDb 是 autoload，身份永不变），而 null 会让后台换曲拿不到标题 → 媒体状态文件
+	/// 干脆不写，表现就是"熄屏切歌后通知栏不更新"。
 	/// </summary>
-	private volatile ChartDb _chartDbCached;
+	private ChartDb _chartDbCached;
 
 	/// <summary>_Process 每帧调用：刷新主循环活性时间戳</summary>
 	/// <summary>看门狗阈值：每轮轮询 200ms，累计这么多次"回调数没变"就判设备已死（≈3s）</summary>
@@ -373,7 +373,7 @@ public partial class MeltySynthPlayer
 	private bool BackgroundLoadAndPlay(string key)
 	{
 		if (_sequencer == null || !_sfFinalized) return false;   // 音源未就绪：保留标志重试
-		var db = _chartDbCached;
+		var db = Volatile.Read(ref _chartDbCached);
 		string path = ResolveMidiPathBg(db, key);
 		if (string.IsNullOrEmpty(path))
 		{
@@ -393,9 +393,6 @@ public partial class MeltySynthPlayer
 	}
 
 
-
-	/// <summary>media_state.json 的发布版本号（每次发布自增），供 Java 侧判定换歌</summary>
-	private static long _mediaStateVersionCounter;
 
 	/// <summary>JSON 字符串值转义（与 Java 侧 extractJsonString 的解析约定对称）</summary>
 	private static string EscapeJsonString(string s)

@@ -537,8 +537,8 @@ func _current_album_widths() -> Array:
 		var cols := _get_split_columns()
 		if not cols.is_empty():
 			var k := float(cols["scale"])
-			var item_w := maxf(SPLIT_MIN_ITEM_WIDTH * k, content_w)
-			return [item_w - SPLIT_COLLAPSED_EXTRA * k, item_w, item_w, k]
+			var split_item_w := maxf(SPLIT_MIN_ITEM_WIDTH * k, content_w)
+			return [split_item_w - SPLIT_COLLAPSED_EXTRA * k, split_item_w, split_item_w, k]
 	var item_w := maxf(SPLIT_MIN_ITEM_WIDTH, content_w)
 	return [item_w - SPLIT_COLLAPSED_EXTRA, item_w, item_w, 1.0]
 
@@ -678,14 +678,14 @@ func _play_split_open_anim(album_id: String, restore_song_id: String, token: int
 	if not restore_song_id.is_empty():
 		sl._restore_selected_song(restore_song_id, false)
 
-func _dismiss_split_panel(animated: bool, clear_items: bool, restore_layout: bool, fade_random_in: bool) -> void:
+func _dismiss_split_panel(animated: bool, should_clear_items: bool, restore_layout: bool, fade_random_in: bool) -> void:
 	var sl := _get_song_view()
 	_split_panel_on_screen = false
 	_split_anim_token += 1
 	var token := _split_anim_token
 	if not animated or not sl.visible:
 		AniMGR.stop_tween(SPLIT_TWEEN_ID)
-		_finish_split_dismiss(sl, clear_items, restore_layout, fade_random_in)
+		_finish_split_dismiss(sl, should_clear_items, restore_layout, fade_random_in)
 		return
 	var from_offset := sl.offset_transform_position
 	var k := ThemeMGR.get_design_scale(get_viewport_rect().size)
@@ -694,16 +694,16 @@ func _dismiss_split_panel(animated: bool, clear_items: bool, restore_layout: boo
 	tween.finished.connect(func() -> void:
 		if token != _split_anim_token:
 			return
-		_finish_split_dismiss(sl, clear_items, restore_layout, fade_random_in)
+		_finish_split_dismiss(sl, should_clear_items, restore_layout, fade_random_in)
 	)
 
-func _finish_split_dismiss(sl: SongView, clear_items: bool, restore_layout: bool, fade_random_in: bool = false) -> void:
+func _finish_split_dismiss(sl: SongView, should_clear_items: bool, restore_layout: bool, fade_random_in: bool = false) -> void:
 	sl.visible = false
 	ServiceHub.textScroll.suspend_page(sl)
 	sl.offset_transform_position = Vector2.ZERO
 	sl.modulate.a = 1.0
 	sl.set_split_panel_active(false)
-	if clear_items and not sl.split_panel_active:
+	if should_clear_items and not sl.split_panel_active:
 		sl.clear_items()
 		sl.current_album_id = ""
 		sl.current_songs = []

@@ -36,9 +36,24 @@ static var instance: ConfigManager:
 		if _instance == null:
 			_instance = ConfigManager.new()
 			_instance.add_to_group("singleton")
+			_bind_root_exit_cleanup()
 		return _instance
 
 static var _instance: ConfigManager = null
+
+static func _bind_root_exit_cleanup() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null or tree.root == null:
+		return
+	var release_callable := Callable(ConfigManager, "_release_instance")
+	if not tree.root.tree_exited.is_connected(release_callable):
+		tree.root.tree_exited.connect(release_callable, CONNECT_ONE_SHOT)
+
+static func _release_instance() -> void:
+	var inst := _instance
+	_instance = null
+	if inst != null:
+		inst.free()
 
 func _init() -> void:
 	if _instance != null:
