@@ -24,6 +24,14 @@ var _prev_state_on_return: UIStateManager.UIState = UIStateManager.UIState.NONE
 ## 加载 generation（单调递增，使在途加载循环自动失效；替代 LazyListLoader 取消机制）
 var _load_generation: int = 0
 var _album_build_bg: ButtonGroup
+## 展开/收起动画协调：同一帧内所有变化的项共用同一补间，保证进度一致、高度总和稳定
+var _album_toggle_tween: Tween = null
+var _album_toggle_targets: Dictionary = {}   # 正在播放的项 -> 目标展开态
+var _album_toggle_pending: Dictionary = {}   # 本帧待启动的项 -> 目标展开态
+var _album_toggle_flush_queued: bool = false
+## 展开动画期间同步驱动滚动到最终吸附位置，避免动画结束后再吸附造成列表反向回弹
+var _album_toggle_scroll_active: bool = false
+var _album_toggle_scroll_target: int = 0
 
 ## 当前就地搜索词（非空时 _load_albums 过滤专辑）
 var _search_query: String = ""
@@ -150,6 +158,7 @@ func _apply_item_accent() -> void:
 		(item as AlbumListItem).song_count_accent = accent
 
 func _exit_tree() -> void:
+	_stop_album_toggle_anims()
 	ThemeMGR.unregister_theme_applier(self)
 
 ## 加载专辑数据（异步，避免阻塞主线程）
@@ -210,6 +219,128 @@ func _on_config_changed(key: String, _value: Variant) -> void:
 		call_deferred("_on_split_setting_changed")
 
 
+## 列表项的展开/收起动画入口：同一帧内的多个项合并到同一补间，避免旧项收起与新项展开不同步
+func request_album_item_toggle_anim(item: AlbumListItem, toggled_on: bool) -> void:
+	_album_toggle_pending[item] = toggled_on
+	if not _album_toggle_flush_queued:
+		_album_toggle_flush_queued = true
+		call_deferred("_flush_album_item_toggle_anims")
+
+## 启动本帧合并后的展开/收起补间；中断上一段动画时把其余参与者并入本次，避免旧项停在中间高度
+func _flush_album_item_toggle_anims() -> void:
+	_album_toggle_flush_queued = false
+	if _album_toggle_pending.is_empty():
+		return
+	if _album_toggle_tween != null and _album_toggle_tween.is_valid():
+		for item in _album_toggle_targets:
+			if not _album_toggle_pending.has(item):
+				_album_toggle_pending[item] = _album_toggle_targets[item]
+	_clear_album_toggle_refs()
+	var tween := AniMGR.create_managed_tween(self)
+	if tween == null:
+		push_error("AlbumView: Failed to create album expand animation tween")
+		return
+	tween.set_ease(Tween.EASE_OUT)
+	tween.set_trans(Tween.TRANS_SINE)
+	tween.set_parallel(true)
+	_album_toggle_tween = tween
+	_album_toggle_targets = _album_toggle_pending.duplicate()
+	_album_toggle_pending.clear()
+	for item in _album_toggle_targets:
+		if not is_instance_valid(item) or not (item is AlbumListItem):
+			continue
+		var album_item := item as AlbumListItem
+		album_item.expand_tween = tween
+		album_item.add_expand_anim_to_tween(tween, bool(_album_toggle_targets[item]))
+	_add_album_toggle_scroll_anim(tween)
+	tween.finished.connect(func() -> void:
+		if _album_toggle_tween != tween:
+			return
+		if _album_toggle_scroll_active:
+			scroll_vertical = _album_toggle_scroll_target
+			_album_toggle_scroll_active = false
+			end_external_scroll_anim()
+		for item in _album_toggle_targets:
+			if is_instance_valid(item) and item is AlbumListItem:
+				var album_item := item as AlbumListItem
+				if album_item.expand_tween == tween:
+					album_item.expand_tween = null
+				album_item.album_name_label.refresh()
+		_album_toggle_targets.clear()
+		_album_toggle_tween = null
+		tween.kill()
+	)
+
+## 在展开/收起动画中同步把滚动滚到新选中项的最终吸附位置，避免动画结束后再吸附造成列表反向回弹
+func _add_album_toggle_scroll_anim(tween: Tween) -> void:
+	if not is_inside_tree() or not is_visible_in_tree():
+		return
+	if container == null or selected_item < 0 or selected_item >= list_items.size():
+		return
+	var selected := list_items[selected_item] as AlbumListItem
+	if not is_instance_valid(selected) or not _album_toggle_targets.has(selected) \
+			or not bool(_album_toggle_targets[selected]):
+		return
+	var selected_control := selected as Control
+	if selected_control.get_parent() != container:
+		return
+	var total_delta: float = 0.0
+	var top_delta: float = 0.0
+	var before_selected := true
+	for child in container.get_children():
+		if not (child is AlbumListItem):
+			continue
+		var item := child as AlbumListItem
+		var cur_h: float = item.custom_minimum_size.y
+		var final_h: float = cur_h
+		if _album_toggle_targets.has(item):
+			final_h = item.get_toggle_target_size(bool(_album_toggle_targets[item])).y
+		var delta := final_h - cur_h
+		total_delta += delta
+		if child == selected_control:
+			before_selected = false
+		elif before_selected:
+			top_delta += delta
+	# 目标：动画结束时新选中项顶部正好位于 snap_offset_y
+	var distance: float = selected_control.global_position.y - global_position.y - snap_offset_y
+	var vbar := get_v_scroll_bar()
+	var max_scroll_final: float = maxf(vbar.max_value - vbar.page + total_delta, 0.0)
+	var target_scroll := roundi(clampf(float(scroll_vertical) + distance + top_delta, 0.0, max_scroll_final))
+	selected.expand_snap_managed_by_parent = true
+	if target_scroll == scroll_vertical:
+		return
+	var start_scroll := scroll_vertical
+	begin_external_scroll_anim()
+	_album_toggle_scroll_active = true
+	_album_toggle_scroll_target = target_scroll
+	tween.tween_method(_set_album_toggle_scroll, float(start_scroll), float(target_scroll), AlbumListItem.EXPAND_TWEEN_DURATION)
+
+## 展开/收起动画的滚动补间回调
+func _set_album_toggle_scroll(value: float) -> void:
+	scroll_vertical = roundi(value)
+
+## 终止共享补间并解除参与项的 Tween 引用
+func _clear_album_toggle_refs() -> void:
+	var tween: Tween = _album_toggle_tween
+	if tween != null and tween.is_valid():
+		tween.kill()
+	if _album_toggle_scroll_active:
+		_album_toggle_scroll_active = false
+		end_external_scroll_anim()
+	for item in _album_toggle_targets:
+		if is_instance_valid(item) and item is AlbumListItem:
+			var album_item := item as AlbumListItem
+			if album_item.expand_tween == tween:
+				album_item.expand_tween = null
+			album_item.expand_snap_managed_by_parent = false
+	_album_toggle_tween = null
+	_album_toggle_targets.clear()
+
+## 列表重建或退出时停止展开/收起动画并丢弃待启动项
+func _stop_album_toggle_anims() -> void:
+	_album_toggle_pending.clear()
+	_clear_album_toggle_refs()
+
 ## 异步刷新显示：两阶段构建
 ## Phase A（同步、无 await）：裁剪多余项 + 一帧内建满全部节点，仅绑定身份（bind_with_dict）
 ##   —— 项高固定（tscn custom_minimum_size），滚动条长度只由 add_child 时机决定，一帧完成即立即稳定
@@ -217,6 +348,7 @@ func _on_config_changed(key: String, _value: Variant) -> void:
 ## generation 守卫与复用逻辑保持不变（避免 clear_items 全清重建造成的闪烁 + 封面重载）
 ## keep_album_id：Phase A 之后按 id 重新选中该专辑（Phase B 填充时 keep_expanded 会保住它的展开态）
 func _refresh_display_async(my_generation: int, keep_album_id: String = "") -> void:
+	_stop_album_toggle_anims()
 	var is_active := UiStatMGR.current_state == UIStateManager.UIState.ALBUM_VIEW
 	
 	if current_albums.is_empty():

@@ -89,6 +89,8 @@ var snap_offset_y: float = 500 # 吸附偏移量
 var _snap_active: bool = false # 吸附动画进行中
 var _snap_stable_frames: int = 0 # 连续稳定帧计数（防止布局抖动导致提前收敛）
 var _snap_clamped_frames: int = 0 # 连续无法移动帧计数（滚动到 0/max 边界时结束吸附，避免卡死）
+## 外部程序化滚动动画进行中（如 AlbumView 展开动画同步对齐滚动）：暂停速度检测与自动吸附
+var _external_scroll_anim_active: bool = false
 
 ## 滚动速度追踪（像素/秒）—— 替代手动拖拽检测
 var _prev_scroll_vertical: int = 0
@@ -454,30 +456,39 @@ func _process(delta: float) -> void:
 
 	# 计算滚动速度
 	var vbar := get_v_scroll_bar()
-	_scroll_clamped_by_layout = not is_equal_approx(vbar.page, _prev_v_scroll_page) \
-			or not is_equal_approx(vbar.max_value, _prev_v_scroll_max)
-	_prev_v_scroll_page = vbar.page
-	_prev_v_scroll_max = vbar.max_value
-
-	var sv := scroll_vertical
-	if _scroll_clamped_by_layout:
-		# 布局变化钳制滚动值：不是用户滚动，不计入速度，也不让后续逻辑当作滚动处理
+	if _external_scroll_anim_active:
+		# 外部程序化滚动驱动中：滚动变化属于动画，不计入用户滚动速度与布局钳制
+		_scroll_clamped_by_layout = false
+		_prev_v_scroll_page = vbar.page
+		_prev_v_scroll_max = vbar.max_value
 		_scroll_speed = 0.0
-		_prev_scroll_vertical = sv
+		_scroll_stable = true
+		_prev_scroll_vertical = scroll_vertical
 	else:
-		_scroll_speed = abs(sv - _prev_scroll_vertical) / max(delta, 0.001)
-		_prev_scroll_vertical = sv
+		_scroll_clamped_by_layout = not is_equal_approx(vbar.page, _prev_v_scroll_page) \
+				or not is_equal_approx(vbar.max_value, _prev_v_scroll_max)
+		_prev_v_scroll_page = vbar.page
+		_prev_v_scroll_max = vbar.max_value
+
+		var sv := scroll_vertical
+		if _scroll_clamped_by_layout:
+			# 布局变化钳制滚动值：不是用户滚动，不计入速度，也不让后续逻辑当作滚动处理
+			_scroll_speed = 0.0
+			_prev_scroll_vertical = sv
+		else:
+			_scroll_speed = abs(sv - _prev_scroll_vertical) / max(delta, 0.001)
+			_prev_scroll_vertical = sv
 
 	# 滚动速度快 → 不稳定，自动收起展开项
 	# 吸附期间跳过速度检测（吸附自己驱动 scroll_vertical，不应自中断）
-	if not _snap_active and _scroll_speed > SCROLL_SPEED_COLLAPSE:
+	if not _snap_active and not _external_scroll_anim_active and _scroll_speed > SCROLL_SPEED_COLLAPSE:
 		_scroll_stable = false
 		if _scroll_stable_timer and not _scroll_stable_timer.is_stopped():
 			_scroll_stable_timer.stop()
 		if work_state in [UIStateManager.UIState.ALBUM_VIEW] and has_method("reset_selection"):
 			call_deferred("reset_selection")
 	# 速度降到阈值以下 → 准备吸附
-	elif not _snap_active and _scroll_speed < SCROLL_SPEED_SNAP and not _scroll_stable:
+	elif not _snap_active and not _external_scroll_anim_active and _scroll_speed < SCROLL_SPEED_SNAP and not _scroll_stable:
 		if _scroll_stable_timer and _scroll_stable_timer.is_stopped():
 			_scroll_stable_timer.start()
 
@@ -493,7 +504,7 @@ func _process(delta: float) -> void:
 
 	# 吸附（逐帧 lerp，每帧重新计算目标位置以应对项展开/收起导致的布局变化）
 	# 仅当滚动已稳定、未拖拽滚动条、且用户未在拖拽列表内容时执行
-	if list_items and need_snap and not _is_dragging_bar and not _pointer_pressed and not _drag_scrolling and (_scroll_stable or _snap_active):
+	if list_items and need_snap and not _external_scroll_anim_active and not _is_dragging_bar and not _pointer_pressed and not _drag_scrolling and (_scroll_stable or _snap_active):
 		if not _snap_active:
 			_snap_active = true
 		_process_snap(delta)
@@ -580,6 +591,36 @@ func _finish_snap() -> void:
 	_snap_active = false
 	_snap_stable_frames = 0
 	_snap_clamped_frames = 0
+
+## 开始外部程序化滚动动画：暂停滚动速度检测与自动吸附，避免相互干扰
+func begin_external_scroll_anim() -> void:
+	_external_scroll_anim_active = true
+	need_snap = false
+	_snap_active = false
+	_snap_stable_frames = 0
+	_snap_clamped_frames = 0
+	_scroll_clamped_by_layout = false
+	_scroll_speed = 0.0
+	_scroll_stable = true
+	_prev_scroll_vertical = scroll_vertical
+	var vbar := get_v_scroll_bar()
+	_prev_v_scroll_page = vbar.page
+	_prev_v_scroll_max = vbar.max_value
+	if _scroll_stable_timer and not _scroll_stable_timer.is_stopped():
+		_scroll_stable_timer.stop()
+
+## 结束外部程序化滚动动画：同步滚动基准，避免下一帧把动画位移当成用户滚动
+func end_external_scroll_anim() -> void:
+	if not _external_scroll_anim_active:
+		return
+	_external_scroll_anim_active = false
+	_scroll_clamped_by_layout = false
+	_scroll_speed = 0.0
+	_scroll_stable = true
+	_prev_scroll_vertical = scroll_vertical
+	var vbar := get_v_scroll_bar()
+	_prev_v_scroll_page = vbar.page
+	_prev_v_scroll_max = vbar.max_value
 
 ## 批量更新可见项封面视差
 ## 常规滚动/吸附期间由本列表统一驱动，取代每个列表项各自 _process 造成的"每帧上百次视差计算"。

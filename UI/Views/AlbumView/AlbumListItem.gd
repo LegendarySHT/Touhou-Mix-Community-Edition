@@ -18,6 +18,8 @@ const ITEM_SIZE_EXPANDED := Vector2(700.0, 300.0)
 ## 展开态标题与分隔线、底边的统一间距
 const EXPANDED_TEXT_MARGIN := 18.0
 const EXPANDED_LINE_THICKNESS := 3.0
+## 展开/收起动画时长（同一帧内多个项由共享补间同步驱动）
+const EXPAND_TWEEN_DURATION := 0.15
 ## 列表项圆角（克制，与斜切卡片协调）
 const FRAME_RADIUS := 4.0
 ## 封面/遮罩上的固定浅色文字
@@ -49,6 +51,8 @@ var _abbr_sb: StyleBoxFlat = null
 
 ## 展开动画补间
 var expand_tween: Tween
+## 本次切换的吸附是否由父级展开动画统一驱动（避免计时器结束后再次触发吸附）
+var expand_snap_managed_by_parent: bool = false
 ## 当前自适应宽度下的项尺寸与内部缩放系数
 var item_size_collapsed: Vector2 = ITEM_SIZE_COLLAPSED
 var item_size_expanded: Vector2 = ITEM_SIZE_EXPANDED
@@ -413,47 +417,58 @@ func _resolve_cover_path() -> String:
 
 ## 专辑按钮切换回调
 func on_item_button_toggled(toggled_on: bool) -> void:
-	if expand_tween:
-		expand_tween.kill()
-	
-	expand_tween = AniMGR.create_managed_tween(self)
-	expand_tween.set_ease(Tween.EASE_OUT)
-	expand_tween.set_trans(Tween.TRANS_SINE)
-	expand_tween.set_parallel(true)
-	
-	var expa: int = 1 if toggled_on else 0
-	var target_size := item_size_collapsed
+	expand_snap_managed_by_parent = false
+	if parent_node != null and parent_node.has_method("request_album_item_toggle_anim"):
+		parent_node.request_album_item_toggle_anim(self, toggled_on)
+	else:
+		if expand_tween:
+			expand_tween.kill()
+			expand_tween = null
+		var tween := AniMGR.create_managed_tween(self)
+		expand_tween = tween
+		tween.set_ease(Tween.EASE_OUT)
+		tween.set_trans(Tween.TRANS_SINE)
+		tween.set_parallel(true)
+		add_expand_anim_to_tween(tween, toggled_on)
+		tween.finished.connect(func ():
+			if expand_tween == tween:
+				expand_tween = null
+			tween.kill()
+			# 字号变化后重算滚动布局
+			album_name_label.refresh()
+		)
+
+	if toggled_on and parent_node:
+		parent_node.selected_item = item_index
+
+	# 因为塞在tween里的话，节点在屏幕外似乎无法触发，所以就成下面这样了
+	await get_tree().create_timer(EXPAND_TWEEN_DURATION).timeout
+	if toggled_on and parent_node and parent_node.selected_item == item_index \
+			and not expand_snap_managed_by_parent:
+		parent_node.need_snap = true
+
+## 返回切换动画完成后的目标尺寸
+func get_toggle_target_size(toggled_on: bool) -> Vector2:
 	if _is_header():
-		target_size = header_size
-	elif toggled_on:
-		target_size = item_size_expanded
+		return header_size
+	return item_size_expanded if toggled_on else item_size_collapsed
+
+## 将当前项的展开/收起属性动画追加到指定补间，并立即应用文本布局
+func add_expand_anim_to_tween(tween: Tween, toggled_on: bool) -> void:
+	var expa: int = 1 if toggled_on else 0
+	var target_size := get_toggle_target_size(toggled_on)
 	var base_font := maxi(1, roundi(float(TITLE_FONT_COLLAPSED) * layout_scale))
 	var expanded_font := maxi(1, roundi(float(TITLE_FONT_HEADER if _is_header() else TITLE_FONT_EXPANDED) * layout_scale))
-	expand_tween.tween_property(self,"custom_minimum_size",target_size,0.15)
-	expand_tween.tween_property(album_name_label,"theme_override_font_sizes/font_size",
-		base_font + (expanded_font - base_font) * expa, 0.15)
-	expand_tween.tween_property(line, "self_modulate:a", float(expa), 0.15)
+	tween.tween_property(self, "custom_minimum_size", target_size, EXPAND_TWEEN_DURATION)
+	tween.tween_property(album_name_label, "theme_override_font_sizes/font_size",
+		base_font + (expanded_font - base_font) * expa, EXPAND_TWEEN_DURATION)
+	tween.tween_property(line, "self_modulate:a", float(expa), EXPAND_TWEEN_DURATION)
 	# abbr 标签：展开放大到 1.5，收起还原 1
-	expand_tween.tween_property(abbr_label, "offset_transform_scale", Vector2.ONE * (1.0 + 0.5 * expa), 0.15)
+	tween.tween_property(abbr_label, "offset_transform_scale", Vector2.ONE * (1.0 + 0.5 * expa), EXPAND_TWEEN_DURATION)
 	if toggled_on:
 		_layout_expanded_title(target_size.y, expanded_font)
 	else:
 		_restore_text_layout()
-
-	if toggled_on and parent_node:
-		parent_node.selected_item = item_index
-	
-	expand_tween.finished.connect(func ():
-		expand_tween.kill()
-		expand_tween = null
-		# 字号变化后重算滚动布局
-		album_name_label.refresh()
-	)
-
-	# 因为塞在tween里的话，节点在屏幕外似乎无法触发，所以就成下面这样了
-	await get_tree().create_timer(0.15).timeout
-	if toggled_on and parent_node and parent_node.selected_item == item_index:
-		parent_node.need_snap = true
 
 
 func _on_selected_album_pressed() -> void:
