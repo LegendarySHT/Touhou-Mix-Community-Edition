@@ -685,7 +685,6 @@ public partial class KeySequenceCore : RefCounted
             for (int i = 0; i < nb; i++) best[i] = -1;
             AssignTouches(sorted, best, false);
         }
-        sorted.Sort((a, b) => a.StartMs.CompareTo(b.StartMs));
         for (int i = 0; i < nb; i++) sorted[i].TouchIndex = best[i];
     }
 
