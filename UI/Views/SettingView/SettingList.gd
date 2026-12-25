@@ -315,6 +315,10 @@ func _on_setting_value_changed(id: String, value: Variant):
 	if converted_value == null:
 		return  # 转换失败（如颜色不完整），跳过
 
+	if not SettingsMapper.validate_value(id, converted_value):
+		GLogger.warning("Setting [%s] rejected invalid value: %s" % [id, str(converted_value)], "SettingList")
+		return
+
 	_pending_config[id] = converted_value
 	GLogger.info("Pending config: %s = %s" % [id, str(converted_value)], "SettingList")
 
@@ -469,6 +473,9 @@ func _commit_popup_result(result: Dictionary, result_map: Array) -> void:
 			"float": val = float(raw)
 			"string": val = str(raw)
 			_: val = raw
+		if SettingsMapper.mappings.has(key) and not SettingsMapper.validate_value(key, val):
+			GLogger.warning("Popup setting [%s] rejected invalid value: %s" % [key, str(val)], "SettingList")
+			continue
 		_pending_config[key] = val
 		if bool(entry.get("apply", false)):
 			cm.set_value_and_notify(key, val)
@@ -1063,6 +1070,9 @@ func apply_pending_config_updates(sync_applied_snapshot: bool = true) -> int:
 		if key.is_empty():
 			continue
 		var value = _pending_config[setting_id]
+		if not SettingsMapper.validate_value(setting_id, value):
+			GLogger.warning("Setting [%s] skipped invalid value on save: %s" % [setting_id, str(value)], "SettingList")
+			continue
 		var old_value = _initial_config.get(setting_id, null)
 		# 仅处理变更项
 		if str(old_value) == str(value):

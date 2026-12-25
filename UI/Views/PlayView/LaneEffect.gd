@@ -67,6 +67,7 @@ func _ready() -> void:
 
 
 func init_beam(lane_count: int, parent_node) -> void:
+	lane_count = clampi(lane_count, 1, ConfigParser.MAX_LANE_COUNT)
 	# 清空动态子节点（分隔线/键位标签）
 	for ch in get_children():
 		ch.free()
@@ -260,7 +261,7 @@ func get_lane_width() -> float:
 
 func set_beam_alpha(alpha: float) -> void:
 	# 淡出起点 alpha：light_lane 里从此值淡到 0（每光柱状态独立维护）
-	_beam_alpha_scale = alpha
+	_beam_alpha_scale = clampf(alpha, 0.0, 1.0)
 
 
 ## 点亮指定轨道：颜色 + 重置淡出进度（原逐轨道 Tween 合并为单节点帧驱动）

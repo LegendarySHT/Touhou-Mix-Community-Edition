@@ -96,14 +96,14 @@ func init_adjust(current_keys: String, current_display_names: String,
 	# 键盘模式开关
 	%EnableMode.button_pressed = bool(kb_mode)
 	# 左右间距（最低 0）
-	var safe_gap: int = max(0, int(gap))
+	var safe_gap: int = clampi(int(gap), 0, 2000)
 	%KBModeGapEdit.text = str(safe_gap)
 	# 轨道分隔线（仅键盘模式生效）
 	%SeperateLine.button_pressed = bool(lane_sep)
 
 	# 交替轨道颜色：数量最低 1，颜色序列按数量补齐
 	%AltColorCheck.button_pressed = bool(alt_color)
-	var safe_count: int = max(1, int(alt_count))
+	var safe_count: int = clampi(int(alt_count), 1, 16)
 	%AltColorCountEdit.text = str(safe_count)
 	var colors: Array[Color] = _parse_alt_colors(alt_colors)
 	while colors.size() < safe_count:
@@ -126,7 +126,7 @@ func get_result() -> Dictionary:
 		valid_names.append(String(item.get("display_name", "")).strip_edges())
 
 	# 交替轨道颜色：数量最低 1（空/非法文本兜底为 1），颜色补齐到数量
-	var alt_count: int = max(1, %AltColorCountEdit.text.to_int())
+	var alt_count: int = clampi(%AltColorCountEdit.text.to_int(), 1, 16)
 	var colors: Array[String] = []
 	for btn in %ColorSeq.get_children():
 		if btn is ColorPickerButton:
@@ -139,7 +139,7 @@ func get_result() -> Dictionary:
 		"keys": ",".join(valid_keys),
 		"display_names": ",".join(valid_names),
 		"keyboard_mode": 1 if %EnableMode.button_pressed else 0,
-		"keyboard_mode_gap": max(0, %KBModeGapEdit.text.to_int()),
+		"keyboard_mode_gap": clampi(%KBModeGapEdit.text.to_int(), 0, 2000),
 		"alt_color": 1 if %AltColorCheck.button_pressed else 0,
 		"alt_count": alt_count,
 		"alt_colors": ",".join(colors),
@@ -182,7 +182,8 @@ func _on_alt_count_changed(new_text: String) -> void:
 	var n := new_text.to_int()
 	if n < 1:
 		return  # 空/非法/0 → 不重建，由 get_result 兜底为 1
-	_rebuild_color_buttons(n)
+	# 限制生成按钮数量，避免输入超大值卡住界面
+	_rebuild_color_buttons(clampi(n, 1, 16))
 
 
 ## 颜色按钮变化：记录到 _alt_colors_state（重建时保留）

@@ -90,7 +90,9 @@ public partial class KeySequenceCore : RefCounted
         _cooldownSec = cooldownSec;
         _maxTouchVelocity = maxTouchVelocity;
         // 每批和弦最多 laneCount 块，长条占用也按轨道计，超过两倍轨道的触点数没有实际收益
-        _maxTouchCount = System.Math.Clamp(maxTouchCount, 0, System.Math.Max(2, _laneCount * 2));
+        int naturalTouchCap = System.Math.Max(2, _laneCount * 2);
+        // 0 或负数表示不限制触点数，取自然上限即可满足所有同刻块分配
+        _maxTouchCount = maxTouchCount <= 0 ? naturalTouchCap : System.Math.Min(maxTouchCount, naturalTouchCap);
         _genInstantConnect = genInstantConnect;
         _genShortConnect = genShortConnect;
         _maxInstantConnectSec = maxInstantConnectSec;
@@ -541,7 +543,7 @@ public partial class KeySequenceCore : RefCounted
     private void AssignTouchAndDegrade(List<BlockInfo> blocks)
     {
         if (blocks.Count == 0) return;
-        // 无触点（maxTouchCount==0）时任意批 nb > nt，提前返回避免触点到块的分配越界
+        // 无触点的防御分支：正常配置下 Configure 会把触点数归一化为至少 2
         if (_touches.Count == 0) return;
         var byBatch = new Dictionary<int, List<BlockInfo>>();
         foreach (var b in blocks)
@@ -674,7 +676,7 @@ public partial class KeySequenceCore : RefCounted
         int nb = group.Count;
         var sorted = new List<BlockInfo>(group);
         sorted.Sort((a, b) => a.X.CompareTo(b.X));
-        // nb <= nt 由 BuildChords 过载保护保证；_touches 为空（maxTouchCount==0）时已在入口提前返回
+        // nb <= nt 由 BuildChords 过载保护保证；触点为空的防御分支已在分配入口提前返回
         var best = new int[nb];
         for (int i = 0; i < nb; i++) best[i] = -1;
         bool found = AssignTouches(sorted, best, true);

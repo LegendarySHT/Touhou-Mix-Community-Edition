@@ -73,6 +73,9 @@ const BINDING_VALUE_MASK: int = (1 << 25) - 1
 ## 摇杆轴的触发阈值：绝对值超过即视为按下
 const JOY_AXIS_THRESHOLD := 0.5
 
+## 每个谱面最多支持的轨道数（配置校验与运行时兜底共用）
+const MAX_LANE_COUNT: int = 24
+
 ## 配置串里的前缀标记
 ## 与键盘键名不冲突：只有「前缀 + 纯数字」才算对应来源，裸 "M" 仍是字母键
 const MIDI_TOKEN_PREFIX := "M"          # M60 → MIDI 音符 60（音名 C4）
@@ -211,6 +214,9 @@ static func parse_lane_bindings(binding_string: String) -> Array[int]:
 		if token == BINDING_NONE:
 			GLogger.warning("Cannot parse lane binding: '%s'" % text, "ConfigParser")
 			continue
+		if tokens.size() >= MAX_LANE_COUNT:
+			GLogger.warning("Lane bindings exceed %d, extra entries ignored" % MAX_LANE_COUNT, "ConfigParser")
+			break
 		tokens.append(token)
 
 	if tokens.is_empty():

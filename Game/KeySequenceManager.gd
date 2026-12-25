@@ -263,14 +263,14 @@ func _validate_min_block_spacing(value: int) -> int:
 
 func _load_config_parameters() -> void:
 	var cfg = ServiceHub.config
-	lane_count = cfg.get_int("lane_count", 12)
-	instant_block_threshold = cfg.get_float("instant_block_max_time", 0.2)
-	short_block_threshold = cfg.get_float("short_block_max_time", 1.0)
-	max_touch_count = cfg.get_int("max_simultaneous_blocks", 2)
-	min_tap_interval = cfg.get_float("min_tap_interval", 1.0)
-	cooldown_seconds = cfg.get_float("min_touch_cooldown_time", 2.0)
-	max_touch_move_velocity = cfg.get_float("max_touch_move_speed", 300.0)
-	density_cap_per_sec = cfg.get_int("max_block_coalesce_time", 8)
+	lane_count = clampi(cfg.get_int("lane_count", 12), 1, ConfigParser.MAX_LANE_COUNT)
+	instant_block_threshold = maxf(0.0, cfg.get_float("instant_block_max_time", 0.2))
+	short_block_threshold = maxf(0.0, cfg.get_float("short_block_max_time", 1.0))
+	max_touch_count = maxi(0, cfg.get_int("max_simultaneous_blocks", 2))
+	min_tap_interval = maxf(0.0, cfg.get_float("min_tap_interval", 1.0))
+	cooldown_seconds = maxf(0.0, cfg.get_float("min_touch_cooldown_time", 2.0))
+	max_touch_move_velocity = maxf(0.0, cfg.get_float("max_touch_move_speed", 300.0))
+	density_cap_per_sec = maxi(0, cfg.get_int("max_block_coalesce_time", 8))
 	min_block_spacing = _validate_min_block_spacing(cfg.get_int("min_block_spacing", 1))
 	# 长条时长调整：时间上限（秒，<=0 不限制）；长度缩放存的是百分比，内部换算为倍率并钳到
 	# (0, 1]——设置项取值范围为小于等于 100%（100 = 不缩放），手改配置 >100 也不允许拉长
@@ -278,8 +278,8 @@ func _load_config_parameters() -> void:
 	long_length_scaling = clampf(cfg.get_float("long_block_length_scaling", 100.0) / 100.0, 0.01, 1.0)
 	generate_short_connect = cfg.get_bool("generate_short_connect", true)
 	generate_instant_connect = cfg.get_bool("generate_instant_connect", true)
-	max_instant_connect_seconds = cfg.get_float("instant_connect_max_time", 1.0)
-	key_width = cfg.get_float("block_size", key_width)
+	max_instant_connect_seconds = maxf(0.0, cfg.get_float("instant_connect_max_time", 1.0))
+	key_width = clampf(cfg.get_float("block_size", key_width), 0.1, 100.0)
 	var keyboard_mode = cfg.get_int("keyboard_mode", 0) == 1
 	if keyboard_mode:
 		max_touch_move_velocity = 999999.0
@@ -299,22 +299,22 @@ func _on_config_changed(key: String, value: Variant) -> void:
 		"lane_count":
 			# 键盘模式轨道数由键位数量决定，配置里的 lane_count 不生效
 			if ServiceHub.config.get_int("keyboard_mode", 0) == 0:
-				lane_count = int(value)
+				lane_count = clampi(int(value), 1, ConfigParser.MAX_LANE_COUNT)
 		"instant_block_max_time":
-			instant_block_threshold = float(value)
+			instant_block_threshold = maxf(0.0, float(value))
 		"short_block_max_time":
-			short_block_threshold = float(value)
+			short_block_threshold = maxf(0.0, float(value))
 		"max_simultaneous_blocks":
-			max_touch_count = int(value)
+			max_touch_count = maxi(0, int(value))
 		"min_tap_interval":
-			min_tap_interval = float(value)
+			min_tap_interval = maxf(0.0, float(value))
 		"min_touch_cooldown_time":
-			cooldown_seconds = float(value)
+			cooldown_seconds = maxf(0.0, float(value))
 		"max_touch_move_speed":
 			if ServiceHub.config.get_int("keyboard_mode", 0) == 0:
-				max_touch_move_velocity = float(value)
+				max_touch_move_velocity = maxf(0.0, float(value))
 		"max_block_coalesce_time":
-			density_cap_per_sec = int(value)
+			density_cap_per_sec = maxi(0, int(value))
 		"long_block_max_time":
 			long_max_time = max(0.0, float(value))
 		"long_block_length_scaling":
@@ -324,7 +324,7 @@ func _on_config_changed(key: String, value: Variant) -> void:
 		"generate_instant_connect":
 			generate_instant_connect = ConfigManager.parse_bool(value, true)
 		"instant_connect_max_time":
-			max_instant_connect_seconds = float(value)
+			max_instant_connect_seconds = maxf(0.0, float(value))
 		"min_block_spacing":
 			min_block_spacing = _validate_min_block_spacing(int(value))
 		# 输入与读谱几何
@@ -338,16 +338,16 @@ func _on_config_changed(key: String, value: Variant) -> void:
 				if lanes > 0:
 					lane_count = lanes
 			else:
-				max_touch_move_velocity = ServiceHub.config.get_float("max_touch_move_speed")
+				max_touch_move_velocity = maxf(0.0, ServiceHub.config.get_float("max_touch_move_speed"))
 				hand_model_enabled = true
-				lane_count = ServiceHub.config.get_int("lane_count", 12)
+				lane_count = clampi(ServiceHub.config.get_int("lane_count", 12), 1, ConfigParser.MAX_LANE_COUNT)
 		"keyboard_mode_keys":
 			if ServiceHub.config.get_int("keyboard_mode", 0) == 1:
 				var lanes: int = ConfigParser.parse_lane_bindings(str(value)).size()
 				if lanes > 0:
 					lane_count = lanes
 		"block_size":
-			key_width = float(value)
+			key_width = clampf(float(value), 0.1, 100.0)
 
 ## 清空 C# 输出与缓存（PlayView/离开 MidiList 项时调用，释放常驻）
 func clear_sequences() -> void:

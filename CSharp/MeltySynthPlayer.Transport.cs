@@ -1549,8 +1549,8 @@ public partial class MeltySynthPlayer
 	// ===== 视觉校准延迟（Gameplay/audio_playback_delay）=====
 	private double _audioDelayMs = 0.0;
 
-	/// <summary>下发视觉校准延迟（GDScript 按输出是否蓝牙算好）。</summary>
-	public void set_audio_delay_ms(double ms) => _audioDelayMs = ms;
+	/// <summary>下发视觉校准延迟（GDScript 按输出是否蓝牙算好），范围与校准弹窗一致为 ±1000ms。</summary>
+	public void set_audio_delay_ms(double ms) => _audioDelayMs = Math.Clamp(ms, -1000.0, 1000.0);
 
 
 	/// <summary>

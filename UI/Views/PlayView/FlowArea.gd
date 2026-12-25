@@ -262,8 +262,8 @@ func init_flow_area():
 	only_perfect_slides = ServiceHub.config.get_int("only_perfect_instant_blocks_before_judge", 0) == 1
 
 	# 从配置读取比例系数
-	var block_size_ratio = ServiceHub.config.get_float("block_size", 6.5)
-	var block_judge_ratio = ServiceHub.config.get_float("block_judging_width", 1.0)
+	var block_size_ratio = _read_block_size_ratio()
+	var block_judge_ratio = _read_block_judge_ratio()
 	# 从配置读取音符绘制顺序（长条置底 / 长条置顶）
 	_apply_note_draw_order()
 	
@@ -297,7 +297,7 @@ func init_flow_area():
 
 	# 并排音符连接线：开关与粗细下发到绘制器（线画在音符下方）
 	_connect_lines_enabled = ServiceHub.config.get_int("connect_parallel_notes", 0) == 1
-	_note_drawer.set_connect_line_thickness(maxf(1.0, ServiceHub.config.get_float("connect_line_thickness", 4.0)))
+	_note_drawer.set_connect_line_thickness(clampf(ServiceHub.config.get_float("connect_line_thickness", 4.0), 1.0, 32.0))
 
 	set_note_width(note_visual_width)
 
@@ -312,15 +312,23 @@ func init_flow_area():
 	_recompute_fall_constants()
 	_sync_spawn_config_to_core()
 
+## 读取音符尺寸比例并钳制，避免 0/负值导致除零或超大宽度
+func _read_block_size_ratio() -> float:
+	return clampf(ServiceHub.config.get_float("block_size", 6.5), 0.1, 100.0)
+
+func _read_block_judge_ratio() -> float:
+	return clampf(ServiceHub.config.get_float("block_judging_width", 1.0), 0.05, 10.0)
+
 func _apply_judge_line_position() -> void:
 	var viewport_height: float = get_viewport().get_visible_rect().size.y
 	var offset: int = parent_node.judge_line_offset_y if parent_node else 200
-	%JudgeLine.position.y = viewport_height - max(0, offset)
+	offset = clampi(offset, 0, int(max(1.0, viewport_height)))
+	%JudgeLine.position.y = viewport_height - float(offset)
 	_judge_line_y = %JudgeLine.position.y
 	_recompute_fall_constants()
 
 func _apply_judge_line_thickness() -> void:
-	var thickness : int = max(1, ServiceHub.config.get_int("judge_line_thickness", 2))
+	var thickness : int = clampi(ServiceHub.config.get_int("judge_line_thickness", 2), 1, 32)
 	%JudgeLine.get_theme_stylebox("separator").thickness = thickness
 
 ## 解析音符无效窗口：立即失效为 -1，其余取所选判定等级的毫秒窗口
@@ -333,7 +341,7 @@ func _apply_invalid_timing_config() -> void:
 func _apply_note_fall_config_from_settings() -> void:
 	# 不写内联回退：config.ini 是默认值的权威来源，且 ConfigManager.merge_with_defaults
 	# 保证默认层里有的键在读取时一定存在（默认值写两处正是此前漂移的成因）
-	var note_fall_time = ServiceHub.config.get_float("note_fall_time")
+	var note_fall_time = clampf(ServiceHub.config.get_float("note_fall_time"), 0.05, 60.0)
 	note_generation_lead_time = max(1.0, note_fall_time * 1000.0)
 	# 把本页实际使用的"生成提前量"推给播放器：开局预卷时长由它推出（+1s 余量），
 	# 保证"音符生成窗口"与"预卷"恒等对齐。此前预卷由 PlayView 按同一配置独立算一遍，
@@ -381,7 +389,7 @@ func _apply_note_fall_config_from_settings() -> void:
 			ease_after_line = EasingMapper.string_to_ease(fallback_config["after_phase"])
 
 	_note_fall_time_seconds = note_fall_time
-	_note_fall_speed_after_judge_multiplier = max(0.01, note_fall_speed_after_judge_multiplier)
+	_note_fall_speed_after_judge_multiplier = clampf(note_fall_speed_after_judge_multiplier, 0.01, 100.0)
 	# 预计算下落窗口毫秒并重建缓动查表（每音符每帧的缓动从 O(easing 计算) 降到 O(1) 查表）
 	_note_fall_pre_ms = max(1.0, _note_fall_time_seconds * 1000.0)
 	_rebuild_curve_luts()
@@ -422,7 +430,7 @@ func _on_config_changed(key: String, value: Variant) -> void:
 			_snapshot_dirty = true
 			_note_drawer.request_redraw()
 		"connect_line_thickness":
-			_note_drawer.set_connect_line_thickness(maxf(1.0, float(value)))
+			_note_drawer.set_connect_line_thickness(clampf(float(value), 1.0, 32.0))
 		"note_draw_order":
 			# 长条绘制层级（置底 / 置顶）热更新
 			_apply_note_draw_order()
@@ -441,8 +449,8 @@ func _on_config_changed(key: String, value: Variant) -> void:
 
 ## 重新计算音符尺寸（根据比例系数）
 func _recalculate_note_dimensions() -> void:
-	var block_size_ratio = ServiceHub.config.get_float("block_size", 6.5)
-	var block_judge_ratio = ServiceHub.config.get_float("block_judging_width", 1.0)
+	var block_size_ratio = _read_block_size_ratio()
+	var block_judge_ratio = _read_block_judge_ratio()
 	var safe_width: float = max(1.0, get_viewport().get_visible_rect().size.x - 2.0 * float(parent_node.lane_padding))
 	
 	note_visual_width = max(10.0, safe_width / block_size_ratio)
@@ -1465,7 +1473,7 @@ func _trigger_touch_vibration() -> void:
 	if now - _last_vibrate_ms < _VIBRATE_COALESCE_MS:
 		return
 	_last_vibrate_ms = now
-	var duration_ms: int = max(1, ServiceHub.config.get_int("vibration_duration"))
+	var duration_ms: int = clampi(ServiceHub.config.get_int("vibration_duration"), 1, 5000)
 
 	_get_android_bridge()
 	if _android_bridge == null:

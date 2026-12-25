@@ -193,7 +193,7 @@ static func ini_to_settings(config: Dictionary) -> Dictionary:
 
 	return result
 
-## 验证配置值的有效性
+## 验证配置值的有效性（数值项同时约束上下限，避免越界值导致生成卡死、布局异常或除零）
 ## @param setting_id 配置项ID
 ## @param value 配置值
 ## @return 是否有效
@@ -204,31 +204,72 @@ static func validate_value(setting_id: String, value: Variant) -> bool:
 			return int(value) in [0, 1, 3, 4]
 		"split_song_list":
 			return int(value) in [0, 1]
-		"lane_count":
-			return int(value) > 0 and int(value) <= 24
+		"max_polyphony":
+			return _int_in_range(value, 16, 256)
+		"default_midi_volume", "default_vocal_volume":
+			return _int_in_range(value, 0, 100)
+		"audio_playback_delay", "audio_playback_delay_bt":
+			return _int_in_range(value, -1000, 1000)
 		"audio_sync_threshold":
-			return int(value) >= 1 and int(value) <= 100000
+			return _int_in_range(value, 1, 100000)
 		"playback_speed_scaling":
-			return float(value) > 0.0 and float(value) <= 3.0
-		"flash_alpha":
-			return float(value) >= 0.0 and float(value) <= 1.0
-		"vibration_duration":
-			return int(value) >= 0
-		"judge_line_position":
-			return int(value) >= 0
-		"judge_line_thickness":
-			return int(value) >= 1 and int(value) <= 32
-		"block_judging_width":
-			return float(value) > 0.0
-		"perfect_time", "great_time", "good_time", "bad_time":
-			return float(value) > 0.0
+			return _float_in_range(value, 0.01, 3.0)
+		"lane_count":
+			return _int_in_range(value, 1, ConfigParser.MAX_LANE_COUNT)
+		"min_block_spacing":
+			return _int_in_range(value, 0, 64)
+		"instant_block_max_time", "short_block_max_time", "min_tap_interval", "min_touch_cooldown_time", \
+		"instant_connect_max_time":
+			return _float_in_range(value, 0.0, 60.0)
 		"long_block_max_time":
-			return float(value) >= 0.0
+			return _float_in_range(value, 0.0, 3600.0)
 		"long_block_length_scaling":
 			# 取值范围 [10, 100]（小于等于 100%）：100 = 不缩放（允许），下限 10 防退化
-			return float(value) >= 10.0 and float(value) <= 100.0
+			return _float_in_range(value, 10.0, 100.0)
+		"max_simultaneous_blocks":
+			return _int_in_range(value, 0, 64)
+		"max_touch_move_speed":
+			return _float_in_range(value, 1.0, 100000.0)
+		"max_block_coalesce_time":
+			return _int_in_range(value, 0, 1000)
+		"note_fall_time":
+			return _float_in_range(value, 0.2, 5.0)
+		"note_fall_speed_after_judge_multiplier":
+			return _float_in_range(value, 0.1, 5.0)
+		"block_size":
+			return _float_in_range(value, 0.1, 100.0)
+		"block_judging_width":
+			return _float_in_range(value, 0.05, 10.0)
+		"perfect_time", "great_time", "good_time", "bad_time":
+			return float(value) > 0.0
+		"canvas_horizontal_padding":
+			return _int_in_range(value, 0, 10000)
+		"judge_line_position":
+			return _int_in_range(value, 0, 10000)
+		"judge_line_thickness":
+			return _int_in_range(value, 1, 32)
+		"vibration_duration":
+			return _int_in_range(value, 0, 5000)
+		"keyboard_alt_color_count":
+			return _int_in_range(value, 1, 16)
+		"keyboard_mode_gap":
+			return _int_in_range(value, 0, 2000)
+		"note_glow_intensity":
+			return _float_in_range(value, 0.0, 2.0)
+		"note_glow_size":
+			return _float_in_range(value, 1.0, 30.0)
 		"connect_line_thickness":
-			return float(value) >= 1.0 and float(value) <= 32.0
-	
+			return _float_in_range(value, 1.0, 32.0)
+		"flash_alpha":
+			return _float_in_range(value, 0.0, 1.0)
+
 	# 默认通过验证
 	return true
+
+static func _int_in_range(value: Variant, min_value: int, max_value: int) -> bool:
+	var v := int(value)
+	return v >= min_value and v <= max_value
+
+static func _float_in_range(value: Variant, min_value: float, max_value: float) -> bool:
+	var v := float(value)
+	return v >= min_value and v <= max_value

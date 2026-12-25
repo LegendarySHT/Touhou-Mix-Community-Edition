@@ -1184,16 +1184,23 @@ func _finish_playback_setup() -> void:
 	play_result.total_notes = seq_total
 	GLogger.info("Playback setup finalized: %d judgments (long notes count 2)" % seq_total, "PlayView")
 
+## 判定线偏移合法范围：0 到视口高度，避免越界后下落距离为负
+func _clamp_judge_line_offset(offset: int) -> int:
+	var viewport_h := int(get_viewport().get_visible_rect().size.y)
+	if viewport_h <= 0:
+		viewport_h = 1080
+	return clampi(offset, 0, viewport_h)
+
 ## 从ConfigManager加载键盘和轨道相关的参数
 func _load_lane_parameters() -> void:
 	var config_mgr = ServiceHub.config
 	
-	# 加载轨道数量（默认12）
-	lane_count = config_mgr.get_int("lane_count", 12)
+	# 加载轨道数量（默认12，范围 1..MAX_LANE_COUNT）
+	lane_count = clampi(config_mgr.get_int("lane_count", 12), 1, ConfigParser.MAX_LANE_COUNT)
 	# 加载左右安全区（默认100）
-	lane_padding = config_mgr.get_int("canvas_horizontal_padding", 100)
+	lane_padding = clampi(config_mgr.get_int("canvas_horizontal_padding", 100), 0, 10000)
 	# 加载判定线高度（默认200）
-	judge_line_offset_y = max(0, config_mgr.get_int("judge_line_position", 200))
+	judge_line_offset_y = _clamp_judge_line_offset(config_mgr.get_int("judge_line_position", 200))
 	
 	# 加载键盘模式（0=关闭，1=开启，默认0）
 	keyboard_mode = config_mgr.get_int("keyboard_mode", 0) == 1
@@ -1207,7 +1214,7 @@ func _load_lane_parameters() -> void:
 
 	# 加载交替轨道颜色（默认开启；仅键盘模式生效）
 	keyboard_alt_color = config_mgr.get_bool("keyboard_alt_color", true)
-	keyboard_alt_color_count = max(1, config_mgr.get_int("keyboard_alt_color_count", 2))
+	keyboard_alt_color_count = clampi(config_mgr.get_int("keyboard_alt_color_count", 2), 1, 16)
 	keyboard_alt_colors = _parse_alt_colors(
 		config_mgr.get_string("keyboard_alt_colors", "#ff0000,#0000ff")
 	)
@@ -1217,7 +1224,7 @@ func _load_lane_parameters() -> void:
 	keyboard_alt_colors.resize(keyboard_alt_color_count)
 
 	# 左右间距（偶数键位时中间额外间距）
-	keyboard_mode_gap = max(0, config_mgr.get_int("keyboard_mode_gap", 0))
+	keyboard_mode_gap = clampi(config_mgr.get_int("keyboard_mode_gap", 0), 0, 2000)
 	# 轨道分隔线（仅键盘模式生效）
 	keyboard_lane_separator = config_mgr.get_bool("keyboard_lane_separator", false)
 
@@ -1226,7 +1233,7 @@ func _load_lane_parameters() -> void:
 		[lane_count, lane_padding, str(keyboard_mode), lane_tokens.size()],
 		"PlayView"
 	)
-	beam_alpha = config_mgr.get_float("flash_alpha", 0.8)
+	beam_alpha = clampf(config_mgr.get_float("flash_alpha", 0.8), 0.0, 1.0)
 	%LaneEffect.set_beam_alpha(beam_alpha)
 	var note_glow_intensity = config_mgr.get_float("note_glow_intensity", 1.0)
 	var note_glow_size = config_mgr.get_float("note_glow_size", 20.0)
@@ -1243,7 +1250,7 @@ func _on_lane_config_changed(key: String, value: Variant) -> void:
 	var should_reinit = false
 
 	if key == "judge_line_position":
-		var new_offset : int = max(0, int(value))
+		var new_offset : int = _clamp_judge_line_offset(int(value))
 		if new_offset != judge_line_offset_y:
 			judge_line_offset_y = new_offset
 			should_reinit = true
@@ -1251,7 +1258,7 @@ func _on_lane_config_changed(key: String, value: Variant) -> void:
 			GLogger.info("PlayView judge_line_offset_y updated: %d" % judge_line_offset_y, "PlayView")
 
 	if key == "canvas_horizontal_padding":
-		var new_lane_padding = int(value)
+		var new_lane_padding = clampi(int(value), 0, 10000)
 		if new_lane_padding != lane_padding:
 			lane_padding = new_lane_padding
 			should_reinit = true
@@ -1259,7 +1266,7 @@ func _on_lane_config_changed(key: String, value: Variant) -> void:
 	
 	match key:
 		"lane_count":
-			var new_lane_count = int(value)
+			var new_lane_count = clampi(int(value), 1, ConfigParser.MAX_LANE_COUNT)
 			if new_lane_count != lane_count:
 				lane_count = new_lane_count
 				# 仅在非键盘模式时需要重初始化轨道显示
@@ -1302,7 +1309,7 @@ func _on_lane_config_changed(key: String, value: Variant) -> void:
 			var old_alt_colors: Array = keyboard_alt_colors.duplicate()
 			keyboard_alt_color = int(value) == 1 if key == "keyboard_alt_color" else keyboard_alt_color
 			if key == "keyboard_alt_color_count":
-				keyboard_alt_color_count = max(1, int(value))
+				keyboard_alt_color_count = clampi(int(value), 1, 16)
 			if key == "keyboard_alt_colors":
 				keyboard_alt_colors = _parse_alt_colors(str(value))
 				while keyboard_alt_colors.size() < keyboard_alt_color_count:
@@ -1315,7 +1322,7 @@ func _on_lane_config_changed(key: String, value: Variant) -> void:
 				[str(keyboard_alt_color), keyboard_alt_color_count, str(keyboard_alt_colors)], "PlayView")
 
 		"keyboard_mode_gap":
-			var new_gap: int = max(0, int(value))
+			var new_gap: int = clampi(int(value), 0, 2000)
 			if new_gap != keyboard_mode_gap:
 				keyboard_mode_gap = new_gap
 				should_reinit = true
@@ -1330,7 +1337,7 @@ func _on_lane_config_changed(key: String, value: Variant) -> void:
 				GLogger.info("PlayView keyboard_lane_separator updated: %s" % str(keyboard_lane_separator), "PlayView")
 
 		"flash_alpha":
-			beam_alpha = float(value)
+			beam_alpha = clampf(float(value), 0.0, 1.0)
 			%LaneEffect.set_beam_alpha(beam_alpha)
 
 	if should_reinit:
@@ -1340,7 +1347,14 @@ func _on_lane_config_changed(key: String, value: Variant) -> void:
 
 ## 应用一组轨道绑定 token，并重建 token → 轨道的查表
 func apply_lane_bindings(tokens: Array) -> void:
-	lane_tokens.assign(tokens)
+	lane_tokens.clear()
+	if tokens.size() > ConfigParser.MAX_LANE_COUNT:
+		GLogger.warning("Lane bindings exceed %d, extra lanes ignored" % ConfigParser.MAX_LANE_COUNT, "PlayView")
+		for i in range(ConfigParser.MAX_LANE_COUNT):
+			lane_tokens.append(int(tokens[i]))
+	else:
+		for token in tokens:
+			lane_tokens.append(int(token))
 	lane_by_token.clear()
 	for i in lane_tokens.size():
 		if lane_tokens[i] != ConfigParser.BINDING_NONE:

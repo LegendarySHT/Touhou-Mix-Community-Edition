@@ -93,6 +93,7 @@ public partial class FlowAreaCore : RefCounted
     private float[] _snapshotBuf = Array.Empty<float>();
 
     // ===== 生成配置（由 GDScript 在布局/皮肤/颜色变化时下发） =====
+    private const int MAX_LANE_COUNT = 24;
     private int _cfgLaneCount = 1;
     private float[] _cfgLaneCenters = Array.Empty<float>();
     private float _cfgNoteVisualWidth = 100f;
@@ -115,7 +116,7 @@ public partial class FlowAreaCore : RefCounted
         _dur = durs ?? Array.Empty<float>();
         _type = new byte[count];
         _lane = new int[count];
-        int lc = Math.Max(1, laneCount);
+        int lc = _cfgLaneCount;
         for (int i = 0; i < count; i++)
         {
             int t = types != null && i < types.Length ? types[i] : 2;
@@ -175,7 +176,7 @@ public partial class FlowAreaCore : RefCounted
 
     private void _laneCountSanitize(int laneCount)
     {
-        _cfgLaneCount = Math.Max(1, laneCount);
+        _cfgLaneCount = Math.Clamp(laneCount, 1, MAX_LANE_COUNT);
     }
 
     private void RebuildLaneNotes()

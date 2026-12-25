@@ -596,7 +596,8 @@ func active_delay_key() -> String:
 func _apply_delay_preset() -> void:
 	var key := "audio_playback_delay_bt" if _delay_using_bt else "audio_playback_delay"
 	var default_value := 200 if _delay_using_bt else 0
-	audio_delay_ms = float(ServiceHub.config.get_int(key, default_value))
+	# 校准弹窗输入范围为 ±1000ms，配置被手改或旧值越界时在此兜底
+	audio_delay_ms = clampf(float(ServiceHub.config.get_int(key, default_value)), -1000.0, 1000.0)
 	if MeltySynth != null:
 		MeltySynth.set_audio_delay_ms(audio_delay_ms)
 	# 生效值只在"预设键或数值变化"时打一条：设备切换后能直接从 logcat 看到最终生效的延迟
