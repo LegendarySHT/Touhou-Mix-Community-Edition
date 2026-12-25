@@ -89,7 +89,8 @@ public partial class KeySequenceCore : RefCounted
         _minTapInterval = minTapInterval;
         _cooldownSec = cooldownSec;
         _maxTouchVelocity = maxTouchVelocity;
-        _maxTouchCount = maxTouchCount;
+        // 每批和弦最多 laneCount 块，长条占用也按轨道计，超过两倍轨道的触点数没有实际收益
+        _maxTouchCount = System.Math.Clamp(maxTouchCount, 0, System.Math.Max(2, _laneCount * 2));
         _genInstantConnect = genInstantConnect;
         _genShortConnect = genShortConnect;
         _maxInstantConnectSec = maxInstantConnectSec;
@@ -325,6 +326,8 @@ public partial class KeySequenceCore : RefCounted
         var rightLanes = DistributeHomeLanes(halfLane, _laneCount - 1, homePerHand);
         var leftXs = new List<float>(); foreach (int l in leftLanes) leftXs.Add(CalcLaneX(l));
         var rightXs = new List<float>(); foreach (int l in rightLanes) rightXs.Add(CalcLaneX(l));
+        var leftHomes = leftXs.ToArray();
+        var rightHomes = rightXs.ToArray();
 
         if (caps == 1)
         {
@@ -337,12 +340,12 @@ public partial class KeySequenceCore : RefCounted
         int rightCount = caps - leftCount;
         for (int i = 0; i < leftCount; i++)
         {
-            var t = NewTouch(_touches.Count); t.Hand = 0; t.HandHomes = leftXs.ToArray();
+            var t = NewTouch(_touches.Count); t.Hand = 0; t.HandHomes = leftHomes;
             t.HomeX = leftXs[System.Math.Min(i, leftXs.Count - 1)]; t.LastPressX = t.HomeX; _touches.Add(t);
         }
         for (int i = 0; i < rightCount; i++)
         {
-            var t = NewTouch(_touches.Count); t.Hand = 1; t.HandHomes = rightXs.ToArray();
+            var t = NewTouch(_touches.Count); t.Hand = 1; t.HandHomes = rightHomes;
             t.HomeX = rightXs[System.Math.Min(i, rightXs.Count - 1)]; t.LastPressX = t.HomeX; _touches.Add(t);
         }
     }
@@ -538,7 +541,7 @@ public partial class KeySequenceCore : RefCounted
     private void AssignTouchAndDegrade(List<BlockInfo> blocks)
     {
         if (blocks.Count == 0) return;
-        // 无触点（maxTouchCount==0）时任意批 nb > nt，提前返回避免 Enumerate 越界
+        // 无触点（maxTouchCount==0）时任意批 nb > nt，提前返回避免触点到块的分配越界
         if (_touches.Count == 0) return;
         var byBatch = new Dictionary<int, List<BlockInfo>>();
         foreach (var b in blocks)
@@ -668,101 +671,131 @@ public partial class KeySequenceCore : RefCounted
 
     private void MatchBlocksToTouches(List<BlockInfo> group)
     {
-        int nb = group.Count, nt = _touches.Count;
+        int nb = group.Count;
         var sorted = new List<BlockInfo>(group);
         sorted.Sort((a, b) => a.X.CompareTo(b.X));
         // nb <= nt 由 BuildChords 过载保护保证；_touches 为空（maxTouchCount==0）时已在入口提前返回
         var best = new int[nb];
         for (int i = 0; i < nb; i++) best[i] = -1;
-        bool found = Enumerate(nb, nt, true, sorted, best);
+        bool found = AssignTouches(sorted, best, true);
         if (!found)
         {
             for (int i = 0; i < nb; i++) best[i] = -1;
-            Enumerate(nb, nt, false, sorted, best);
+            AssignTouches(sorted, best, false);
         }
         sorted.Sort((a, b) => a.StartMs.CompareTo(b.StartMs));
         for (int i = 0; i < nb; i++) sorted[i].TouchIndex = best[i];
     }
 
-    private float ComboCost(int k, int nt, List<BlockInfo> sorted, int[] combo)
+    private float PairCost(BlockInfo blk, Touch t)
     {
         float cost = 0.0f;
-        for (int i = 0; i < k; i++)
+        float tx = TouchCurrentX(t.Index, blk.StartMs);
+        float dist = System.Math.Abs(tx - blk.X);
+        cost += dist;
+        if (t.LastPressTimeMs >= 0)
         {
-            var blk = sorted[i]; var t = _touches[combo[i]];
-            float tx = TouchCurrentX(t.Index, blk.StartMs);
-            float dist = System.Math.Abs(tx - blk.X);
-            cost += dist;
-            if (t.LastPressTimeMs >= 0)
+            float dt = (blk.StartMs - t.LastPressTimeMs) / 1000.0f;
+            if (dt > 0)
             {
-                float dt = (blk.StartMs - t.LastPressTimeMs) / 1000.0f;
-                if (dt > 0)
-                {
-                    float maxFeas = _maxTouchVelocity * dt;
-                    if (dist > maxFeas) cost += (dist - maxFeas) * 10.0f;
-                }
+                float maxFeas = _maxTouchVelocity * dt;
+                if (dist > maxFeas) cost += (dist - maxFeas) * 10.0f;
             }
-            if (_handModelEnabled && t.Hand >= 0 && _maxTouchCount >= 2)
-            {
-                if (BlockHand(blk.X) != t.Hand) cost += _screenWidth * CROSS_HAND_PENALTY_MULT;
-                cost += System.Math.Abs(t.HomeX - blk.X) * HOME_BIAS_COEFF;
-            }
+        }
+        if (_handModelEnabled && t.Hand >= 0 && _maxTouchCount >= 2)
+        {
+            if (BlockHand(blk.X) != t.Hand) cost += _screenWidth * CROSS_HAND_PENALTY_MULT;
+            cost += System.Math.Abs(t.HomeX - blk.X) * HOME_BIAS_COEFF;
         }
         return cost;
     }
 
-    private bool HardConstraintOk(int k, List<BlockInfo> sorted, int[] combo)
+    private bool PairHardOk(BlockInfo blk, Touch t)
     {
-        for (int i = 0; i < k; i++)
+        // 触点正在握长条：该手指已被长条占用，不可再分配给其他块（被握到长条结束，非仅冷却）
+        if (t.HoldingLongAt(blk.StartMs)) return false;
+        if (t.LastPressTimeMs >= 0)
         {
-            var blk = sorted[i]; var t = _touches[combo[i]];
-            // 触点正在握长条：该手指已被长条占用，不可再分配给其他块（被握到长条结束，非仅冷却）
-            if (t.HoldingLongAt(blk.StartMs)) return false;
-            if (t.LastPressTimeMs >= 0)
+            float occupyEnd = t.LastPressTimeMs + _cooldownSec * 1000.0f;
+            if (blk.StartMs < occupyEnd) return false;
+            float dt = (blk.StartMs - t.LastPressTimeMs) / 1000.0f;
+            if (dt > 0)
             {
-                float occupyEnd = t.LastPressTimeMs + _cooldownSec * 1000.0f;
-                if (blk.StartMs < occupyEnd) return false;
-            }
-            if (t.LastPressTimeMs >= 0)
-            {
-                float dt = (blk.StartMs - t.LastPressTimeMs) / 1000.0f;
-                if (dt > 0)
-                {
-                    float tx = TouchCurrentX(t.Index, blk.StartMs);
-                    float req = System.Math.Abs(blk.X - tx) / dt;
-                    if (req > _maxTouchVelocity) return false;
-                }
+                float tx = TouchCurrentX(t.Index, blk.StartMs);
+                float req = System.Math.Abs(blk.X - tx) / dt;
+                if (req > _maxTouchVelocity) return false;
             }
         }
         return true;
     }
 
-    private bool Enumerate(int k, int nTouches, bool hard, List<BlockInfo> sorted, int[] outMatch)
+    /// <summary>最小权二分匹配（匈牙利算法）：为每块的每个候选触点求全局最低代价分配。
+    /// 逐组合穷举是 C(触点数, 同刻块数) 级复杂度，大触点数下无法完成；
+    /// 代价与硬约束都只取决于 (块, 触点) 对，可直接求指派问题，复杂度 O(k^2 * nt)。</summary>
+    private bool AssignTouches(List<BlockInfo> sorted, int[] outMatch, bool hard)
     {
-        var combo = new int[k];
-        for (int i = 0; i < k; i++) combo[i] = i;
-        float minCost = float.PositiveInfinity;
-        bool found = false;
-        while (true)
+        int n = sorted.Count, m = _touches.Count;
+        if (n == 0) return true;
+        if (m < n) return false;
+        const double INFEASIBLE_COST = 1e12;
+        var cost = new double[n, m];
+        for (int i = 0; i < n; i++)
         {
-            if (hard && !HardConstraintOk(k, sorted, combo))
+            for (int j = 0; j < m; j++)
             {
-                int skip = k - 1;
-                while (skip >= 0 && combo[skip] == nTouches - k + skip) skip--;
-                if (skip < 0) break;
-                combo[skip]++;
-                for (int j = skip + 1; j < k; j++) combo[j] = combo[j - 1] + 1;
-                continue;
+                bool feasible = !hard || PairHardOk(sorted[i], _touches[j]);
+                cost[i, j] = feasible ? PairCost(sorted[i], _touches[j]) : INFEASIBLE_COST;
             }
-            float c = ComboCost(k, nTouches, sorted, combo);
-            if (c < minCost) { minCost = c; System.Array.Copy(combo, outMatch, k); found = true; }
-            int idx = k - 1;
-            while (idx >= 0 && combo[idx] == nTouches - k + idx) idx--;
-            if (idx < 0) break;
-            combo[idx]++;
-            for (int j = idx + 1; j < k; j++) combo[j] = combo[j - 1] + 1;
         }
-        return found;
+        // 1 索引：u/v 为行/列势，p[j] 为列 j 当前匹配的行，way 记录增广路径
+        var u = new double[n + 1];
+        var v = new double[m + 1];
+        var p = new int[m + 1];
+        var way = new int[m + 1];
+        for (int i = 1; i <= n; i++)
+        {
+            p[0] = i;
+            int j0 = 0;
+            var minv = new double[m + 1];
+            var used = new bool[m + 1];
+            for (int j = 0; j <= m; j++) minv[j] = double.PositiveInfinity;
+            while (true)
+            {
+                used[j0] = true;
+                int i0 = p[j0], j1 = -1;
+                double delta = double.PositiveInfinity;
+                for (int j = 1; j <= m; j++)
+                {
+                    if (used[j]) continue;
+                    double cur = cost[i0 - 1, j - 1] - u[i0] - v[j];
+                    if (cur < minv[j]) { minv[j] = cur; way[j] = j0; }
+                    if (minv[j] < delta) { delta = minv[j]; j1 = j; }
+                }
+                if (j1 < 0) return false;
+                for (int j = 0; j <= m; j++)
+                {
+                    if (used[j]) { u[p[j]] += delta; v[j] -= delta; }
+                    else minv[j] -= delta;
+                }
+                j0 = j1;
+                if (p[j0] == 0) break;
+            }
+            while (j0 != 0)
+            {
+                int j1 = way[j0];
+                p[j0] = p[j1];
+                j0 = j1;
+            }
+        }
+        for (int j = 1; j <= m; j++)
+        {
+            if (p[j] == 0) continue;
+            int row = p[j] - 1;
+            // 硬约束轮次若只能靠不可行配对凑满指派，则视为本轮无可行方案，交由软约束重试
+            if (cost[row, j - 1] >= INFEASIBLE_COST * 0.5) return false;
+            outMatch[row] = j - 1;
+        }
+        return true;
     }
 
     // ========== Step 5.5 密度削减 ==========
