@@ -38,7 +38,7 @@ var judge_line_passed: bool = false
 # 用于长条
 var is_held: bool = false    	# 是否被按住
 var cooldown: float = 0      	# 长按时的触发计时器
-var long_instance_id: int = -1  # 同一长条的唯一 ID（用于 ScoreCalculator 衰减链）
+var long_instance_id: int = -1  # 同一长条的唯一 ID（用于 ScoreCalculator 头/尾判定计分）
 var hold_press_x: float = NAN  # 长条按住时记录的触摸 x（手势偏移基准；NAN 表示非触摸来源）
 
 # Long 音符批量绘制缓存字段（与 Block/Slide 共用 cached_* 命名，由 _spawn_note / _update_long_note_fall 维护）

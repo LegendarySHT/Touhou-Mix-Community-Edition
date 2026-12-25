@@ -117,7 +117,7 @@ func on_state(state: Dictionary) -> void:
 		if cl != _cur_color:
 			_cur_color = cl
 			_num.add_theme_color_override("font_color", cl)
-	# 偏移指示只在真正的判定上重播停留/淡出（长条 tick 不刷）
+	# 偏移指示只在真正的判定上重播停留/淡出
 	var seq := int(state.get("judge_seq", 0))
 	if seq == _last_seq:
 		return

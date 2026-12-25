@@ -73,10 +73,17 @@ const SCORE_BASE: float = 100.0
 const SLIDE_INITIAL_MULTIPLIER: float = 0.5
 const SLIDE_DECAY_FACTOR: float = 0.6
 
-## 长条(Long) 首判 → 续判 → 衰减
+## 长条(Long) 计分：头判固定倍率；按住期间按进度发放持续性加分，尾判释放剩余基础倍率。
+## 按住奖励与尾判基础倍率只与长条持续时间绑定，不随按住期间的帧数/tick 数变化。
 const LONG_FIRST_MULTIPLIER: float = 1.0
-const LONG_SECOND_MULTIPLIER: float = 0.2
-const LONG_DECAY_FACTOR: float = 0.6
+## 尾判释放的基础倍率（尾判倍率下限）与按住奖励对应的总倍率上限
+const LONG_TAIL_MIN_MULTIPLIER: float = 0.2
+const LONG_TAIL_MAX_MULTIPLIER: float = 0.5
+## 按住期间持续加分的倍率缩放（相对原持续时间倍率中超出尾判基础的部分）
+const LONG_HOLD_SCORE_SCALE: float = 3.0
+## 总倍率随持续时间的收敛因子与节拍（每秒 4 拍，对应 250ms）
+const LONG_TAIL_DECAY_FACTOR: float = 0.6
+const LONG_TAIL_BEATS_PER_SECOND: float = 4.0
 
 # ============================================================
 #  单例
@@ -115,7 +122,7 @@ var perfect_accuracy_factor: float = 0.0
 var early_count: int = 0
 var late_count: int = 0
 
-## 时间偏移统计（仅统计非 Miss、非长条持续 tick 的有效判定；>0 = Early, <0 = Late）
+## 时间偏移统计（仅统计非 Miss 的有效判定；>0 = Early, <0 = Late）
 var timing_offset_sum: float = 0.0
 var timing_offset_sq_sum: float = 0.0
 var timing_offset_count: int = 0
@@ -128,8 +135,10 @@ var total_notes: int = 0
 ## 滑块(Slide) 衰减追踪：当前 SLIDE 乘数
 var _slide_current_multiplier: float = SLIDE_INITIAL_MULTIPLIER
 
-## 长条(Long) 衰减追踪：long_instance_id → 当前乘数
-var _long_multipliers: Dictionary = {}
+## 长条(Long) 头判追踪：long_instance_id → 长条持续时间（秒），尾判时取出并计算倍率
+var _long_heads: Dictionary = {}
+## 长条(Long) 按住进度追踪：long_instance_id → 已发放进度（0.0 ~ 1.0）
+var _long_hold_progress: Dictionary = {}
 
 # ============================================================
 #  生命周期
@@ -178,50 +187,47 @@ static func judge_from_timing(abs_timing_sec: float) -> Judgment:
 ## block_type: BlockType 枚举值
 ## timing_sec: 偏差绝对值（秒），用于 timingMultiplier
 ## signed_offset_sec: 带符号偏差（>0 = Early, <0 = Late），仅用于 Early/Late 统计
-## is_long_sustain: 是否为 LONG 的持续判定（非首判），不参与 accuracy，也不改变 combo（只加分）
-## long_instance_id: 同一条长条的唯一标识，用于独立衰减链
+## long_instance_id: 同一条长条的唯一标识，用于区分头判与尾判
+## long_duration_sec: 长条持续时间（秒），仅长条使用，按住奖励与尾判倍率按其计算
 func record_judgment(judgment: Judgment, block_type: int, timing_sec: float,
-		signed_offset_sec: float = 0.0, is_long_sustain: bool = false,
-		long_instance_id: int = -1) -> Dictionary:
+		signed_offset_sec: float = 0.0, long_instance_id: int = -1,
+		long_duration_sec: float = 0.0) -> Dictionary:
 
-	# 1. 判定计数（LONG 持续判定也计入判定总数但不计入 accuracy）
+	# 1. 判定计数
 	judge_counts[judgment] += 1
 	# Perfect 再按 10ms 分档，只供结算构成条细分着色
 	if judgment == Judgment.PERFECT:
 		perfect_timing_counts[get_perfect_bin_index(timing_sec)] += 1
 
-	# 2. Combo（LONG 持续判定只加分、不改变 combo，保证实际 max_combo 不超过理论值）
-	if not is_long_sustain:
-		if judgment == Judgment.BAD or judgment == Judgment.MISS:
-			if combo > max_combo:
-				max_combo = combo
-			combo = 0
-		else:
-			combo += 1
-			if combo > max_combo:
-				max_combo = combo
+	# 2. Combo
+	if judgment == Judgment.BAD or judgment == Judgment.MISS:
+		if combo > max_combo:
+			max_combo = combo
+		combo = 0
+	else:
+		combo += 1
+		if combo > max_combo:
+			max_combo = combo
 
-	# 3. Early / Late 与时间偏移统计（Miss 无偏移方向，长条持续 tick 无实际偏移）
+	# 3. Early / Late 与时间偏移统计（Miss 无偏移方向）
 	if judgment != Judgment.MISS:
 		if signed_offset_sec > 0:
 			early_count += 1
 		elif signed_offset_sec < 0:
 			late_count += 1
-		if not is_long_sustain:
-			timing_offset_sum += signed_offset_sec
-			timing_offset_sq_sum += signed_offset_sec * signed_offset_sec
-			timing_offset_count += 1
-			if signed_offset_sec != 0.0:
-				timing_histogram[get_timing_histogram_bin(signed_offset_sec)] += 1
+		timing_offset_sum += signed_offset_sec
+		timing_offset_sq_sum += signed_offset_sec * signed_offset_sec
+		timing_offset_count += 1
+		if signed_offset_sec != 0.0:
+			timing_histogram[get_timing_histogram_bin(signed_offset_sec)] += 1
 
-	# 4. 准度（LONG 持续判定不参与）
-	if not is_long_sustain:
-		accuracy_factor += ACCURACY_WEIGHTS[judgment]
-		perfect_accuracy_factor += ACCURACY_WEIGHTS[Judgment.PERFECT]
+	# 4. 准度
+	accuracy_factor += ACCURACY_WEIGHTS[judgment]
+	perfect_accuracy_factor += ACCURACY_WEIGHTS[Judgment.PERFECT]
 
 	# 5. 计分
 	var note_score = _calculate_note_score(judgment, block_type, timing_sec,
-			is_long_sustain, long_instance_id)
+			long_instance_id, long_duration_sec)
 	total_score += note_score
 
 	# 6. 发射快照
@@ -232,11 +238,6 @@ func record_judgment(judgment: Judgment, block_type: int, timing_sec: float,
 ## 记录 Miss（未击打，简化入口）
 func record_miss() -> Dictionary:
 	return record_judgment(Judgment.MISS, BlockType.Block, 1.0)
-
-## 记录 LONG 持续 tick（简化入口）
-## judgment: 持续 tick 的判定等级（通常为 PERFECT）
-func record_long_sustain(judgment: Judgment, long_instance_id: int) -> Dictionary:
-	return record_judgment(judgment, BlockType.Long, 0.0, 0.0, true, long_instance_id)
 
 ## 获取当前准度（0.0 ~ 1.0）
 func get_accuracy() -> float:
@@ -329,7 +330,8 @@ func reset() -> void:
 	timing_histogram = PackedInt32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 	total_notes = 0
 	_slide_current_multiplier = SLIDE_INITIAL_MULTIPLIER
-	_long_multipliers.clear()
+	_long_heads.clear()
+	_long_hold_progress.clear()
 
 # ============================================================
 #  内部计算
@@ -337,18 +339,63 @@ func reset() -> void:
 
 ## noteScore = scoreBase × blockTypeMultiplier × timingMultiplier × comboMultiplier
 func _calculate_note_score(judgment: Judgment, block_type: int, timing_sec: float,
-		is_long_sustain: bool, long_instance_id: int) -> float:
+		long_instance_id: int, long_duration_sec: float) -> float:
+	# 长条头/尾各一次判定：先取出本次倍率（同时推进头判/尾判状态），Miss 也要取出以免残留
+	var block_mult: float = 0.0
+	if block_type == BlockType.Long:
+		block_mult = _get_long_multiplier(long_instance_id, long_duration_sec, judgment)
 	if judgment == Judgment.MISS:
 		return 0.0
-
-	var block_mult = _get_block_type_multiplier(block_type, is_long_sustain, long_instance_id)
+	if block_type != BlockType.Long:
+		block_mult = _get_block_type_multiplier(block_type)
 	var timing_mult = _get_timing_multiplier(timing_sec)
 	var combo_mult = _get_combo_multiplier()
 
 	return max(1.0, SCORE_BASE * block_mult * timing_mult * combo_mult)
 
-## blockTypeMultiplier
-func _get_block_type_multiplier(block_type: int, _is_long_sustain: bool, long_instance_id: int) -> float:
+## 长条头/尾倍率：同 id 首次调用记头判（固定倍率并登记持续时间），第二次为尾判释放基础倍率。
+## 头判、按住奖励与尾判倍率均随持续时间单调增长并收敛到上限，与帧率无关。
+func _get_long_multiplier(long_instance_id: int, long_duration_sec: float, judgment: Judgment) -> float:
+	if long_instance_id < 0:
+		return LONG_FIRST_MULTIPLIER
+
+	if not _long_heads.has(long_instance_id):
+		# 首判：登记持续时间供按住奖励与尾判使用；未击中的 Miss 不登记，避免残留条目
+		if judgment != Judgment.MISS:
+			_long_heads[long_instance_id] = long_duration_sec
+			_long_hold_progress[long_instance_id] = 0.0
+		return LONG_FIRST_MULTIPLIER
+
+	_long_heads.erase(long_instance_id)
+	_long_hold_progress.erase(long_instance_id)
+	return LONG_TAIL_MIN_MULTIPLIER
+
+## 长条按住进度计分：progress 为从长条开始到结束的时间进度（0.0 ~ 1.0）。
+## 按住奖励倍率 = 持续时间倍率超出尾判基础倍率的部分 × LONG_HOLD_SCORE_SCALE，按进度增量发放；
+## 只增加分数，不计入判定次数、连击、准确度或偏移统计。返回本次是否实际加分。
+func record_long_hold_progress(long_instance_id: int, progress: float) -> bool:
+	if not _long_heads.has(long_instance_id):
+		return false
+	var clamped_progress: float = clampf(progress, 0.0, 1.0)
+	var prev_progress: float = float(_long_hold_progress.get(long_instance_id, 0.0))
+	if clamped_progress <= prev_progress:
+		return false
+	_long_hold_progress[long_instance_id] = clamped_progress
+	var dur_sec: float = maxf(float(_long_heads[long_instance_id]), 0.0)
+	var beats: float = dur_sec * LONG_TAIL_BEATS_PER_SECOND
+	var max_total_mult: float = (LONG_TAIL_MAX_MULTIPLIER
+		- (LONG_TAIL_MAX_MULTIPLIER - LONG_TAIL_MIN_MULTIPLIER) * pow(LONG_TAIL_DECAY_FACTOR, beats))
+	var hold_mult: float = maxf(max_total_mult - LONG_TAIL_MIN_MULTIPLIER, 0.0) * LONG_HOLD_SCORE_SCALE
+	if hold_mult <= 0.0:
+		return false
+	var delta_progress: float = clamped_progress - prev_progress
+	var score_add: float = (SCORE_BASE * hold_mult * delta_progress
+		* _get_timing_multiplier(0.0) * _get_combo_multiplier())
+	total_score += score_add
+	return true
+
+## blockTypeMultiplier（Block / Slide；Long 走 _get_long_multiplier）
+func _get_block_type_multiplier(block_type: int) -> float:
 	match block_type:
 		BlockType.Block:
 			# 命中点块(Block)时重置滑块(Slide)衰减
@@ -360,20 +407,6 @@ func _get_block_type_multiplier(block_type: int, _is_long_sustain: bool, long_in
 			# 后续滑块(Slide)递减
 			_slide_current_multiplier *= SLIDE_DECAY_FACTOR
 			return mult
-
-		BlockType.Long:
-			if long_instance_id < 0:
-				return LONG_FIRST_MULTIPLIER
-
-			if not _long_multipliers.has(long_instance_id):
-				# 首判
-				_long_multipliers[long_instance_id] = LONG_SECOND_MULTIPLIER
-				return LONG_FIRST_MULTIPLIER
-			else:
-				# 续判（第二次 0.2，之后每次 ×0.6）
-				var mult = _long_multipliers[long_instance_id]
-				_long_multipliers[long_instance_id] = mult * LONG_DECAY_FACTOR
-				return mult
 
 		_:
 			return 1.0
@@ -388,6 +421,7 @@ func _get_combo_multiplier() -> float:
 		return 1.0  # combo=0/1 时给基础值，避免 ln(0) 问题
 	return 0.0809 + 0.199 * log(combo)
 
-## 清理已结束的长条(Long)实例追踪（可在长条结束时调用）
+## 清理已结束的长条(Long)头判追踪（长条结束时调用）
 func clear_long_instance(long_instance_id: int) -> void:
-	_long_multipliers.erase(long_instance_id)
+	_long_heads.erase(long_instance_id)
+	_long_hold_progress.erase(long_instance_id)

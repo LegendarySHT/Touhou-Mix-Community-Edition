@@ -74,7 +74,6 @@ public partial class FlowAreaCore : RefCounted
     private float[] _bodyTop = Array.Empty<float>();
     private float[] _bodyH = Array.Empty<float>();
     private float[] _bodyRefLen = Array.Empty<float>();
-    private float[] _cooldown = Array.Empty<float>();
     private float[] _holdPressX = Array.Empty<float>();
     private int[] _longId = Array.Empty<int>();
     private int[] _claimed = Array.Empty<int>();
@@ -148,7 +147,6 @@ public partial class FlowAreaCore : RefCounted
         _bodyTop = new float[count];
         _bodyH = new float[count];
         _bodyRefLen = new float[count];
-        _cooldown = new float[count];
         _holdPressX = new float[count];
         _longId = new int[count];
         _claimed = new int[count];
@@ -329,7 +327,6 @@ public partial class FlowAreaCore : RefCounted
         _bodyTop = Array.Empty<float>();
         _bodyH = Array.Empty<float>();
         _bodyRefLen = Array.Empty<float>();
-        _cooldown = Array.Empty<float>();
         _holdPressX = Array.Empty<float>();
         _longId = Array.Empty<int>();
         _claimed = Array.Empty<int>();
@@ -375,7 +372,6 @@ public partial class FlowAreaCore : RefCounted
             _claimed[idx] = -1;
         }
         _flags[idx] = 0;
-        _cooldown[idx] = 0f;
         _holdPressX[idx] = float.NaN;
 
         var order = _activeByType[tp];
@@ -785,22 +781,6 @@ public partial class FlowAreaCore : RefCounted
         _x[idx] = _xBase[idx] + (posX - _holdPressX[idx]);
         _cx[idx] = _x[idx] + _cfgNoteVisualWidth * 0.5f;
         return true;
-    }
-
-    /// <summary>长条按住加分节拍：返回 true 表示本帧应触发一次 long_holding。</summary>
-    public bool TickLongCooldown(int idx, float deltaSec)
-    {
-        if (idx < 0 || idx >= _count)
-        {
-            return false;
-        }
-        if (_cooldown[idx] > 0.25f)
-        {
-            _cooldown[idx] = 0f;
-            return true;
-        }
-        _cooldown[idx] += deltaSec;
-        return false;
     }
 
     public int GetType(int idx) => _type[idx];

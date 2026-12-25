@@ -1026,7 +1026,7 @@ public partial class KeySequenceCore : RefCounted
     /// <summary>
     /// 判定总数（结算总音符数）：长条计 2（头/尾各一次判定），点块/滑块计 1。
     /// 与 FlowArea.get_note_judgment_count / ScoreCalculator.total_notes 同口径，
-    /// 供 MidiView 音符量统计使用（长条持续 tick 不计入）。
+    /// 供 MidiView 音符量统计使用。
     /// </summary>
     public int JudgmentCount
     {

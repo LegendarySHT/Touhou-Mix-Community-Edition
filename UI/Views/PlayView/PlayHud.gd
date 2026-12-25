@@ -37,8 +37,6 @@ const SCORE_REFRESH_IDS := ["score", "score_pending"]
 const JUDGE_UI_REFRESH_IDS := [
 	"combo", "accuracy", "pp", "score_add", "judge", "offset_early", "offset_late",
 ]
-## LONG 持续 tick 只改数据类组件，判定指示与偏移指示不重播
-const JUDGE_TICK_REFRESH_IDS := ["combo", "accuracy", "pp", "score_add"]
 
 # ---- 组件 ----
 ## 布局数据（与 hud_layout.json 的 components 同构）
@@ -63,7 +61,6 @@ var _judge_ui_result: String = ""
 var _judge_ui_offset: String = ""
 var _judge_ui_cl: Color = Color.WHITE
 var _judge_ui_snap: Dictionary = {}
-var _judge_ui_hold_tick: bool = false
 var _judge_seq: int = 0
 
 # ---- 进度条分段 ----
@@ -306,10 +303,14 @@ func set_song_info(album: String, song: String, midi_name: String, difficulty: S
 	_refresh(["album", "song", "midi_name", "difficulty"])
 
 
-## 判定回调（PlayView 算好 snap 后传入；含 LONG hold tick 轻量路径）
-func on_note_judged(result: String, offset: String, snap: Dictionary, is_hold_tick: bool = false) -> void:
+## 判定回调（PlayView 算好 snap 后传入）
+func on_note_judged(result: String, offset: String, snap: Dictionary) -> void:
 	_score_set_target(int(snap["total_score"]))
-	_queue_judge_ui(result, offset, color_map.get(result, Color.WHITE), snap, is_hold_tick)
+	_queue_judge_ui(result, offset, color_map.get(result, Color.WHITE), snap)
+
+## 长条按住期间分数增长：只更新分数目标，保留当前补间进度避免每帧重置导致显示分停滞
+func on_long_hold_score(total_score: int) -> void:
+	_score_set_target(total_score, true)
 
 
 func set_progress_max(v: float) -> void:
@@ -338,12 +339,13 @@ func set_debug_enabled(debug_visible: bool) -> void:
 
 # ==================== 分数补间 ====================
 
-func _score_set_target(target: int) -> void:
+func _score_set_target(target: int, keep_roll: bool = false) -> void:
 	if target == _score_target:
 		return
-	_score_start = _score_shown
+	if not (keep_roll and _score_shown != _score_target):
+		_score_start = _score_shown
+		_score_t = 0.0
 	_score_target = target
-	_score_t = 0.0
 	_state["score_raw"] = target
 
 
@@ -389,12 +391,11 @@ func _ease(p: float, idx: int) -> float:
 
 # ==================== 判定 UI 合并刷新 ====================
 
-func _queue_judge_ui(result: String, offset: String, cl: Color, snap: Dictionary, is_hold_tick: bool = false) -> void:
+func _queue_judge_ui(result: String, offset: String, cl: Color, snap: Dictionary) -> void:
 	_judge_ui_result = result
 	_judge_ui_offset = offset
 	_judge_ui_cl = cl
 	_judge_ui_snap = snap
-	_judge_ui_hold_tick = is_hold_tick
 	if not _judge_ui_dirty:
 		_judge_ui_dirty = true
 		_apply_judge_ui.call_deferred()
@@ -409,7 +410,6 @@ func _apply_judge_ui() -> void:
 	var result: String = _judge_ui_result
 	var cl: Color = _judge_ui_cl
 	var offset: String = _judge_ui_offset
-	var is_hold_tick: bool = _judge_ui_hold_tick
 
 	_state["combo"] = int(snap.get("combo", 0))
 	_state["accuracy"] = float(snap.get("accuracy", 1.0))
@@ -419,11 +419,6 @@ func _apply_judge_ui() -> void:
 	# 判定序号：组件靠它区分「是不是新的一次判定」，避免重复播动画
 	_judge_seq += 1
 	_state["judge_seq"] = _judge_seq
-
-	if is_hold_tick:
-		# LONG 持续 tick：只刷数据类组件（不重播判定指示 / 偏移指示 / 背景闪光）
-		_refresh(JUDGE_TICK_REFRESH_IDS)
-		return
 
 	_state["judge_text"] = result
 	_state["judge_color"] = cl

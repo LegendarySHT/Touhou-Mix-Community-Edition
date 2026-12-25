@@ -52,13 +52,14 @@ func test_记录判定_非perfect不写分档() -> void:
 	assert_eq(total, 0)
 
 
-func test_长条持续tick按零偏差落入第一档() -> void:
-	# 长条持续 tick 也计入 Perfect 总数；当前入口 timing_sec 固定为 0，
-	# 与 0~10ms 档一致，保证细分档之和始终等于 Perfect 总数。
-	calc.record_long_sustain(ScoreCalculator.Judgment.PERFECT, 42)
-	var bins: PackedInt32Array = calc.get_snapshot()["perfect_timing_counts"]
-	assert_eq(bins[0], 1)
-	assert_eq(calc.get_snapshot()["judge_counts"][ScoreCalculator.Judgment.PERFECT], 1)
+func test_长条首尾两次判定各计入一次Perfect分档() -> void:
+	# 长条只有头/尾两次判定，按住期间不产生额外判定
+	calc.record_judgment(ScoreCalculator.Judgment.PERFECT, ScoreCalculator.BlockType.Long, 0.005, 0.0, 42, 1.0)
+	calc.record_judgment(ScoreCalculator.Judgment.PERFECT, ScoreCalculator.BlockType.Long, 0.0, 0.0, 42, 1.0)
+	var snap: Dictionary = calc.get_snapshot()
+	var bins: PackedInt32Array = snap["perfect_timing_counts"]
+	assert_eq(bins[0], 2)
+	assert_eq(snap["judge_counts"][ScoreCalculator.Judgment.PERFECT], 2)
 
 
 func test_重置后分档清零() -> void:

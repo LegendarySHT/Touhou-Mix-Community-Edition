@@ -165,7 +165,7 @@ func _on_view_ready() -> void:
 	_on_state_changed(UiStatMGR.UIState.NONE, UiStatMGR.current_state)
 
 	flow_area.note_judged.connect(_on_note_judged)
-	flow_area.long_holding.connect(_on_long_holding)
+	flow_area.long_hold_progress.connect(_on_long_hold_progress)
 	if not flow_area.limit_failed.is_connected(_on_limit_failed):
 		flow_area.limit_failed.connect(_on_limit_failed)
 	flow_area.parent_node = self
@@ -1186,7 +1186,7 @@ func _finish_playback_setup() -> void:
 			GLogger.info("[Performing OFF] Cleared manual control notes: all notes will auto-play (manual=%d, auto=%d)" %
 				[manual_count, auto_count], "PlayView")
 
-	# 结算总音符数（长条计 2：头/尾各一次判定；LONG 的持续 tick 不计入）：平行数组快照完成后已确定
+	# 结算总音符数（长条计 2：头/尾各一次判定）：平行数组快照完成后已确定
 	var seq_total: int = flow_area.get_note_judgment_count()
 	if score_calc:
 		score_calc.total_notes = seq_total
@@ -1619,7 +1619,7 @@ func _init_lane_display():
 
 # ---- 判定回调（计分数据源留在 PlayView，展示委托 HUD） ----
 
-func _on_note_judged(result: String, offset: String, block_type: int, timing_sec: float, signed_offset_sec: float, long_instance_id: int = -1):
+func _on_note_judged(result: String, offset: String, block_type: int, timing_sec: float, signed_offset_sec: float, long_instance_id: int = -1, long_duration_sec: float = 0.0):
 	# 委托 ScoreCalculator 计算（数据源，逐判定实时）
 	var judgment = ScoreCalculator.Judgment.MISS
 	match result:
@@ -1629,8 +1629,14 @@ func _on_note_judged(result: String, offset: String, block_type: int, timing_sec
 		"Bad":     judgment = ScoreCalculator.Judgment.BAD
 		"Miss":    judgment = ScoreCalculator.Judgment.MISS
 
-	var snap = score_calc.record_judgment(judgment, block_type, timing_sec, signed_offset_sec, false, long_instance_id)
+	var snap = score_calc.record_judgment(judgment, block_type, timing_sec, signed_offset_sec,
+		long_instance_id, long_duration_sec)
 	%Hud.on_note_judged(result, offset, snap)
+
+## 长条按住进度回调：按住奖励只更新分数显示，不触发判定 UI 与判定统计
+func _on_long_hold_progress(long_instance_id: int, progress: float) -> void:
+	if score_calc.record_long_hold_progress(long_instance_id, progress):
+		%Hud.on_long_hold_score(int(score_calc.total_score))
 
 ## 游玩限制被打破（FlowArea 已开始减速/闪烁演出）：停止歌曲并启动重试倒计时。
 ## 本局不结算、不上传：2 秒动画结束后直接 _prepare_game 重开。
@@ -1649,8 +1655,3 @@ func _on_limit_failed() -> void:
 ## FlowArea 查询入口：本局是否已进入结算流程（结算期间不再触发限制重试）
 func is_finishing_game() -> bool:
 	return _is_finishing_game
-
-## LONG 持续 tick 加分（已委托 ScoreCalculator）
-func _on_long_holding(long_instance_id: int):
-	var snap = score_calc.record_long_sustain(ScoreCalculator.Judgment.PERFECT, long_instance_id)
-	%Hud.on_note_judged("Perfect", "", snap, true)

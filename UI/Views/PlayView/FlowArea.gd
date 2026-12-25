@@ -113,14 +113,15 @@ var spark_emitter_scales: Dictionary = {}
 const _JUDGE_TYPES: Array[String] = ["Perfect", "Great", "Good", "Bad"]
 ###################################
 
-## note_judged(result: String, offset: String, block_type: int, timing_sec: float, signed_offset_sec: float, long_instance_id: int)
+## note_judged(result: String, offset: String, block_type: int, timing_sec: float, signed_offset_sec: float, long_instance_id: int, long_duration_sec: float)
 ## block_type: KeySequenceManager.BlockType 值 (0=Block=点块,1=Slide=滑块,2=Long=长条)
 ## 与 FlowNote.NoteType / ScoreCalculator.BlockType 同名同值，可直接透传
 ## timing_sec: 偏差绝对值(秒)  signed_offset_sec: 带符号偏差(秒)
-## long_instance_id: 长条唯一实例 ID（长条双判定的头/尾判定共用同一衰减链；非长条为 -1）
-signal note_judged(result: String, offset: String, block_type: int, timing_sec: float, signed_offset_sec: float, long_instance_id: int)
-## long_holding(long_instance_id: int) - 长条持续加分 tick
-signal long_holding(long_instance_id: int)
+## long_instance_id: 长条唯一实例 ID（头/尾两次判定共用；非长条为 -1）
+## long_duration_sec: 长条持续时间（秒，供按住奖励与尾判计分；非长条为 0）
+signal note_judged(result: String, offset: String, block_type: int, timing_sec: float, signed_offset_sec: float, long_instance_id: int, long_duration_sec: float)
+## 长条按住进度（0.0 ~ 1.0）：按游玩时间推进，供计分器发放按住期间加分
+signal long_hold_progress(long_instance_id: int, progress: float)
 ## 游玩限制失败：会导致重试的判定已出现，PlayView 据此停止歌曲并启动重试倒计时。
 ## 减速/闪烁演出由本节点接管，详见 _process_limit_fail_animation。
 signal limit_failed
@@ -189,7 +190,6 @@ func get_sequence_count() -> int:
 	return _flow_core.GetSequenceCount() if _flow_core != null else 0
 
 ## 判定总数（结算总音符数）：长条计 2（头/尾各一次判定），点块/滑块计 1。
-## 长条持续 tick（long_holding，只加分不加 combo）不计入。
 func get_note_judgment_count() -> int:
 	return _flow_core.GetJudgmentCount() if _flow_core != null else 0
 
@@ -909,7 +909,8 @@ func _on_core_miss_block(note_index: int) -> void:
 		_begin_limit_fail(note_index)
 	var note_type: int = core.GetType(note_index)
 	_remove_note(note_index)
-	note_judged.emit("Miss", "", note_type, 1.0, 0.0, core.GetLongId(note_index))
+	note_judged.emit("Miss", "", note_type, 1.0, 0.0, core.GetLongId(note_index),
+		maxf(0.0, core.GetDurMs(note_index)) / 1000.0)
 
 ## AUTO 模式长条到达起点：自动判定头部并按住
 func _on_core_auto_long(note_index: int) -> void:
@@ -1234,6 +1235,15 @@ func _handle_press(touch_id: int, pos: Vector2, input_time_ms: float = NAN) -> v
 		for lane in g["lanes"]:
 			_judge_slides_entering_lane(lane, pos, judge_time_ms)
 
+## 派发长条按住进度（按游玩时间归一化到长条起止区间）
+func _emit_long_hold_progress(core: FlowAreaCore, note_index: int, time_ms: float) -> void:
+	var start_ms: float = core.GetStartMs(note_index)
+	var dur_ms: float = maxf(0.0, core.GetDurMs(note_index))
+	var progress: float = 1.0
+	if dur_ms > 0.0:
+		progress = clampf((time_ms - start_ms) / dur_ms, 0.0, 1.0)
+	long_hold_progress.emit(core.GetLongId(note_index), progress)
+
 ## 处理触摸松开 释放长条音符
 func _handle_release(touch_id: int, input_time_ms: float = NAN, released_lane: int = -1) -> void:
 	var judge_time_ms := _resolve_judge_time_ms(input_time_ms)
@@ -1250,6 +1260,7 @@ func _handle_release(touch_id: int, input_time_ms: float = NAN, released_lane: i
 	var core := _get_flow_core()
 	var note_index: int = active_holds[touch_id]
 	core.ClearHeld(note_index)
+	_emit_long_hold_progress(core, note_index, judge_time_ms)
 
 	# 长条双判定：中途松开按距结束的提前量判尾——不超过 Good 窗口视为接住尾部，
 	# 按偏差落入 Perfect/Great/Good；超出 Good 窗口才计 Miss（计入评分与 combo，断开即断 combo）。
@@ -1599,7 +1610,8 @@ func _judge_note(note_index: int, trigger_vibration: bool = false, input_time_ms
 		_begin_limit_fail(note_index)
 
 	note_judged.emit(result, "%s%.1f ms" % ["+" if time_diff>=0 else "", time_diff],
-		block_type, timing_sec, signed_offset_sec, core.GetLongId(note_index))
+		block_type, timing_sec, signed_offset_sec, core.GetLongId(note_index),
+		maxf(0.0, core.GetDurMs(note_index)) / 1000.0)
 	if trigger_vibration:
 		_trigger_touch_vibration()
 	if note_type != FlowNote.NoteType.Long:
@@ -1616,8 +1628,7 @@ func _judge_note(note_index: int, trigger_vibration: bool = false, input_time_ms
 ## 长条尾部判定（双判定模型的第二次判定）：
 ## 持续按完整个长条 = Perfect；临近结束提前松手且距结束不超过 Good 窗口时按偏差判定；
 ## 超出该窗口的中途断开 / 从未击打而落出屏幕 = Miss。
-## 与首判同级计入评分、combo 与准度（is_long_sustain=false，不走 long_holding 的只加分路径）；
-## block_type 恒为 Long，long_instance_id 让 ScoreCalculator 走该长条的衰减链（首判之后的下一次）。
+## 与首判同级计入评分、combo 与准度；block_type 恒为 Long，long_duration_sec 供尾判按持续时间计分。
 ## timing_sec: 偏差绝对值（秒），缺省按 Miss=1.0 / 其他=0.0
 ## signed_offset_sec: 带符号偏差（秒，>0 = Early），用于 Early/Late 统计与偏移显示
 ## 同一长条仅判定一次（F_TAIL_JUDGED 守卫），调用方负责随后的移除/清场。
@@ -1631,7 +1642,8 @@ func _judge_long_tail(note_index: int, result: String, timing_sec: float = -1.0,
 	var offset := ""
 	if result != "Miss" and signed_offset_sec != 0.0:
 		offset = "%s%.1f ms" % ["+" if signed_offset_sec > 0.0 else "", signed_offset_sec * 1000.0]
-	note_judged.emit(result, offset, FlowNote.NoteType.Long, timing_sec, signed_offset_sec, core.GetLongId(note_index))
+	note_judged.emit(result, offset, FlowNote.NoteType.Long, timing_sec, signed_offset_sec, core.GetLongId(note_index),
+		maxf(0.0, core.GetDurMs(note_index)) / 1000.0)
 	if _should_limit_fail(result):
 		_begin_limit_fail(note_index)
 
@@ -1707,13 +1719,12 @@ func _process(delta: float) -> void:
 			continue
 		var long_end_time = core.GetStartMs(note_index) + max(0.0, core.GetDurMs(note_index))
 		if _game_clock_ms >= long_end_time:
+			_emit_long_hold_progress(core, note_index, long_end_time)
 			# 长条双判定：持续按完整个长条 = 尾部 Perfect（计入评分与 combo）
 			_judge_long_tail(note_index, "Perfect")
 			if not spark_presets.get("Perfect", "").is_empty() or not spark_emitters.get("Perfect", "").is_empty():
 				_generate_particle("Perfect", Vector2(core.GetCenterX(note_index), core.GetTailCenterY(note_index)))
 			_remove_note(note_index)
 			active_holds.erase(touch_id)
-			continue
-		# 加分（长条持续 tick 只加分，不加 combo；combo 仅由首判增加）
-		if core.TickLongCooldown(note_index, delta):
-			long_holding.emit(core.GetLongId(note_index))
+		else:
+			_emit_long_hold_progress(core, note_index, _game_clock_ms)
