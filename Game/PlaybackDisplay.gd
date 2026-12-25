@@ -865,6 +865,12 @@ func get_pre_roll_duration_ms() -> float:
 	if MeltySynth != null and MeltySynth.has_method("get_pre_roll_duration_ms"):
 		return float(MeltySynth.get_pre_roll_duration_ms())
 	return 1500.0
+## 预卷倒计时需要保留的最小时长（毫秒）：提前起播量（输出延迟 + 视觉校准延迟）+ 最小剩余。
+## 倒计时的空白余量可以据此裁剪，避免剩余时长不足时提前起播被截断。
+func get_preroll_required_remaining_ms() -> float:
+	if MeltySynth != null and MeltySynth.has_method("get_preroll_required_remaining_ms"):
+		return float(MeltySynth.get_preroll_required_remaining_ms())
+	return 0.0
 
 func start_session_keys(keys: Array, start_index: int = 0) -> void:
 	if MeltySynth != null: MeltySynth.start_session_keys(keys, start_index)

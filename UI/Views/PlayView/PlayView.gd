@@ -1136,7 +1136,16 @@ func _prepare_pre_roll_duration() -> void:
 
 ## 起算预卷倒计时（玩家即将看到音符的那一刻：game start / 菜单续播）。
 func _begin_pre_roll(stage: String) -> void:
-	_pre_roll_remaining_ms = maxf(0.0, _pre_roll_duration_ms - _pre_roll_skip_ms)
+	var remaining_ms: float = maxf(0.0, _pre_roll_duration_ms - _pre_roll_skip_ms)
+	# 关闭准备动画扣掉的空白余量可能让剩余时长短于提前起播所需（输出延迟 + 视觉校准延迟）：
+	# 提前起播被截断会把起播的同步开销落在音符下落途中，交接后视觉钟还会停在 0 直到延迟跑完。
+	# 按播放器给出的最小时长补齐，只补延迟真正占用的部分。
+	if playback_mgr != null:
+		var required_ms: float = playback_mgr.get_preroll_required_remaining_ms()
+		if required_ms > remaining_ms:
+			GLogger.info("Pre-roll extended for audio latency: %.0fms -> %.0fms" % [remaining_ms, required_ms], "PlayView")
+			remaining_ms = required_ms
+	_pre_roll_remaining_ms = remaining_ms
 	# 统一游玩钟硬锚定：预卷从负时间起，起播时对齐音频钟
 	_game_clock_needs_anchor = true
 	_game_clock_hold_ms = 0.0

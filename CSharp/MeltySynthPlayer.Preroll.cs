@@ -39,6 +39,37 @@ public partial class MeltySynthPlayer
 	private const double PrerollLearnToleranceMs = 24.0;
 
 	/// <summary>
+	/// 本次预卷的提前起播量（毫秒）= 输出延迟 + 视觉校准延迟，有实测值时优先用实测值。
+	/// 实测值绑定校准延迟，校准一改立即作废，避免换输出（蓝牙/扬声器）后沿用旧值。
+	/// </summary>
+	private double ComputePrerollWantMs()
+	{
+		double analytic = get_output_latency_ms() + _audioDelayMs;
+		double want = analytic;
+		if (_prerollLearnedAheadMs > 0.0
+			&& Math.Abs(_prerollLearnedCalibMs - _audioDelayMs) < 0.5
+			&& Math.Abs(_prerollLearnedAheadMs - analytic) > PrerollLearnToleranceMs)
+		{
+			// 减 8ms 抵掉"越过 0 只能在帧边界被观测到"的向上取整：宁可差一点导致极短静止，
+			// 也不要高估而在交接帧让音符往前跳（那比静止更显眼）。
+			want = Math.Max(0.0, _prerollLearnedAheadMs - 8.0);
+		}
+		return want;
+	}
+
+	/// <summary>
+	/// 预卷倒计时需要保留的最小时长（毫秒）= 提前起播量 + PrerollMinRemainingMs。
+	/// 剩余时长不足时提前起播量会被截断：起播被推迟到音符已在下落之后，交接时位置仍钳在 0，
+	/// 视觉钟会在 0 处停住。上层据此裁剪倒计时的空白余量，只补延迟真正占用的部分。
+	/// 先确保输出设备已开流（与 begin_preroll 相同的幂等预热），才能读到真实设备延迟。
+	/// </summary>
+	public double get_preroll_required_remaining_ms()
+	{
+		prewarm_audio_device();
+		return ComputePrerollWantMs() + PrerollMinRemainingMs;
+	}
+
+	/// <summary>
 	/// 开始预卷（倒计时起算时调用）。返回本次提前起播量，仅供上层打日志/调试，不参与逻辑。
 	/// </summary>
 	public double begin_preroll(double remaining_ms)
@@ -48,17 +79,7 @@ public partial class MeltySynthPlayer
 		prewarm_audio_device();
 
 		_prerollCalibMs = _audioDelayMs;
-		double analytic = get_output_latency_ms() + _audioDelayMs;
-		double want = analytic;
-		if (_prerollLearnedAheadMs > 0.0
-			&& Math.Abs(_prerollLearnedCalibMs - _prerollCalibMs) < 0.5
-			&& Math.Abs(_prerollLearnedAheadMs - analytic) > PrerollLearnToleranceMs)
-		{
-			// 减 8ms 抵掉"越过 0 只能在帧边界被观测到"的向上取整：宁可差一点导致极短静止，
-			// 也不要高估而在交接帧让音符往前跳（那比静止更显眼）。
-			want = Math.Max(0.0, _prerollLearnedAheadMs - 8.0);
-		}
-
+		double want = ComputePrerollWantMs();
 		_prerollAheadMs = Math.Clamp(want, 0.0, Math.Max(0.0, remaining_ms - PrerollMinRemainingMs));
 		_prerollActive = true;
 		_prerollIssued = false;
