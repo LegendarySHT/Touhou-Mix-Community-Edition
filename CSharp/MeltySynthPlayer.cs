@@ -1856,19 +1856,17 @@ public partial class MeltySynthPlayer : Node
 		{
 			// 缺解析缓存就自己按需补（System.IO 读盘，不经引擎）：后台线程调 Godot 文件 API
 			// 会与可能被冻结的主线程抢引擎全局锁而永久阻塞（"不切歌且彻底静音"）。
-			if (!core.HasParsed(_file))
+			// 是否命中/需要解析由 C# EnsureParsedSystemIo 判定。
+			// 绝对路径之外的 res:// / user:// 仍要走 Godot FileAccess（PCK 内资源），
+			// 那一步不能离开主线程，故后台线程只补绝对路径的谱面。
+			if (ThreadSafeLog.IsMainThread || IsPlainFilePath(_file))
 			{
 				// 解析本身已改为纯托管（MidiParserNative.ParsePlain），任意线程安全。
-				// 但绝对路径之外的 res:// / user:// 仍要走 Godot FileAccess（PCK 内资源），
-				// 那一步不能离开主线程，故后台线程只补绝对路径的谱面。
-				if (ThreadSafeLog.IsMainThread || IsPlainFilePath(_file))
-				{
-					core.ParseChartFileSystemIo(_file, _file);
-				}
-				else
-				{
-					ThreadSafeLog.Print($"[MeltySynthPlayer] cfg: parse skipped on bg thread (engine-path, not pre-parsed): {_file}");
-				}
+				core.EnsureParsedSystemIo(_file, _file);
+			}
+			else if (!core.HasParsed(_file))
+			{
+				ThreadSafeLog.Print($"[MeltySynthPlayer] cfg: parse skipped on bg thread (engine-path, not pre-parsed): {_file}");
 			}
 			ThreadSafeLog.Print($"[MeltySynthPlayer] cfg: parsed ({cfgs.ElapsedMilliseconds}ms)");
 			pairs = core.GetPairs(_file);

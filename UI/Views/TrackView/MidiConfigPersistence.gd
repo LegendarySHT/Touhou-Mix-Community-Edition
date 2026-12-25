@@ -165,8 +165,7 @@ func restore_midi_data_config() -> void:
 	# 避免 UI 显示全启用、内存标记却仍为未初始化，返回 MidiView 重算时又按默认值重置
 	if not current_midi_data.is_track_config_initialized():
 		var pm = _track_view.midi_playback_manager
-		if pm != null and MidiCore != null and not current_midi_data.midi_file_path.is_empty() \
-				and MidiCore.HasParsed(current_midi_data.midi_file_path):
+		if pm != null and MidiCore != null and pm.ensure_parse_cache(current_midi_data):
 			pm.ensure_track_config_initialized(current_midi_data, current_midi_data.parsed_notes)
 		else:
 			# 解析数据不可用时不落盘空配置，否则会被当成"已初始化 + 全部禁用"永久保存

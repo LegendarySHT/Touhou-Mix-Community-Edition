@@ -181,9 +181,10 @@ PlaybackDisplay.cancel_preroll()              # 放弃预卷（未起播就取�
 - 只存 `chart_key`（字符串），不存 `MidiData` —— 列表不水合，内存不随歌单长度膨胀。
 - 负责 keys 顺序、当前索引、`RepeatMode`（`SEQUENTIAL/ALL/ONE/SHUFFLE`）、落盘、剪枝。
 - **"下一首是谁"的决策在这里**——深后台（Godot 主循环挂起）时由音频侧直接来问，不依赖 GDScript 回调。
-- 解析缓存只留 **2 首**（LRU）。`PlaybackDisplay.ensure_parse_cache()` 会把
-  「MidiData 快照就绪」与「C# 解析缓存就绪」合并成同一前提 —— 浏览过别的谱面后
-  C# 缓存可能已被挤掉，此时直读 C# 缓存的消费方会全部拿到空集
+- 解析缓存只留 **2 首**（LRU）。是否命中缓存/需要重新解析统一由 C# `MidiCore.EnsureParsed` 判定，
+  GDScript 只经 `PlaybackDisplay` 的统一入口调用，不再在各页面分别 `HasParsed` 判断。
+  `PlaybackDisplay.ensure_parse_cache()` 把「MidiData 快照就绪」与「C# 解析缓存就绪」合并成同一前提
+  —— 浏览过别的谱面后 C# 缓存可能已被挤掉，此时直读 C# 缓存的消费方会全部拿到空集
   （表现：进 MidiView 转一圈再打歌，一个音符都没有）。
 
 > **不要给 `MidiCore` 加 `[GlobalClass]`**：autoload 键名与类同名（`MidiCore`），

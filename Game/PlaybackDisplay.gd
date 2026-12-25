@@ -141,6 +141,14 @@ func _on_current_song_changed(key: String) -> bool:
 	current_song_changed.emit(data)
 	return true
 
+## 统一解析入口：是否命中缓存、是否需要重新解析由 C# EnsureParsed 判定。
+func _ensure_core_parsed(midi_path: String) -> bool:
+	if midi_path.is_empty() or MidiCore == null:
+		return false
+	var pp := _resolve_parse_paths(midi_path)
+	var ok: bool = MidiCore.EnsureParsed(pp["read"], pp["key"])
+	return ok
+
 ## 确保 MidiCore 的解析缓存里确有这首曲子（没有就补一次解析）。
 ##
 ## 【为什么不能只信 midi_data.has_notes()】音符数据在 MidiData 里是一份**快照**（notes_soa 自持
@@ -149,7 +157,7 @@ func _on_current_song_changed(key: String) -> bool:
 ##   GetEnabledIndices / GetAllIndices / GetPairs / soa_pairs_of → 空
 ##   KeySequenceCore.RunGenerateGatherFromPath → TryGetSoa 失败 → 序列数为 0
 ## 表现就是"进 MidiView 转一圈再打歌，一个音符都没有"，以及轨道配置被初始化成空集。
-## 本函数把"快照就绪"与"C# 缓存就绪"合并成同一个前提。
+## 本函数把"快照就绪"与"C# 缓存就绪"合并成同一个前提；C# 侧命中时不会重复解析。
 func ensure_parse_cache(midi_data: MidiData) -> bool:
 	if midi_data == null:
 		return false
@@ -159,15 +167,7 @@ func ensure_parse_cache(midi_data: MidiData) -> bool:
 		if path.is_empty():
 			return false
 		midi_data.midi_file_path = path
-	if MidiCore.HasParsed(path):
-		return true
-	var pp := _resolve_parse_paths(path)
-	if not MidiCore.HasParsed(pp["key"]):
-		MidiCore.ParseChartFile(pp["read"], pp["key"])
-	if not MidiCore.HasParsed(pp["key"]):
-		return false
-	GLogger.info("PlaybackDisplay: re-parsed %s (C# parse cache had evicted it)" % path.get_file(), "PlaybackDisplay")
-	return true
+	return _ensure_core_parsed(path)
 
 ## 水合并构建某曲的显示数据（不含音频侧；音频换曲由 C# 完成）
 func set_current(midi_data: MidiData) -> bool:
@@ -175,41 +175,12 @@ func set_current(midi_data: MidiData) -> bool:
 		return false
 	VocalTrackController.resolve_vocal_path(midi_data)
 	current_midi_data = midi_data
-
-	var midi_file_path := _locate_midi_file(midi_data)
-	if midi_file_path.is_empty():
-		GLogger.warning("PlaybackDisplay: cannot locate midi for %s" % midi_data.id, "PlaybackDisplay")
+	if not ensure_parsed(midi_data):
 		return false
-	midi_data.midi_file_path = midi_file_path
-
-	# 快照与 C# 解析缓存都必须就绪：下面的 ensure_track_config_initialized 会用
-	# soa_pairs_of()（直读 C# 缓存）枚举轨道；缓存缺失时它会枚举出空集并把
-	# "已初始化 + 空选择"持久化下去（轨道全灭）。
-	if midi_data.has_notes() and midi_data.track_count > 0 and ensure_parse_cache(midi_data):
-		current_notes = midi_data.parsed_notes
-		bpm_timeline = midi_data.bpm_timeline.duplicate()
-		midi_timebase = midi_data.midi_timebase
-		duration_ms = midi_data.duration_ms
-	else:
-		var pp := _resolve_parse_paths(midi_file_path)
-		if not MidiCore.HasParsed(pp["key"]):
-			MidiCore.ParseChartFile(pp["read"], pp["key"])
-		if not MidiCore.HasParsed(pp["key"]):
-			GLogger.warning("PlaybackDisplay: parse failed for %s" % midi_file_path, "PlaybackDisplay")
-			return false
-		bpm_timeline = MidiCore.GetBpmTimeline(pp["key"])
-		midi_timebase = MidiCore.GetTimebase(pp["key"])
-		midi_data.set_parsed_soa(pp["key"], midi_timebase, bpm_timeline)
-		current_notes = []
-		midi_data.track_count = MidiCore.GetTrackCount(pp["key"])
-		midi_data.duration_ms = MidiCore.GetDurationMs(pp["key"])
-		midi_data.bpm_timeline = bpm_timeline.duplicate()
-		midi_data.midi_timebase = midi_timebase
-		midi_data.max_end_tick = MidiCore.GetMaxEndTick(pp["key"])
-		midi_data.max_note_duration_ticks = MidiCore.GetMaxDurationTicks(pp["key"])
-		midi_data.track_channel_instruments = MidiCore.GetTrackInstruments(pp["key"])
-		duration_ms = midi_data.duration_ms
-
+	current_notes = midi_data.parsed_notes
+	bpm_timeline = midi_data.bpm_timeline.duplicate()
+	midi_timebase = midi_data.midi_timebase
+	duration_ms = midi_data.duration_ms
 	_cache_instruments_for(midi_data)
 
 	if midi_data.selected_track_indices.is_empty():
@@ -249,7 +220,7 @@ func _cache_instruments_for(midi_data: MidiData) -> void:
 	var src: Dictionary = midi_data.track_channel_instruments
 	if src.is_empty():
 		var path := midi_data.midi_file_path
-		if not path.is_empty() and MidiCore.HasParsed(path):
+		if not path.is_empty() and _ensure_core_parsed(path):
 			src = MidiCore.GetTrackInstruments(path)
 	if src.is_empty():
 		return
@@ -263,6 +234,7 @@ func ensure_parsed(midi_data: MidiData) -> bool:
 	# 快照就绪 **且** C# 解析缓存里确实有它，才算"已解析"。
 	# 只看 has_notes() 会在缓存被 LRU 挤掉后误判为已就绪，导致下游
 	# （GetEnabledIndices / KeySequenceCore 直读缓存）全部拿不到数据。
+	# 缓存缺失时 ensure_parse_cache → C# EnsureParsed 会自行补解析。
 	if midi_data.has_notes() and midi_data.track_count > 0 and ensure_parse_cache(midi_data):
 		if midi_data.runtime_track_channel_notes.is_empty() \
 				and midi_data.notes_soa != null and midi_data.notes_soa.size() > 0:
@@ -275,26 +247,28 @@ func ensure_parsed(midi_data: MidiData) -> bool:
 		return false
 	midi_data.midi_file_path = midi_file_path
 
-	var pp := _resolve_parse_paths(midi_file_path)
-	if not MidiCore.HasParsed(pp["key"]):
-		MidiCore.ParseChartFile(pp["read"], pp["key"])
-	if not MidiCore.HasParsed(pp["key"]):
+	if not _ensure_core_parsed(midi_file_path):
 		GLogger.warning("PlaybackDisplay: parse failed: %s" % midi_file_path, "PlaybackDisplay")
 		return false
 
-	var tl: Array = MidiCore.GetBpmTimeline(pp["key"])
-	midi_data.set_parsed_soa(pp["key"], MidiCore.GetTimebase(pp["key"]), tl)
-	midi_data.bpm_timeline = tl.duplicate()
-	midi_data.midi_timebase = MidiCore.GetTimebase(pp["key"])
-	midi_data.track_count = MidiCore.GetTrackCount(pp["key"])
-	midi_data.duration_ms = MidiCore.GetDurationMs(pp["key"])
-	midi_data.max_end_tick = MidiCore.GetMaxEndTick(pp["key"])
-	midi_data.max_note_duration_ticks = MidiCore.GetMaxDurationTicks(pp["key"])
-	cached_track_channel_instruments = MidiCore.GetTrackInstruments(pp["key"])
-	midi_data.track_channel_instruments = cached_track_channel_instruments.duplicate(true)
+	_hydrate_from_core(midi_data, midi_file_path)
+	cached_track_channel_instruments = midi_data.track_channel_instruments.duplicate(true)
 	_instr_cache_chart_key = _key_of(midi_data)
 	_trim_parsed_notes_cache()
 	return true
+
+## 从 C# 解析缓存回填 MidiData 的 SOA 快照与标量元数据
+func _hydrate_from_core(midi_data: MidiData, parse_key: String) -> void:
+	var tl: Array = MidiCore.GetBpmTimeline(parse_key)
+	var timebase: int = MidiCore.GetTimebase(parse_key)
+	midi_data.set_parsed_soa(parse_key, timebase, tl)
+	midi_data.bpm_timeline = tl.duplicate()
+	midi_data.midi_timebase = timebase
+	midi_data.track_count = MidiCore.GetTrackCount(parse_key)
+	midi_data.duration_ms = MidiCore.GetDurationMs(parse_key)
+	midi_data.max_end_tick = MidiCore.GetMaxEndTick(parse_key)
+	midi_data.max_note_duration_ticks = MidiCore.GetMaxDurationTicks(parse_key)
+	midi_data.track_channel_instruments = MidiCore.GetTrackInstruments(parse_key)
 
 func _trim_parsed_notes_cache() -> void:
 	var entries: Array[MidiData] = []
@@ -313,7 +287,7 @@ func soa_pairs_of(midi_data: MidiData) -> Array:
 	if midi_data == null:
 		return out
 	var path := midi_data.midi_file_path
-	if path.is_empty() or not MidiCore.HasParsed(path):
+	if path.is_empty() or not _ensure_core_parsed(path):
 		return out
 	var pairs: PackedInt32Array = MidiCore.GetPairs(path)
 	for k in pairs:

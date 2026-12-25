@@ -828,22 +828,23 @@ public partial class MidiCore : Node
 
     private static int PairKey(int track, int channel) => (track << 8) | (channel & 0xFF);
 
-    /// <summary>按「缓存键」解析并缓存（幂等：命中直接返回，不重复读盘/解析）。
+    /// <summary>统一解析入口：确保曲目已解析并缓存（幂等：命中直接返回，不重复读盘/解析）。
+    /// 是否命中缓存、是否需要重新解析完全由 C# 侧判定，GDScript 各入口只调用本方法并检查返回值。
     /// readPath = 实际可读文件路径；cacheKey = 缓存键。
     /// 两者分开是因为 GDScript 侧存在 res:// 回退路径：读取用回退路径，但缓存键统一用
     /// midi_data.midi_file_path，保证后续 GetPairs/GetEnabledIndices 查得到。
     /// 注意：签名不得给参数默认值——GDScript 调用 C# 方法必须严格匹配参数个数，
     /// 带默认值的方法在少传参调用时报 "Nonexistent function"（实测）。</summary>
-    public bool ParseChartFile(string readPath, string cacheKey)
+    public bool EnsureParsed(string readPath, string cacheKey)
         => ParseChartFileImpl(readPath, cacheKey, false);
 
     /// <summary>
-    /// 与 ParseChartFile 相同，但绝对路径用 System.IO 读盘（完全不碰 Godot 文件 API）。
+    /// 与 EnsureParsed 相同，但绝对路径用 System.IO 读盘（完全不碰 Godot 文件 API）。
     ///
     /// 供熄屏/深后台的 C# 换曲线程按需解析：那边的主循环被冻结，若它此刻正持有引擎全局锁，
     /// 后台线程再调 Godot 文件 API 会永久阻塞（表现为"设备已停、不切歌、彻底静音"）。
     /// </summary>
-    public bool ParseChartFileSystemIo(string filePath, string cacheKey)
+    public bool EnsureParsedSystemIo(string filePath, string cacheKey)
         => ParseChartFileImpl(filePath, cacheKey, true);
 
     private bool ParseChartFileImpl(string readPath, string cacheKey, bool preferSystemIo)
@@ -931,7 +932,7 @@ public partial class MidiCore : Node
     /// <summary>
     /// 取 SOA 的 9 个并行数组（6 音符 + 3 分组）供 GDScript 侧 NoteSoa 包装。
     /// **仅主线程**：这里是解析产物里唯一会创建 Godot 容器的地方（PackedInt32Array），
-    /// 而解析本身（ParseChartFileSystemIo）在熄屏后台可能由音频侧线程触发。
+    /// 而解析本身（EnsureParsedSystemIo）在熄屏后台可能由音频侧线程触发。
     /// 未解析过返回空字典。
     /// 注意：不用 out 参数——Godot 无法绑定 out 参数，GDScript 调用会报
     /// "Nonexistent function"（实测）。
@@ -1223,7 +1224,7 @@ public partial class MidiCore : Node
             if (_parseCache.ContainsKey(path)) return true;
         }
         if (path.StartsWith("res://") || path.StartsWith("user://")) return false;
-        // ParseChartFileSystemIo 内部对纯原生路径走 System.IO，解析主体是纯托管代码
-        return ParseChartFileSystemIo(path, path);
+        // EnsureParsedSystemIo 内部对纯原生路径走 System.IO，解析主体是纯托管代码
+        return EnsureParsedSystemIo(path, path);
     }
 }

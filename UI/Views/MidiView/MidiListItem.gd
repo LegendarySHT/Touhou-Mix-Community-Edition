@@ -463,9 +463,10 @@ func _compute_and_cache_notes(midi: MidiData) -> void:
 		return
 
 	# 按 (track, channel) 筛选音符：解析数据在 C# MidiCore 缓存，这里只取启用子集索引
+	# 缓存是否需补解析交给 C# EnsureParsed 判定（经 PlaybackDisplay 统一入口）
 	var path := midi.midi_file_path
 	var enabled_indices: PackedInt32Array
-	if not path.is_empty() and MidiCore.HasParsed(path):
+	if not path.is_empty() and pm != null and pm.ensure_parse_cache(midi):
 		if configs_initialized:
 			enabled_indices = MidiCore.GetEnabledIndices(path, midi.get_enabled_pair_keys())
 		else:

@@ -1044,10 +1044,6 @@ func _start_generate_game_sequences(midi_data: MidiData) -> int:
 		key_sequence_mgr.clear_sequences()
 		return -1
 	var path := midi_data.midi_file_path
-	if path.is_empty() or not MidiCore.HasParsed(path):
-		GLogger.warning("Parse cache still missing after ensure_parsed: %s" % path, "PlayView")
-		key_sequence_mgr.clear_sequences()
-		return -1
 	var enabled_pairs := midi_data.get_enabled_pairs_flat()
 	var enabled_indices: PackedInt32Array
 	if enabled_pairs.is_empty():

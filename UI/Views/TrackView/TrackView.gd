@@ -1165,7 +1165,8 @@ func _build_buckets() -> void:
 	# 每个 (track, channel) 的最大音符时长（tick）：供每桶收紧窗口回溯下限
 	var group_max_dur: Dictionary = {}
 	var parse_key: String = current_midi_data.midi_file_path
-	if not parse_key.is_empty() and MidiCore != null and MidiCore.HasParsed(parse_key):
+	var pm = ServiceHub.playback
+	if not parse_key.is_empty() and MidiCore != null and pm != null and pm.ensure_parse_cache(current_midi_data):
 		group_max_dur = MidiCore.GetGroupMaxDurationTicks(parse_key)
 	for key in groups:
 		var parts = key.split(":")
