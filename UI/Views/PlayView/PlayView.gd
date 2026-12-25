@@ -50,6 +50,7 @@ var _hud_edit_mode: bool = false
 ## 用户重试（仍停留在 PLAY_VIEW）时失效，避免等待结束后被强切回 ScoreView
 var _game_generation: int = 0
 
+
 ## 本次游玩是否开启 AUTO 模式（开局时快照，AUTO 模式成绩不上传）
 var _is_auto_mode_play: bool = false
 
@@ -250,20 +251,25 @@ func _notification(what: int) -> void:
 var current_time: float = 0
 var max_time: float = 20
 
-# 视觉时钟（毫秒）：墙钟 delta 累加，平滑驱动音符渲染位置；
-# 判定仍走 current_time（音频钟），保证判定与听到的声音对齐。
-var _visual_time_ms: float = 0.0
-# 视觉钟软锚定：每帧纠正与音频钟偏差的 2%，上限 ±0.5ms/帧（≈60ms/s 收敛，肉眼不可见）
-const _VISUAL_ANCHOR_RATE := 0.02
-const _VISUAL_ANCHOR_MAX_MS := 0.5
-# 需要硬锚定（开始播放/暂停恢复时对齐音频钟，避免大跳）
-var _visual_time_needs_anchor: bool = true
-# 起播对齐保持（毫秒，>0 生效）：音频钟被钉在 0（设备延迟补偿）期间让视觉钟跟着停，
+# 统一游玩时钟（毫秒）：单调墙钟推进，渲染位置与判定共用同一口径；音频钟只负责播放与同步
+var _game_clock_ms: float = 0.0
+# 上次推进墙钟的单调时钟读数（微秒）
+var _game_clock_last_usec: int = 0
+# 需要硬锚定（开始播放/暂停恢复/预卷交接时对齐音频钟，避免大跳）
+var _game_clock_needs_anchor: bool = true
+# 音频钟与墙钟偏差超过此值时直接硬同步，避免长时间分叉
+const _CLOCK_HARD_SYNC_MS := 120.0
+# 小偏差死区内不校正，避免音频钟抖动传导到画面
+const _CLOCK_SOFT_DEADBAND_MS := 1.0
+# 死区外按偏差比例慢速校正，并限制单帧校正量避免可见跳变
+const _CLOCK_SOFT_RATE := 0.05
+const _CLOCK_SOFT_MAX_MS := 2.0
+# 起播对齐保持（毫秒，>0 生效）：音频钟被钉在 0（设备延迟补偿）期间让墙钟跟着停，
 # 避免渲染钟抢跑到音频前面（表现为音符生成点偏低、到线了却没声音）。
 # 提前起播把这段推迟到预卷剩余段里消化掉，正常路径交接时音频钟已经 ≈0，一帧内即解除；
 # 这里的剩余额度只是"延迟估小"时的兜底。
 const _HANDOFF_HOLD_MS := 100.0
-var _visual_startup_hold_ms: float = 0.0
+var _game_clock_hold_ms: float = 0.0
 # 方向 3（输入及时性）：演奏视图内关闭 Input 事件累积，触摸事件立即派发，
 # 可减少 Godot 输入按帧合并带来的 0~16.7ms 延迟；退出播放视图时恢复原值。
 var _saved_accumulated_input: bool = true
@@ -293,25 +299,28 @@ func _process(delta: float) -> void:
 		if _is_finishing_game:
 			# 游戏结束阶段：用delta模拟时间推进，让剩余音符自然下落
 			current_time += delta * 1000.0
-			_visual_time_ms = current_time
-			flow_area.set_current_time(current_time, current_time)
+			_game_clock_ms = current_time
+			_game_clock_needs_anchor = true
+			flow_area.set_current_time(_game_clock_ms)
 		else:
-			# 预卷倒计时：主线程 delta 累加（与旧 C# _currentOffsetMs 同一驱动源，帧率
-			# 敏感度不变），显示负时间轴；设备与 sequencer 都停着，到期显式起播。
-			# 起播后的显示链（hud/视觉钟/FlowArea）对预卷与正常播放一致执行——
+			# 预卷倒计时：主线程 delta 累加，显示负时间轴；设备与 sequencer 都停着，到期显式起播。
+			# 起播后的显示链（hud/统一游玩钟/FlowArea）对预卷与正常播放一致执行——
 			# 音符从屏幕上方落下正是靠预卷期间持续喂负位置。
+			var clock_from_audio := false
 			if _pre_roll_remaining_ms > 0.0:
 				_pre_roll_remaining_ms -= delta * 1000.0
-				if _pre_roll_remaining_ms <= 0.0:
-					_handoff_to_audio_clock()
-					current_time = playback_mgr.get_position_ms()
-				else:
+				if _pre_roll_remaining_ms > 0.0:
 					# 起播时机由播放器判定（提前量 = 输出延迟 + 视觉校准延迟），见 begin_preroll
 					playback_mgr.tick_preroll(_pre_roll_remaining_ms)
-					current_time = -_pre_roll_remaining_ms
+					_set_game_clock_direct(-_pre_roll_remaining_ms)
+				else:
+					_handoff_to_audio_clock()
+					clock_from_audio = true
 			else:
-				# 如果正在播放MIDI，使用MIDI播放管理器的时间（判定时钟）
-				current_time = playback_mgr.get_position_ms()
+				clock_from_audio = true
+			if clock_from_audio:
+				_update_game_clock_from_audio(delta)
+			current_time = _game_clock_ms
 			# 音频栈崩溃时判定钟由墙钟继续推进，不能让它把进度条推到曲终而误触发结算；
 			# 转为强制暂停并让设备健康评估走恢复流程。
 			if _session_started and _pre_roll_remaining_ms <= 0.0 \
@@ -320,29 +329,8 @@ func _process(delta: float) -> void:
 				_on_audio_output_lost(-1)
 				return
 			%Hud.set_progress(current_time)
-			# 视觉时钟：墙钟累加 + 软锚定音频钟（渲染平滑，判定仍用音频钟）
-			# 起播对齐保持期内（音频钟尚未开始推进）改为逐帧硬锚，避免渲染钟抢跑
-			if _visual_time_needs_anchor or _visual_startup_hold_ms > 0.0:
-				_visual_time_ms = current_time
-				_visual_time_needs_anchor = false
-				if _visual_startup_hold_ms > 0.0:
-					_visual_startup_hold_ms -= delta * 1000.0
-					# 音频钟已越过 0（设备出声、延迟补偿已走完）→ 两钟此刻相等，交回软锚
-					if current_time > 0.0:
-						_visual_startup_hold_ms = 0.0
-			else:
-				_visual_time_ms += delta * 1000.0
-				var drift: float = current_time - _visual_time_ms
-				_visual_time_ms += clampf(drift * _VISUAL_ANCHOR_RATE, -_VISUAL_ANCHOR_MAX_MS, _VISUAL_ANCHOR_MAX_MS)
-			# 【方案C】同步到FlowArea：判定与渲染均为墙钟锚点钟（current_time），
-			# _visual_time_ms 仅做帧间平滑。
-			# 第三个参数是**判定入口专用的口径**：历史上判定入口用
-			# get_realtime_position_ms()（= get_visual_position_ms()，比 current_time 多扣一次
-			# 校准延迟），两者在有校准延迟时本来就不同，故分开传、不合并（见 FlowArea.set_current_time）。
-			# 每帧只读一次：既让同帧内所有判定入口看到同一个时间，
-			# 也避免 C# get_position_ms() 的 _seekPositionHoldFrames 被同帧多次递减。
-			flow_area.set_current_time(current_time, _visual_time_ms, playback_mgr.get_realtime_position_ms())
-
+			# 统一游玩钟：渲染位置与判定共用同一时钟，音频钟只负责同步
+			flow_area.set_current_time(_game_clock_ms)
 		# 检测音频停滞：判定钟（current_time）已改为墙钟锚点推导，音频卡顿时不再停滞，
 		# 故停滞检测必须改用音频回调钟（get_raw_position_ms）——音频中断/曲终时停止增长的是它。
 		# 预卷倒计时期间音频设备刻意停着，raw 钟本就不动，检测不适用。
@@ -375,8 +363,8 @@ func _process(delta: float) -> void:
 						if playback_mgr:
 							playback_mgr.evaluate_audio_device_health("stall")
 						if playback_mgr and playback_mgr.is_playing:
-							# 就地恢复成功：不打断玩家，硬锚定视觉钟后继续
-							_visual_time_needs_anchor = true
+							# 就地恢复成功：不打断玩家，硬锚定统一游玩钟后继续
+							_game_clock_needs_anchor = true
 							GLogger.info("Audio stall recovered in place, continuing playback", "PlayView")
 						else:
 							# 真的起不来：弹暂停并记下"是我们的自动暂停"，等焦点归还或用户继续。
@@ -391,6 +379,37 @@ func _process(delta: float) -> void:
 				_position_stall_frames = 0
 			_last_playback_position = stall_clock_ms
 	
+
+## 预卷倒计时期间直接设置游玩时钟（与负时间轴同源）
+func _set_game_clock_direct(time_ms: float) -> void:
+	_game_clock_ms = time_ms
+	_game_clock_last_usec = Time.get_ticks_usec()
+
+## 每帧推进统一游玩钟：墙钟单调推进，音频钟每帧只读一次用于同步
+func _update_game_clock_from_audio(delta: float) -> void:
+	var audio_pos: float = playback_mgr.get_position_ms()
+	var now_usec: int = Time.get_ticks_usec()
+	# 起播/暂停恢复/音频钟钉在 0 时对齐音频钟，避免墙钟抢跑
+	if _game_clock_needs_anchor or _game_clock_hold_ms > 0.0 or audio_pos <= 0.0:
+		_game_clock_ms = audio_pos
+		_game_clock_needs_anchor = false
+		_game_clock_last_usec = now_usec
+		if _game_clock_hold_ms > 0.0:
+			_game_clock_hold_ms -= delta * 1000.0
+			if audio_pos > 0.0:
+				_game_clock_hold_ms = 0.0
+		return
+	var elapsed_ms: float = float(now_usec - _game_clock_last_usec) / 1000.0
+	_game_clock_last_usec = now_usec
+	if elapsed_ms < 0.0:
+		elapsed_ms = 0.0
+	_game_clock_ms += elapsed_ms
+	var drift: float = audio_pos - _game_clock_ms
+	if absf(drift) > _CLOCK_HARD_SYNC_MS:
+		_game_clock_ms = audio_pos
+	elif absf(drift) > _CLOCK_SOFT_DEADBAND_MS:
+		_game_clock_ms += clampf(drift * _CLOCK_SOFT_RATE, -_CLOCK_SOFT_MAX_MS, _CLOCK_SOFT_MAX_MS)
+
 ## 演奏视图专用：关闭/恢复 Input 事件累积（低延迟输入路径）
 func _apply_input_low_latency(enable: bool) -> void:
 	if enable and not _accumulated_input_override_active:
@@ -655,8 +674,8 @@ var is_pause: bool = false:
 				pass
 			else:
 				playback_mgr.resume()
-				# 暂停期间音频钟冻结，恢复时硬锚定视觉钟，避免音符位置大跳
-				_visual_time_needs_anchor = true
+				# 暂停期间音频钟冻结，恢复时硬锚定统一游玩钟，避免音符位置大跳
+				_game_clock_needs_anchor = true
 
 func show_or_hide_menu():
 	# 限制失败演出期间不响应暂停菜单，等重试自动开始
@@ -674,7 +693,7 @@ func show_or_hide_menu():
 			# 打断恢复的位置由 C# RecreateAudioOutputBridge 负责，这里只负责继续播。
 			if not _session_started:
 				_begin_pre_roll("menu resume (pre-roll never played)")
-				_visual_time_needs_anchor = true
+				_game_clock_needs_anchor = true
 			# 淡出期间遮罩子树仍可见，先让输入穿透，否则紧接的点击会被菜单吞掉
 			for c in %CenterBackground.get_children(true):
 				if c is Control:
@@ -794,7 +813,7 @@ func _on_audio_output_recovered(_rebuilt: bool) -> void:
 	_audio_recovery_wait_sec = -1.0
 	GLogger.info("Audio output recovered, resuming gameplay", "PlayView")
 	is_pause = false
-	_visual_time_needs_anchor = true
+	_game_clock_needs_anchor = true
 	AniMGR.animate_fade_out(%CenterBackground, 0.2, "_show_bg")
 	AniMGR.animate_fade_out(%PauseMenu, 0.2, "_show_menu")
 
@@ -823,7 +842,7 @@ func _on_audio_focus_changed(state: int) -> void:
 		is_pause = false
 		if playback_mgr:
 			playback_mgr.evaluate_audio_device_health("focus_gain")
-		_visual_time_needs_anchor = true
+		_game_clock_needs_anchor = true
 		AniMGR.animate_fade_out(%CenterBackground, 0.2, "_show_bg")
 		AniMGR.animate_fade_out(%PauseMenu, 0.2, "_show_menu")
 		return
@@ -917,7 +936,7 @@ func _prepare_game(midi:MidiData = current_midi) -> void:
 	_pre_roll_skip_ms = 0.0 if play_ready_animation else \
 			maxf(0.0, _pre_roll_duration_ms - flow_area.note_generation_lead_time)
 	# 视觉钟硬锚定：开局 pre-roll 从负时间起，首次 resume 对齐音频钟
-	_visual_time_needs_anchor = true
+	_game_clock_needs_anchor = true
 	is_pause = true
 
 	# 读取并设置音频同步阈值
@@ -1104,9 +1123,9 @@ func _prepare_pre_roll_duration() -> void:
 ## 起算预卷倒计时（玩家即将看到音符的那一刻：game start / 菜单续播）。
 func _begin_pre_roll(stage: String) -> void:
 	_pre_roll_remaining_ms = maxf(0.0, _pre_roll_duration_ms - _pre_roll_skip_ms)
-	# 视觉钟硬锚定：预卷从负时间起，起播时对齐音频钟
-	_visual_time_needs_anchor = true
-	_visual_startup_hold_ms = 0.0
+	# 统一游玩钟硬锚定：预卷从负时间起，起播时对齐音频钟
+	_game_clock_needs_anchor = true
+	_game_clock_hold_ms = 0.0
 	# 起播时机与提前量都交给播放器（begin_preroll / tick_preroll / end_preroll）：
 	# 它知道自己的输出延迟和视觉校准延迟，上层不需要也不该自己算。
 	playback_mgr.begin_preroll(_pre_roll_remaining_ms)
@@ -1122,8 +1141,8 @@ func _begin_pre_roll(stage: String) -> void:
 ## 位置是否真的越过了 0 —— 没越过说明提前量估小，留一小段兜底硬锚避免渲染钟抢跑。
 func _handoff_to_audio_clock() -> void:
 	_pre_roll_remaining_ms = 0.0
-	_visual_time_needs_anchor = true
-	_visual_startup_hold_ms = 0.0 if playback_mgr.end_preroll() else _HANDOFF_HOLD_MS
+	_game_clock_needs_anchor = true
+	_game_clock_hold_ms = 0.0 if playback_mgr.end_preroll() else _HANDOFF_HOLD_MS
 	GLogger.info("Pre-roll finished, playback started", "PlayView")
 
 ## 全量生成完成后的收尾（应用手动分类 + 结算总音符数），仅在 _prepare_game 内调用一次
@@ -1557,6 +1576,7 @@ func _init_lane_display():
 	%LaneEffect.set_beam_alpha(beam_alpha)
 	if keyboard_mode:
 		%LaneEffect.init_key_display(lane_tokens, key_display_names)
+	flow_area.notify_lane_layout_changed()
 
 # ---- 判定回调（计分数据源留在 PlayView，展示委托 HUD） ----
 

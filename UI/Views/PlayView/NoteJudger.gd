@@ -38,6 +38,9 @@ const SAME_HEIGHT_TOLERANCE := 1.0
 ## 返回最优 seq 索引；若无满足条件的音符则返回 -1
 func find_best_note_index(click_pos: Vector2, active_indices: Array,
 		note_judge_width: float, mode: int = DEFAULT_MODE) -> int:
+	# 生产 FlowArea 委托 C# 核心计算；保留下方旧路径供单元测试的轻量假宿主使用
+	if flow_area != null and flow_area.has_method("find_best_note_core"):
+		return flow_area.find_best_note_core(click_pos, active_indices, note_judge_width, mode)
 	if mode == JudgeMode.NEAREST:
 		return _find_nearest(click_pos, active_indices, note_judge_width)
 	return _find_best_timing_fifo(click_pos, active_indices, note_judge_width)

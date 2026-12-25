@@ -1021,6 +1021,14 @@ public partial class KeySequenceCore : RefCounted
     public int[] SnapshotPitch() => _seqPitch.ToArray();
     public int[] SnapshotType() => _seqType.ToArray();
 
+    /// <summary>把当前输出序列直接构建到 FlowAreaCore，静态序列不再在 GDScript 侧保存副本。</summary>
+    public void BuildFlowAreaCore(FlowAreaCore target, int laneCount, bool connectLines)
+    {
+        if (target == null) return;
+        target.BuildSequences(_seqStart.ToArray(), _seqDur.ToArray(), _seqLane.ToArray(),
+            _seqPitch.ToArray(), _seqType.ToArray(), laneCount, connectLines);
+    }
+
     public int BgNoteCount => _bgNoteIdx.Count;
     public int BgNoteAt(int j) => _bgNoteIdx[j];
     public int ManualCount => _manualIdx.Count;

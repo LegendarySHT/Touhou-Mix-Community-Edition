@@ -127,36 +127,7 @@ signal limit_failed
 
 # 音符相关
 var lane_width: float = 0
-# 音符按 类型(Block/Slide/Long) → 颜色 → Array[int] 三级分桶存储
-# 桶元素为 seq 索引（而非对象），_process 免逐音符类型分发；同色桶供 GlowLayer 共用一份 modulate
-# （音符本体的绘制顺序改由下面的 _draw_order 决定，不再按颜色桶顺序绘制）
-const _TYPE_ORDER: Array = [FlowNote.NoteType.Block, FlowNote.NoteType.Slide, FlowNote.NoteType.Long]
-## _process 热路径遍历用：Block/Slide 共用 _update_block_note_fall，避免每帧分配 [Block, Slide] 数组
-const _BLOCK_SLIDE_TYPES: Array = [FlowNote.NoteType.Block, FlowNote.NoteType.Slide]
-var _note_buckets: Dictionary = {
-	FlowNote.NoteType.Block: {},
-	FlowNote.NoteType.Slide: {},
-	FlowNote.NoteType.Long: {},
-}
-
-## 绘制顺序（=覆盖顺序）：每种类型一个 seq 索引数组，按 _st_start 升序存放（先出现=靠下=靠前）。
-## NoteBatchDrawer 逆序遍历它绘制：后画者覆盖先画者，于是"先出现的（靠下）"盖在"后出现的"上方。
-## 与 _note_buckets（按颜色分桶）并存：spawn 时同时登记（_add_to_bucket / _add_to_draw_order），
-## 帧末 _sweep_removed_from_buckets 一起清理已移除项。
-var _draw_order: Dictionary = {
-	FlowNote.NoteType.Block: [],
-	FlowNote.NoteType.Slide: [],
-	FlowNote.NoteType.Long: [],
-}
-var _active_note_count: int = 0  # 活跃音符计数
-var _notes_by_lane: Dictionary = {}  # 按轨道分组索引：{lane: Array[int]}，加速音符判定查找
-
-# ===== 并排音符连接线 =====
-# 出现时间相同的音符两两相连（按轨道从左到右连成一条折线）。邻接关系在 build_seq_data 时
-# 一次性预建，运行期按活跃音符直接查 next 绘制，避免每帧遍历整张谱面的边。
-# 存储为每音符的右侧相邻 seq 索引（-1 = 无连接）
-const _CONNECT_TIME_TOLERANCE_MS: float = 12.0  # 同刻判定容差，覆盖生成器的 10ms 和弦批
-var _connect_next: PackedInt32Array = PackedInt32Array()
+# 并排音符连接线开关（实际边表由 C# FlowAreaCore 构建并随绘制快照下发）
 var _connect_lines_enabled: bool = false
 
 
@@ -173,223 +144,64 @@ var _current_skin_name: String = ""
 var _manual_off_scheduler = ManualNoteOffScheduler.new()
 
 var _note_fall_calculator: NoteFallCalculator = NoteFallCalculator.new()
-# C# 下落位置计算核心：每帧一次跨语言调用批量计算全部活跃音符位置
+# C# 音符数据与位置计算核心：持有静态序列与运行态，每帧一次跨语言调用推进并产出事件
 var _flow_core: FlowAreaCore = null
 var _flow_core_ready: bool = false
-# C# 批量路径的固定容量复用缓冲（按写入计数使用，避免每帧清空重分配）
-var _cs_bs_indices: PackedInt32Array = PackedInt32Array()
-var _cs_bs_halfs: PackedFloat32Array = PackedFloat32Array()
-var _cs_long_indices: PackedInt32Array = PackedInt32Array()
-var _cs_long_halfs: PackedFloat32Array = PackedFloat32Array()
-var _cs_long_held: PackedByteArray = PackedByteArray()
-var _cs_long_auto: PackedByteArray = PackedByteArray()
-
 var parent_node: Node = null
 
-# 【方案C】从PlayView同步的当前播放时间（毫秒）
-## 这个时间来自 PlaybackDisplay.get_position_ms()，已包含缓冲补偿
-## 用于确保note判定与MIDI播放位置完全同步
-var _synced_current_time: float = 0.0
+# 统一游玩时钟（毫秒）：渲染与判定共用同一口径，由 PlayView 每帧同步
+var _game_clock_ms: float = 0.0
 
-# 渲染时钟（毫秒）：来自 PlayView 的平滑视觉墙钟，仅用于计算音符显示位置。
-# 判定（过线/Miss/长条结束/滑过认领）仍用 _synced_current_time（音频钟），保证判定与声音对齐。
-var _render_time_ms: float = 0.0
-## 判定入口用的位置口径（每帧由 PlayView 推一次；见 set_current_time 的说明）
-var _judge_time_ms: float = 0.0
+# 每帧绘制快照（C# 生成，drawer 与 GlowLayer 共享；只保留当前帧可视记录）
+var _draw_snapshot: PackedFloat32Array = PackedFloat32Array()
+var _snapshot_dirty: bool = true
 
-# ===== 平行数组（彻底无 FlowNote 对象，直接消费 C# 静态数据 + 本地运行态数组）=====
-# 索引 = C# KeySequenceCore 的 seq 索引。静态数据（时间/时长/类型/轨道）在 build_seq_data() 时
-# 从 C# 一次快照进 _st_* ；运行态（坐标/判定标志/长条状态）存于 _rt_*。
-# 只按索引写数组元素，全程不创建任何音符对象，内存与活动音符数解耦（数组长度=序列总条数，固定分配一次）。
-var _st_type: PackedByteArray = PackedByteArray()        # 0=Block 1=Slide 2=Long（与 FlowNote.NoteType 同名同值）
-var _st_start: PackedFloat32Array = PackedFloat32Array()
-var _st_dur: PackedFloat32Array = PackedFloat32Array()
-var _st_lane: PackedInt32Array = PackedInt32Array()
-var _count: int = 0                                     # 序列总数（=数组长度）
-
-# 运行态标志位打包到一个字节（_rt_flags）：
+# 运行态标志位（与 C# FlowAreaCore 一致）：
 const F_REMOVED := 1      # 已从绘制列表移除
 const F_JUDGED := 2       # 已被判定过（长条为首判/头部判定）
 const F_CAN_JUDGE := 4    # 滑块可被认领（键盘模式）
 const F_HELD := 8         # 长条被按住
 const F_PASSED := 16      # 已过判定线
 const F_TAIL_JUDGED := 32 # 长条尾部已判定（双判定模型的第二次判定：按完=Perfect / 临近结束松手按偏差判定 / 断开=Miss）
-var _rt_flags: PackedByteArray = PackedByteArray()
-var _rt_x: PackedFloat32Array = PackedFloat32Array()            # cached_x（左缘）
-var _rt_cx: PackedFloat32Array = PackedFloat32Array()            # cached_center_x（判定/绘制用）
-var _rt_cy: PackedFloat32Array = PackedFloat32Array()            # cached_center_y（每帧更新）
-var _rt_half: PackedFloat32Array = PackedFloat32Array()          # Block/Slide 半高
-var _rt_color: PackedColorArray = PackedColorArray()             # 每音符颜色（轨道交替色/皮肤解析色）
-var _rt_x_base: PackedFloat32Array = PackedFloat32Array()        # Long spawn 基准左缘 x（拖动手势偏移基准）
-var _rt_head_cy: PackedFloat32Array = PackedFloat32Array()       # Long 头部中心 y
-var _rt_tail_cy: PackedFloat32Array = PackedFloat32Array()       # Long 尾部中心 y
-var _rt_head_half: PackedFloat32Array = PackedFloat32Array()     # Long 头部半高
-var _rt_tail_half: PackedFloat32Array = PackedFloat32Array()     # Long 尾部半高
-var _rt_body_top: PackedFloat32Array = PackedFloat32Array()      # Long body 顶部 y
-var _rt_body_h: PackedFloat32Array = PackedFloat32Array()        # Long body 高度
-var _rt_body_ref_len: PackedFloat32Array = PackedFloat32Array()  # Long body 基准长度（stretch=length 映射的固定比例基准）
-var _rt_cooldown: PackedFloat32Array = PackedFloat32Array()      # 长按触发计时器
-var _rt_hold_press_x: PackedFloat32Array = PackedFloat32Array()  # 长按记录触摸 x（NAN=非触摸来源）
-var _rt_long_id: PackedInt32Array = PackedInt32Array()           # 长条唯一实例 ID
-var _rt_claimed: PackedInt32Array = PackedInt32Array()           # 认领该滑块的触点 ID（-1=无）
-var _rt_held_by: PackedInt32Array = PackedInt32Array()           # 按住长条的触点 ID（-1=无）
-var _needs_bucket_sweep: bool = false                            # 本帧是否有移除待清理分桶
-var _next_long_id: int = 0                                       # 长条唯一实例 ID 生成器
 
-## 唯一长条实例 ID（原 FlowNote._gen_long_id，供 ScoreCalculator 独立衰减链）
-func _alloc_long_id() -> int:
-	_next_long_id += 1
-	return _next_long_id
+# 核心帧事件类型（与 C# FlowAreaCore 一致）
+const EV_PASS := 1
+const EV_MISS_BLOCK := 2
+const EV_AUTO_LONG := 3
+const EV_LONG_TAIL_MISS := 4
 
-# ========== 静态数据快照 / 运行态数组生命周期 ==========
+# ========== 谱面数据构建 / 生命周期 ==========
 
-## 全量预建：开局前由 PlayView 调用，一次性把 C# KeySequenceCore 全部序列的静态数据
-## （时间/时长/类型/轨道）快照进 _st_*，并预分配运行态数组。此后游戏内零对象、零新建。
+## 开局前由 PlayView 调用：让 C# KeySequenceCore 把静态序列直接构建进 FlowAreaCore，
+## GDScript 侧不再保存音符序列副本，只保留当前帧绘制快照。
 func build_seq_data() -> void:
 	var ksm = ServiceHub.keys
-	var cnt := ksm.seq_count()
-	_count = cnt
-	_st_type.resize(cnt)
-	_st_start.resize(cnt)
-	_st_dur.resize(cnt)
-	_st_lane.resize(cnt)
-	_rt_flags.resize(cnt)
-	_rt_x.resize(cnt)
-	_rt_cx.resize(cnt)
-	_rt_cy.resize(cnt)
-	_rt_half.resize(cnt)
-	_rt_color.resize(cnt)
-	_rt_x_base.resize(cnt)
-	_rt_head_cy.resize(cnt)
-	_rt_tail_cy.resize(cnt)
-	_rt_head_half.resize(cnt)
-	_rt_tail_half.resize(cnt)
-	_rt_body_top.resize(cnt)
-	_rt_body_h.resize(cnt)
-	_rt_body_ref_len.resize(cnt)
-	_rt_cooldown.resize(cnt)
-	_rt_hold_press_x.resize(cnt)
-	_rt_long_id.resize(cnt)
-	_rt_claimed.resize(cnt)
-	_rt_held_by.resize(cnt)
-	var lc: int = maxi(1, parent_node.get_lane_count())
+	var core := _get_flow_core()
+	var lc: int = maxi(1, parent_node.get_lane_count() if parent_node != null else 1)
+	ksm.build_flow_core(core, lc, _connect_lines_enabled)
+	_flow_core_ready = core.GetSequenceCount() > 0
+	_snapshot_dirty = true
+	_sync_spawn_config_to_core()
+	_sync_luts_to_core()
 
-	var snap: Dictionary = ksm.seq_snapshot()
-	if snap.is_empty():
-		for i in cnt:
-			var lane: int = ksm.seq_lane(i)
-			if lane < 0:
-				lane = posmod(ksm.seq_pitch(i), lc)
-			else:
-				lane = lane % lc
-			_st_lane[i] = lane
-			_st_start[i] = ksm.seq_start_ms(i)
-			_st_dur[i] = ksm.seq_dur_ms(i)
-			_st_type[i] = _seq_type_to_int(ksm.seq_type(i))
-			_rt_claimed[i] = -1
-			_rt_held_by[i] = -1
-			_rt_long_id[i] = -1
-	else:
-		var starts: PackedFloat32Array = snap["start"]
-		var durs: PackedFloat32Array = snap["dur"]
-		var lanes: PackedInt32Array = snap["lane"]
-		var pitches: PackedInt32Array = snap["pitch"]
-		var types: PackedInt32Array = snap["type"]
-		for i in cnt:
-			var lane: int = lanes[i]
-			if lane < 0:
-				lane = posmod(pitches[i], lc)
-			else:
-				lane = lane % lc
-			_st_lane[i] = lane
-			_st_start[i] = starts[i]
-			_st_dur[i] = durs[i]
-			_st_type[i] = _seq_type_to_int(types[i])
-			_rt_claimed[i] = -1
-			_rt_held_by[i] = -1
-			_rt_long_id[i] = -1
-	note_idx = 0
-	_build_connect_edges()
-	_sync_sequences_to_core()
-
-## 预建并排音符连接边：按出现时间聚类（序列按 start 升序，线性扫描即可），
-## 同刻的音符按轨道从左到右排序后相邻两两连一条边。长条按其头部时刻参与同刻判定。
-func _build_connect_edges() -> void:
-	_connect_next = PackedInt32Array()
-	if not _connect_lines_enabled or _count < 2:
-		return
-	_connect_next.resize(_count)
-	_connect_next.fill(-1)
-	# 索引按 start 升序排序（C# 输出本身有序，这里再排保证稳）
-	var indices: Array[int] = []
-	indices.resize(_count)
-	for i in _count:
-		indices[i] = i
-	indices.sort_custom(func(a: int, b: int) -> bool:
-		var sa := _st_start[a]
-		var sb := _st_start[b]
-		if is_equal_approx(sa, sb):
-			return _st_lane[a] < _st_lane[b]
-		return sa < sb
-	)
-	var group: Array[int] = []  # 当前同刻组（已按轨道升序）
-	var group_time: float = 0.0
-
-	# 把当前同刻组按相邻配对写入边表
-	for idx in indices:
-		var start := _st_start[idx]
-		if not group.is_empty() and start - group_time > _CONNECT_TIME_TOLERANCE_MS:
-			for j in group.size() - 1:
-				_connect_next[group[j]] = group[j + 1]
-			group.clear()
-		if group.is_empty():
-			group_time = start
-		group.append(idx)
-	# 收尾最后一组
-	for j in group.size() - 1:
-		_connect_next[group[j]] = group[j + 1]
-
-## C# BlockType → FlowNote.NoteType（三种枚举已统一同名同值，仅做防御性映射）
-func _seq_type_to_int(t: int) -> int:
-	match t:
-		KeySequenceManager.BlockType.Block:
-			return FlowNote.NoteType.Block
-		KeySequenceManager.BlockType.Slide:
-			return FlowNote.NoteType.Slide
-		_:
-			return FlowNote.NoteType.Long
-
-## 序列总数（= _st_* 数组长度），供 PlayView 结算统计用
+## 序列总数（供 PlayView 结算/日志用）
 func get_sequence_count() -> int:
-	return _count
+	return _flow_core.GetSequenceCount() if _flow_core != null else 0
 
 ## 判定总数（结算总音符数）：长条计 2（头/尾各一次判定），点块/滑块计 1。
 ## 长条持续 tick（long_holding，只加分不加 combo）不计入。
 func get_note_judgment_count() -> int:
-	var total := 0
-	for i in _count:
-		total += 2 if _st_type[i] == FlowNote.NoteType.Long else 1
-	return total
+	return _flow_core.GetJudgmentCount() if _flow_core != null else 0
 
-## 清空全部平行数组（clear_flow_area 调用；build_seq_data 会重新分配）
-func _reset_seq_arrays() -> void:
-	_count = 0
-	_st_type.clear()
-	_st_start.clear()
-	_st_dur.clear()
-	_st_lane.clear()
-	for arr in [
-		_rt_flags, _rt_x, _rt_cx, _rt_cy, _rt_half, _rt_color,
-		_rt_x_base, _rt_head_cy, _rt_tail_cy, _rt_head_half, _rt_tail_half,
-		_rt_body_top, _rt_body_h, _rt_body_ref_len, _rt_cooldown, _rt_hold_press_x,
-		_rt_long_id, _rt_claimed, _rt_held_by
-	]:
-		arr.clear()
-	_flow_core_ready = false
-	if _flow_core != null:
-		_flow_core.SetSequences(PackedFloat32Array(), PackedFloat32Array())
-
-var note_idx: int = 0  # 生成游标
+## 取当前帧绘制快照（有改动时向 C# 核心刷新一次）
+func fetch_draw_snapshot() -> PackedFloat32Array:
+	if _snapshot_dirty:
+		_snapshot_dirty = false
+		if _flow_core != null and _flow_core_ready:
+			_draw_snapshot = _flow_core.GetDrawSnapshot()
+		else:
+			_draw_snapshot = PackedFloat32Array()
+	return _draw_snapshot
 
 # 多点触控支持
 var touch_positions: Dictionary = {}  # 存储每个触摸点的位置
@@ -424,15 +236,8 @@ var _axis_pressed: Dictionary = {}
 
 func init_flow_area():
 	clear_flow_area()
-	# 分桶模型：drawer 直接遍历 _note_buckets（按引用共享字典），增删无需再同步到 drawer
-	_note_drawer.set_notes_source(_note_buckets)
-	# 绘制顺序数组（按引用共享）：drawer 逆序遍历它决定覆盖层序
-	_note_drawer.set_draw_order_source(_draw_order)
-	# 注入本对象引用（drawer/GlowLayer 分桶存 int 索引，连接线边表也在本对象，均经此读取）
 	_note_drawer.flow_area = self
-	# NoteJudger 平行数组版同样需要宿主读取 _rt_cx/_rt_cy/_rt_flags
 	note_judger.flow_area = self
-	note_idx = 0
 
 	# 清空手动 NoteOff 挂起队列（上一局的定时器/代数不应残留到下一局）
 	_manual_off_scheduler.reset()
@@ -505,6 +310,7 @@ func init_flow_area():
 
 	# 预计算下落距离和速度
 	_recompute_fall_constants()
+	_sync_spawn_config_to_core()
 
 func _apply_judge_line_position() -> void:
 	var viewport_height: float = get_viewport().get_visible_rect().size.y
@@ -612,7 +418,8 @@ func _on_config_changed(key: String, value: Variant) -> void:
 			_apply_judge_line_thickness()
 		"connect_parallel_notes":
 			_connect_lines_enabled = int(value) == 1
-			_build_connect_edges()
+			_get_flow_core().SetConnectLinesEnabled(_connect_lines_enabled)
+			_snapshot_dirty = true
 			_note_drawer.request_redraw()
 		"connect_line_thickness":
 			_note_drawer.set_connect_line_thickness(maxf(1.0, float(value)))
@@ -719,6 +526,7 @@ func set_note_texture(texture_array: Array):
 	# 贴图变化会重算各类型半高：同步刷新最大全高，保证 _note_fall_distance/速度在换肤后不过期
 	_note_max_size_y = _note_drawer.get_max_half_height() * 2.0
 	_recompute_fall_constants()
+	_sync_spawn_config_to_core()
 
 # 收集每个部件唯一可用的上色颜色；存在多套颜色（如键盘交替轨道色）时返回空字典回退双层面板
 func _collect_colored_atlas_colors() -> Dictionary:
@@ -839,18 +647,10 @@ func _resolve_note_colors() -> void:
 func refresh_note_colors() -> void:
 	_resolve_note_colors()
 	_refresh_colored_atlas_for_colors()
-	# 分桶模型：换色的音符从旧色桶移到新色桶（跳过已移除，避免与挂起的延迟删除竞态）
-	for type_key in _TYPE_ORDER:
-		var color_keys: Array = _note_buckets[type_key].keys()  # 拷贝，允许遍历中增删 key
-		for color_key in color_keys:
-			var bucket: Array = _note_buckets[type_key][color_key]
-			var snapshot: Array = bucket.duplicate()  # 快照，遍历中 _move_note_to_bucket 安全
-			for idx in snapshot:
-				if _rt_flags[idx] & F_REMOVED:
-					continue
-				var new_color: Color = _get_note_color(_st_type[idx], _st_lane[idx])
-				if new_color != _rt_color[idx]:
-					_move_note_to_bucket(idx, new_color)
+	_sync_spawn_config_to_core()
+	if _flow_core != null:
+		_flow_core.RefreshActiveColors()
+	_snapshot_dirty = true
 	_note_drawer.request_redraw()
 
 # 根据皮肤配置设置 long-f 中部贴图的应用方式
@@ -867,41 +667,33 @@ func set_note_width(wid: float):
 	_note_drawer.set_note_width(wid)
 	# 最大音符全高（下落距离用，保证音符在屏幕外生成/消失）
 	_note_max_size_y = _note_drawer.get_max_half_height() * 2.0
+	_sync_spawn_config_to_core()
 
 func clear_flow_area():
-	# 清空运行态分桶/索引/手势/平行数组（静态数据 _st_* 由 build_seq_data 重建，此处随数组一并清空）
+	# 清空核心序列与运行态（缓动 LUT/生成配置保留）
+	_get_flow_core().ClearSequences()
+	_flow_core_ready = false
+	_draw_snapshot = PackedFloat32Array()
+	_snapshot_dirty = true
+
 	_note_drawer.clear()
-
-	# 清空批绘粒子的活跃列表
 	_particle_drawer.clear()
-
-	for type_key in _TYPE_ORDER:
-		_note_buckets[type_key].clear()
-		_draw_order[type_key].clear()
-	_active_note_count = 0
-	_clear_lane_index()
 	active_holds.clear()
 	touch_positions.clear()
 	_gestures.clear()
 	pressed_keys.clear()
 	_axis_pressed.clear()
-	note_idx = 0
-	_needs_bucket_sweep = false
-	_connect_next = PackedInt32Array()  # 清掉上一局的连接线邻接表
-	_reset_seq_arrays()
 	_reset_limit_fail_state()
 	# 清掉上一局可能残留的轨道强制闪烁（失败演出被中途打断时）
 	%LaneEffect.clear_beam()
 
 	# 释放尚未触发的手动 NoteOff（游戏结束/清场时，避免音符一直挂在合成器上）
-	_manual_off_scheduler.process(_synced_current_time, true)
+	_manual_off_scheduler.process(_game_clock_ms, true)
 	_manual_off_scheduler.reset()
 
 ## 检查是否还有活跃音符（用于游戏结束后等待音符自然消除）
 func has_active_notes() -> bool:
-	return _active_note_count > 0
-
-
+	return _flow_core != null and _flow_core.GetActiveCount() > 0
 var _note_max_size_y: float = 0
 var _note_fall_speed: float = 0
 var _note_fall_distance: float = 0
@@ -931,42 +723,6 @@ func _get_resolved_color_for_type(tp: FlowNote.NoteType) -> Color:
 func _get_note_color(tp: FlowNote.NoteType, lane_idx: int) -> Color:
 	var lane_cl = parent_node.get_lane_color(lane_idx)
 	return lane_cl if lane_cl != null else _get_resolved_color_for_type(tp)
-
-## 生成音符：静态数据已快照在 _st_*，此处只初始化运行态坐标/半高/颜色/长条专属字段，
-## 并加入分桶与轨道索引。全程不创建任何对象。
-func _spawn_note(note_index: int) -> void:
-	if note_index >= _count:
-		return
-
-	var tp: int = _st_type[note_index]
-	var lane: int = _st_lane[note_index]
-
-	# 计算音符位置（轨道几何由 LaneEffect 提供：左缘 x + 光柱宽度）
-	# 音符始终以轨道中心为基准居中：margin 可为负（音符宽于光柱时两端对称溢出），
-	# 保证音符中心恒等于光柱中心/轨道中心（否则音符宽于光柱时左对齐会导致光效相对偏左）
-	var beam_margin : float= (%LaneEffect.get_lane_width() - note_visual_width) / 2.0
-	var start_x : float = %LaneEffect.get_lane_x(lane) + beam_margin
-
-	_rt_x[note_index] = start_x
-	_rt_cx[note_index] = start_x + note_visual_width * 0.5
-	_rt_color[note_index] = _get_note_color(tp, lane)
-
-	if tp == FlowNote.NoteType.Long:
-		_rt_x_base[note_index] = start_x  # 拖动手势偏移基准（按住时随触摸平移）
-		_rt_head_half[note_index] = _note_drawer.get_long_head_half_height()
-		_rt_tail_half[note_index] = _note_drawer.get_long_tail_half_height()
-		_rt_held_by[note_index] = -1
-		# spawn 即分配唯一实例 ID：首判（按下）与尾判（按完/断开）共用同一衰减链
-		if _rt_long_id[note_index] < 0:
-			_rt_long_id[note_index] = _alloc_long_id()
-	else:
-		_rt_half[note_index] = _note_drawer.get_half_height(tp)
-		_rt_claimed[note_index] = -1
-	_add_to_bucket(note_index)
-	# 绘制顺序只在 spawn 时登记：换色（_move_note_to_bucket → _add_to_bucket）不改变时序，不重复插入
-	_add_to_draw_order(note_index)
-	_add_note_to_lane_index(note_index)
-	_update_block_note_fall(note_index, _synced_current_time, _render_time_ms)
 
 # ========== 游玩限制（Full Combo / All Perfect）失败演出 ==========
 
@@ -1001,31 +757,24 @@ func _begin_limit_fail(note_index: int) -> void:
 		return
 	_limit_fail_active = true
 	_limit_anim_elapsed_sec = 0.0
-	_limit_anim_time_ms = _render_time_ms
-	%LaneEffect.flash_lane(_st_lane[note_index], _rt_color[note_index])
+	_limit_anim_time_ms = _game_clock_ms
+	var core := _get_flow_core()
+	%LaneEffect.flash_lane(core.GetLane(note_index), core.GetColor(note_index))
 	limit_failed.emit()
 	GLogger.info("Limit violated by note %d (limit=%d), playing retry animation" % [note_index, limit_mode], "FlowArea")
-
 ## 失败演出帧驱动：所有屏幕内音符按平滑降到 0 的速度继续下落（不生成/不判定）
 func _process_limit_fail_animation(delta: float) -> void:
 	_limit_anim_elapsed_sec += delta
 	var t: float = clampf(_limit_anim_elapsed_sec / _LIMIT_DECEL_SEC, 0.0, 1.0)
 	var speed: float = (1.0 - t) * (1.0 - t)
 	_limit_anim_time_ms += delta * 1000.0 * speed
-
-	for type_key in _BLOCK_SLIDE_TYPES:
-		for color_key in _note_buckets[type_key]:
-			for note_index in _note_buckets[type_key][color_key]:
-				_update_block_note_fall(note_index, _limit_anim_time_ms, _limit_anim_time_ms)
-	for color_key in _note_buckets[FlowNote.NoteType.Long]:
-		for note_index in _note_buckets[FlowNote.NoteType.Long][color_key]:
-			_update_long_note_fall(note_index, _limit_anim_time_ms, _limit_anim_time_ms)
-
+	if _flow_core != null:
+		_flow_core.UpdateLimitPositions(_limit_anim_time_ms, _note_fall_pre_ms, _note_fall_speed,
+			_after_speed_px_per_ms_inv, _judge_line_y, _note_fall_distance, _cached_viewport_height,
+			_long_connect_center)
+		_snapshot_dirty = true
 	if has_active_notes():
 		_note_drawer.request_redraw()
-	if _needs_bucket_sweep:
-		_sweep_removed_from_buckets()
-
 ## 集中刷新下落常量：距离 / 速度 / 线后速度（判定线 Y、音符尺寸、下落配置变化时调用）
 func _recompute_fall_constants() -> void:
 	_note_fall_distance = _judge_line_y + _note_max_size_y
@@ -1034,27 +783,74 @@ func _recompute_fall_constants() -> void:
 
 ## 重建两条缓动曲线的查表（配置变化时调用一次；热路径只查表）
 func _rebuild_curve_luts() -> void:
-	_curve_lut_before = _build_curve_lut(trans_before_line, ease_before_line)
-	_curve_lut_after = _build_curve_lut(trans_after_line, ease_after_line)
-	_sync_luts_to_core()
+	var before := _build_curve_lut(trans_before_line, ease_before_line)
+	var after := _build_curve_lut(trans_after_line, ease_after_line)
+	# 曲线未变时复用已同步到 C# 核心的 LUT，避免重试时重复跨语言上传
+	if before != _curve_lut_before or after != _curve_lut_after:
+		_curve_lut_before = before
+		_curve_lut_after = after
+		_sync_luts_to_core()
 
 func _get_flow_core() -> FlowAreaCore:
 	if _flow_core == null:
 		_flow_core = FlowAreaCore.new()
 	return _flow_core
 
-## 同步谱面静态时间到 C# 核心；序列或 LUT 未就绪时 _process 回退 GDScript 路径
-func _sync_sequences_to_core() -> void:
-	_get_flow_core().SetSequences(_st_start, _st_dur)
-	_flow_core_ready = _st_start.size() > 0 and _curve_lut_before.size() >= 2 and _curve_lut_after.size() >= 2
-
+## 同步缓动查表到 C# 核心
 func _sync_luts_to_core() -> void:
 	if _curve_lut_before.size() < 2 or _curve_lut_after.size() < 2:
 		return
 	_get_flow_core().SetCurveLuts(_curve_lut_before, _curve_lut_after)
-	if _st_start.size() > 0:
-		_flow_core_ready = true
 
+## 同步生成配置到 C# 核心：轨道中心、音符尺寸与当前颜色
+func _sync_spawn_config_to_core() -> void:
+	var core := _get_flow_core()
+	var lc: int = maxi(1, parent_node.get_lane_count() if parent_node != null else 1)
+	var lane_centers := PackedFloat32Array()
+	lane_centers.resize(lc)
+	for i in range(lc):
+		lane_centers[i] = _note_center_x_for_lane(i)
+	var type_colors := PackedFloat32Array()
+	type_colors.resize(12)
+	var type_color_list: Array = [
+		_get_resolved_color_for_type(FlowNote.NoteType.Block),
+		_get_resolved_color_for_type(FlowNote.NoteType.Slide),
+		_get_resolved_color_for_type(FlowNote.NoteType.Long),
+	]
+	for tp in range(3):
+		var c: Color = type_color_list[tp]
+		var o := tp * 4
+		type_colors[o] = c.r
+		type_colors[o + 1] = c.g
+		type_colors[o + 2] = c.b
+		type_colors[o + 3] = c.a
+	var lane_colors := PackedFloat32Array()
+	lane_colors.resize(lc * 4)
+	var lane_has := PackedByteArray()
+	lane_has.resize(lc)
+	for i in range(lc):
+		var lane_color = parent_node.get_lane_color(i) if parent_node != null and parent_node.has_method("get_lane_color") else null
+		if lane_color != null:
+			var c: Color = lane_color
+			var o := i * 4
+			lane_colors[o] = c.r
+			lane_colors[o + 1] = c.g
+			lane_colors[o + 2] = c.b
+			lane_colors[o + 3] = c.a
+			lane_has[i] = 1
+		else:
+			lane_has[i] = 0
+	var block_half: float = _note_drawer.get_half_height(FlowNote.NoteType.Block)
+	var slide_half: float = _note_drawer.get_half_height(FlowNote.NoteType.Slide)
+	var long_head_half: float = _note_drawer.get_long_head_half_height()
+	var long_tail_half: float = _note_drawer.get_long_tail_half_height()
+	core.ConfigureSpawn(lc, lane_centers, note_visual_width, type_colors, lane_colors, lane_has,
+		block_half, slide_half, long_head_half, long_tail_half)
+	_snapshot_dirty = true
+
+## 轨道布局变化（窗口尺寸/轨道数变化）后通知核心刷新生成配置
+func notify_lane_layout_changed() -> void:
+	_sync_spawn_config_to_core()
 func _build_curve_lut(trans: int, ease_: int) -> PackedFloat32Array:
 	var lut := PackedFloat32Array()
 	lut.resize(_CURVE_LUT_SIZE)
@@ -1062,276 +858,89 @@ func _build_curve_lut(trans: int, ease_: int) -> PackedFloat32Array:
 		lut[i] = _note_fall_calculator.evaluate_curve_progress(float(i) / float(_CURVE_LUT_SIZE - 1), trans, ease_)
 	return lut
 
-## Block/Slide 音符的 synced time 驱动位置更新 (替代 Tween)
-## 每帧由 _process 调用, 根据 _synced_current_time 计算音符位置
-## 同时处理过线回调 (Slide 检查/auto_mode) 和 Miss 判定
-## 平行数组版：写 _rt_cy[note_index]，drawer 在 _draw 中读取
-## current_time_ms = 判定时钟（音频），render_time_ms = 渲染时钟（平滑视觉，可选）
-## 热路径：内联 _compute_center_y_by_judge_time + _evaluate_lut（每音符每帧 3 次函数调用 → 0）
-func _update_block_note_fall(note_index: int, current_time_ms: float, render_time_ms: float = -1.0) -> void:
-	if _rt_flags[note_index] & F_REMOVED:
-		return
-	if render_time_ms < 0.0:
-		render_time_ms = current_time_ms
-	var center_y := _compute_center_y_inlined(_st_start[note_index], render_time_ms,
-		_rt_half[note_index], _note_fall_pre_ms, _CURVE_LUT_SIZE - 1)
-	_apply_block_note_position(note_index, current_time_ms, center_y)
+## 处理 C# 核心本帧产出的事件：扁平数组 [kind, noteIndex, ...]，按顺序回写状态/触发特效
+func _handle_core_events(events: PackedInt32Array) -> void:
+	var i := 0
+	var n: int = events.size()
+	while i + 1 < n:
+		var kind: int = events[i]
+		var idx: int = events[i + 1]
+		i += 2
+		match kind:
+			EV_PASS:
+				_on_core_pass(idx)
+			EV_MISS_BLOCK:
+				_on_core_miss_block(idx)
+			EV_AUTO_LONG:
+				_on_core_auto_long(idx)
+			EV_LONG_TAIL_MISS:
+				_on_core_long_tail_miss(idx)
+			_:
+				GLogger.error("Unknown FlowAreaCore event kind: %d" % kind, "FlowArea")
 
-## 应用 Block/Slide 本帧位置并处理过线/漏击回调（C# 批量路径与逐音符路径共用）
-func _apply_block_note_position(note_index: int, current_time_ms: float, center_y: float) -> void:
-	if _rt_flags[note_index] & F_REMOVED:
-		return
-	var judge_time_ms = _st_start[note_index]
-	_rt_cy[note_index] = center_y
-
-	# 限制失败演出：只更新位置（减速下落），不再做判定/漏击处理
+## 过线（Block/Slide）：滑块 hold-catch / AUTO 自动判定
+func _on_core_pass(note_index: int) -> void:
 	if _limit_fail_active:
 		return
-
-	# 过线回调: 音符首次到达/超过判定线时触发
-	if not (_rt_flags[note_index] & F_PASSED) and current_time_ms >= judge_time_ms:
-		_rt_flags[note_index] |= F_PASSED
-		if _rt_flags[note_index] & F_JUDGED or _rt_flags[note_index] & F_REMOVED:
-			return
-		if _st_type[note_index] == FlowNote.NoteType.Slide and _check_slide_stat(note_index):
-			return
-		if auto_mode:
-			_auto_click(note_index)
-
-	# Miss 判定: 音符超出窗口底部且未被击打 (原第二 Tween.finished 逻辑)
-	# 音符无效时机：出屏时仍在所选判定窗口内则保留可判定，超出窗口后再判 Miss
-	if not (_rt_flags[note_index] & F_JUDGED) and not (_rt_flags[note_index] & F_REMOVED) \
-			and center_y >= _cached_viewport_height \
-			and (_invalid_window_ms < 0.0 or current_time_ms - judge_time_ms > _invalid_window_ms):
-		# 漏击已落到屏幕外：限制失败时闪其轨道，音符照常移除
-		if _should_limit_fail("Miss"):
-			_begin_limit_fail(note_index)
-		_remove_note(note_index)
-		note_judged.emit("Miss", "", _st_type[note_index], 1.0, 0.0, _rt_long_id[note_index])
-
-## current_time_ms = 判定时钟（音频），render_time_ms = 渲染时钟（平滑视觉，可选）
-## 平行数组版：写 _rt_head_cy/_rt_tail_cy/_rt_body_* 缓存字段，drawer 在 _draw 中读取绘制
-func _update_long_note_fall(note_index: int, current_time_ms: float, render_time_ms: float = -1.0) -> void:
-	if _rt_flags[note_index] & F_REMOVED:
+	var core := _get_flow_core()
+	if core.GetFlags(note_index) & (F_JUDGED | F_REMOVED):
 		return
-	if render_time_ms < 0.0:
-		render_time_ms = current_time_ms
-	var head_half = _rt_head_half[note_index]
-	var tail_half = _rt_tail_half[note_index]
-	var pre_ms = _note_fall_pre_ms
-	var lut_m1 := _CURVE_LUT_SIZE - 1
-
-	# 按住时长条头部钉在判定线，跳过缓动计算
-	var head_center: float
-	if _rt_flags[note_index] & F_HELD:
-		head_center = _judge_line_y
-	else:
-		head_center = _compute_center_y_inlined(_st_start[note_index], render_time_ms, head_half, pre_ms, lut_m1)
-	var tail_center = _compute_center_y_inlined(_st_start[note_index] + max(0.0, _st_dur[note_index]), render_time_ms, tail_half, pre_ms, lut_m1)
-	# 长条连接模式：edge（边缘连接，body 从 tail_bottom 到 head_top）
-	# 或 center（中心连接，body 从 tail_center 到 head_center，head/tail 各向 body 偏移半高）
-	# 两种模式下 head/tail 矩形相同（head 半高居中于 head_center，tail 半高居中于 tail_center）
-	var body_top: float
-	var body_h: float
-	if _long_connect_center:
-		body_top = tail_center
-		body_h = max(0.0, head_center - tail_center)
-	else:
-		# 边缘连接（默认）：body 从 tail_bottom（tail_center+tail_half）到 head_top（head_center-head_half）
-		body_top = tail_center + tail_half
-		body_h = max(0.0, (head_center - head_half) - (tail_center + tail_half))
-	# body 基准长度（stretch=length 映射的固定比例基准）：恒速下落时身体的自然像素长度。
-	# edge 模式身体两端各内缩头/尾半高；center 模式取头尾中心距。每帧重算，跟随速度配置变化
-	var ref_len: float = _st_dur[note_index] * _note_fall_speed
-	if not _long_connect_center:
-		ref_len -= head_half + tail_half
-	_apply_long_note_position(note_index, head_center, tail_center, body_top, body_h, maxf(ref_len, 1.0))
-
-## 应用 Long 本帧位置并处理尾部漏击（C# 批量路径与逐音符路径共用）
-func _apply_long_note_position(note_index: int, head_center: float, tail_center: float,
-		body_top: float, body_h: float, body_ref_len: float) -> void:
-	if _rt_flags[note_index] & F_REMOVED:
+	if core.GetType(note_index) == FlowNote.NoteType.Slide and _check_slide_stat(note_index):
 		return
-	_rt_head_cy[note_index] = head_center
-	_rt_tail_cy[note_index] = tail_center
-	_rt_cy[note_index] = head_center  # 判定/特效用代表中心（NoteJudger / hit_pos）
-	_rt_body_top[note_index] = body_top
-	_rt_body_h[note_index] = body_h
-	_rt_body_ref_len[note_index] = body_ref_len
+	if auto_mode:
+		_auto_click(note_index)
 
-	# 限制失败演出：只更新位置（减速下落），不再做尾部漏击处理
+## 漏击（Block/Slide 落出屏幕）
+func _on_core_miss_block(note_index: int) -> void:
 	if _limit_fail_active:
 		return
-
-	# 长条双判定（从未击打）：尾部落出屏幕底再计一次尾部 Miss 并移除。
-	# 注意：头部落出屏幕【不】在此判 Miss——长条头部虽已落屏，但尾部尚未到达判定线时，
-	# 音符主体仍在可视区内、整条尚未结束，应当仍可点击重新接住（按住直到尾部）。
-	# 头部 Miss 仅在该长条「始终未被接住、尾部也落出屏幕」时，随下方尾部分支一并计入。
-	if not (_rt_flags[note_index] & F_TAIL_JUDGED) and not (_rt_flags[note_index] & F_HELD) and _rt_held_by[note_index] < 0:
-		# 音符无效时机与首判一致，以头部判定时间计算窗口
-		if tail_center >= _cached_viewport_height \
-				and (_invalid_window_ms < 0.0 or _synced_current_time - _st_start[note_index] > _invalid_window_ms):
-			_judge_long_tail(note_index, "Miss")
-			_remove_note(note_index)
-
-## C# 批量路径：收集活跃音符 -> 一次跨语言调用计算全部位置 -> 按原顺序应用位置与判定回调。
-## Block/Slide 先于 Long、Long 内先自动点击再更新的顺序与逐音符路径一致。
-func _update_all_note_positions_cs() -> void:
-	if _active_note_count == 0:
+	var core := _get_flow_core()
+	if core.GetFlags(note_index) & (F_JUDGED | F_REMOVED):
 		return
-	var flags := _rt_flags
-	var bs_indices := _cs_bs_indices
-	var bs_halfs := _cs_bs_halfs
-	var long_indices := _cs_long_indices
-	var long_halfs := _cs_long_halfs
-	var long_held := _cs_long_held
-	var long_auto := _cs_long_auto
-	# 缓冲按活跃音符数扩容一次，后续帧复用；写入量由计数器记录，避免每帧清空后重新分配
-	if bs_indices.size() < _active_note_count:
-		var bs_cap := maxi(16, _active_note_count)
-		bs_indices.resize(bs_cap)
-		bs_halfs.resize(bs_cap)
-	if long_indices.size() < _active_note_count:
-		var long_cap := maxi(16, _active_note_count)
-		long_indices.resize(long_cap)
-		long_halfs.resize(long_cap * 2)
-		long_held.resize(long_cap)
-		long_auto.resize(long_cap)
-	var bs_count := 0
-	for type_key in _BLOCK_SLIDE_TYPES:
-		for color_key in _note_buckets[type_key]:
-			for note_index in _note_buckets[type_key][color_key]:
-				if flags[note_index] & F_REMOVED:
-					continue
-				if bs_count >= bs_indices.size():
-					var bs_cap := maxi(16, bs_indices.size() * 2)
-					bs_indices.resize(bs_cap)
-					bs_halfs.resize(bs_cap)
-				bs_indices[bs_count] = note_index
-				bs_halfs[bs_count] = _rt_half[note_index]
-				bs_count += 1
-	var long_count := 0
-	for color_key in _note_buckets[FlowNote.NoteType.Long]:
-		for note_index in _note_buckets[FlowNote.NoteType.Long][color_key]:
-			if flags[note_index] & F_REMOVED:
-				continue
-			var auto_now: int = 0
-			if auto_mode and not (flags[note_index] & F_HELD):
-				if _synced_current_time + 5.0 >= _st_start[note_index]:
-					auto_now = 1
-			if long_count >= long_indices.size():
-				var long_cap := maxi(16, long_indices.size() * 2)
-				long_indices.resize(long_cap)
-				long_halfs.resize(long_cap * 2)
-				long_held.resize(long_cap)
-				long_auto.resize(long_cap)
-			long_indices[long_count] = note_index
-			long_halfs[long_count * 2] = _rt_head_half[note_index]
-			long_halfs[long_count * 2 + 1] = _rt_tail_half[note_index]
-			long_held[long_count] = 1 if (flags[note_index] & F_HELD) or auto_now == 1 else 0
-			long_auto[long_count] = auto_now
-			long_count += 1
-	if bs_count == 0 and long_count == 0:
-		return
-	var out: PackedFloat32Array = _flow_core.UpdatePositions(
-		bs_indices, bs_halfs, bs_count, long_indices, long_halfs, long_held, long_count,
-		_render_time_ms, _judge_line_y, _note_fall_distance, _note_fall_speed,
-		_note_fall_pre_ms, _after_speed_px_per_ms_inv, _cached_viewport_height, _long_connect_center)
-	if out.size() < bs_count + long_count * 5:
-		# C# 未返回足够结果（含失败空数组）：回退逐音符计算，保证位置不丢失
-		for k in range(bs_count):
-			_update_block_note_fall(bs_indices[k], _synced_current_time, _render_time_ms)
-		for k in range(long_count):
-			if long_auto[k] != 0:
-				_auto_click(long_indices[k])
-			_update_long_note_fall(long_indices[k], _synced_current_time, _render_time_ms)
-		return
-	for k in range(bs_count):
-		_apply_block_note_position(bs_indices[k], _synced_current_time, out[k])
-	var long_base := bs_count
-	for k in range(long_count):
-		var note_index := long_indices[k]
-		if long_auto[k] != 0:
-			_auto_click(note_index)
-		var o := long_base + k * 5
-		_apply_long_note_position(note_index, out[o], out[o + 1], out[o + 2], out[o + 3], out[o + 4])
+	if _should_limit_fail("Miss"):
+		_begin_limit_fail(note_index)
+	var note_type: int = core.GetType(note_index)
+	_remove_note(note_index)
+	note_judged.emit("Miss", "", note_type, 1.0, 0.0, core.GetLongId(note_index))
 
-## 内联辅助：长条更新用（保留 _compute_center_y_by_judge_time 逻辑，但接收预计算常量避免重复取值）
-## 等价于 _compute_center_y_by_judge_time(judge_time_ms, render_time_ms, half_height)，
-## 但把 _note_fall_pre_ms / _CURVE_LUT_SIZE-1 作为参数传入，让调用方共享读取
-func _compute_center_y_inlined(judge_time_ms: float, render_time_ms: float, half_height: float,
-		pre_ms: float, lut_m1: int) -> float:
-	var spawn_time_ms := judge_time_ms - pre_ms
-	
-	var scaled : float = 0.0
-	var idx : int = 0
-	if render_time_ms <= judge_time_ms:
-		if render_time_ms < spawn_time_ms:
-			return _judge_line_y - _note_fall_distance - (spawn_time_ms - render_time_ms) * _note_fall_speed
-		var progress := clampf((render_time_ms - spawn_time_ms) / pre_ms, 0.0, 1.0)
-		scaled = progress * float(lut_m1)
-		idx = int(scaled)
-		if idx >= lut_m1:
-			return _judge_line_y - _note_fall_distance + _curve_lut_before[lut_m1] * _note_fall_distance
-		var eased := _curve_lut_before[idx] + (_curve_lut_before[idx + 1] - _curve_lut_before[idx]) * (scaled - float(idx))
-		return _judge_line_y - _note_fall_distance + eased * _note_fall_distance
-	var after_distance := maxf(_cached_viewport_height - _judge_line_y + half_height, 1.0)
-	var after_time_ms := maxf(after_distance * _after_speed_px_per_ms_inv, 1.0)
-	var after_progress := clampf((render_time_ms - judge_time_ms) / after_time_ms, 0.0, 1.0)
-	scaled = after_progress * float(lut_m1)
-	idx = int(scaled)
-	var eased_after: float
-	if idx >= lut_m1:
-		eased_after = _curve_lut_after[lut_m1]
-	else:
-		eased_after = _curve_lut_after[idx] + (_curve_lut_after[idx + 1] - _curve_lut_after[idx]) * (scaled - float(idx))
-	return _judge_line_y + eased_after * after_distance
+## AUTO 模式长条到达起点：自动判定头部并按住
+func _on_core_auto_long(note_index: int) -> void:
+	if _limit_fail_active:
+		return
+	_auto_click(note_index)
+
+## 长条尾部从未接住并落出屏幕
+func _on_core_long_tail_miss(note_index: int) -> void:
+	if _limit_fail_active:
+		return
+	if _get_flow_core().GetFlags(note_index) & F_TAIL_JUDGED:
+		return
+	_judge_long_tail(note_index, "Miss")
+	_remove_note(note_index)
 
 var _auto_hold_idx: int = 0
 ## AUTO 模式自动判定：
 ## - 点块/长条：按自然类型计分；
 ## - 滑块：完美滑块判定(only_perfect_slides)开启时按滑动触发（Slide，进入滑块衰减链）计分；
 ##   关闭时与手动点击滑块一致，按点块(Block)计分（固定倍率并重置滑块衰减链）。
-## 传入 _synced_current_time 作为 input_time_ms：跳过 _get_realtime_position_ms 实时查询，
-## 与 _update_block_note_fall 触发本函数的判定时钟一致（auto 模式无需音频钟精确同步）
 func _auto_click(note_index: int):
+	var core := _get_flow_core()
 	if parent_node.play_mode:
 		_manual_off_scheduler.trigger_from_sequence(ServiceHub.keys, note_index)
-	if _st_type[note_index] == FlowNote.NoteType.Long:
-		_judge_note(note_index, false, _synced_current_time)
+	var note_type: int = core.GetType(note_index)
+	if note_type == FlowNote.NoteType.Long:
+		_judge_note(note_index, false, _game_clock_ms)
 		_hold_long_note(_auto_hold_idx + 666, note_index)
 		_auto_hold_idx += 1
-	elif _st_type[note_index] == FlowNote.NoteType.Slide and not only_perfect_slides:
-		_judge_note(note_index, false, _synced_current_time, FlowNote.NoteType.Block)
+	elif note_type == FlowNote.NoteType.Slide and not only_perfect_slides:
+		_judge_note(note_index, false, _game_clock_ms, FlowNote.NoteType.Block)
 	else:
-		_judge_note(note_index, false, _synced_current_time)
+		_judge_note(note_index, false, _game_clock_ms)
 
 # 因为在for循环遍历时erase会导致漏元素，所以推迟元素的移除
 func _delay_free(list, item_to_free):
 	if list != null:
 		list.erase(item_to_free)
-
-# ========== 颜色分桶维护（桶元素为 seq 索引） ==========
-
-## 把音符索引加入其 (type, color) 对应的颜色桶
-func _add_to_bucket(note_index: int) -> void:
-	var type_bucket: Dictionary = _note_buckets[_st_type[note_index]]
-	var color_key: Color = _rt_color[note_index]
-	if not type_bucket.has(color_key):
-		type_bucket[color_key] = []
-	type_bucket[color_key].append(note_index)
-	_active_note_count += 1
-
-## 把音符索引按 _st_start 升序插入该类型的绘制顺序数组（先出现 = 更靠下 = 位于数组更前）。
-## drawer 逆序遍历绘制，因此先出现的最后画、盖在后出现的上方。
-## 序列几乎总是按时间有序，插入点基本就是末尾，从尾部向前线性查找即可（摊销 O(1)）。
-func _add_to_draw_order(note_index: int) -> void:
-	var order: Array = _draw_order[_st_type[note_index]]
-	var start_ms: float = _st_start[note_index]
-	var pos: int = order.size()
-	while pos > 0 and _st_start[order[pos - 1]] > start_ms:
-		pos -= 1
-	order.insert(pos, note_index)
 
 ## 开局前预热本局判定特效引用的粒子包（填 ParticleMGR 的模板/纹理缓存），
 ## 避免首次判定 spawn 粒子时同步读盘解码。spark_presets/spark_emitters 已由
@@ -1351,16 +960,6 @@ func prewarm_spark_packs_async() -> void:
 		ServiceHub.particle.get_layer_template(packs[i][0], packs[i][1])
 		if i < packs.size() - 1:
 			await get_tree().process_frame
-
-## 换色：从旧颜色桶移除并加入新颜色桶（refresh_note_colors 用）
-func _move_note_to_bucket(note_index: int, new_color: Color) -> void:
-	var type_key: int = _st_type[note_index]
-	var old_color: Color = _rt_color[note_index]
-	var old_bucket: Array = _note_buckets[type_key].get(old_color, [])
-	old_bucket.erase(note_index)
-	_active_note_count -= 1  # 平衡 _add_to_bucket 的 +1（换色净计数不变）
-	_rt_color[note_index] = new_color
-	_add_to_bucket(note_index)
 
 func set_glow_params(intensity: float, size_val: float) -> void:
 	glow_intensity = clampf(intensity, 0.0, 2.0)
@@ -1399,53 +998,18 @@ func _init_note_pool() -> void:
 	_note_drawer.set_viewport_height(get_viewport().get_visible_rect().size.y)
 
 func _remove_note(note_index: int) -> void:
-	if _rt_flags[note_index] & F_REMOVED:
+	var core := _get_flow_core()
+	var flags: int = core.GetFlags(note_index)
+	if flags & F_REMOVED:
 		return
-	_rt_flags[note_index] |= F_REMOVED
-	# 分桶模型：drawer 遍历的就是 _note_buckets（同引用），此处只触发重绘立即清除画面；按 F_REMOVED 跳过绘制
+	var held_by: int = core.GetHeldBy(note_index)
+	if not core.RemoveNote(note_index):
+		GLogger.warning("RemoveNote skipped invalid or removed index %d" % note_index, "FlowArea")
+		return
+	_snapshot_dirty = true
 	_note_drawer.request_redraw()
-	_active_note_count -= 1  # F_REMOVED 守卫后重复调用不会二次递减（幂等）
-	# 从颜色桶/轨道索引的移除推迟到帧末执行（见 _sweep_removed_from_buckets）
-	_needs_bucket_sweep = true
-
-	# 若是被按住的长条音符，清理触摸点
-	if _rt_flags[note_index] & F_HELD and _rt_held_by[note_index] in active_holds:
-		call_deferred("_delay_free", active_holds, _rt_held_by[note_index])
-
-## 帧末清理已移除音符：原地双指针压缩，保持原有相对顺序且不分配新数组
-func _compact_alive(arr: Array) -> void:
-	var write: int = 0
-	for read in range(arr.size()):
-		var idx: int = arr[read]
-		if _rt_flags[idx] & F_REMOVED == 0:
-			arr[write] = idx
-			write += 1
-	if write < arr.size():
-		arr.resize(write)
-
-func _sweep_removed_from_buckets() -> void:
-	for type_key in _TYPE_ORDER:
-		for color_key in _note_buckets[type_key].keys():
-			_compact_alive(_note_buckets[type_key][color_key])
-		# 绘制顺序数组同步清理（保持 _st_start 升序，仅剔除已移除项）
-		_compact_alive(_draw_order[type_key])
-	# 轨道索引同步剔除：此前只有 spawn 时加入、从不移除，已判/漏掉的音符永久留在索引里
-	for lane in _notes_by_lane.keys():
-		_compact_alive(_notes_by_lane[lane])
-	_needs_bucket_sweep = false
-
-# ========== 轨道索引维护（用于加速音符判定） ==========
-func _add_note_to_lane_index(note_index: int) -> void:
-	var lane: int = _st_lane[note_index]
-	if not _notes_by_lane.has(lane):
-		_notes_by_lane[lane] = []
-	_notes_by_lane[lane].append(note_index)
-
-# 移除统一走 _sweep_removed_from_buckets（帧末按 F_REMOVED 重建），
-# 不在判定热路径里 erase：那会在遍历 _notes_by_lane 的过程中改数组。
-
-func _clear_lane_index() -> void:
-	_notes_by_lane.clear()
+	if flags & F_HELD and held_by in active_holds:
+		call_deferred("_delay_free", active_holds, held_by)
 
 ## 根据触摸X坐标估算轨道索引
 ## 必须与音符实际落位（LaneEffect 的 lane_step / start_center_x）用同一套几何：
@@ -1577,11 +1141,10 @@ func _press_lane(token: int, lane: int) -> void:
 	# 使用统一的判定函数，支持所有音符类型
 	var bn := judge_note_at_lane(lane, lane, event_time_ms)
 	if bn >= 0:
-		if _st_type[bn] == FlowNote.NoteType.Long:
+		if _get_flow_core().GetType(bn) == FlowNote.NoteType.Long:
 			_hold_long_note(token, bn)
 	else:
 		%LaneEffect.light_lane(lane)
-
 
 ## 抬起某个轨道（键盘 / MIDI / 鼠标 / 手柄共用）
 func _release_lane(token: int, lane: int) -> void:
@@ -1590,8 +1153,9 @@ func _release_lane(token: int, lane: int) -> void:
 
 # ========== 触摸/键盘判定 ==========
 
-## 处理触摸按下（平行数组版：候选为 seq 索引数组，判定结果写 _rt_*）
+## 处理触摸按下
 func _handle_press(touch_id: int, pos: Vector2, input_time_ms: float = -1.0) -> void:
+	var core := _get_flow_core()
 	var judge_time_ms := input_time_ms
 	if judge_time_ms < 0.0:
 		judge_time_ms = _get_realtime_position_ms()
@@ -1627,12 +1191,7 @@ func _handle_press(touch_id: int, pos: Vector2, input_time_ms: float = -1.0) -> 
 		var tmp := lane_lo
 		lane_lo = lane_hi
 		lane_hi = tmp
-	var candidate_notes: Array = []
-	for lane in range(lane_lo, lane_hi + 1):
-		for i in _notes_by_lane.get(lane, []):
-			var f: int = _rt_flags[i]
-			if (f & (F_JUDGED | F_REMOVED | F_HELD)) == 0 and _rt_claimed[i] < 0:
-				candidate_notes.append(i)
+	var candidate_notes: Array = Array(core.CollectPressCandidates(lane_lo, lane_hi))
 	if candidate_notes.is_empty():
 		return
 
@@ -1640,10 +1199,11 @@ func _handle_press(touch_id: int, pos: Vector2, input_time_ms: float = -1.0) -> 
 	if note_index < 0:
 		return
 
+	var note_type: int = core.GetType(note_index)
 	# 完美滑块模式：点击滑块不按点块判——仅当处于完美窗口内才以滑块(Perfect)计分，
 	# 否则跳过本次点击（不判定其他音符）
-	if only_perfect_slides and _st_type[note_index] == FlowNote.NoteType.Slide:
-		if abs(_st_start[note_index] - judge_time_ms) > float(judge_windows["perfect"]):
+	if only_perfect_slides and note_type == FlowNote.NoteType.Slide:
+		if abs(core.GetStartMs(note_index) - judge_time_ms) > float(judge_windows["perfect"]):
 			return
 		if parent_node.play_mode:
 			_manual_off_scheduler.trigger_from_sequence(ServiceHub.keys, note_index)
@@ -1652,12 +1212,12 @@ func _handle_press(touch_id: int, pos: Vector2, input_time_ms: float = -1.0) -> 
 
 	if parent_node.play_mode:
 		_manual_off_scheduler.trigger_from_sequence(ServiceHub.keys, note_index)
-	if _st_type[note_index] == FlowNote.NoteType.Slide:
+	if note_type == FlowNote.NoteType.Slide:
 		# 点击滑块按点块(Block)计分（固定倍率并重置滑块衰减链）
 		_judge_note(note_index, true, judge_time_ms, FlowNote.NoteType.Block)
 	else:
 		_judge_note(note_index, true, judge_time_ms)
-	if _st_type[note_index] == FlowNote.NoteType.Long:
+	if note_type == FlowNote.NoteType.Long:
 		_hold_long_note(touch_id, note_index, pos.x)
 	# 本次点击已触发限制失败：不再继续判定列内其它滑键
 	if _limit_fail_active:
@@ -1681,15 +1241,16 @@ func _handle_release(touch_id: int, input_time_ms: float = -1.0, released_lane: 
 	if touch_id not in active_holds:
 		return
 
+	var core := _get_flow_core()
 	var note_index: int = active_holds[touch_id]
-	_rt_flags[note_index] &= ~F_HELD
+	core.ClearHeld(note_index)
 
 	# 长条双判定：中途松开按距结束的提前量判尾——不超过 Good 窗口视为接住尾部，
 	# 按偏差落入 Perfect/Great/Good；超出 Good 窗口才计 Miss（计入评分与 combo，断开即断 combo）。
 	# 尾部已完成的同帧竞态（渲染钟已到结束时刻但 _process 尚未派发 Perfect）不补 Miss，
 	# 交给 active_holds 完成路径；按住的时长不足一个画面帧时也不会误判
-	var long_end_time = _st_start[note_index] + max(0.0, _st_dur[note_index])
-	if not (_rt_flags[note_index] & F_TAIL_JUDGED) and _render_time_ms < long_end_time:
+	var long_end_time = core.GetStartMs(note_index) + max(0.0, core.GetDurMs(note_index))
+	if not (core.GetFlags(note_index) & F_TAIL_JUDGED) and _game_clock_ms < long_end_time:
 		var remaining_ms: float = long_end_time - judge_time_ms
 		if remaining_ms <= float(judge_windows["good"]):
 			var tail_result: String = "Good"
@@ -1713,17 +1274,10 @@ func _handle_release(touch_id: int, input_time_ms: float = -1.0, released_lane: 
 func _handle_touch_drag(touch_id: int, pos: Vector2) -> void:
 	if touch_id not in active_holds:
 		return
-
 	var note_index: int = active_holds[touch_id]
-	if not (_rt_flags[note_index] & F_HELD) or _rt_held_by[note_index] != touch_id:
+	if not _get_flow_core().DragHeldLong(note_index, touch_id, pos.x):
 		return
-
-	if is_nan(_rt_hold_press_x[note_index]):
-		return  # 非触摸来源（键盘/自动模式）不跟踪手势
-
-	# 批量绘制版：平移 cached_x（相对 spawn 基准偏移），drawer 在 _draw 中读取
-	_rt_x[note_index] = _rt_x_base[note_index] + (pos.x - _rt_hold_press_x[note_index])
-	_rt_cx[note_index] = _rt_x[note_index] + note_visual_width * 0.5
+	_snapshot_dirty = true
 	_note_drawer.request_redraw()
 
 # 按住长条音符
@@ -1732,14 +1286,7 @@ func _hold_long_note(touch_id: int, note_index: int, press_x: float = NAN) -> vo
 	# 限制失败演出期间不再接管长条按住
 	if _limit_fail_active:
 		return
-	# 兜底：长条进入按住态后不应再走未判定 Miss 分支
-	_rt_flags[note_index] |= F_JUDGED
-	_rt_flags[note_index] |= F_HELD
-	_rt_held_by[note_index] = touch_id
-	_rt_hold_press_x[note_index] = press_x  # NAN 表示非触摸来源（键盘/自动模式），_handle_touch_drag 将跳过
-	# 为新长条分配唯一实例 ID（用于 ScoreCalculator 独立衰减链）
-	if _rt_long_id[note_index] < 0:
-		_rt_long_id[note_index] = _alloc_long_id()
+	_get_flow_core().HoldLong(note_index, touch_id, press_x)
 	active_holds[touch_id] = note_index
 
 # ========== 滑键滑动判定（事件驱动模型 rule 2/3/4） ==========
@@ -1751,40 +1298,28 @@ func _clear_gesture(touch_id: int) -> void:
 ## 以 Slide 类型判定一个滑键（进入滑块衰减链）
 ## 滑动事件（rule 2/3/4）与 rule 1 点按的「视为滑入」均走此入口
 func _judge_slide_as_slide(note_index: int, judge_time_ms: float) -> void:
-	if _rt_flags[note_index] & (F_JUDGED | F_REMOVED | F_HELD):
+	if _get_flow_core().GetFlags(note_index) & (F_JUDGED | F_REMOVED | F_HELD):
 		return
 	if parent_node.play_mode:
 		_manual_off_scheduler.trigger_from_sequence(ServiceHub.keys, note_index)
 	_judge_note(note_index, false, judge_time_ms)
 
-## 滑键是否可被滑动判定：Slide 类型 + 未判/未移除/未按住 + 手指在判定列内（半宽 = note_judge_width/2）
-func _is_slide_catchable(note_index: int, pos: Vector2) -> bool:
-	if _st_type[note_index] != FlowNote.NoteType.Slide:
-		return false
-	if _rt_flags[note_index] & (F_JUDGED | F_REMOVED | F_HELD):
-		return false
-	if abs(pos.x - _rt_cx[note_index]) > note_judge_width * 0.5:
-		return false
-	return true
-
 ## rule 3 滑入：判定该轨道已过线但仍在 great 窗口内的滑键（仅本轨道，不扫相邻轨）
 func _judge_slides_entering_lane(lane: int, pos: Vector2, judge_time_ms: float) -> void:
+	var core := _get_flow_core()
 	var great := float(judge_windows["great"])
-	for note_index in _notes_by_lane.get(lane, []):
-		if not _is_slide_catchable(note_index, pos):
-			continue
-		if judge_time_ms < _st_start[note_index] or judge_time_ms > _st_start[note_index] + great:
-			continue
+	var slides: PackedInt32Array = core.FindSlidesInStartRange(lane, pos.x, note_judge_width * 0.5,
+		judge_time_ms - great, judge_time_ms, true, true)
+	for note_index in slides:
 		_judge_slide_as_slide(note_index, judge_time_ms)
 
 ## rule 4 滑出/抬手：判定该轨道未过线但在 perfect 窗口内的滑键（仅本轨道，不扫相邻轨）
 func _judge_slides_exiting_lane(lane: int, pos: Vector2, judge_time_ms: float) -> void:
+	var core := _get_flow_core()
 	var perfect := float(judge_windows["perfect"])
-	for note_index in _notes_by_lane.get(lane, []):
-		if not _is_slide_catchable(note_index, pos):
-			continue
-		if judge_time_ms >= _st_start[note_index] or judge_time_ms < _st_start[note_index] - perfect:
-			continue
+	var slides: PackedInt32Array = core.FindSlidesInStartRange(lane, pos.x, note_judge_width * 0.5,
+		judge_time_ms, judge_time_ms + perfect, false, true)
+	for note_index in slides:
 		_judge_slide_as_slide(note_index, judge_time_ms)
 
 ## 手指拖动：覆盖轨道集合差集触发 rule 3/4（新进入=滑入，退出=滑出）
@@ -1829,15 +1364,17 @@ func _note_center_x_for_lane(lane: int) -> float:
 	return %LaneEffect.get_lane_x(lane) + (%LaneEffect.get_lane_width() - note_visual_width) / 2.0 + note_visual_width * 0.5
 
 ## 滑键到达判定线的瞬间回调（rule 2 hold-catch）：手指/键盘键覆盖其轨道即接住
-## 返回是否被判定。由 _update_block_note_fall 过线分支调用，每音符仅触发一次
+## 返回是否被判定。由核心过线事件分支调用，每音符仅触发一次
 func _check_slide_stat(note_index: int) -> bool:
+	var core := _get_flow_core()
+	var lane: int = core.GetLane(note_index)
 	# 键盘：对应轨道有按键被按住 → 过线接住
 	for keycode in pressed_keys:
-		if pressed_keys[keycode] == _st_lane[note_index]:
+		if pressed_keys[keycode] == lane:
 			if parent_node.play_mode:
 				_manual_off_scheduler.trigger_from_sequence(ServiceHub.keys, note_index)
 			if only_perfect_slides:
-				_judge_note(note_index, false, _st_start[note_index], -1, "Perfect")
+				_judge_note(note_index, false, core.GetStartMs(note_index), -1, "Perfect")
 			else:
 				_judge_note(note_index)
 			return true
@@ -1846,9 +1383,9 @@ func _check_slide_stat(note_index: int) -> bool:
 	for candidate_touch_id in touch_positions:
 		if not _gestures.has(candidate_touch_id):
 			continue
-		if not _st_lane[note_index] in _finger_lanes(touch_positions[candidate_touch_id].x):
+		if not lane in _finger_lanes(touch_positions[candidate_touch_id].x):
 			continue
-		_judge_slide_as_slide(note_index, _synced_current_time)
+		_judge_slide_as_slide(note_index, _game_clock_ms)
 		return true
 	return false
 
@@ -1872,48 +1409,35 @@ func _judge_slides_on_lift(touch_id: int, input_time_ms: float = -1.0) -> void:
 ##   最佳时机(先现先判) → 选最靠近底部（note_y 最大）的音符
 ## 返回判定的 seq 索引（-1=未判定）
 func judge_note_at_lane(lane_l: int, lane_r: int, input_time_ms: float = -1.0) -> int:
-	var best_note: int = -1
-	var best_score: float = INF
-
-	# 使用轨道索引加速：只遍历目标轨道范围内的音符
-	var candidate_notes: Array = []
-	for lane in range(lane_l, lane_r + 1):
-		if _notes_by_lane.has(lane):
-			candidate_notes.append_array(_notes_by_lane[lane])
-
-	for i in candidate_notes:
-		if _rt_flags[i] & (F_HELD | F_JUDGED | F_REMOVED | F_CAN_JUDGE):
-			continue
-
-		# 代表 Y 坐标：Long 与 Block/Slide 统一用 _rt_cy
-		var note_y: float = _rt_cy[i]
-
-		var score: float
-		if judge_mode == NoteJudger.JudgeMode.NEAREST:
-			# 最临近：无点击位置，以判定线 Y 为参考选最近音符
-			score = abs(_judge_line_y - note_y)
-		else:
-			# 先现先判：选最靠近底部（note_y 最大）的音符
-			score = -note_y
-		if score < best_score:
-			best_score = score
-			best_note = i
-
-	if best_note >= 0:
-		if parent_node.play_mode:
-			_manual_off_scheduler.trigger_from_sequence(ServiceHub.keys, best_note)
-		# 完美滑块模式：点击滑块不按点块判——仅处于完美窗口内以滑块(Perfect)计分，否则跳过本次点击
-		if only_perfect_slides and _st_type[best_note] == FlowNote.NoteType.Slide:
-			var eff_time := input_time_ms if input_time_ms >= 0.0 else _get_realtime_position_ms()
-			if abs(_st_start[best_note] - eff_time) > float(judge_windows["perfect"]):
-				return -1
-			_judge_note(best_note, true, input_time_ms, -1, "Perfect")
-		elif _st_type[best_note] == FlowNote.NoteType.Slide:
-			# 键盘点击滑块按点块(Block)计分（重置滑块衰减链）；与滑过接住（Slide 计分）路径互斥
-			_judge_note(best_note, true, input_time_ms, FlowNote.NoteType.Block)
-		else:
-			_judge_note(best_note, true, input_time_ms)
+	var core := _get_flow_core()
+	var best_note: int = core.FindBestLaneNote(lane_l, lane_r, judge_mode, _judge_line_y)
+	if best_note < 0:
+		return best_note
+	if parent_node.play_mode:
+		_manual_off_scheduler.trigger_from_sequence(ServiceHub.keys, best_note)
+	var note_type: int = core.GetType(best_note)
+	# 完美滑块模式：点击滑块不按点块判——仅处于完美窗口内以滑块(Perfect)计分，否则跳过本次点击
+	if only_perfect_slides and note_type == FlowNote.NoteType.Slide:
+		var eff_time := input_time_ms if input_time_ms >= 0.0 else _get_realtime_position_ms()
+		if abs(core.GetStartMs(best_note) - eff_time) > float(judge_windows["perfect"]):
+			return -1
+		_judge_note(best_note, true, input_time_ms, -1, "Perfect")
+	elif note_type == FlowNote.NoteType.Slide:
+		# 键盘点击滑块按点块(Block)计分（重置滑块衰减链）；与滑过接住（Slide 计分）路径互斥
+		_judge_note(best_note, true, input_time_ms, FlowNote.NoteType.Block)
+	else:
+		_judge_note(best_note, true, input_time_ms)
 	return best_note
+
+## 触摸模式在候选音符中选取最优解（委托 C# 核心）
+func find_best_note_core(click_pos: Vector2, active_indices, note_judge_width_val: float, mode: int) -> int:
+	var ids: PackedInt32Array
+	if active_indices is PackedInt32Array:
+		ids = active_indices
+	else:
+		ids = PackedInt32Array(active_indices)
+	return _get_flow_core().FindBestNote(click_pos.x, click_pos.y, ids, note_judge_width_val,
+		mode, float(judge_window_ms), _game_clock_ms)
 
 # 判定震动：Android 的 vibrator.vibrate 是同步 binder 调用（本机实测 ~5ms/次），
 # 一波和弦按下 3~4 根手指就在同一帧叠出十几毫秒，顶爆一帧。
@@ -2032,19 +1556,19 @@ func _reload_spark_config() -> void:
 		spark_alphas[judge] = ServiceHub.config.get_float(jl_str + "_spark_alpha", 100) / 100.0
 		spark_emitter_scales[judge] = ServiceHub.config.get_float(jl_str + "_spark_emitter_scaling", 150) / 100.0
 
-## 核心判定入口（平行数组版）：note_index 为 seq 索引
+## 核心判定入口：note_index 为 seq 索引
 func _judge_note(note_index: int, trigger_vibration: bool = false, input_time_ms: float = -1.0,
 		block_type_override: int = -1, result_override: String = ""):
 	# 限制失败演出期间不再接受新判定（同帧后续判定也不处理）
 	if _limit_fail_active:
 		return
-	# 防止重复判定：如果该 note 已被判定过，直接返回
-	if _rt_flags[note_index] & F_JUDGED:
+	var core := _get_flow_core()
+	if not core.MarkJudged(note_index):
 		return
 
-	# input_time_ms 来自 _get_realtime_position_ms() 或 note.start_time（与 current_time 同坐标系）
+	# input_time_ms 来自 _get_realtime_position_ms() 或 note.start_time（与统一游玩钟同坐标系）
 	var judge_time_ms := input_time_ms if input_time_ms >= 0.0 else _get_realtime_position_ms()
-	var time_diff = _st_start[note_index] - judge_time_ms  # 毫秒，优先使用事件时刻的实时播放位置
+	var time_diff = core.GetStartMs(note_index) - judge_time_ms
 	var abs_diff = abs(time_diff)
 	var result: String = result_override
 
@@ -2063,30 +1587,28 @@ func _judge_note(note_index: int, trigger_vibration: bool = false, input_time_ms
 	# 转换为秒，传递给 ScoreCalculator 所需的数据
 	var timing_sec: float = abs_diff / 1000.0
 	var signed_offset_sec: float = time_diff / 1000.0
+	var note_type: int = core.GetType(note_index)
 	# NoteType 与 BlockType 已统一同名同值；点击滑块时 override 为 Block（按点块计分）
-	var block_type: int = block_type_override if block_type_override >= 0 else _st_type[note_index]
-
-	# 标记该 note 已被判定，防止重复
-	_rt_flags[note_index] |= F_JUDGED
-	var hit_pos := Vector2(_rt_cx[note_index], _rt_cy[note_index])
+	var block_type: int = block_type_override if block_type_override >= 0 else note_type
+	var hit_pos := Vector2(core.GetCenterX(note_index), core.GetCenterY(note_index))
 
 	# 游玩限制：命中后闪烁失败音符所在轨道（音符本身按正常流程回收）
 	if _should_limit_fail(result):
 		_begin_limit_fail(note_index)
 
 	note_judged.emit(result, "%s%.1f ms" % ["+" if time_diff>=0 else "", time_diff],
-		block_type, timing_sec, signed_offset_sec, _rt_long_id[note_index])
+		block_type, timing_sec, signed_offset_sec, core.GetLongId(note_index))
 	if trigger_vibration:
 		_trigger_touch_vibration()
-	if _st_type[note_index] != FlowNote.NoteType.Long:
+	if note_type != FlowNote.NoteType.Long:
 		_remove_note(note_index)
 
 	# 特效（轨道光束颜色与音符一致：交替轨道颜色开启时按轨道色点亮）
-	%LaneEffect.light_lane(_st_lane[note_index], _rt_color[note_index])
+	%LaneEffect.light_lane(core.GetLane(note_index), core.GetColor(note_index))
 
 	var preset = spark_presets.get(result, "")
 	var emitter = spark_emitters.get(result, "")
-	if (not preset.is_empty() or not emitter.is_empty()) and _st_type[note_index] != FlowNote.NoteType.Long and hit_pos != Vector2.ZERO:
+	if (not preset.is_empty() or not emitter.is_empty()) and note_type != FlowNote.NoteType.Long and hit_pos != Vector2.ZERO:
 		_generate_particle(result, hit_pos)
 
 ## 长条尾部判定（双判定模型的第二次判定）：
@@ -2099,15 +1621,15 @@ func _judge_note(note_index: int, trigger_vibration: bool = false, input_time_ms
 ## 同一长条仅判定一次（F_TAIL_JUDGED 守卫），调用方负责随后的移除/清场。
 func _judge_long_tail(note_index: int, result: String, timing_sec: float = -1.0,
 		signed_offset_sec: float = 0.0) -> void:
-	if _rt_flags[note_index] & F_TAIL_JUDGED:
+	var core := _get_flow_core()
+	if not core.MarkTailJudged(note_index):
 		return
-	_rt_flags[note_index] |= F_TAIL_JUDGED
 	if timing_sec < 0.0:
 		timing_sec = 1.0 if result == "Miss" else 0.0
 	var offset := ""
 	if result != "Miss" and signed_offset_sec != 0.0:
 		offset = "%s%.1f ms" % ["+" if signed_offset_sec > 0.0 else "", signed_offset_sec * 1000.0]
-	note_judged.emit(result, offset, FlowNote.NoteType.Long, timing_sec, signed_offset_sec, _rt_long_id[note_index])
+	note_judged.emit(result, offset, FlowNote.NoteType.Long, timing_sec, signed_offset_sec, core.GetLongId(note_index))
 	if _should_limit_fail(result):
 		_begin_limit_fail(note_index)
 
@@ -2125,30 +1647,13 @@ func _notification(what: int) -> void:
 func _exit_tree() -> void:
 	_stop_vib_thread()
 
-## 【方案C】同步当前播放时间（毫秒）
-## 由 PlayView._process() 每帧调用。time_ms = 音频钟（判定用）；render_time_ms = 渲染钟（平滑视觉，可选）
-##
-## judge_time_ms = 判定入口（触摸/键盘/取消/长条释放）用的那个口径。它**未必等于 time_ms**：
-## time_ms 来自 `get_position_ms()`（墙钟锚点 − 设备延迟），而判定入口历史上用
-## `get_realtime_position_ms()`（= `get_visual_position_ms()`，再多扣一次校准延迟）。
-## 两者在有校准延迟时**本来就不同**，故必须分别传入、不能合并 —— 合并会静默改变判定口径。
-## 默认值 -1 表示"与 time_ms 相同"，供 end-of-game 等无判定读取的阶段使用。
-func set_current_time(time_ms: float, render_time_ms: float = -1.0, judge_time_ms: float = -1.0) -> void:
-	_synced_current_time = time_ms
-	_render_time_ms = render_time_ms if render_time_ms >= 0.0 else time_ms
-	_judge_time_ms = judge_time_ms if judge_time_ms >= 0.0 else time_ms
+## 同步当前游玩时间（毫秒）：PlayView 每帧传入统一游玩钟，渲染与判定共用同一口径
+func set_current_time(time_ms: float) -> void:
+	_game_clock_ms = time_ms
 
-## 判定入口的位置读取。
-##
-## 【为什么用每帧缓存而不是每次现查】本函数被判定路径每帧调用多次（键盘按下/触摸/
-## 取消/长条释放/自动判定）。原先每次都实时查一次后端，副作用有二：
-##   1. 同一帧内各判定入口拿到**略微不同**的时间（后端位置在帧内仍会推进），
-##      与"每帧一次判定时钟"的语义不符；
-##   2. C# `get_position_ms()` 内部会递减 `_seekPositionHoldFrames`（seek 后的保持帧），
-##      一帧读多次 = 一个保持帧被消耗多次，seek 刚下单时的位置保持会被提前用光。
-## 现在每帧由 PlayView 读一次并推进来，本函数只做读取。
+## 判定入口的当前时间（每帧由 PlayView 同步，同帧内所有判定入口一致）
 func _get_realtime_position_ms() -> float:
-	return _judge_time_ms
+	return _game_clock_ms
 
 func _process(delta: float) -> void:
 	if not parent_node:
@@ -2169,65 +1674,40 @@ func _process(delta: float) -> void:
 		return
 
 	# 驱动手动音符的 NoteOff（按播放位置触发，暂停时自动停）
-	_manual_off_scheduler.process(_synced_current_time)
+	_manual_off_scheduler.process(_game_clock_ms)
 
-	# 生成音符（从 _st_* 按 start_time 判断是否进入下落提前量窗口）
-	while note_idx < _count and _st_start[note_idx] < parent_node.current_time + note_generation_lead_time:
-		_spawn_note(note_idx)
-		note_idx += 1
+	# 由核心推进生成/位置计算/过线漏击事件
+	if _flow_core_ready and _flow_core != null:
+		var events: PackedInt32Array = _flow_core.UpdateFrame(_game_clock_ms, note_generation_lead_time,
+			auto_mode, _note_fall_pre_ms, _note_fall_speed, _after_speed_px_per_ms_inv,
+			_judge_line_y, _note_fall_distance, _cached_viewport_height, _long_connect_center,
+			_invalid_window_ms)
+		_handle_core_events(events)
+		_snapshot_dirty = true
 
-	# 每帧更新所有活跃音符位置
-	# Block/Slide/Long 统一写 _rt_* 数组，drawer 在 _draw 中批量绘制
-	if _flow_core_ready:
-		_update_all_note_positions_cs()
-	else:
-		# 回退路径：C# 核心未就绪时按类型分桶逐音符计算
-		for type_key in _BLOCK_SLIDE_TYPES:
-			for color_key in _note_buckets[type_key]:
-				for note_index in _note_buckets[type_key][color_key]:
-					_update_block_note_fall(note_index, _synced_current_time, _render_time_ms)
-		for color_key in _note_buckets[FlowNote.NoteType.Long]:
-			for note_index in _note_buckets[FlowNote.NoteType.Long][color_key]:
-				# 自动模式
-				if auto_mode and not (_rt_flags[note_index] & F_HELD):
-					if _synced_current_time + 5 >= _st_start[note_index]:
-						_auto_click(note_index)
-
-				_update_long_note_fall(note_index, _synced_current_time, _render_time_ms)
-
-	# 位置已更新，通知 Node2D 批量绘制器重绘
+	# 位置已更新，通知批量绘制器重绘
 	if has_active_notes():
 		_note_drawer.request_redraw()
-
-	# 帧末清理已移除音符（延迟到遍历结束后，避免遍历中 mutate 数组）
-	if _needs_bucket_sweep:
-		_sweep_removed_from_buckets()
 
 	# 本帧中途触发限制失败：交给演出流程，跳过按住长条的收尾判定
 	if _limit_fail_active:
 		return
 
 	# 更新长条音符的按住进度和显示
+	var core := _get_flow_core()
 	for touch_id in active_holds.keys():
 		var note_index: int = active_holds[touch_id]
-		if not (_rt_flags[note_index] & F_HELD):
+		if not (core.GetFlags(note_index) & F_HELD):
 			continue
-
-		var long_end_time = _st_start[note_index] + max(0.0, _st_dur[note_index])
-		# 结束跟随渲染时钟（而非补偿判定钟）：补偿后判定钟在曲终被钳制到不满 delay，
-		# 会让长条尾部提前/无法按视觉滑完而残留、回缩。用渲染钟保证"尾巴滑到判定线即收尾"。
-		if _render_time_ms >= long_end_time:
+		var long_end_time = core.GetStartMs(note_index) + max(0.0, core.GetDurMs(note_index))
+		if _game_clock_ms >= long_end_time:
 			# 长条双判定：持续按完整个长条 = 尾部 Perfect（计入评分与 combo）
 			_judge_long_tail(note_index, "Perfect")
 			if not spark_presets.get("Perfect", "").is_empty() or not spark_emitters.get("Perfect", "").is_empty():
-				_generate_particle("Perfect", Vector2(_rt_cx[note_index], _rt_tail_cy[note_index]))
+				_generate_particle("Perfect", Vector2(core.GetCenterX(note_index), core.GetTailCenterY(note_index)))
 			_remove_note(note_index)
 			active_holds.erase(touch_id)
 			continue
-
 		# 加分（长条持续 tick 只加分，不加 combo；combo 仅由首判增加）
-		if _rt_cooldown[note_index] > 0.25: # 0.25是触发频率
-			_rt_cooldown[note_index] = 0
-			long_holding.emit(_rt_long_id[note_index])
-		else:
-			_rt_cooldown[note_index] += delta
+		if core.TickLongCooldown(note_index, delta):
+			long_holding.emit(core.GetLongId(note_index))
