@@ -1162,11 +1162,9 @@ func _release_lane(token: int, lane: int) -> void:
 # ========== 触摸/键盘判定 ==========
 
 ## 处理触摸按下
-func _handle_press(touch_id: int, pos: Vector2, input_time_ms: float = -1.0) -> void:
+func _handle_press(touch_id: int, pos: Vector2, input_time_ms: float = NAN) -> void:
 	var core := _get_flow_core()
-	var judge_time_ms := input_time_ms
-	if judge_time_ms < 0.0:
-		judge_time_ms = _get_realtime_position_ms()
+	var judge_time_ms := _resolve_judge_time_ms(input_time_ms)
 
 	# 去重逻辑：部分 Android 设备单次触摸会同时发送鼠标+触摸双事件
 	var should_dedup := false
@@ -1237,8 +1235,8 @@ func _handle_press(touch_id: int, pos: Vector2, input_time_ms: float = -1.0) -> 
 			_judge_slides_entering_lane(lane, pos, judge_time_ms)
 
 ## 处理触摸松开 释放长条音符
-func _handle_release(touch_id: int, input_time_ms: float = -1.0, released_lane: int = -1) -> void:
-	var judge_time_ms := input_time_ms if input_time_ms >= 0.0 else _get_realtime_position_ms()
+func _handle_release(touch_id: int, input_time_ms: float = NAN, released_lane: int = -1) -> void:
+	var judge_time_ms := _resolve_judge_time_ms(input_time_ms)
 
 	# rule 4（抬手 = 滑出轨道）：判定当前轨道「未过线但在 perfect 窗口内」的滑键。
 	# 键盘抬手（released_lane >= 0）不参与：键盘点击滑键已即时判定，无触摸滑动逻辑
@@ -1331,12 +1329,10 @@ func _judge_slides_exiting_lane(lane: int, pos: Vector2, judge_time_ms: float) -
 		_judge_slide_as_slide(note_index, judge_time_ms)
 
 ## 手指拖动：覆盖轨道集合差集触发 rule 3/4（新进入=滑入，退出=滑出）
-func _handle_slide_drag(touch_id: int, pos: Vector2, input_time_ms: float = -1.0) -> void:
+func _handle_slide_drag(touch_id: int, pos: Vector2, input_time_ms: float = NAN) -> void:
 	if not _gestures.has(touch_id):
 		return
-	var judge_time_ms := input_time_ms
-	if judge_time_ms < 0.0:
-		judge_time_ms = _get_realtime_position_ms()
+	var judge_time_ms := _resolve_judge_time_ms(input_time_ms)
 	var g: Dictionary = _gestures[touch_id]
 	# 覆盖集合变化前的旧位置（手指仍在旧轨道内），rule 4 用它判断手指是否在该滑键列内
 	var prev_pos: Vector2 = g["last_pos"]
@@ -1399,13 +1395,11 @@ func _check_slide_stat(note_index: int) -> bool:
 
 ## 抬手判定：判定当前所在轨道「未过线但在 perfect 窗口内」的滑键（含原地抬手）
 ## 由「抬手时判定滑块」设置控制的入口（_handle_release 中调用）
-func _judge_slides_on_lift(touch_id: int, input_time_ms: float = -1.0) -> void:
+func _judge_slides_on_lift(touch_id: int, input_time_ms: float = NAN) -> void:
 	if not _gestures.has(touch_id):
 		return
 	var g: Dictionary = _gestures[touch_id]
-	var judge_time_ms := input_time_ms
-	if judge_time_ms < 0.0:
-		judge_time_ms = _get_realtime_position_ms()
+	var judge_time_ms := _resolve_judge_time_ms(input_time_ms)
 	# 抬手即判定所在轨道未过线但在完美窗口内的滑键（含原地抬手）
 	for lane in _finger_lanes(g["last_pos"].x):
 		_judge_slides_exiting_lane(lane, g["last_pos"], judge_time_ms)
@@ -1416,7 +1410,7 @@ func _judge_slides_on_lift(touch_id: int, input_time_ms: float = -1.0) -> void:
 ##   最临近           → 选离判定线最近的音符（等效于"以判定线为点击点"）
 ##   最佳时机(先现先判) → 选最靠近底部（note_y 最大）的音符
 ## 返回判定的 seq 索引（-1=未判定）
-func judge_note_at_lane(lane_l: int, lane_r: int, input_time_ms: float = -1.0) -> int:
+func judge_note_at_lane(lane_l: int, lane_r: int, input_time_ms: float = NAN) -> int:
 	var core := _get_flow_core()
 	var best_note: int = core.FindBestLaneNote(lane_l, lane_r, judge_mode, _judge_line_y)
 	if best_note < 0:
@@ -1426,7 +1420,7 @@ func judge_note_at_lane(lane_l: int, lane_r: int, input_time_ms: float = -1.0) -
 	var note_type: int = core.GetType(best_note)
 	# 完美滑块模式：点击滑块不按点块判——仅处于完美窗口内以滑块(Perfect)计分，否则跳过本次点击
 	if only_perfect_slides and note_type == FlowNote.NoteType.Slide:
-		var eff_time := input_time_ms if input_time_ms >= 0.0 else _get_realtime_position_ms()
+		var eff_time := _resolve_judge_time_ms(input_time_ms)
 		if abs(core.GetStartMs(best_note) - eff_time) > float(judge_windows["perfect"]):
 			return -1
 		_judge_note(best_note, true, input_time_ms, -1, "Perfect")
@@ -1565,7 +1559,7 @@ func _reload_spark_config() -> void:
 		spark_emitter_scales[judge] = ServiceHub.config.get_float(jl_str + "_spark_emitter_scaling", 150) / 100.0
 
 ## 核心判定入口：note_index 为 seq 索引
-func _judge_note(note_index: int, trigger_vibration: bool = false, input_time_ms: float = -1.0,
+func _judge_note(note_index: int, trigger_vibration: bool = false, input_time_ms: float = NAN,
 		block_type_override: int = -1, result_override: String = ""):
 	# 限制失败演出期间不再接受新判定（同帧后续判定也不处理）
 	if _limit_fail_active:
@@ -1575,7 +1569,7 @@ func _judge_note(note_index: int, trigger_vibration: bool = false, input_time_ms
 		return
 
 	# input_time_ms 来自 _get_realtime_position_ms() 或 note.start_time（与统一游玩钟同坐标系）
-	var judge_time_ms := input_time_ms if input_time_ms >= 0.0 else _get_realtime_position_ms()
+	var judge_time_ms := _resolve_judge_time_ms(input_time_ms)
 	var time_diff = core.GetStartMs(note_index) - judge_time_ms
 	var abs_diff = abs(time_diff)
 	var result: String = result_override
@@ -1662,6 +1656,10 @@ func set_current_time(time_ms: float) -> void:
 ## 判定入口的当前时间（每帧由 PlayView 同步，同帧内所有判定入口一致）
 func _get_realtime_position_ms() -> float:
 	return _game_clock_ms
+
+## 判定入口时间缺省时跟随统一游玩钟；显式传入的预卷负时间必须原样保留。
+func _resolve_judge_time_ms(input_time_ms: float = NAN) -> float:
+	return _get_realtime_position_ms() if is_nan(input_time_ms) else input_time_ms
 
 func _process(delta: float) -> void:
 	if not parent_node:
