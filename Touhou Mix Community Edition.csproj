@@ -33,6 +33,10 @@
          仅 linuxbsd 构建需要；该文件及依赖都不参与 Windows/Android 构建，避免无关依赖。 -->
     <PackageReference Include="Tmds.DBus" Version="0.95.1" Condition=" '$(GodotTargetPlatform)' == 'linuxbsd' " />
   </ItemGroup>
+  <ItemGroup>
+    <!-- 共享纯 .NET 内核由独立工程编译；主工程只引用程序集，避免默认 glob 重复编译。 -->
+    <ProjectReference Include="CSharp\ThmixCore\Thmix.Core.csproj" />
+  </ItemGroup>
   <ItemGroup Condition=" '$(GodotTargetPlatform)' == 'windows' ">
     <!-- windows10 TFM 隐式引用的 microsoft.windows.sdk.net.ref 只作为「引用程序集」参与编译，
          其 lib/net8.0/ 下的 Microsoft.Windows.SDK.NET.dll 与 WinRT.Runtime.dll 是 CsWinRT
@@ -52,5 +56,7 @@
     <!-- tests/ 下的 C# 一律不参与游戏程序集编译（GUT 只跑 GDScript；
          C# 单测在 tests/csharp/ 自己的 csproj 里跑，见 tests/README.md）。 -->
     <Compile Remove="tests/**/*.cs" />
+    <!-- Thmix.Core 是独立工程；这里连同其 obj/bin 一起排除，防止同一类型编进游戏程序集。 -->
+    <Compile Remove="CSharp/ThmixCore/**/*.cs" />
   </ItemGroup>
 </Project>

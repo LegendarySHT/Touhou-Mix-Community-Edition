@@ -18,6 +18,7 @@
 - `note_visualizer_integration.md`：打歌可视化、毫秒时间轴与预卷机制
 - `realtime_log_console.md`：实时日志面板链路 + **引擎级错误能否覆盖**（`OS.add_logger` 实测结论）
 - `client_network_pool.md`：客户端共享 HTTP 连接池（`HttpConnectionPool.cs` + `NetworkPool.gd`，第二批网络优化）
+- `replay_system_plan.md`：回放与成绩复算系统实施计划（回放格式 / 共享内核 / 两步上传 / 保真度验证 / 分阶段清单）—— **Phase 0 实施中**
 
 ### 3) 快速参考（`quickref/`）
 - `quick_start.md`：新开发者上手路径

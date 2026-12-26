@@ -1,7 +1,9 @@
 using System.Collections.Generic;
 
+namespace Thmix.Core.Midi;
+
 /// <summary>
-/// <see cref="MidiParserNative.ParsePlain"/> 的解析产物：**纯托管**（零 Godot 对象），
+/// <see cref="MidiParser.ParsePlain"/> 的解析产物：**纯托管**（零 Godot 对象），
 /// 可安全跨线程传递与读取。
 ///
 /// 之所以单独成类而不是沿用 Godot.Collections.Dictionary：

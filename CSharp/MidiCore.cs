@@ -1,4 +1,5 @@
 using Godot;
+using Thmix.Core.Midi;
 using System;
 using System.Collections.Generic;
 
@@ -884,7 +885,7 @@ public partial class MidiCore : Node
         MidiParseResult parsed;
         try
         {
-            parsed = new MidiParserNative().ParsePlain(bytes);
+            parsed = new MidiParser().ParsePlain(bytes);
         }
         catch (Exception e)
         {

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""跑 GUT 单元测试，并把 GUT 的几种「假绿灯」变成真失败。
+"""跑 C# 与 GUT 测试，并把测试框架的几种「假绿灯」变成真失败。
 
-为什么需要这个包装脚本（每条都实测过，见 tests/README.md「已知陷阱」）：
+默认依次跑 `tests/csharp` 与全部 GUT；按 GUT 目录/名称筛选时只跑 GUT。
+为什么 GUT 需要包装（每条都实测过，见 tests/README.md「已知陷阱」）：
 
   1. `-gdir` 指向不存在的目录时，GUT 只打印 `GUT ERROR: Nothing was run.`，
      进程**退出码仍是 0**。
@@ -18,7 +19,9 @@
   - 退出码为 0。
 
 用法：
-  python tools/run_tests.py                          # 跑全部
+  python tools/run_tests.py                          # C# + GUT 全跑
+  python tools/run_tests.py --csharp-only            # 只跑 C#
+  python tools/run_tests.py --skip-csharp            # 只跑 GUT
   python tools/run_tests.py --unit                   # 只跑 unit
   python tools/run_tests.py --integration            # 只跑 integration
   python tools/run_tests.py --select cover_url       # 只跑文件名含该串的脚本
@@ -33,6 +36,8 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -46,6 +51,7 @@ DEFAULT_GODOT = Path(
 GUT_ENTRY = "addons/gut/gut_cmdln.gd"
 UNIT_DIR = "res://tests/unit"
 INTEGRATION_DIR = "res://tests/integration"
+CSHARP_TEST_PROJECT = REPO_ROOT / "tests/csharp/THMIX.CE.Tests.csproj"
 
 TEXT_KW = {"text": True, "encoding": "utf-8", "errors": "replace"}
 
@@ -183,18 +189,88 @@ def evaluate(exit_code: int, output: str, expected_scripts: int) -> list[str]:
     return problems
 
 
+def run_csharp_tests() -> list[str]:
+    """跑 tests/csharp，并用 TRX 计数堵住「0 个用例也算成功」。"""
+    if not CSHARP_TEST_PROJECT.is_file():
+        return [f"找不到 C# 测试工程: {CSHARP_TEST_PROJECT}"]
+
+    with tempfile.TemporaryDirectory(prefix="thmix-csharp-tests-") as result_dir:
+        cmd = [
+            "dotnet",
+            "test",
+            str(CSHARP_TEST_PROJECT),
+            "--nologo",
+            "--logger",
+            "trx;LogFileName=results.trx",
+            "--results-directory",
+            result_dir,
+        ]
+        print("[TESTS] " + " ".join(cmd), flush=True)
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=REPO_ROOT,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                **TEXT_KW,
+            )
+        except FileNotFoundError:
+            return ["找不到 dotnet：请安装 .NET SDK 10.0.x 并确保它位于 PATH"]
+
+        print(proc.stdout.rstrip(), flush=True)
+        trx_files = list(Path(result_dir).glob("*.trx"))
+        if not trx_files:
+            return [f"dotnet test 未生成 TRX（退出码 {proc.returncode}）"]
+
+        try:
+            root = ET.parse(trx_files[0]).getroot()
+        except ET.ParseError as exc:
+            return [f"无法解析 C# 测试 TRX: {exc}"]
+
+        counters = root.find(
+            ".//{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}Counters")
+        if counters is None:
+            return ["C# 测试 TRX 缺少 Counters"]
+
+        total = int(counters.attrib.get("total", "0"))
+        passed = int(counters.attrib.get("passed", "0"))
+        failed = int(counters.attrib.get("failed", "0"))
+        skipped = int(counters.attrib.get("notExecuted", "0"))
+        problems: list[str] = []
+        if total == 0:
+            problems.append("C# 测试计数为 0：没有运行任何用例")
+        if failed:
+            problems.append(f"C# 有 {failed} 个用例失败")
+        if total and passed == 0:
+            problems.append(f"C# 测试一个都没通过（跳过 {skipped}）")
+        if total and passed + failed + skipped != total:
+            problems.append(
+                f"C# 通过 {passed} + 失败 {failed} + 跳过 {skipped} != 总数 {total}")
+        if proc.returncode != 0 and not failed:
+            problems.append(f"dotnet test 退出码 {proc.returncode}，但 TRX 没有失败计数")
+        return problems
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="跑 GUT 测试（带假绿灯检测）")
+    parser = argparse.ArgumentParser(description="跑 GUT 与 C# 测试（带假绿灯检测）")
     parser.add_argument("--godot", help="Godot 可执行文件路径（默认 GODOT_BIN 或本机 4.8 控制台版）")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--unit", action="store_true", help="只跑 tests/unit")
     group.add_argument("--integration", action="store_true", help="只跑 tests/integration")
+    csharp_group = parser.add_mutually_exclusive_group()
+    csharp_group.add_argument("--skip-csharp", action="store_true", help="只跑 GUT")
+    csharp_group.add_argument("--csharp-only", action="store_true", help="只跑 tests/csharp")
     parser.add_argument("--select", help="只跑文件名包含该串的脚本（GUT -gselect）")
     parser.add_argument("--test-name", dest="test_name", help="只跑方法名包含该串的用例（GUT -gunit_test_name）")
     parser.add_argument("--junit", help="导出 JUnit XML 到该路径")
     parser.add_argument("--list", action="store_true", help="只列出会被收集的脚本，不运行")
     parser.add_argument("--verbose", action="store_true", help="打印 GUT 完整输出")
     args = parser.parse_args()
+
+    if args.csharp_only and (
+        args.list or args.unit or args.integration or args.select or args.test_name
+    ):
+        parser.error("--csharp-only 不能与 GUT 的筛选/列表参数同时使用")
 
     dirs = build_dirs(args.unit, args.integration)
     scripts = collect_scripts(dirs)
@@ -205,6 +281,26 @@ def main() -> int:
             print(f"  {path.relative_to(REPO_ROOT).as_posix()}")
         print(f"[TESTS] 共 {len(scripts)} 个脚本")
         return 0
+
+    if args.csharp_only:
+        problems = run_csharp_tests()
+        if problems:
+            print("\n[TESTS] C# 失败：", file=sys.stderr)
+            for item in problems:
+                print(f"  - {item}", file=sys.stderr)
+            return 1
+        print("[TESTS] C# 通过")
+        return 0
+
+    gut_filtered = bool(
+        args.unit or args.integration or args.select or args.test_name)
+    if not args.skip_csharp and not gut_filtered:
+        problems = run_csharp_tests()
+        if problems:
+            print("\n[TESTS] C# 失败：", file=sys.stderr)
+            for item in problems:
+                print(f"  - {item}", file=sys.stderr)
+            return 1
 
     if not scripts:
         print(f"[TESTS] {', '.join(dirs)} 下没有任何 test_*.gd", file=sys.stderr)

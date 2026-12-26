@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "provenance": "Deterministic Phase 0 shared-core fixture for a two-second long note. It pins Replay v1, chart generation, judgment replay, and scoring after the core extraction; it is not a pre-migration hardware capture.",
+  "midiBase64Chunks": [
+    "TVRoZAAAAAYAAQABAeBNVHJrAAAAIwD/UQMHoSAA/wMLcmVwbGF5LXRlc3QAkDxkjwCAPAAA/y8A"
+  ],
+  "replayBase64Chunks": [
+    "H4sIAAAAAAACCu1WUW/bNhB21w3YsD8x6DkdKFmWpTylcLGmRTIETdag2AqBJo8WF5kUSCqJEQT7CXsc",
+    "sJftp+5ISbajpcUe9xC+mL7veDze3Xeni+PTd2cnH+LXX08md5FlFazpezBWahUdxgcRqyUot5VEBpqa",
+    "bl44sC46iHDvhDbr6PAu0hbhG6m4vrEIUcMqFNxmKf4BtZIK8G/6fR7dH0QrUGCo02b/ql9bvoJ9gWXa",
+    "PBCsJZfH1FYP/XjhxXgJq6hxP0i1AtMYqRxqFWk2y+YxFNl8VhTTNIZZms8zmvApyxIeZ1RkSyHmOZ0x",
+    "Pk/pkhGWEDanLJ+mJI+9Va2EXI3MkoLOk6yISRzDcpZkOclJXMQim2ZxkbKYZrN0OksgFYmYJjnhjNCU",
+    "LBMaEwZFEm0jEF52F3FQVrpNyWhTNmBKCyw6JD5udFkDf6O4ZIDx/Zl83B6FUirrqHIluqiAoWPOtLCH",
+    "20qbf6EVVbxcaw512VsfkMHcstbsqnSVATRQIxyR2ymkDBdHz69gU95I7qoApElC/EKgpgrwttaHCJNV",
+    "a7Uqa8y8q0rLaI0R7EyJfHvCq6zpbenkGgJI+oWgl49e6OOiFbdjO8GEblk1XJ/sy9b6GsprwFdhiDun",
+    "p0U2HJWqf7BtKAs+xp3UYS4w3WCuaT2+0DIDoPbDkM7pgIWoPxrEwcB9X+w+9QNjcIuZFyFT3iBJC7K3",
+    "fMkYoAOYJWwEas0HbHxwSQdoLtJ9aPDjFMthR8HL4NGpDRUYJG8UxkDyC7keAiQ7yU71cZexnbCrc1SE",
+    "ywpUR6KfmuhQ0NpixWlVb866Rwclu0Vo63TnVS+o8W7XSdAradGWtBUafE3XOy2lHbzt3rArUJb33nj0",
+    "vbQtrR+Fff0utuWLZb7U1PAHXlxLuGkwvZePJX4Aj0GuKjdGQyBPsAt+6JF0uDeUyjGtxf7BmG5rzUfm",
+    "07Dn0DFQ/nmNCyrrz2jgeUwuDInceY3vrs/MJ4DzBoCPqUEFUiYgWDVj0J96JT2nGYwtejcXHc8X4Hm3",
+    "y71PTBD5Fhj4K7pT2A2XgAMIFq25hpPWdfheBe5d/7F37j/p3vvRR2WYbE47Wp/7YYSdhaShtyz0eqlD",
+    "o6GMtYayTf9WQUYcaJqeHfEsZSKe4dDIRD5HxFB1hdgvLZm+LLzmwP9kS3YyMJv0NCa+OdmOm0BNvQk7",
+    "HMMdMYKrP2Kd22CFYWbNrsP7kfmq7cZOn1IyWtH9MPPPoRYLz98w3K8GG1wK4dPgIwSKvwNqw4eBCITE",
+    "u+6//PO5/5Z4amxPje2psf3/GtuzSb++6HbPup+j346efzPZW73490H898vJ5LuXvXbzx0Nxb+vor6N+",
+    "N/nq297QP526AlliDAAA"
+  ],
+  "expected": {
+    "chartFingerprint": "9465671e967599341e54876a2d3c62d16af6bff78a5cd74abc0c20c7ac834081",
+    "configFingerprint": "909a72691011eb5268080191f636194c1a654352e4f2f3280dc0a40b2a10ce92",
+    "totalScore": 204,
+    "maxCombo": 2,
+    "accuracy": 1.0,
+    "pp": 5.325139299118638,
+    "rank": "Ω",
+    "perfect": 2,
+    "great": 0,
+    "good": 0,
+    "bad": 0,
+    "miss": 0,
+    "early": 0,
+    "late": 0,
+    "totalNotes": 2,
+    "cleared": true,
+    "judgmentCount": 2,
+    "tailJudgmentCount": 1
+  }
+}

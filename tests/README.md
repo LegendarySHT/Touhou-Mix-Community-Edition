@@ -77,7 +77,9 @@ func test_from_cover_url_拼绝对地址() -> void:
 ### 本机一键跑（推荐）
 
 ```powershell
-python tools/run_tests.py                # 全部
+python tools/run_tests.py                # C# + GUT 全部
+python tools/run_tests.py --csharp-only  # 只跑 C#
+python tools/run_tests.py --skip-csharp  # 只跑 GUT
 python tools/run_tests.py --unit         # 只跑 unit
 python tools/run_tests.py --integration  # 只跑 integration
 python tools/run_tests.py --select cover_url   # 只跑文件名含该串的脚本
@@ -112,12 +114,20 @@ Godot 打开项目 → 底部 **GUT** 面板 → Settings 里把 `res://tests/un
 GUT 只跑 GDScript。C# 侧的测试**必须**放在 `tests/csharp/`，因为：
 
 - 主工程 `Touhou Mix Community Edition.csproj` 会用默认 glob 把任意位置的 `.cs` 编进**游戏程序集**。`tests/` 下的 `.cs` 已在 csproj 里显式 `<Compile Remove="tests/**/*.cs" />` 排除，放在其他目录（如 `CSharp/Tests/`）则会被编进发布包。
-- `tests/csharp/` 是独立工程，引用主工程做测试，不参与游戏导出。
+- `tests/csharp/` 是独立工程，引用纯 .NET 的 `CSharp/ThmixCore/Thmix.Core.csproj`，不参与游戏导出。
 
-约定：测试工程文件名 `THMIX.CE.Tests.csproj`，测试类 `<被测类名>Tests.cs`，用 xUnit（与后端 `thmix-backend/tests/` 保持一致）。
+约定：测试工程文件名 `THMIX.CE.Tests.csproj`，测试类 `<被测类名>Tests.cs`，用 NUnit 4.4。
+测试夹具放 `tests/csharp/fixtures/`，由 csproj 复制到测试输出目录。
 
-> 目前尚未建立 C# 测试工程。首次添加时按上述约定新建，并把 `dotnet test tests/csharp` 加进 `tools/run_tests.py`。
+本机可直接运行：
+
+```powershell
+dotnet test tests\csharp\THMIX.CE.Tests.csproj --nologo
+```
+
+`python tools/run_tests.py` 默认会先跑 C#、再跑全部 GUT；使用 `--unit` / `--integration` /
+`--select` / `--test-name` 筛选 GUT 时不会再重复跑全部 C#。
 
 ## 与后端测试的关系
 
-后端 `thmix-backend/tests/ThmixBackend.Tests/` 用 xUnit，按被测服务命名（`ChartDraftServiceTests.cs`），一个文件对应一个服务。客户端 GDScript 侧沿用「一个文件对应一个被测文件」的镜像思路，但不强求一一对应——客户端很多 `.gd` 是纯 UI 编排，测的是行为不是文件。
+后端 `thmix-backend/tests/ThmixBackend.Tests/` 用 NUnit 4.4，按被测服务命名（`ChartDraftServiceTests.cs`），一个文件对应一个服务。客户端 GDScript 侧沿用「一个文件对应一个被测文件」的镜像思路，但不强求一一对应——客户端很多 `.gd` 是纯 UI 编排，测的是行为不是文件。

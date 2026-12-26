@@ -46,6 +46,9 @@ var long_length_scaling: float = 1.0
 ## ========== C# 核心与运行态 ==========
 var _core: KeySequenceCore = null
 var _cache_key: String = ""
+## 与当前 C# 输出严格对应的一份生成输入快照。只由成功生成该输出的一方写入；
+## ReplayRecorder 在开局读取，不能回读之后可能变化的全局配置。
+var _output_snapshot: Dictionary = {}
 ## 单任务槽（唯一 join 点见 _finalize_task；多等待方只轮询槽）
 var _generate_task_id: int = -1
 
@@ -90,6 +93,41 @@ func _capture_config() -> Dictionary:
 		"long_max_time": long_max_time,
 		"long_length_scaling": long_length_scaling,
 	}
+
+func _make_generation_snapshot(midi_id: String, chart_path: String,
+		enabled_indices: PackedInt32Array, cache_key: String, config: Dictionary,
+		timebase: int, bpm_timeline_data: Array) -> Dictionary:
+	var indices: Array[int] = []
+	for index in enabled_indices:
+		indices.append(int(index))
+	var timeline: Array[Dictionary] = []
+	for entry in bpm_timeline_data:
+		timeline.append({
+			"tick": int(entry.get("tick", 0)),
+			"bpm": float(entry.get("bpm", 120.0)),
+		})
+	return {
+		"midiId": midi_id,
+		"chartPath": chart_path,
+		"cacheKey": cache_key,
+		"config": config.duplicate(true),
+		"enabledIndices": indices,
+		"timebase": timebase if timebase > 0 else 480,
+		"bpmTimeline": timeline,
+	}
+
+## 当前输出序列对应的生成输入快照。返回深拷贝，调用方不能污染缓存状态。
+func get_current_generation_snapshot() -> Dictionary:
+	return _output_snapshot.duplicate(true)
+
+## 当前已生成输出序列的指纹；与回放头里的生成快照共同锁定本局实际游玩谱面。
+func get_current_chart_fingerprint() -> String:
+	if _output_snapshot.is_empty() or _core == null or _core.GameSeqCount <= 0:
+		return ""
+	var config: Dictionary = _output_snapshot.get("config", {})
+	if not config.has("lane_count"):
+		return ""
+	return _core.GetChartFingerprint(int(config["lane_count"]))
 
 ## 将快照配置 + 时间参数写入 C# 核心（worker 线程调用；每次运行前应用）
 func _configure_core(core: KeySequenceCore, config: Dictionary, timebase: int, bpm_timeline_data: Array) -> void:
@@ -145,14 +183,17 @@ func await_generate_keys(task_id: int) -> void:
 ## SOA 数组不再跨语言传入：C# 直读自己的解析缓存（MidiCore.TryGetSoa），
 ## 省掉每次生成都把 6 条 PackedInt32Array 拷进拷出。
 func _run_generate(chart_path: String, enabled_indices: PackedInt32Array,
-		cache_key: String, config: Dictionary, timebase: int, bpm_timeline_data: Array) -> void:
+		cache_key: String, config: Dictionary, timebase: int, bpm_timeline_data: Array,
+		snapshot: Dictionary) -> void:
 	var core := _get_core()
 	_configure_core(core, config, timebase, bpm_timeline_data)
 	if not core.RunGenerateGatherFromPath(chart_path, enabled_indices):
 		push_error("[KSM] generate failed: MidiCore has no parse cache for %s" % chart_path)
 		_cache_key = ""
+		_output_snapshot = {}
 		return
 	_cache_key = cache_key
+	_output_snapshot = snapshot
 	GLogger.debug("KSM generate done, seq=%d" % core.GameSeqCount, "KSM")
 
 func _build_cache_key(midi_id: String, enabled_indices: PackedInt32Array, config: Dictionary) -> String:
@@ -187,10 +228,14 @@ func generate_keys_async(chart_path: String, enabled_indices: PackedInt32Array,
 	if enabled_indices.is_empty() or chart_path.is_empty():
 		_get_core().ClearOutput()
 		_cache_key = ""
+		_output_snapshot = {}
 		return -1
 	var packed: PackedInt32Array = enabled_indices.duplicate()
 	var config := _capture_config()
 	var cache_key := _build_cache_key(midi_id, packed, config)
+	var snapshot := _make_generation_snapshot(
+		midi_id, chart_path, packed, cache_key, config, timebase, bpm_timeline_data
+	)
 	# 命中缓存：直接复用 C# 已保存输出，无需重新生成
 	if cache_key == _cache_key and _get_core().GameSeqCount > 0:
 		# 槽内若有进行中任务，其完成时会覆盖共享输出与 _cache_key：
@@ -198,12 +243,14 @@ func generate_keys_async(chart_path: String, enabled_indices: PackedInt32Array,
 		# 降级为 miss 重新排队生成本键，等槽释放后产出正确输出
 		if _generate_task_id != -1:
 			return await _launch_generate_task(func():
-				_run_generate(chart_path, packed, cache_key, config, timebase, bpm_timeline_data)
+				_run_generate(chart_path, packed, cache_key, config, timebase,
+					bpm_timeline_data, snapshot)
 			)
+		_output_snapshot = snapshot
 		GLogger.debug("KSM generate HIT cache, seq=%d" % _get_core().GameSeqCount, "KSM")
 		return -1
 	return await _launch_generate_task(func():
-		_run_generate(chart_path, packed, cache_key, config, timebase, bpm_timeline_data)
+		_run_generate(chart_path, packed, cache_key, config, timebase, bpm_timeline_data, snapshot)
 	)
 
 ## ========== C# 输出访问器（只读）==========

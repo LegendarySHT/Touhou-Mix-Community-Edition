@@ -56,6 +56,11 @@ var _reuse_session_valid: bool = false
 ## 本次游玩是否开启 AUTO 模式（开局时快照，AUTO 模式成绩不上传）
 var _is_auto_mode_play: bool = false
 
+## Phase 0 只在内存中保留本局回放与自校验结果；Phase 1 再由结算上传会话接管。
+var _replay_recorder: ReplayRecorderNative = null
+var _pending_replay_blob: PackedByteArray = PackedByteArray()
+var _pending_replay_self_check: Dictionary = {}
+
 ## 游玩限制（Full Combo / All Perfect）失败后的重试流程：
 ## 判定出现会导致重试的结果时，FlowArea 播放减速/闪烁演出，本页停止歌曲并在此倒计时，
 ## 动画结束后自动重开本局（不进入结算、不上传成绩）。
@@ -866,8 +871,89 @@ var _interrupted_pause: bool = false
 var _audio_recovery_wait_sec: float = 0.0
 const AUDIO_RECOVERY_NOTIFY_SEC: float = 3.0
 
+func _begin_replay_recording() -> void:
+	if _is_auto_mode_play or current_midi == null or current_midi.file_hash.is_empty():
+		return
+	var generation := key_sequence_mgr.get_current_generation_snapshot()
+	if generation.is_empty():
+		GLogger.warning("Replay recording skipped: generation snapshot is empty", "Replay")
+		return
+	var chart_fingerprint := key_sequence_mgr.get_current_chart_fingerprint()
+	if chart_fingerprint.is_empty():
+		GLogger.warning("Replay recording skipped: generated chart fingerprint is empty", "Replay")
+		return
+	var recorder := ReplayRecorderNative.new()
+	var client_version := ""
+	if ServiceHub.version != null:
+		client_version = ServiceHub.version.get_version_string()
+	var engine_version := str(Engine.get_version_info().get("string", ""))
+	var started := recorder.Begin(
+		current_midi.file_hash,
+		chart_fingerprint,
+		client_version,
+		OS.get_name(),
+		Engine.get_architecture_name(),
+		engine_version,
+		generation,
+		flow_area.get_judge_state_json()
+	)
+	if not started:
+		GLogger.warning("Replay recording failed to start: %s" % recorder.GetLastError(), "Replay")
+		return
+	_replay_recorder = recorder
+	flow_area.set_replay_recorder(recorder)
+
+func _discard_replay_recording() -> void:
+	if flow_area != null:
+		flow_area.set_replay_recorder(null)
+	if _replay_recorder != null:
+		_replay_recorder.Abort()
+		_replay_recorder = null
+	_pending_replay_blob = PackedByteArray()
+	_pending_replay_self_check = {}
+
+func _finalize_replay_recording(snapshot: Dictionary) -> void:
+	if _replay_recorder == null:
+		return
+	flow_area.set_replay_recorder(null)
+	var recorder := _replay_recorder
+	_replay_recorder = null
+	var midi_path := current_midi.midi_file_path if current_midi != null else ""
+	var midi_bytes := FileAccess.get_file_as_bytes(midi_path)
+	if midi_bytes.is_empty():
+		GLogger.warning("Replay finalize failed: cannot read MIDI %s" % midi_path, "Replay")
+		recorder.Abort()
+		_pending_replay_blob = PackedByteArray()
+		_pending_replay_self_check = {}
+		return
+	var result := recorder.Finalize(midi_bytes, snapshot)
+	_pending_replay_self_check = {
+		"ok": bool(result.get("selfCheckOk", false)),
+		"diffs": result.get("diffs", PackedStringArray()),
+		"chartFingerprint": str(result.get("chartFingerprint", "")),
+		"configFingerprint": str(result.get("configFingerprint", "")),
+	}
+	if not bool(result.get("ok", false)):
+		var error := str(result.get("error", recorder.GetLastError()))
+		GLogger.warning("Replay finalize failed: %s" % error, "Replay")
+		_pending_replay_blob = PackedByteArray()
+		return
+	_pending_replay_blob = result.get("replay", PackedByteArray())
+	var event_count := int(result.get("eventCount", 0))
+	var compressed_bytes := int(result.get("compressedBytes", 0))
+	var chart_fp := str(result.get("chartFingerprint", ""))
+	var config_fp := str(result.get("configFingerprint", ""))
+	if bool(result.get("selfCheckOk", false)):
+		GLogger.info("Replay self-check passed: midi=%s events=%d bytes=%d chart=%s config=%s" % [
+			current_midi.file_hash, event_count, compressed_bytes, chart_fp, config_fp], "Replay")
+	else:
+		GLogger.warning("Replay self-check failed: midi=%s events=%d bytes=%d chart=%s config=%s diffs=%s" % [
+			current_midi.file_hash, event_count, compressed_bytes, chart_fp, config_fp,
+			str(result.get("diffs", []))], "Replay")
+
 func _prepare_game(midi:MidiData = current_midi) -> void:
 	_game_generation += 1
+	_discard_replay_recording()
 	# 本轮的代次：本方法有多个 await（序列生成 / 准备动画 / 人声预加载），
 	# 期间再来一次 start_game_with（重复点开始、叠加导航）会启动第二轮。
 	# 没有守卫时两轮会各自 seek + build_seq_data + _finish_playback_setup，
@@ -979,6 +1065,7 @@ func _prepare_game(midi:MidiData = current_midi) -> void:
 
 	# 全量快照：把 C# KeySequenceCore 全部序列的静态数据一次写入平行数组 + 结算总音符数
 	flow_area.build_seq_data()
+	_begin_replay_recording()
 	_finish_playback_setup()
 	_reuse_session_valid = true
 	GLogger.info("FlowArea prebuilt seq data = %d" % flow_area.get_sequence_count(), "PlayView")
@@ -1420,6 +1507,7 @@ func _on_game_finished() -> void:
 		_on_audio_output_lost(-1)
 		return
 	_is_finishing_game = true
+	flow_area.notify_judge_state_changed()
 	# 记录本次游戏结束开始时的代次，等待期间若用户重试（ _prepare_game 自增代次）则本协程作废
 	var start_generation := _game_generation
 
@@ -1434,6 +1522,7 @@ func _on_game_finished() -> void:
 	elif not owns_playback:
 		# 不归本页管：不碰后端也不跳结算（后端会自行推进下一首）
 		_is_finishing_game = false
+		flow_area.notify_judge_state_changed()
 		GLogger.info("Game finished ignored: session is owned by another view", "PlayView")
 		return
 
@@ -1448,6 +1537,7 @@ func _on_game_finished() -> void:
 	var snap = score_calc.get_snapshot()
 	# 记录本次游玩实际耗时（毫秒），用于服务端统计
 	snap["play_duration_ms"] = Time.get_ticks_msec() - _play_start_time
+	_finalize_replay_recording(snap)
 	play_result.score = snap["total_score"]
 	play_result.max_combo = snap["max_combo"]
 	play_result.accuracy = snap["accuracy"]
@@ -1524,6 +1614,7 @@ func _on_quit_pressed() -> void:
 	if _is_quitting:
 		return
 	_is_quitting = true
+	_discard_replay_recording()
 	# 不等待上传：上传要经过「查谱面 + 鉴权续期 + 提交成绩」多次网络往返，
 	# 等待它只会把页面转场推迟数秒；完成后由 EvtBus.score_uploaded 通知排行榜刷新。
 	# 上传协程在首个 await 前已同步取好快照与本地成绩，可安全脱离本函数继续执行。
@@ -1648,6 +1739,7 @@ func _on_limit_failed() -> void:
 		return
 	_limit_retry_active = true
 	_limit_retry_elapsed = 0.0
+	_discard_replay_recording()
 	if playback_mgr:
 		playback_mgr.pause()
 	GLogger.info("Limit mode violated, stopping song for retry animation", "PlayView")
