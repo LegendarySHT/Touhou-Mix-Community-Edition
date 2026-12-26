@@ -853,6 +853,29 @@ func _request(method: String, url: String, body: Variant, headers: PackedStringA
 	else:
 		raw = await _request_via_http_request(method, url, all_headers, body_str, effective_timeout)
 
+	return _finalize_raw_response(url, raw)
+
+## 二进制请求体（回放上传用 application/octet-stream）
+## 与 _request 同构：body 原样发送，不追加 Content-Type；调用方在 headers 中指定。
+func _request_binary(method: String, url: String, body: PackedByteArray,
+		headers: PackedStringArray = PackedStringArray(), auth_token: String = "",
+		timeout: float = 0.0) -> Dictionary:
+	var all_headers = headers.duplicate()
+	if not auth_token.is_empty():
+		all_headers.append("Authorization: Bearer %s" % auth_token)
+	var effective_timeout := timeout if timeout > 0.0 else REQUEST_TIMEOUT
+	_emit_request_started(url)
+
+	var raw: Dictionary
+	if NetPool.is_available():
+		raw = await NetPool.request(method, url, all_headers, body, effective_timeout)
+	else:
+		raw = await _request_via_http_request_raw(method, url, all_headers, body, effective_timeout)
+
+	return _finalize_raw_response(url, raw)
+
+## 统一解析原始响应并发出 online_request_finished；_request/_request_binary 共用。
+func _finalize_raw_response(url: String, raw: Dictionary) -> Dictionary:
 	if int(raw.get("result_code", -1)) == -1:
 		# 仅 HTTPRequest 兜底路径会出现：没能发起请求。保留原返回结构，
 		# result_code 用 -1 与 HTTPRequest.Result 的取值区间区分开
@@ -907,6 +930,25 @@ func _request_via_http_request(method: String, url: String, all_headers: PackedS
 	add_child(http)
 	http.timeout = timeout
 	var err = http.request(url, all_headers, _method_to_http_client(method), body_str)
+	if err != OK:
+		http.queue_free()
+		return { "ok": false, "status": 0, "data": null, "result_code": -1, "error": "request_failed: %d" % err }
+	var resp = await http.request_completed
+	http.queue_free()
+	return {
+		"result_code": int(resp[0]),
+		"status": int(resp[1]),
+		"body": resp[3],
+		"error": "",
+	}
+
+## HTTPRequest 二进制回退路径（连接池不可用时）；request_raw 原样发送 body。
+func _request_via_http_request_raw(method: String, url: String, all_headers: PackedStringArray,
+		body: PackedByteArray, timeout: float) -> Dictionary:
+	var http = HTTPRequest.new()
+	add_child(http)
+	http.timeout = timeout
+	var err = http.request_raw(url, all_headers, _method_to_http_client(method), body)
 	if err != OK:
 		http.queue_free()
 		return { "ok": false, "status": 0, "data": null, "result_code": -1, "error": "request_failed: %d" % err }

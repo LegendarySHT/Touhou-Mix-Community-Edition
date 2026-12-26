@@ -125,6 +125,8 @@ signal long_hold_progress(long_instance_id: int, progress: float)
 ## 游玩限制失败：会导致重试的判定已出现，PlayView 据此停止歌曲并启动重试倒计时。
 ## 减速/闪烁演出由本节点接管，详见 _process_limit_fail_animation。
 signal limit_failed
+## 判定有效参数/几何快照发生变化，ReplayRecorder 据此追加 STATE 事件。
+signal judge_state_changed
 
 # 音符相关
 var lane_width: float = 0
@@ -171,6 +173,13 @@ const EV_MISS_BLOCK := 2
 const EV_AUTO_LONG := 3
 const EV_LONG_TAIL_MISS := 4
 
+# 共享 JudgeCore 输出类型（与 CSharp/FlowAreaCore.cs 的 JSON 字段一致）
+const JUDGE_OUT_JUDGMENT := 1
+const JUDGE_OUT_LONG_PROGRESS := 2
+const JUDGE_OUT_LIMIT_FAILED := 3
+const JUDGE_OUT_MANUAL_NOTE_ON := 4
+const JUDGE_OUT_MANUAL_NOTE_OFF := 5
+
 # ========== 谱面数据构建 / 生命周期 ==========
 
 ## 开局前由 PlayView 调用：让 C# KeySequenceCore 把静态序列直接构建进 FlowAreaCore，
@@ -184,6 +193,7 @@ func build_seq_data() -> void:
 	_snapshot_dirty = true
 	_sync_spawn_config_to_core()
 	_sync_luts_to_core()
+	_sync_judge_state_to_core(true)
 
 ## 序列总数（供 PlayView 结算/日志用）
 func get_sequence_count() -> int:
@@ -233,6 +243,8 @@ var _last_press_was_mouse: bool = false
 var pressed_keys: Dictionary = {}
 # 摇杆轴方向键位的当前状态（token → 是否已越过阈值），用于边沿检测
 var _axis_pressed: Dictionary = {}
+# Replay v1 录制器由 PlayView 按局挂载；所有记录都发生在判定核心调用之前。
+var _replay_recorder: ReplayRecorderNative = null
 
 func init_flow_area():
 	clear_flow_area()
@@ -396,32 +408,42 @@ func _apply_note_fall_config_from_settings() -> void:
 
 func _on_config_changed(key: String, value: Variant) -> void:
 	# 按 key 分派：配置键全局唯一，不依赖 ini 的 section 归属
+	var judge_state_dirty := false
 	match key:
 		"auto_mode":
 			auto_mode = int(value) == 1
+			judge_state_dirty = true
 			GLogger.info("FlowArea auto_mode updated: %s" % ("ON" if auto_mode else "OFF"), "FlowArea")
 		"limit_mode":
 			limit_mode = int(value)
+			judge_state_dirty = true
 			GLogger.info("FlowArea limit_mode updated: %d" % limit_mode, "FlowArea")
 		"judge_window_ms":
 			var idx = clampi(int(value), 0, _JUDGE_WINDOW_OPTIONS.size() - 1)
 			judge_window_ms = _JUDGE_WINDOW_OPTIONS[idx]
+			judge_state_dirty = true
 		"judge_invalid_timing":
 			judge_invalid_timing = clampi(int(value), 0, _INVALID_TIMING_WINDOW_KEYS.size() - 1)
 			_apply_invalid_timing_config()
+			judge_state_dirty = true
 		"judge_criteria":
 			# 判定方式热更新：只影响后续点击，不影响已判定的音符
 			judge_mode = clampi(int(value), 0, NoteJudger.MAX_MODE)
+			judge_state_dirty = true
 			GLogger.info("FlowArea judge_mode updated: %d" % judge_mode, "FlowArea")
 		"judge_line_position":
 			_apply_judge_line_position()
+			judge_state_dirty = true
 		"block_judging_width", "block_size":
 			# 需要重新计算音符尺寸
 			_recalculate_note_dimensions()
+			judge_state_dirty = true
 		"check_instant_blocks_when_finger_up":
 			check_slide_when_finger_up = int(value) == 1
+			judge_state_dirty = true
 		"only_perfect_instant_blocks_before_judge":
 			only_perfect_slides = int(value) == 1
+			judge_state_dirty = true
 		"judge_line_thickness":
 			_apply_judge_line_thickness()
 		"connect_parallel_notes":
@@ -439,6 +461,7 @@ func _on_config_changed(key: String, value: Variant) -> void:
 		"note_fall_easing_after_func", "note_fall_easing_after_phase":
 			_apply_note_fall_config_from_settings()
 			_recompute_fall_constants()
+			judge_state_dirty = true
 			GLogger.info("Note fall config hot-reloaded: %s=%s" % [key, str(value)], "FlowArea")
 		_:
 			# 粒子特效配置（spark_* 一组键）：热更新，暂停中调整立即生效
@@ -446,6 +469,8 @@ func _on_config_changed(key: String, value: Variant) -> void:
 					or key.ends_with("_spark_scaling") or key.ends_with("_spark_alpha") \
 					or key.ends_with("_spark_emitter_scaling"):
 				_reload_spark_config()
+	if judge_state_dirty and _flow_core_ready:
+		_sync_judge_state_to_core()
 
 ## 重新计算音符尺寸（根据比例系数）
 func _recalculate_note_dimensions() -> void:
@@ -535,6 +560,8 @@ func set_note_texture(texture_array: Array):
 	_note_max_size_y = _note_drawer.get_max_half_height() * 2.0
 	_recompute_fall_constants()
 	_sync_spawn_config_to_core()
+	if _replay_recorder != null and _flow_core_ready:
+		_sync_judge_state_to_core()
 
 # 收集每个部件唯一可用的上色颜色；存在多套颜色（如键盘交替轨道色）时返回空字典回退双层面板
 func _collect_colored_atlas_colors() -> Dictionary:
@@ -676,6 +703,8 @@ func set_note_width(wid: float):
 	# 最大音符全高（下落距离用，保证音符在屏幕外生成/消失）
 	_note_max_size_y = _note_drawer.get_max_half_height() * 2.0
 	_sync_spawn_config_to_core()
+	if _replay_recorder != null and _flow_core_ready:
+		_sync_judge_state_to_core()
 
 func clear_flow_area():
 	# 清空核心序列与运行态（缓动 LUT/生成配置保留）
@@ -809,6 +838,76 @@ func _sync_luts_to_core() -> void:
 	if _curve_lut_before.size() < 2 or _curve_lut_after.size() < 2:
 		return
 	_get_flow_core().SetCurveLuts(_curve_lut_before, _curve_lut_after)
+	if _replay_recorder != null and _flow_core_ready:
+		_sync_judge_state_to_core()
+
+## 构造判定内核与回放 STATE 共用的完整有效参数快照。
+func _build_judge_state() -> Dictionary:
+	var lc: int = maxi(1, parent_node.get_lane_count() if parent_node != null else 1)
+	var lane_centers := PackedFloat32Array()
+	lane_centers.resize(lc)
+	for lane in range(lc):
+		lane_centers[lane] = _note_center_x_for_lane(lane)
+	var viewport_size := get_viewport().get_visible_rect().size
+	var keyboard_mode: bool = parent_node != null and bool(parent_node.get("keyboard_mode"))
+	var finishing: bool = parent_node != null and parent_node.has_method("is_finishing_game") \
+		and parent_node.is_finishing_game()
+	return {
+		"windows": {
+			"perfect": float(judge_windows["perfect"]),
+			"great": float(judge_windows["great"]),
+			"good": float(judge_windows["good"]),
+			"bad": float(judge_windows["bad"]),
+		},
+		"judgeMode": judge_mode,
+		"judgeWindowMs": judge_window_ms,
+		"judgeInvalidTiming": judge_invalid_timing,
+		"invalidWindowMs": _invalid_window_ms,
+		"checkSlideWhenFingerUp": check_slide_when_finger_up,
+		"onlyPerfectSlides": only_perfect_slides,
+		"autoMode": auto_mode,
+		"limitMode": limit_mode,
+		"isFinishingGame": finishing,
+		"noteJudgeWidth": note_judge_width,
+		"noteVisualWidth": note_visual_width,
+		"laneCount": lc,
+		"keyboardMode": keyboard_mode,
+		"viewportWidth": viewport_size.x,
+		"viewportHeight": maxf(1.0, _cached_viewport_height),
+		"judgeLineY": _judge_line_y,
+		"blockHalfHeight": _note_drawer.get_half_height(FlowNote.NoteType.Block),
+		"slideHalfHeight": _note_drawer.get_half_height(FlowNote.NoteType.Slide),
+		"longHeadHalfHeight": _note_drawer.get_long_head_half_height(),
+		"longTailHalfHeight": _note_drawer.get_long_tail_half_height(),
+		"leadTimeMs": note_generation_lead_time,
+		"fallPreMs": _note_fall_pre_ms,
+		"fallSpeed": _note_fall_speed,
+		"afterSpeedInv": _after_speed_px_per_ms_inv,
+		"fallDistance": _note_fall_distance,
+		"longConnectCenter": _long_connect_center,
+		"laneCenters": lane_centers,
+		"beforeCurveLut": _curve_lut_before,
+		"afterCurveLut": _curve_lut_after,
+	}
+
+func get_judge_state_json() -> String:
+	return _get_flow_core().GetJudgeStateJson()
+
+func _sync_judge_state_to_core(reset: bool = false) -> void:
+	_get_flow_core().ConfigureJudge(_build_judge_state(), reset)
+	if not reset and _replay_recorder != null:
+		_replay_recorder.State(_get_flow_core().GetJudgeStateJson())
+	if not reset:
+		judge_state_changed.emit()
+
+## 挂载本局录制器并立即写入开局全量 STATE；传 null 即解除录制。
+func set_replay_recorder(recorder: ReplayRecorderNative) -> void:
+	_replay_recorder = recorder
+	if recorder != null:
+		if not recorder.State(_get_flow_core().GetJudgeStateJson()):
+			GLogger.warning("Failed to record initial replay state: %s"
+				% recorder.GetLastError(), "Replay")
+			_replay_recorder = null
 
 ## 同步生成配置到 C# 核心：轨道中心、音符尺寸与当前颜色
 func _sync_spawn_config_to_core() -> void:
@@ -859,6 +958,13 @@ func _sync_spawn_config_to_core() -> void:
 ## 轨道布局变化（窗口尺寸/轨道数变化）后通知核心刷新生成配置
 func notify_lane_layout_changed() -> void:
 	_sync_spawn_config_to_core()
+	if _flow_core_ready:
+		_sync_judge_state_to_core()
+
+## 外部状态（如进入局末收尾）改变判定语义后，通知核心与录制器刷新 STATE。
+func notify_judge_state_changed() -> void:
+	if _flow_core_ready:
+		_sync_judge_state_to_core()
 func _build_curve_lut(trans: int, ease_: int) -> PackedFloat32Array:
 	var lut := PackedFloat32Array()
 	lut.resize(_CURVE_LUT_SIZE)
@@ -866,85 +972,81 @@ func _build_curve_lut(trans: int, ease_: int) -> PackedFloat32Array:
 		lut[i] = _note_fall_calculator.evaluate_curve_progress(float(i) / float(_CURVE_LUT_SIZE - 1), trans, ease_)
 	return lut
 
-## 处理 C# 核心本帧产出的事件：扁平数组 [kind, noteIndex, ...]，按顺序回写状态/触发特效
-func _handle_core_events(events: PackedInt32Array) -> void:
-	var i := 0
-	var n: int = events.size()
-	while i + 1 < n:
-		var kind: int = events[i]
-		var idx: int = events[i + 1]
-		i += 2
+const _JUDGE_RESULT_NAMES: Array[String] = ["Perfect", "Great", "Good", "Bad", "Miss"]
+
+## 消费共享判定状态机的有序输出。这里只做信号、震动、粒子和重绘，不再包含判定决策。
+func _handle_judge_outputs(outputs: Array) -> void:
+	for output in outputs:
+		var kind := int(output.get("kind", 0))
 		match kind:
-			EV_PASS:
-				_on_core_pass(idx)
-			EV_MISS_BLOCK:
-				_on_core_miss_block(idx)
-			EV_AUTO_LONG:
-				_on_core_auto_long(idx)
-			EV_LONG_TAIL_MISS:
-				_on_core_long_tail_miss(idx)
+			JUDGE_OUT_JUDGMENT:
+				_apply_judgment_output(output)
+			JUDGE_OUT_LONG_PROGRESS:
+				long_hold_progress.emit(
+					int(output.get("longInstanceId", -1)),
+					float(output.get("progress", 0.0))
+				)
+			JUDGE_OUT_LIMIT_FAILED:
+				_begin_limit_fail(int(output.get("noteIndex", -1)))
+			JUDGE_OUT_MANUAL_NOTE_ON:
+				if parent_node.play_mode:
+					_manual_off_scheduler.trigger_from_sequence(
+						ServiceHub.keys, int(output.get("noteIndex", -1)))
+			JUDGE_OUT_MANUAL_NOTE_OFF:
+				if parent_node.play_mode:
+					_manual_off_scheduler.trigger_off_now(int(output.get("noteIndex", -1)))
 			_:
-				GLogger.error("Unknown FlowAreaCore event kind: %d" % kind, "FlowArea")
+				GLogger.error("Unknown JudgeCore output kind: %d" % kind, "FlowArea")
 
-## 过线（Block/Slide）：滑块 hold-catch / AUTO 自动判定
-func _on_core_pass(note_index: int) -> void:
-	if _limit_fail_active:
-		return
+func _apply_judgment_output(output: Dictionary) -> void:
 	var core := _get_flow_core()
-	if core.GetFlags(note_index) & (F_JUDGED | F_REMOVED):
-		return
-	if core.GetType(note_index) == FlowNote.NoteType.Slide and _check_slide_stat(note_index):
-		return
-	if auto_mode:
-		_auto_click(note_index)
+	var note_index := int(output.get("noteIndex", -1))
+	var result_id := clampi(int(output.get("result", 4)), 0, _JUDGE_RESULT_NAMES.size() - 1)
+	var result := _JUDGE_RESULT_NAMES[result_id]
+	var block_type := int(output.get("blockType", 0))
+	var note_type := int(output.get("noteType", block_type))
+	var timing_sec := float(output.get("timingSeconds", 0.0))
+	var signed_offset_sec := float(output.get("signedOffsetSeconds", 0.0))
+	var long_id := int(output.get("longInstanceId", -1))
+	var long_duration_sec := float(output.get("longDurationSeconds", 0.0))
+	var is_tail := bool(output.get("isTailJudgment", false))
 
-## 漏击（Block/Slide 落出屏幕）
-func _on_core_miss_block(note_index: int) -> void:
-	if _limit_fail_active:
-		return
-	var core := _get_flow_core()
-	if core.GetFlags(note_index) & (F_JUDGED | F_REMOVED):
-		return
-	if _should_limit_fail("Miss"):
-		_begin_limit_fail(note_index)
-	var note_type: int = core.GetType(note_index)
-	_remove_note(note_index)
-	note_judged.emit("Miss", "", note_type, 1.0, 0.0, core.GetLongId(note_index),
-		maxf(0.0, core.GetDurMs(note_index)) / 1000.0)
-
-## AUTO 模式长条到达起点：自动判定头部并按住
-func _on_core_auto_long(note_index: int) -> void:
-	if _limit_fail_active:
-		return
-	_auto_click(note_index)
-
-## 长条尾部从未接住并落出屏幕
-func _on_core_long_tail_miss(note_index: int) -> void:
-	if _limit_fail_active:
-		return
-	if _get_flow_core().GetFlags(note_index) & F_TAIL_JUDGED:
-		return
-	_judge_long_tail(note_index, "Miss")
-	_remove_note(note_index)
-
-var _auto_hold_idx: int = 0
-## AUTO 模式自动判定：
-## - 点块/长条：按自然类型计分；
-## - 滑块：完美滑块判定(only_perfect_slides)开启时按滑动触发（Slide，进入滑块衰减链）计分；
-##   关闭时与手动点击滑块一致，按点块(Block)计分（固定倍率并重置滑块衰减链）。
-func _auto_click(note_index: int):
-	var core := _get_flow_core()
-	if parent_node.play_mode:
-		_manual_off_scheduler.trigger_from_sequence(ServiceHub.keys, note_index)
-	var note_type: int = core.GetType(note_index)
-	if note_type == FlowNote.NoteType.Long:
-		_judge_note(note_index, false, _game_clock_ms)
-		_hold_long_note(_auto_hold_idx + 666, note_index)
-		_auto_hold_idx += 1
-	elif note_type == FlowNote.NoteType.Slide and not only_perfect_slides:
-		_judge_note(note_index, false, _game_clock_ms, FlowNote.NoteType.Block)
+	var offset := ""
+	if result == "Miss":
+		offset = ""
+	elif is_tail:
+		if result != "Miss" and signed_offset_sec != 0.0:
+			offset = "%s%.1f ms" % [
+				"+" if signed_offset_sec > 0.0 else "",
+				signed_offset_sec * 1000.0
+			]
 	else:
-		_judge_note(note_index, false, _game_clock_ms)
+		var time_diff_ms := signed_offset_sec * 1000.0
+		offset = "%s%.1f ms" % ["+" if time_diff_ms >= 0.0 else "", time_diff_ms]
+
+	note_judged.emit(result, offset, block_type, timing_sec, signed_offset_sec,
+		long_id, long_duration_sec)
+	if bool(output.get("triggerVibration", false)):
+		_trigger_touch_vibration()
+
+	if bool(output.get("lightLane", not is_tail)):
+		%LaneEffect.light_lane(core.GetLane(note_index), core.GetColor(note_index))
+	if note_type != FlowNote.NoteType.Long:
+		_snapshot_dirty = true
+		_note_drawer.request_redraw()
+		var hit_pos := Vector2(core.GetCenterX(note_index), core.GetCenterY(note_index))
+		var preset: String = spark_presets.get(result, "")
+		var emitter: String = spark_emitters.get(result, "")
+		if (not preset.is_empty() or not emitter.is_empty()) and hit_pos != Vector2.ZERO:
+			_generate_particle(result, hit_pos)
+	elif is_tail:
+		_snapshot_dirty = true
+		_note_drawer.request_redraw()
+		if result == "Perfect" and bool(output.get("playTailEffect", false)):
+			var tail_pos := Vector2(core.GetCenterX(note_index), core.GetTailCenterY(note_index))
+			if not spark_presets.get("Perfect", "").is_empty() \
+					or not spark_emitters.get("Perfect", "").is_empty():
+				_generate_particle("Perfect", tail_pos)
 
 # 因为在for循环遍历时erase会导致漏元素，所以推迟元素的移除
 func _delay_free(list, item_to_free):
@@ -1041,17 +1143,16 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 		return
 
-	var event_time_ms := _get_realtime_position_ms()
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			# 手指按下
 			touch_positions[event.index] = event.position
-			_handle_press(event.index, event.position, event_time_ms)
+			_touch_judge(event.index, event.position, 0)
 		else:
 			# 手指松开
 			if event.index in touch_positions:
 				touch_positions.erase(event.index)
-				_handle_release(event.index, event_time_ms)
+				_touch_judge(event.index, event.position, 2)
 			elif event.index >= 0:
 				# 诊断：收到释放事件但无对应按下记录（可能是极快轻触导致按下事件被丢弃）
 				push_warning("[FlowArea] Orphan touch release: index=%d, no corresponding press found" % event.index)
@@ -1059,11 +1160,13 @@ func _gui_input(event: InputEvent) -> void:
 	# 处理触摸拖动
 	elif event is InputEventScreenDrag:
 		touch_positions[event.index] = event.position
-		_handle_touch_drag(event.index, event.position)
+		_touch_judge(event.index, event.position, 1)
 
-	# 拖动时跟踪轨道切换，触发滑键滑动判定（rule 3 滑入 / rule 4 滑出）
-	if event is InputEventScreenDrag and event.index in touch_positions:
-		_handle_slide_drag(event.index, touch_positions[event.index], event_time_ms)
+func _touch_judge(touch_id: int, pos: Vector2, phase: int) -> void:
+	if _replay_recorder != null and not _replay_recorder.Touch(touch_id, pos.x, pos.y, phase):
+		GLogger.warning("Failed to record replay touch: %s" % _replay_recorder.GetLastError(), "Replay")
+		_replay_recorder = null
+	_handle_judge_outputs(_get_flow_core().TouchJudge(touch_id, pos.x, pos.y, phase))
 
 func _input(event: InputEvent) -> void:
 	if UiStatMGR.current_state != UiStatMGR.UIState.PLAY_VIEW:
@@ -1145,305 +1248,51 @@ func _sync_axis_state(token: int, pressed_now: bool) -> void:
 ## 按下某个轨道（键盘 / MIDI / 鼠标 / 手柄共用）
 ## token 只作为按下身份（长条按住、释放配对），与输入来源无关
 func _press_lane(token: int, lane: int) -> void:
+	if _replay_recorder != null and not _replay_recorder.Key(token, lane, true):
+		GLogger.warning("Failed to record replay key down: %s" % _replay_recorder.GetLastError(), "Replay")
+		_replay_recorder = null
 	pressed_keys[token] = lane
-	var event_time_ms := _get_realtime_position_ms()
-	# 使用统一的判定函数，支持所有音符类型
-	var bn := judge_note_at_lane(lane, lane, event_time_ms)
-	if bn >= 0:
-		if _get_flow_core().GetType(bn) == FlowNote.NoteType.Long:
-			_hold_long_note(token, bn)
-	else:
+	var outputs: Array = _get_flow_core().KeyJudge(token, lane, true)
+	_handle_judge_outputs(outputs)
+	var judged := false
+	for output in outputs:
+		if int(output.get("kind", 0)) == JUDGE_OUT_JUDGMENT:
+			judged = true
+			break
+	if not judged:
 		%LaneEffect.light_lane(lane)
 
 ## 抬起某个轨道（键盘 / MIDI / 鼠标 / 手柄共用）
 func _release_lane(token: int, lane: int) -> void:
+	if _replay_recorder != null and not _replay_recorder.Key(token, lane, false):
+		GLogger.warning("Failed to record replay key up: %s" % _replay_recorder.GetLastError(), "Replay")
+		_replay_recorder = null
 	pressed_keys.erase(token)
-	_handle_release(token, _get_realtime_position_ms(), lane)
+	_handle_judge_outputs(_get_flow_core().KeyJudge(token, lane, false))
 
 # ========== 触摸/键盘判定 ==========
 
 ## 处理触摸按下
 func _handle_press(touch_id: int, pos: Vector2, input_time_ms: float = NAN) -> void:
-	var core := _get_flow_core()
-	var judge_time_ms := _resolve_judge_time_ms(input_time_ms)
-
-	# 去重逻辑：部分 Android 设备单次触摸会同时发送鼠标+触摸双事件
-	var should_dedup := false
-	if touch_id == -1:
-		should_dedup = abs(judge_time_ms - _last_press_time_ms) <= _PRESS_DEDUP_MS and pos.distance_to(_last_press_pos) <= _PRESS_DEDUP_DISTANCE
-	else:
-		should_dedup = _last_press_was_mouse and abs(judge_time_ms - _last_press_time_ms) <= _PRESS_DEDUP_MS and pos.distance_to(_last_press_pos) <= _PRESS_DEDUP_DISTANCE
-	_last_press_was_mouse = touch_id == -1
-	_last_press_time_ms = judge_time_ms
-	_last_press_pos = pos
-	if should_dedup:
-		return
-
-	# 新建手势状态（记录按下/当前覆盖轨道集合，供拖动 rule 3/4 差集检测与抬手门控）
-	var g: Dictionary = {
-		"press_pos": pos,
-		"press_time_ms": judge_time_ms,
-		"last_pos": pos,
-		"last_time_ms": judge_time_ms,
-		"lanes": _finger_lanes(pos.x),
-	}
-	_gestures[touch_id] = g
-
-	# 候选轨道必须覆盖整个水平判定宽度：轨道较多时间距远小于音符宽度，点击音符边缘
-	# 估算出的轨道可能与音符所在轨道相差多轨，只取估算轨道附近的固定范围会让目标音符不参与候选
-	var half_judge := note_judge_width * 0.5
-	var lane_lo := _estimate_lane_from_x(pos.x - half_judge)
-	var lane_hi := _estimate_lane_from_x(pos.x + half_judge)
-	if lane_lo > lane_hi:
-		var tmp := lane_lo
-		lane_lo = lane_hi
-		lane_hi = tmp
-	var candidate_notes: Array = Array(core.CollectPressCandidates(lane_lo, lane_hi))
-	if candidate_notes.is_empty():
-		return
-
-	var note_index := note_judger.find_best_note_index(pos, candidate_notes, note_judge_width, judge_mode)
-	if note_index < 0:
-		return
-
-	var note_type: int = core.GetType(note_index)
-	# 完美滑块模式：点击滑块不按点块判——仅当处于完美窗口内才以滑块(Perfect)计分，
-	# 否则跳过本次点击（不判定其他音符）
-	if only_perfect_slides and note_type == FlowNote.NoteType.Slide:
-		if abs(core.GetStartMs(note_index) - judge_time_ms) > float(judge_windows["perfect"]):
-			return
-		if parent_node.play_mode:
-			_manual_off_scheduler.trigger_from_sequence(ServiceHub.keys, note_index)
-		_judge_note(note_index, true, judge_time_ms, -1, "Perfect")
-		return
-
-	if parent_node.play_mode:
-		_manual_off_scheduler.trigger_from_sequence(ServiceHub.keys, note_index)
-	if note_type == FlowNote.NoteType.Slide:
-		# 点击滑块按点块(Block)计分（固定倍率并重置滑块衰减链）
-		_judge_note(note_index, true, judge_time_ms, FlowNote.NoteType.Block)
-	else:
-		_judge_note(note_index, true, judge_time_ms)
-	if note_type == FlowNote.NoteType.Long:
-		_hold_long_note(touch_id, note_index, pos.x)
-	# 本次点击已触发限制失败：不再继续判定列内其它滑键
-	if _limit_fail_active:
-		return
-	# 同时视为滑入轨道（rule 3）：接住列内其余已过线仍在 great 窗口的滑键
-	# 完美滑块模式下滑键仅按滑动判定，点击不接
-	if not only_perfect_slides:
-		for lane in g["lanes"]:
-			_judge_slides_entering_lane(lane, pos, judge_time_ms)
-
-## 派发长条按住进度（按游玩时间归一化到长条起止区间）
-func _emit_long_hold_progress(core: FlowAreaCore, note_index: int, time_ms: float) -> void:
-	var start_ms: float = core.GetStartMs(note_index)
-	var dur_ms: float = maxf(0.0, core.GetDurMs(note_index))
-	var progress: float = 1.0
-	if dur_ms > 0.0:
-		progress = clampf((time_ms - start_ms) / dur_ms, 0.0, 1.0)
-	long_hold_progress.emit(core.GetLongId(note_index), progress)
+	if not _limit_fail_active:
+		_touch_judge(touch_id, pos, 0)
 
 ## 处理触摸松开 释放长条音符
 func _handle_release(touch_id: int, input_time_ms: float = NAN, released_lane: int = -1) -> void:
-	var judge_time_ms := _resolve_judge_time_ms(input_time_ms)
-
-	# rule 4（抬手 = 滑出轨道）：判定当前轨道「未过线但在 perfect 窗口内」的滑键。
-	# 键盘抬手（released_lane >= 0）不参与：键盘点击滑键已即时判定，无触摸滑动逻辑
-	if released_lane < 0 and check_slide_when_finger_up:
-		_judge_slides_on_lift(touch_id, judge_time_ms)
-	_clear_gesture(touch_id)
-
-	if touch_id not in active_holds:
+	if _limit_fail_active:
 		return
-
-	var core := _get_flow_core()
-	var note_index: int = active_holds[touch_id]
-	core.ClearHeld(note_index)
-	_emit_long_hold_progress(core, note_index, judge_time_ms)
-
-	# 中途松开按距结束的提前量判尾——不超过 Good 窗口视为接住尾部，
-	# 按偏差落入 Perfect/Great/Good；超出 Good 窗口才计 Miss（计入评分与 combo，断开即断 combo）。
-	# 已到结束时刻但 _process 尚未结算的同帧竞态按完整按住处理，补尾部 Perfect 判定
-	var long_end_time = core.GetStartMs(note_index) + max(0.0, core.GetDurMs(note_index))
-	if not (core.GetFlags(note_index) & F_TAIL_JUDGED):
-		if _game_clock_ms < long_end_time:
-			var remaining_ms: float = long_end_time - judge_time_ms
-			if remaining_ms <= float(judge_windows["good"]):
-				var tail_result: String = "Good"
-				if remaining_ms <= float(judge_windows["perfect"]):
-					tail_result = "Perfect"
-				elif remaining_ms <= float(judge_windows["great"]):
-					tail_result = "Great"
-				_judge_long_tail(note_index, tail_result, absf(remaining_ms) / 1000.0, remaining_ms / 1000.0)
-			else:
-				_judge_long_tail(note_index, "Miss")
-				# 演奏模式：按压中断立即 NoteOff——否则合成器里的原音符会一直响到
-				# （可能被压缩/缩放的）结束时刻，听感上"手已松开声音还在继续"
-				if parent_node.play_mode:
-					_manual_off_scheduler.trigger_off_now(note_index)
-		else:
-			_emit_long_hold_progress(core, note_index, long_end_time)
-			_judge_long_tail(note_index, "Perfect")
-
-	# 移除音符
-	_remove_note(note_index)
-	active_holds.erase(touch_id)
+	if released_lane < 0:
+		touch_positions.erase(touch_id)
+		_touch_judge(touch_id, Vector2.ZERO, 2)
 
 # 处理触摸拖动
 func _handle_touch_drag(touch_id: int, pos: Vector2) -> void:
-	if touch_id not in active_holds:
-		return
-	var note_index: int = active_holds[touch_id]
-	if not _get_flow_core().DragHeldLong(note_index, touch_id, pos.x):
-		return
-	_snapshot_dirty = true
-	_note_drawer.request_redraw()
-
-# 按住长条音符
-# 注意：调用方负责在调用此函数之前已通过 _judge_note() 完成判定
-func _hold_long_note(touch_id: int, note_index: int, press_x: float = NAN) -> void:
-	# 限制失败演出期间不再接管长条按住
-	if _limit_fail_active:
-		return
-	_get_flow_core().HoldLong(note_index, touch_id, press_x)
-	active_holds[touch_id] = note_index
-
-# ========== 滑键滑动判定（事件驱动模型 rule 2/3/4） ==========
-
-## 结束触点手势（抬起时调用）
-func _clear_gesture(touch_id: int) -> void:
-	_gestures.erase(touch_id)
-
-## 以 Slide 类型判定一个滑键（进入滑块衰减链）
-## 滑动事件（rule 2/3/4）与 rule 1 点按的「视为滑入」均走此入口
-func _judge_slide_as_slide(note_index: int, judge_time_ms: float) -> void:
-	if _get_flow_core().GetFlags(note_index) & (F_JUDGED | F_REMOVED | F_HELD):
-		return
-	if parent_node.play_mode:
-		_manual_off_scheduler.trigger_from_sequence(ServiceHub.keys, note_index)
-	_judge_note(note_index, false, judge_time_ms)
-
-## rule 3 滑入：判定该轨道已过线但仍在 great 窗口内的滑键（仅本轨道，不扫相邻轨）
-func _judge_slides_entering_lane(lane: int, pos: Vector2, judge_time_ms: float) -> void:
-	var core := _get_flow_core()
-	var great := float(judge_windows["great"])
-	var slides: PackedInt32Array = core.FindSlidesInStartRange(lane, pos.x, note_judge_width * 0.5,
-		judge_time_ms - great, judge_time_ms, true, true)
-	for note_index in slides:
-		_judge_slide_as_slide(note_index, judge_time_ms)
-
-## rule 4 滑出/抬手：判定该轨道未过线但在 perfect 窗口内的滑键（仅本轨道，不扫相邻轨）
-func _judge_slides_exiting_lane(lane: int, pos: Vector2, judge_time_ms: float) -> void:
-	var core := _get_flow_core()
-	var perfect := float(judge_windows["perfect"])
-	var slides: PackedInt32Array = core.FindSlidesInStartRange(lane, pos.x, note_judge_width * 0.5,
-		judge_time_ms, judge_time_ms + perfect, false, true)
-	for note_index in slides:
-		_judge_slide_as_slide(note_index, judge_time_ms)
-
-## 手指拖动：覆盖轨道集合差集触发 rule 3/4（新进入=滑入，退出=滑出）
-func _handle_slide_drag(touch_id: int, pos: Vector2, input_time_ms: float = NAN) -> void:
-	if not _gestures.has(touch_id):
-		return
-	var judge_time_ms := _resolve_judge_time_ms(input_time_ms)
-	var g: Dictionary = _gestures[touch_id]
-	# 覆盖集合变化前的旧位置（手指仍在旧轨道内），rule 4 用它判断手指是否在该滑键列内
-	var prev_pos: Vector2 = g["last_pos"]
-	g["last_pos"] = pos
-	g["last_time_ms"] = judge_time_ms
-
-	var new_lanes: Array = _finger_lanes(pos.x)
-	var old_lanes: Array = g["lanes"]
-	if new_lanes == old_lanes:
-		return
-	for lane in new_lanes:
-		if not lane in old_lanes:
-			_judge_slides_entering_lane(lane, pos, judge_time_ms)
-	for lane in old_lanes:
-		if not lane in new_lanes:
-			_judge_slides_exiting_lane(lane, prev_pos, judge_time_ms)
-	g["lanes"] = new_lanes
-
-## 手指当前覆盖的轨道集合：轨道宽度 = 音符判定宽度（默认即音符宽度），窄轨下可同时覆盖多轨
-func _finger_lanes(x: float) -> Array:
-	var lc: int = parent_node.get_lane_count()
-	if lc <= 1:
-		return [0]
-	var half_judge := note_judge_width * 0.5
-	var lanes: Array = []
-	for lane in range(lc):
-		if abs(_note_center_x_for_lane(lane) - x) <= half_judge:
-			lanes.append(lane)
-	return lanes
+	if not _limit_fail_active:
+		_touch_judge(touch_id, pos, 1)
 
 ## 轨道 lane 内音符的统一中心 X（与 cached_center_x 公式一致；音符始终以轨道中心为基准居中）
 func _note_center_x_for_lane(lane: int) -> float:
 	return %LaneEffect.get_lane_x(lane) + (%LaneEffect.get_lane_width() - note_visual_width) / 2.0 + note_visual_width * 0.5
-
-## 滑键到达判定线的瞬间回调（rule 2 hold-catch）：手指/键盘键覆盖其轨道即接住
-## 返回是否被判定。由核心过线事件分支调用，每音符仅触发一次
-func _check_slide_stat(note_index: int) -> bool:
-	var core := _get_flow_core()
-	var lane: int = core.GetLane(note_index)
-	# 键盘：对应轨道有按键被按住 → 过线接住
-	for keycode in pressed_keys:
-		if pressed_keys[keycode] == lane:
-			if parent_node.play_mode:
-				_manual_off_scheduler.trigger_from_sequence(ServiceHub.keys, note_index)
-			if only_perfect_slides:
-				_judge_note(note_index, false, core.GetStartMs(note_index), -1, "Perfect")
-			else:
-				_judge_note(note_index)
-			return true
-
-	# 触摸 hold-catch（rule 2）：手指覆盖音符所在轨道即接住
-	for candidate_touch_id in touch_positions:
-		if not _gestures.has(candidate_touch_id):
-			continue
-		if not lane in _finger_lanes(touch_positions[candidate_touch_id].x):
-			continue
-		_judge_slide_as_slide(note_index, _game_clock_ms)
-		return true
-	return false
-
-## 抬手判定：判定当前所在轨道「未过线但在 perfect 窗口内」的滑键（含原地抬手）
-## 由「抬手时判定滑块」设置控制的入口（_handle_release 中调用）
-func _judge_slides_on_lift(touch_id: int, input_time_ms: float = NAN) -> void:
-	if not _gestures.has(touch_id):
-		return
-	var g: Dictionary = _gestures[touch_id]
-	var judge_time_ms := _resolve_judge_time_ms(input_time_ms)
-	# 抬手即判定所在轨道未过线但在完美窗口内的滑键（含原地抬手）
-	for lane in _finger_lanes(g["last_pos"].x):
-		_judge_slides_exiting_lane(lane, g["last_pos"], judge_time_ms)
-
-## 键盘模式专用：在指定轨道范围内查找最合适的音符并完成判定
-## 触摸模式请使用 _handle_press()（通过 NoteJudger 实现）
-## 键盘没有点击坐标，判定方式按 judge_mode 解释：
-##   最临近           → 选离判定线最近的音符（等效于"以判定线为点击点"）
-##   最佳时机(先现先判) → 选最靠近底部（note_y 最大）的音符
-## 返回判定的 seq 索引（-1=未判定）
-func judge_note_at_lane(lane_l: int, lane_r: int, input_time_ms: float = NAN) -> int:
-	var core := _get_flow_core()
-	var best_note: int = core.FindBestLaneNote(lane_l, lane_r, judge_mode, _judge_line_y)
-	if best_note < 0:
-		return best_note
-	if parent_node.play_mode:
-		_manual_off_scheduler.trigger_from_sequence(ServiceHub.keys, best_note)
-	var note_type: int = core.GetType(best_note)
-	# 完美滑块模式：点击滑块不按点块判——仅处于完美窗口内以滑块(Perfect)计分，否则跳过本次点击
-	if only_perfect_slides and note_type == FlowNote.NoteType.Slide:
-		var eff_time := _resolve_judge_time_ms(input_time_ms)
-		if abs(core.GetStartMs(best_note) - eff_time) > float(judge_windows["perfect"]):
-			return -1
-		_judge_note(best_note, true, input_time_ms, -1, "Perfect")
-	elif note_type == FlowNote.NoteType.Slide:
-		# 键盘点击滑块按点块(Block)计分（重置滑块衰减链）；与滑过接住（Slide 计分）路径互斥
-		_judge_note(best_note, true, input_time_ms, FlowNote.NoteType.Block)
-	else:
-		_judge_note(best_note, true, input_time_ms)
-	return best_note
 
 ## 触摸模式在候选音符中选取最优解（委托 C# 核心）
 func find_best_note_core(click_pos: Vector2, active_indices, note_judge_width_val: float, mode: int) -> int:
@@ -1572,84 +1421,6 @@ func _reload_spark_config() -> void:
 		spark_alphas[judge] = ServiceHub.config.get_float(jl_str + "_spark_alpha", 100) / 100.0
 		spark_emitter_scales[judge] = ServiceHub.config.get_float(jl_str + "_spark_emitter_scaling", 150) / 100.0
 
-## 核心判定入口：note_index 为 seq 索引
-func _judge_note(note_index: int, trigger_vibration: bool = false, input_time_ms: float = NAN,
-		block_type_override: int = -1, result_override: String = ""):
-	# 限制失败演出期间不再接受新判定（同帧后续判定也不处理）
-	if _limit_fail_active:
-		return
-	var core := _get_flow_core()
-	if not core.MarkJudged(note_index):
-		return
-
-	# input_time_ms 来自 _get_realtime_position_ms() 或 note.start_time（与统一游玩钟同坐标系）
-	var judge_time_ms := _resolve_judge_time_ms(input_time_ms)
-	var time_diff = core.GetStartMs(note_index) - judge_time_ms
-	var abs_diff = abs(time_diff)
-	var result: String = result_override
-
-	if result.is_empty():
-		var jw := judge_windows
-		var perfect_thr := float(jw["perfect"])
-		if abs_diff <= perfect_thr:
-			result = "Perfect"
-		elif abs_diff <= float(jw["great"]):
-			result = "Great"
-		elif abs_diff <= float(jw["good"]):
-			result = "Good"
-		else:
-			result = "Bad"
-
-	# 转换为秒，传递给 ScoreCalculator 所需的数据
-	var timing_sec: float = abs_diff / 1000.0
-	var signed_offset_sec: float = time_diff / 1000.0
-	var note_type: int = core.GetType(note_index)
-	# NoteType 与 BlockType 已统一同名同值；点击滑块时 override 为 Block（按点块计分）
-	var block_type: int = block_type_override if block_type_override >= 0 else note_type
-	var hit_pos := Vector2(core.GetCenterX(note_index), core.GetCenterY(note_index))
-
-	# 游玩限制：命中后闪烁失败音符所在轨道（音符本身按正常流程回收）
-	if _should_limit_fail(result):
-		_begin_limit_fail(note_index)
-
-	note_judged.emit(result, "%s%.1f ms" % ["+" if time_diff>=0 else "", time_diff],
-		block_type, timing_sec, signed_offset_sec, core.GetLongId(note_index),
-		maxf(0.0, core.GetDurMs(note_index)) / 1000.0)
-	if trigger_vibration:
-		_trigger_touch_vibration()
-	if note_type != FlowNote.NoteType.Long:
-		_remove_note(note_index)
-
-	# 特效（轨道光束颜色与音符一致：交替轨道颜色开启时按轨道色点亮）
-	%LaneEffect.light_lane(core.GetLane(note_index), core.GetColor(note_index))
-
-	var preset = spark_presets.get(result, "")
-	var emitter = spark_emitters.get(result, "")
-	if (not preset.is_empty() or not emitter.is_empty()) and note_type != FlowNote.NoteType.Long and hit_pos != Vector2.ZERO:
-		_generate_particle(result, hit_pos)
-
-## 长条尾部判定（双判定模型的第二次判定）：
-## 持续按完整个长条 = Perfect；临近结束提前松手且距结束不超过 Good 窗口时按偏差判定；
-## 超出该窗口的中途断开 / 从未击打而落出屏幕 = Miss。
-## 与首判同级计入评分、combo 与准度；block_type 恒为 Long，long_duration_sec 供尾判按持续时间计分。
-## timing_sec: 偏差绝对值（秒），缺省按 Miss=1.0 / 其他=0.0
-## signed_offset_sec: 带符号偏差（秒，>0 = Early），用于 Early/Late 统计与偏移显示
-## 同一长条仅判定一次（F_TAIL_JUDGED 守卫），调用方负责随后的移除/清场。
-func _judge_long_tail(note_index: int, result: String, timing_sec: float = -1.0,
-		signed_offset_sec: float = 0.0) -> void:
-	var core := _get_flow_core()
-	if not core.MarkTailJudged(note_index):
-		return
-	if timing_sec < 0.0:
-		timing_sec = 1.0 if result == "Miss" else 0.0
-	var offset := ""
-	if result != "Miss" and signed_offset_sec != 0.0:
-		offset = "%s%.1f ms" % ["+" if signed_offset_sec > 0.0 else "", signed_offset_sec * 1000.0]
-	note_judged.emit(result, offset, FlowNote.NoteType.Long, timing_sec, signed_offset_sec, core.GetLongId(note_index),
-		maxf(0.0, core.GetDurMs(note_index)) / 1000.0)
-	if _should_limit_fail(result):
-		_begin_limit_fail(note_index)
-
 var _is_pause: bool = false
 var _cached_viewport_height: float = 0.0
 
@@ -1660,13 +1431,19 @@ func _notification(what: int) -> void:
 		# 这里不能读 @onready 的 _note_drawer：RESIZED 在 enter_tree 阶段就会触发，早于 _ready，
 		# 那时 @onready 变量还是 null；子节点在实例化时已注册 unique name，按 % 现查即可。
 		(%NoteBatchDrawer as NoteBatchDrawer).set_viewport_height(_cached_viewport_height)
+		if _flow_core != null and _flow_core_ready:
+			_sync_judge_state_to_core()
 
 func _exit_tree() -> void:
 	_stop_vib_thread()
 
 ## 同步当前游玩时间（毫秒）：PlayView 每帧传入统一游玩钟，渲染与判定共用同一口径
 func set_current_time(time_ms: float) -> void:
+	if _replay_recorder != null and not _replay_recorder.Tick(time_ms):
+		GLogger.warning("Failed to record replay tick: %s" % _replay_recorder.GetLastError(), "Replay")
+		_replay_recorder = null
 	_game_clock_ms = time_ms
+	_get_flow_core().SetJudgeClock(time_ms)
 
 ## 判定入口的当前时间（每帧由 PlayView 同步，同帧内所有判定入口一致）
 func _get_realtime_position_ms() -> float:
@@ -1697,37 +1474,15 @@ func _process(delta: float) -> void:
 	# 驱动手动音符的 NoteOff（按播放位置触发，暂停时自动停）
 	_manual_off_scheduler.process(_game_clock_ms)
 
-	# 由核心推进生成/位置计算/过线漏击事件
+	# 共享 JudgeCore 一次推进生成、位置、过线/漏击、输入结算与长条进度。
 	if _flow_core_ready and _flow_core != null:
-		var events: PackedInt32Array = _flow_core.UpdateFrame(_game_clock_ms, note_generation_lead_time,
-			auto_mode, _note_fall_pre_ms, _note_fall_speed, _after_speed_px_per_ms_inv,
-			_judge_line_y, _note_fall_distance, _cached_viewport_height, _long_connect_center,
-			_invalid_window_ms)
-		_handle_core_events(events)
+		_handle_judge_outputs(_flow_core.TickJudge(_game_clock_ms))
 		_snapshot_dirty = true
 
 	# 位置已更新，通知批量绘制器重绘
 	if has_active_notes():
 		_note_drawer.request_redraw()
 
-	# 本帧中途触发限制失败：交给演出流程，跳过按住长条的收尾判定
+	# 本帧中途触发限制失败：交给演出流程。
 	if _limit_fail_active:
 		return
-
-	# 更新长条音符的按住进度和显示
-	var core := _get_flow_core()
-	for touch_id in active_holds.keys():
-		var note_index: int = active_holds[touch_id]
-		if not (core.GetFlags(note_index) & F_HELD):
-			continue
-		var long_end_time = core.GetStartMs(note_index) + max(0.0, core.GetDurMs(note_index))
-		if _game_clock_ms >= long_end_time:
-			_emit_long_hold_progress(core, note_index, long_end_time)
-			# 长条双判定：持续按完整个长条 = 尾部 Perfect（计入评分与 combo，类比尾部 Slide）
-			_judge_long_tail(note_index, "Perfect")
-			if not spark_presets.get("Perfect", "").is_empty() or not spark_emitters.get("Perfect", "").is_empty():
-				_generate_particle("Perfect", Vector2(core.GetCenterX(note_index), core.GetTailCenterY(note_index)))
-			_remove_note(note_index)
-			active_holds.erase(touch_id)
-		else:
-			_emit_long_hold_progress(core, note_index, _game_clock_ms)

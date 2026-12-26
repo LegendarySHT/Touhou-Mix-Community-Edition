@@ -25,3 +25,9 @@ tools/signing.env
 
 # 本机跑 tools/run_tests.py --junit 的产物（CI 里在 runner 上生成，不该进仓库）
 test-results.xml
+
+# 独立 .NET 库与测试工程的构建产物
+CSharp/ThmixCore/bin/
+CSharp/ThmixCore/obj/
+tests/csharp/bin/
+tests/csharp/obj/
