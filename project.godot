@@ -43,10 +43,10 @@ CoverLoader="*res://UI/Components/CoverLoader.gd"
 
 window/size/viewport_width=2560
 window/size/viewport_height=1440
+window/frame_pacing/android/swappy_mode=0
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=4
-window/frame_pacing/android/swappy_mode=0
 
 [dotnet]
 

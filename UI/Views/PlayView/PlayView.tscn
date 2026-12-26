@@ -191,18 +191,6 @@ grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("7_hud")
 
-[node name="DebugInfo" type="Label" parent="Hud" unique_id=2091083272]
-unique_name_in_owner = true
-visible = false
-layout_mode = 0
-offset_left = 16.0
-offset_top = 100.0
-offset_right = 520.0
-offset_bottom = 240.0
-theme_override_constants/outline_size = 2
-theme_override_font_sizes/font_size = 20
-text = "调试信息"
-
 [node name="TopProgressBar" type="ProgressBar" parent="Hud" unique_id=975580623]
 unique_name_in_owner = true
 layout_mode = 1

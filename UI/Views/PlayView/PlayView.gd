@@ -147,7 +147,6 @@ func _on_view_ready() -> void:
 	bg.set_realtime_motion(false)
 	# 从配置加载键盘和轨道相关的参数
 	_load_lane_parameters()
-	_load_debug_display_setting()
 	_load_note_skin_setting()
 	
 	# 窗口大小变化
@@ -558,10 +557,6 @@ func _on_config_changed(key: String, value: Variant) -> void:
 		flow_area.refresh_note_colors()
 		return
 
-	if key == "display_debug_info":
-		%Hud.set_debug_enabled(int(value) == 1)
-		return
-
 	if key == "auto_mode":
 		var auto_enabled = int(value) == 1
 		flow_area.auto_mode = auto_enabled
@@ -588,9 +583,6 @@ func _on_config_changed(key: String, value: Variant) -> void:
 			if playback_mgr:
 				playback_mgr.clear_manual_control_notes()
 				GLogger.info("Performing mode OFF: cleared manual control notes", "PlayView")
-
-func _load_debug_display_setting() -> void:
-	%Hud.set_debug_enabled(ServiceHub.config.get_int("display_debug_info", 0) == 1)
 
 
 func _load_note_skin_setting() -> void:

@@ -69,11 +69,6 @@ var _last_rect: ColorRect = null
 const _PROGRESS_THROTTLE_MS := 10.0
 var _last_progress_shown: float = 0.0
 
-# ---- 调试悬浮 ----
-var show_debug_info: bool = false
-var debug_info_refresh_interval: float = 0.5
-var debug_info_elapsed: float = 0.0
-
 # ---- 编辑 / 预览模式 ----
 var edit_mode: bool = false
 ## 编辑模式里循环播放假判定（方便调动画参数）
@@ -104,12 +99,6 @@ func _process(delta: float) -> void:
 				_preview_timer = 0.0
 				_trigger_preview_judgment()
 		return
-
-	if show_debug_info and %DebugInfo and %DebugInfo.visible:
-		debug_info_elapsed += delta
-		if debug_info_elapsed >= debug_info_refresh_interval:
-			debug_info_elapsed = 0.0
-			_update_debug_overlay()
 
 
 func _empty_state() -> Dictionary:
@@ -329,14 +318,6 @@ func set_progress(value: float) -> void:
 	progress_bar.value = value
 
 
-func set_debug_enabled(debug_visible: bool) -> void:
-	show_debug_info = debug_visible
-	%DebugInfo.visible = debug_visible
-	debug_info_elapsed = debug_info_refresh_interval
-	if visible:
-		_update_debug_overlay()
-
-
 # ==================== 分数补间 ====================
 
 func _score_set_target(target: int, keep_roll: bool = false) -> void:
@@ -480,26 +461,6 @@ func _set_progress_bar_color(cl: Color) -> void:
 	_current_rect.color = cl
 
 
-# ==================== 调试悬浮 ====================
-
-func _update_debug_overlay() -> void:
-	var fps = Engine.get_frames_per_second()
-	var frame_ms = (1000.0 / max(1.0, float(fps)))
-	var draw_calls = int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
-	var objects_in_frame = int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME))
-	var memory_static_mb = float(Performance.get_monitor(Performance.MEMORY_STATIC)) / (1024.0 * 1024.0)
-	var memory_static_max_mb = float(Performance.get_monitor(Performance.MEMORY_STATIC_MAX)) / (1024.0 * 1024.0)
-
-	%DebugInfo.text = "FPS: %d (%.2f ms)\n渲染: DrawCalls %d | Objects %d\n内存: %.1f MB / 峰值 %.1f MB" % [
-		fps,
-		frame_ms,
-		draw_calls,
-		objects_in_frame,
-		memory_static_mb,
-		memory_static_max_mb,
-	]
-
-
 # ==================== 编辑 / 预览模式 ====================
 
 func set_edit_mode(on: bool) -> void:
@@ -510,7 +471,6 @@ func set_edit_mode(on: bool) -> void:
 		(c as HudComponent).editing = on
 		(c as HudComponent).refresh_visible()
 	progress_bar.visible = not on
-	%DebugInfo.visible = (not on) and show_debug_info
 	if on:
 		_fill_preview_state()
 		_preview_timer = 0.0

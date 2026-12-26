@@ -44,18 +44,6 @@ static func get_setting_groups() -> Array:
 				]
 			},
 			{
-				"id": "display_debug_info",
-				"name_en": "Display Debug Info",
-				"name_zh": "显示调试信息",
-				"description": "游玩时显示 FPS、渲染与内存状态",
-				"type": "TYPE_OPTION",
-				"advanced": true,
-				"options": [
-					{"text_en": "Off", "text_zh": "关闭"},
-					{"text_en": "On", "text_zh": "开启"}
-				]
-			},
-			{
 				"id": "enable_log_console",
 				"name_en": "Realtime Log Console",
 				"name_zh": "实时日志面板",

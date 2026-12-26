@@ -25,6 +25,7 @@ static func entries() -> Array:
 		{"id": "midi_name", "name": "MIDI 名", "script": BASE_DIR + "InfoComponent.gd"},
 		{"id": "difficulty", "name": "当前难度", "script": BASE_DIR + "InfoComponent.gd"},
 		{"id": "text", "name": "自定义文本", "script": BASE_DIR + "CustomTextComponent.gd"},
+		{"id": "debug_info", "name": "调试信息", "script": BASE_DIR + "DebugInfoComponent.gd"},
 	]
 
 
@@ -84,6 +85,9 @@ static func default_layout() -> Array:
 			"scale": 1.0, "visible": true, "params": {"font_size": 32}},
 		{"id": "offset_late", "variant": 0, "anchor": [0.5, 0.5], "offset": [0.0, 64.0],
 			"scale": 1.0, "visible": true, "params": {"font_size": 32}},
+		{"id": "debug_info", "variant": 0, "anchor": [0.0, 0.0], "offset": [220.0, 140.0],
+			"scale": 1.0, "visible": false,
+			"params": {"font_size": 20, "refresh_interval": 0.5}},
 	]
 
 
