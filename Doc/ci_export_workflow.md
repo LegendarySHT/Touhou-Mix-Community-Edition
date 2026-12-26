@@ -5,7 +5,7 @@ GitHub Actions 上的一条流水线，拆成三个文件：
 | 文件 | 作用 |
 | --- | --- |
 | `_export-platforms.yml` | **可复用**：`workflow_call`，三平台导出 + 结构自检 + 启动自检 + 上传 artifact |
-| `export.yml` | **影子构建**（手动）：先跑 `单元测试（GUT）`，过了才导出；只出 artifact，不碰线上，Android 用一次性测试签名 |
+| `export.yml` | **影子构建**（每次提交 / PR / 手动）：先跑 `单元测试（GUT）`，过了才导出；只出 artifact，不碰线上，Android 用一次性测试签名 |
 | `release.yml` | **正式发布**（手动）：导出 → 攒进草稿 Release → 回读校验 → 转正 |
 
 平台细节只写在 `_export-platforms.yml` 一份里，两个入口不各写一遍。
@@ -147,6 +147,11 @@ CI 会显式检查，防「提取被截断、两边恰好相等」的假通过�
 
 只导出、打包、校验，产物走 workflow artifact（默认 7 天）；**不建 Release、不碰线上**。
 Android 用一次性测试签名，包不可发布。用途：在没装 Godot 的机器上验证发布链路。
+
+触发方式：
+- `push`：**每次提交推送到任意分支**都自动跑（三平台全出，artifact 保留 3 天；同一分支连续推送会取消旧的那次）；
+- `pull_request`：改了构建/发布相关文件时自动跑（三平台全出，artifact 保留 3 天）；
+- `workflow_dispatch`：手动，可只挑部分平台 / 调整保留天数。
 
 ## 三、环境准备（`setup-godot` composite action）
 

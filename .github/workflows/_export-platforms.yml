@@ -1,7 +1,7 @@
 name: 导出三平台产物（可复用）
 
 # 被两个入口调用：
-#   - export.yml   影子构建（手动）：只出 artifact 验证链路
+#   - export.yml   影子构建（每次提交 / PR / 手动）：只出 artifact 验证链路
 #   - release.yml  正式发布（手动）：出 artifact → 建草稿 Release → 转正
 # 平台细节只在这里维护一份，两个入口不各写一遍（这些注释每条都是踩过的坑）。
 
@@ -18,7 +18,7 @@ on:
         required: false
         default: "7"
         # 刻意用 string 而不是 number：调用方传 keep_days 时用的是表达式
-        # （`${{ github.event_name == 'pull_request' && 3 || inputs.keep_days }}`），
+        # （`${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.keep_days) || '3' }}`），
         # 表达式求值结果一律是字符串，传给 `type: number` 的输入会在「建图阶段」被拒：
         #   evaluate reusable workflow inputs: (Line: 133, Col: 18): Unexpected value '7'
         # 这个错**只出现在运行页面的 Annotations 里**，日志和 REST 日志都没有，

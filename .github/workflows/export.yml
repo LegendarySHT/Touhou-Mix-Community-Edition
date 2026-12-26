@@ -6,7 +6,8 @@ name: 导出构建
 # 并通过 ANDROID_KEYSTORE_SHA256 校验签名身份。
 # 平台细节在 _export-platforms.yml 里只维护一份，与 release.yml 共用。
 #
-# 两种触发：
+# 三种触发：
+#   - push：每次提交推送到任意分支都自动跑，三平台 + 真签名校验（不发布）
 #   - pull_request：改了构建/发布相关文件时自动跑，三平台 + 真签名校验（不发布）
 #   - workflow_dispatch：手动，可只挑部分平台
 
@@ -30,6 +31,10 @@ on:
         required: false
         default: false
         type: boolean
+  push:
+    # 每次提交都触发导出构建；只限分支，避免发版打 tag 时再跑一遍
+    branches:
+      - "**"
   pull_request:
     # 只在动到「会影响产物」的文件时跑，避免文档改动也烧 6 分钟
     paths:
@@ -63,9 +68,9 @@ permissions:
   contents: read
 
 concurrency:
-  # PR 上同一分支连续推送时，旧的那次没必要跑完
+  # 同一分支连续推送时，旧的那次没必要跑完
   group: export-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
   unit-tests:
@@ -132,16 +137,16 @@ jobs:
     needs: unit-tests
     uses: ./.github/workflows/_export-platforms.yml
     with:
-      # pull_request 事件没有 inputs 上下文，必须给回退值，否则平台列表为空直接失败
-      platforms: ${{ github.event_name == 'pull_request' && 'windows,linux,android' || inputs.platforms }}
+      # push / pull_request 事件没有 inputs 上下文，必须给回退值，否则平台列表为空直接失败
+      platforms: ${{ github.event_name == 'workflow_dispatch' && inputs.platforms || 'windows,linux,android' }}
       # 必须给字符串：可复用 workflow 的输入若声明成 number，表达式结果（恒为字符串）
       # 会在建图阶段被拒（Unexpected value '7'），export job 直接消失。
       # 两个分支都统一成字符串，避免「只有某一种触发方式才炸」。
-      keep_days: ${{ github.event_name == 'pull_request' && '3' || format('{0}', inputs.keep_days) }}
+      keep_days: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.keep_days) || '3' }}
       # 一律走真签名（并非发布）：导出包与发布包同证书，可覆盖安装，
       # 也能真正验证「签名身份校验」这一段（它最容易静默失效）。
       # release 模式缺 secret 会直接失败，绝不回落到测试签名。
-      # 同仓库 PR / 手动运行能拿到 secret；fork PR 拿不到会明确失败而不是假通过。
+      # 同仓库 PR / push / 手动运行能拿到 secret；fork PR 拿不到会明确失败而不是假通过。
       android_signing: release
       include_apple: ${{ github.event_name == 'workflow_dispatch' && inputs.include_apple || false }}
     # fork PR 拿不到 secret，此时 job 内的 release 模式会明确失败而不是假通过
