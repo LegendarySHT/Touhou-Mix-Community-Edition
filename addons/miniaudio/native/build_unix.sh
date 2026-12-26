@@ -6,6 +6,7 @@
 #    ./build_unix.sh linux     # Linux x86_64 → libminiaudio_bridge.so
 #    ./build_unix.sh macos     # macOS        → libminiaudio_bridge.dylib
 #    ./build_unix.sh android   # Android arm64 (需设置 $NDK 与 $ANDROID_API)
+#    ./build_unix.sh ios       # iOS arm64 (需 macOS + Xcode) → libminiaudio_bridge.a（静态库）
 #
 #  使用前:
 #    1. 确保 miniaudio 子模块已拉取 (miniaudio/miniaudio.h, 勿手动下载覆盖):
@@ -110,8 +111,31 @@ XML
         echo "[SUCCESS] → ../libs/android/miniaudio_bridge-release.aar"
         echo "[SUCCESS] → ../libs/android/arm64/libminiaudio_bridge.so"
         ;;
+    ios)
+        # iOS 只能静态链接（App Store 不允许 app 内嵌 dylib）。必须按 Objective-C 编译：
+        # miniaudio 在 iOS 上 include <AVFoundation/AVFoundation.h>，纯 C 编译会直接报错。
+        # -DMA_NO_RUNTIME_LINKING：iOS 上不允许 dlopen 系统框架，改为直接链接框架。
+        if [ "$(uname -s)" != "Darwin" ]; then
+            echo "[ERROR] iOS build requires macOS with Xcode."
+            exit 1
+        fi
+        echo "[1/3] Compiling for iOS arm64 (device)..."
+        SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
+        xcrun --sdk iphoneos clang -arch arm64 -x objective-c \
+            -miphoneos-version-min=15.0 -isysroot "$SDK_PATH" \
+            $CFLAGS -DMA_NO_RUNTIME_LINKING -c miniaudio_bridge.c \
+            -o miniaudio_bridge_ios.o
+        echo "[2/3] Archiving static library..."
+        xcrun --sdk iphoneos ar rcs libminiaudio_bridge.a miniaudio_bridge_ios.o
+        rm -f miniaudio_bridge_ios.o
+        echo "[3/3] Copying to libs/ios/..."
+        mkdir -p ../libs/ios
+        cp libminiaudio_bridge.a ../libs/ios/
+        echo "[SUCCESS] → ../libs/ios/libminiaudio_bridge.a"
+        echo "        链接框架（AVFoundation/AudioToolbox/CoreAudio/CoreFoundation）由 MiniaudioIOSExportPlugin 注入 Xcode 工程"
+        ;;
     *)
-        echo "Usage: $0 {linux|macos|android}"
+        echo "Usage: $0 {linux|macos|android|ios}"
         exit 1
         ;;
 esac

@@ -47,8 +47,6 @@ import sync_version as sv  # noqa: E402
 
 REPO_ROOT = sv.REPO_ROOT
 CSPROJ_PATH = REPO_ROOT / "Touhou Mix Community Edition.csproj"
-EXPORT_PRESETS_PATH = REPO_ROOT / "export_presets.cfg"
-VERSION_MANAGER_PATH = REPO_ROOT / "Core" / "VersionManager.gd"
 
 ## 线上清单地址（后端从 GitHub Release 派生；CI 只读，不写）
 ONLINE_MANIFEST_URL = "https://thmixce.org/api/update/beta"
@@ -698,78 +696,6 @@ def cmd_wait_online(args: argparse.Namespace) -> int:
         time.sleep(args.interval)
 
 
-# ============================================================ apple-check
-
-
-def cmd_apple_check(args: argparse.Namespace) -> int:
-    """iOS / macOS 占位 job 的前置条件核对。
-
-    占位 job 的职责只有两条：证明 macOS runner 能装好 Godot mono + 模板，
-    以及把「真做导出还缺什么」列清楚。一旦仓库里真的出现 iOS/macOS 预设，
-    这个 job 就必须改成真正的导出步骤——所以它在这里**故意失败**当绊线。
-    """
-    presets = EXPORT_PRESETS_PATH.read_text(encoding="utf-8", errors="replace")
-    release_py = (SCRIPT_DIR / "release.py").read_text(encoding="utf-8", errors="replace")
-    version_manager = VERSION_MANAGER_PATH.read_text(encoding="utf-8", errors="replace")
-
-    checks = [
-        (
-            "export_presets.cfg 有 iOS 预设",
-            bool(re.search(r'platform="iOS"', presets)),
-            'preset 的 platform="iOS"（目前只有 Android / Windows Desktop / Linux）',
-        ),
-        (
-            "export_presets.cfg 有 macOS 预设",
-            bool(re.search(r'platform="macOS"', presets)),
-            'preset 的 platform="macOS"',
-        ),
-        (
-            "release.py 支持 macos/ios 导出",
-            '"macos"' in release_py and '"ios"' in release_py,
-            "tools/release.py 的 EXPORT_PRESETS / ARTIFACT_SUFFIX 增加 ios、macos 条目",
-        ),
-        (
-            "客户端平台键已就绪",
-            '"ios"' in version_manager and '"macos"' in version_manager,
-            "Core/VersionManager.gd 的 get_platform_key()（已有，无需改动）",
-        ),
-        (
-            "check_export.py 能校验 apple 产物",
-            "macos" in (SCRIPT_DIR / "check_export.py").read_text(encoding="utf-8", errors="replace"),
-            "tools/check_export.py 增加 ios/macos 的结构校验",
-        ),
-    ]
-
-    todo = [check for check in checks if not check[1]]
-    summary = ["## iOS / macOS 占位 job", ""]
-    if args.godot:
-        summary.append(f"引擎：`{args.godot}`（macOS runner 安装成功）")
-        summary.append("")
-    summary.append("| 前置条件 | 状态 |")
-    summary.append("| --- | --- |")
-    for label, ok, _ in checks:
-        # 只用 ASCII 标记：Windows 控制台是 GBK，emoji 会直接抛 UnicodeEncodeError
-        summary.append(f"| {label} | {'已就绪' if ok else '缺失'} |")
-    if todo:
-        summary.append("")
-        summary.append("待办：")
-        summary.extend(f"- {item[2]}" for item in todo)
-        summary.append("")
-        summary.append(
-            "另需后端 `UpdateManifestBuilder` 增加 `ios` / `macos` 平台键，否则包做出来也发不下去。"
-        )
-        write_summary(summary)
-        print(f"[PLACEHOLDER] 还缺 {len(todo)} 项前置条件，占位 job 未做导出（符合预期）")
-        return 0
-
-    # 前置条件齐了：这个 job 不能再假装通过
-    write_summary(summary)
-    raise CiReleaseError(
-        "iOS/macOS 的前置条件已齐备，占位 job 必须改成真正的导出步骤"
-        "（tools/release.py --export-only --platforms macos）后再保留该 job"
-    )
-
-
 # ============================================================ CLI
 
 
@@ -810,10 +736,6 @@ def build_parser() -> argparse.ArgumentParser:
     wait.add_argument("--timeout", type=int, default=900)
     wait.add_argument("--interval", type=int, default=30)
     wait.set_defaults(func=cmd_wait_online)
-
-    apple = sub.add_parser("apple-check", help="iOS/macOS 占位 job 的前置条件核对")
-    apple.add_argument("--godot", help="已安装的引擎路径（仅用于日志）")
-    apple.set_defaults(func=cmd_apple_check)
     return parser
 
 

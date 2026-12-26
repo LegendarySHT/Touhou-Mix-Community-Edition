@@ -261,7 +261,7 @@ def check_reusable_workflow_calls(path: Path, data: dict, report: Report) -> Non
             is_expr = bool(EXPR_RE.search(value))
             if is_expr:
                 # 表达式结果恒为字符串。实测：boolean 输入能正常接收（"true"/"false"
-                # 会被正确转换，include_apple 一直是这么传的且从未报错），
+                # 会被正确转换，之前的 include_apple 一直是这么传的且从未报错），
                 # **number 不行** —— 这正是 2026-12-09 那次事故。
                 if input_type == "number":
                     report.fail(

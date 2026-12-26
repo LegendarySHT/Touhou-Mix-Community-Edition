@@ -9,6 +9,8 @@
      - windows → THMIX-CE-<ver>-win64.zip（exe + pck + .NET 程序集目录，三样缺一不可）
      - android → THMIX-CE-<ver>-arm64.apk（Gradle 构建，需 release 签名）
      - linux   → THMIX-CE-<ver>-linux-x86_64.tar.gz（二进制 + pck + 程序集目录，保留可执行权限）
+     - ios     → THMIX-CE-<ver>-ios-unsigned.ipa（仅 macOS + Xcode；Godot 只出 Xcode 工程，
+                 由本脚本无签名 xcodebuild + ditto 打包；未签名，不能直接装真机）
   5. 还原版本号文件（版本号是构建期产物，不进提交）
   6. gh release create 一次性上传全部资产（beta 自动加 --prerelease）
   7. 计算 SHA-256 / 大小，生成本地留档清单（platforms 含各平台条目）
@@ -73,16 +75,20 @@ DIST_DIR = REPO_ROOT / "dist"
 PLATFORM_WINDOWS = "windows"
 PLATFORM_ANDROID = "android"
 PLATFORM_LINUX = "linux"
+PLATFORM_IOS = "ios"
 EXPORT_PRESETS = {
     PLATFORM_WINDOWS: "Windows Desktop",
     PLATFORM_ANDROID: "Android",
     PLATFORM_LINUX: "Linux",
+    PLATFORM_IOS: "iOS",
 }
 ## 产物文件名后缀（dry-run 与文档用同一份映射，避免各写一遍走偏）
 ARTIFACT_SUFFIX = {
     PLATFORM_WINDOWS: "win64.zip",
     PLATFORM_ANDROID: "arm64.apk",
     PLATFORM_LINUX: "linux-x86_64.tar.gz",
+    # 未签名：没有 Apple 开发者账号时只能产到这一步，不可直接安装到未越狱设备
+    PLATFORM_IOS: "ios-unsigned.ipa",
 }
 DEFAULT_PLATFORMS = f"{PLATFORM_WINDOWS},{PLATFORM_ANDROID},{PLATFORM_LINUX}"
 ## miniaudio 原生库子目录（不进 pck，导出后作为真实文件随包分发）
@@ -298,6 +304,11 @@ def missing_template(platform: str, directory: Path) -> str | None:
         if (directory / "linux_release.x86_64").is_file():
             return None
         return f"缺少 linux_release.x86_64（目录 {directory}）"
+    if platform == PLATFORM_IOS:
+        # 模板包里是 Xcode 工程模板 ios.zip（libgodot.ios.*.xcframework + 工程骨架）
+        if (directory / "ios.zip").is_file():
+            return None
+        return f"缺少 ios.zip（目录 {directory}）"
     return f"未知平台 {platform}"
 
 
@@ -699,6 +710,108 @@ def export_linux(godot: Path, version: str) -> Path:
     return archive_path
 
 
+def export_ios(godot: Path, version: str) -> Path:
+    """导出 iOS 未签名 IPA（仅 macOS + Xcode）。
+
+    Godot 预设是 application/export_project_only=true：Godot 自己的 iOS 导出会跑
+    `xcodebuild archive -allowProvisioningUpdates` + `-exportArchive`（且强制要求
+    app_store_team_id），没有 Apple 开发者账号必然失败；所以让它只写 Xcode 工程 + .pck，
+    这里再用 CODE_SIGNING_ALLOWED=NO 调 xcodebuild 编出 .app，最后用 ditto 打成
+    `Payload/<App>.app` 结构的 IPA（必须 ditto：zip 会丢符号链接，Xcode 的 framework 依赖它）。
+
+    注意：产物是**未签名** IPA，不能装到未越狱的真机（需自行重签名）。
+    """
+    if sys.platform != "darwin":
+        raise ReleaseError("iOS 导出只能在 macOS 上执行（需要 Xcode 的 xcodebuild）")
+    for tool in ("xcodebuild", "xcrun", "ditto"):
+        if shutil.which(tool) is None:
+            raise ReleaseError(f"找不到 {tool}：iOS 导出需要安装 Xcode 命令行工具")
+
+    staging = _make_staging("ios")
+    # 路径基名决定 Xcode 工程名 / scheme 名；用不含空格的 THMIX-CE-<ver>，避免 pbxproj 引用问题
+    project_name = f"THMIX-CE-{version}"
+    dest = staging / f"{project_name}.ipa"
+
+    cmd = [
+        str(godot),
+        "--headless",
+        "--path",
+        str(REPO_ROOT),
+        "--export-release",
+        EXPORT_PRESETS[PLATFORM_IOS],
+        str(dest),
+    ]
+    # iOS 导出内部会 dotnet publish（NativeAOT：真机 + 模拟器，再 xcframework），耗时较长
+    run_export(cmd, staging, PLATFORM_IOS, timeout=3600)
+
+    xcodeproj = staging / f"{project_name}.xcodeproj"
+    if not xcodeproj.is_dir():
+        raise ReleaseError(
+            f"Godot 未生成 Xcode 工程: {xcodeproj}（iOS 预设需 application/export_project_only=true）"
+        )
+
+    derived = staging / "build"
+    build_cmd = [
+        "xcodebuild",
+        "-project",
+        str(xcodeproj),
+        "-scheme",
+        project_name,
+        "-configuration",
+        "Release",
+        "-sdk",
+        "iphoneos",
+        "-destination",
+        "generic/platform=iOS",
+        "-derivedDataPath",
+        str(derived),
+        "CODE_SIGNING_ALLOWED=NO",
+        "CODE_SIGNING_REQUIRED=NO",
+        "CODE_SIGN_IDENTITY=",
+        "DEVELOPMENT_TEAM=",
+        "build",
+    ]
+    print("[EXPORT] " + " ".join(build_cmd))
+    proc = subprocess.run(build_cmd, cwd=REPO_ROOT)
+    if proc.returncode != 0:
+        raise ReleaseError(f"xcodebuild 构建失败（退出码 {proc.returncode}）")
+
+    app = derived / "Build" / "Products" / "Release-iphoneos" / f"{project_name}.app"
+    if not app.is_dir():
+        # 兜底：不同 Xcode 版本的产物目录可能按 scheme/target 名略有差异
+        candidates = sorted(derived.glob("Build/Products/Release-iphoneos/*.app"))
+        if not candidates:
+            raise ReleaseError(f"xcodebuild 未生成 .app（{derived}）")
+        app = candidates[0]
+
+    payload = staging / "Payload"
+    payload.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(app, payload / app.name, symlinks=True)
+
+    ipa = DIST_DIR / f"THMIX-CE-{version}-{ARTIFACT_SUFFIX[PLATFORM_IOS]}"
+    if ipa.is_file():
+        ipa.unlink()
+    DIST_DIR.mkdir(parents=True, exist_ok=True)
+    ditto_cmd = [
+        "ditto",
+        "-c",
+        "-k",
+        "--sequesterRsrc",
+        "--keepParent",
+        str(payload),
+        str(ipa),
+    ]
+    print("[PACK] " + " ".join(ditto_cmd))
+    proc = subprocess.run(ditto_cmd)
+    if proc.returncode != 0:
+        raise ReleaseError(f"ditto 打包 IPA 失败（退出码 {proc.returncode}）")
+    if not ipa.is_file() or ipa.stat().st_size == 0:
+        raise ReleaseError(f"IPA 未生成有效文件: {ipa}")
+    print(f"[PACK] {ipa.name}（{ipa.stat().st_size} 字节）")
+    _drop_staging(staging)
+    return ipa
+
+
 def restore_version_files() -> None:
     subprocess.run(
         ["git", "restore", "--source=HEAD", "--", *VERSION_FILES],
@@ -890,6 +1003,9 @@ def run(args: argparse.Namespace) -> int:
     load_signing_env()
     platforms = parse_platforms(args.platforms)
     export_only = bool(getattr(args, "export_only", False))
+    if PLATFORM_IOS in platforms and not export_only:
+        # 未签名 IPA 不能安装，后端清单也还没有 ios 平台键：只允许导出，不允许走发布链路
+        raise ReleaseError("iOS 目前只支持未签名导出，请加 --export-only（不参与正式发布）")
 
     dangling = find_dangling_refs()
     if dangling:
@@ -944,6 +1060,10 @@ def run(args: argparse.Namespace) -> int:
             print(
                 f"[DRY-RUN] 签名: {'已就绪 ' + signing['user'] if signing else '未配置（正式发布会报错）'}"
             )
+        if PLATFORM_IOS in platforms:
+            print(
+                "[DRY-RUN] iOS: 未签名 IPA（不可直接安装）；需要 macOS + Xcode + dotnet ios workload"
+            )
         print(f"[DRY-RUN] 清单: {manifest_path}")
         print("[DRY-RUN] 未执行导出与上传")
         return 0
@@ -997,6 +1117,8 @@ def run(args: argparse.Namespace) -> int:
             artifacts[PLATFORM_ANDROID] = export_android(godot, version, signing)
         if PLATFORM_LINUX in platforms:
             artifacts[PLATFORM_LINUX] = export_linux(godot, version)
+        if PLATFORM_IOS in platforms:
+            artifacts[PLATFORM_IOS] = export_ios(godot, version)
 
         if not args.keep_version_files:
             restore_version_files()

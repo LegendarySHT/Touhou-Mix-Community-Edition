@@ -4,8 +4,8 @@ GitHub Actions 上的一条流水线，拆成三个文件：
 
 | 文件 | 作用 |
 | --- | --- |
-| `_export-platforms.yml` | **可复用**：`workflow_call`，三平台导出 + 结构自检 + 启动自检 + 上传 artifact |
-| `export.yml` | **影子构建**（每次提交 / PR / 手动）：先跑 `单元测试（GUT）`，过了才导出；只出 artifact，不碰线上，Android 用一次性测试签名 |
+| `_export-platforms.yml` | **可复用**：`workflow_call`，多平台导出（windows / linux / android / ios）+ 结构自检 + 启动自检 + 上传 artifact |
+| `export.yml` | **影子构建**（每次提交 / PR / 手动）：先跑 `单元测试（GUT）`，过了才导出；只出 artifact，不碰线上，Android 用一次性测试签名；iOS 的触发策略见「二」 |
 | `release.yml` | **正式发布**（手动）：导出 → 攒进草稿 Release → 回读校验 → 转正 |
 
 平台细节只写在 `_export-platforms.yml` 一份里，两个入口不各写一遍。
@@ -62,7 +62,7 @@ preflight（只读，~1 分钟）
   ├ 发布说明存在、非模板、能被抽成 changes
   ├ build 单调性：线上清单 vs 本次 build（gh 兜底）
   └ tag/release 冲突：同号已发布过 → 直接失败
-export（三平台并行，~6 分钟）
+export（三平台并行，~6 分钟；iOS 不参与发布）
   └ 复用 _export-platforms.yml，android_signing=release
 publish（~2 分钟）
   ├ 建 **草稿** Release（--target 钉死构建提交，--prerelease，**资产在同一次 create 调用里**）
@@ -149,9 +149,21 @@ CI 会显式检查，防「提取被截断、两边恰好相等」的假通过�
 Android 用一次性测试签名，包不可发布。用途：在没装 Godot 的机器上验证发布链路。
 
 触发方式：
-- `push`：**每次提交推送到任意分支**都自动跑（三平台全出，artifact 保留 3 天；同一分支连续推送会取消旧的那次）；
-- `pull_request`：改了构建/发布相关文件时自动跑（三平台全出，artifact 保留 3 天）；
-- `workflow_dispatch`：手动，可只挑部分平台 / 调整保留天数。
+- `push`：**每次提交推送到任意分支**都自动跑（windows/linux/android 全出，artifact 保留 3 天；同一分支连续推送会取消旧的那次）；
+- `pull_request`：改了构建/发布相关文件时自动跑（windows/linux/android，artifact 保留 3 天）；
+- `workflow_dispatch`：手动，可只挑部分平台 / 调整保留天数（默认四平台全选）。
+
+**iOS 触发策略**（由 `export.yml` 的 `resolve-platforms` job 统一算平台列表）：
+公开仓库的标准 macOS runner 不计费，但 iOS 单次要装 .NET `ios` workload + NativeAOT 编译 + Xcode 构建
+（20~40 分钟），且 macOS runner 并发上限低，所以只在三种情况加入 `ios`：
+
+1. 手动 `workflow_dispatch`（平台列表完全由输入决定）；
+2. `push` 到 `main`；
+3. `pull_request` 改动 iOS 相关路径：`export_presets.cfg`、`project.godot`、`*.csproj`、`CSharp/`、
+   `addons/miniaudio/`、`tools/`、`.github/`。
+
+其它分支的 push / 普通 PR 只跑三平台。`release.yml` 不接受 `ios`（`ci_release.py` 的 `split_platforms`
+会拒绝），未签名 IPA 不参与正式发布。
 
 ## 三、环境准备（`setup-godot` composite action）
 
@@ -165,9 +177,11 @@ Android 用一次性测试签名，包不可发布。用途：在没装 Godot �
 - 桌面端包必须含 `data_<项目名>_<平台>/`（.NET 程序集，约 105MB）。缺了 Godot 只打一行
   `ERROR: .NET: Assemblies not found`、退出码仍是 0，所以打包前后都有强校验。
 
-## 四、三个导出 job 的关键步骤
+## 四、四个导出 job 的关键步骤
 
-1. `dotnet build -p:GodotTargetPlatform=<windows|linuxbsd|android>` —— **必须在导入前**。
+1. `dotnet build -p:GodotTargetPlatform=<windows|linuxbsd|android|ios>` —— **必须在导入前**。
+   （iOS 预编译额外带 `-p:PublishAot=false`：`GodotTargetPlatform=ios` 会带入 `iOS.props` 的
+   `PublishAot=true`，Debug 预编译阶段不需要解析 NativeAOT runtime pack，真正的 AOT 发布在导出时。）
    干净 checkout 里 `.godot/mono` 为空，C# 未编译会让 `ChartDb`/`MidiCore` 这些 autoload
    起不来，引用 `KeySequenceCore` 的 GDScript 全部 parse error，导出被判 configuration errors。
    本机因为早就 build 过，永远不会暴露这个问题。
@@ -185,33 +199,52 @@ Android 用一次性测试签名，包不可发布。用途：在没装 Godot �
 5. `tools/smoke_test.py` —— 解到**空目录**真跑一次 `--headless`，从日志认
    `Config loaded from PCK` 与 `MIDI data loaded successfully`。结构自检证明不了能启动，
    763 那个缺 `data_*` 的包就是「一行 ERROR + 退出码 0」蒙混过去的。
+6. iOS（`ios` job，macos runner，见下节）额外步骤：`dotnet workload install ios`、
+   `build_unix.sh ios` 现编 miniaudio 静态库、`release.py --export-only --platforms ios`、
+   `check_export.py --platform ios`。
 
-## 五、iOS / macOS 占位 job
+## 五、iOS 未签名 IPA
 
-`_export-platforms.yml` 里有一个 `apple-placeholder` job（macos runner，**按 10 倍计费，
-默认关闭**，勾 `include_apple` 才跑）。它只做两件事：
+`_export-platforms.yml` 的 `ios` job 在 `macos-latest` 上产出**未签名** `THMIX-CE-<ver>-ios-unsigned.ipa`
+（artifact，不可直接安装到未越狱真机，需要自行重签名 / Sideloadly / AltStore 等）。
 
-1. 证明 macOS runner 能装好 Godot mono 引擎与导出模板（`setup-godot` 已支持 `platform: macos`）；
-2. 用 `python3 tools/ci_release.py apple-check` 列出**真做导出还缺什么**。
+### 为什么不能直接用 Godot 的 iOS 导出
 
-当前缺的四项（每次跑都会打印）：
+Godot 自带的 iOS 导出会跑 `xcodebuild archive -allowProvisioningUpdates` + `-exportArchive`，
+且预设要求 `application/app_store_team_id` 非空——没有 Apple 开发者账号必然失败。所以：
 
-| 缺什么 | 怎么补 |
-| --- | --- |
-| `export_presets.cfg` 的 iOS 预设 | 编辑器里加 preset，`platform="iOS"` |
-| `export_presets.cfg` 的 macOS 预设 | 同上，`platform="macOS"` |
-| `tools/release.py` 支持 ios/macos | `EXPORT_PRESETS` / `ARTIFACT_SUFFIX` 增加条目（导出逻辑基本同 Linux） |
-| `tools/check_export.py` 校验 apple 产物 | 参照 `check_linux` 写分支 |
+1. `export_presets.cfg` 的 `iOS` 预设设 `application/export_project_only=true`：Godot 只写
+   `.xcodeproj` + 应用目录 + `.pck`（`team_id` 填占位值 `THMIXCE000` 只为过校验，无签名构建不用它）；
+2. `tools/release.py` 的 `export_ios()` 自己调
+   `xcodebuild -project ... -scheme THMIX-CE-<ver> -configuration Release -sdk iphoneos -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= DEVELOPMENT_TEAM= build`；
+3. 取 `.app` 放进 `Payload/`，用 `ditto -c -k --keepParent` 打 IPA（**必须 ditto**，zip 会丢 framework 的符号链接）；
+4. `tools/check_export.py --platform ios` 校验结构：`Payload/*.app/Info.plist`（bundle id / 版本）、
+   `.pck` 标记、主程序 arm64 Mach-O、`*_aot.xcframework`（.NET AOT）、`libminiaudio_bridge.a`、
+   无 `_CodeSignature`（确认未签名）。
 
-另外还需后端 `UpdateManifestBuilder` 增加 `ios` / `macos` 平台键，否则包做出来也发不下去。
-客户端侧已就绪：`VersionManager.get_platform_key()` 早就返回 `ios` / `macos`。
+注意点：
+- 预设里的选项注释必须用 `;`：Godot 的 `ConfigFile` 不认 `#`，会把 `#` 行当选项键吞掉下一行。
+- C# iOS 导出走 NativeAOT（`Godot.NET.Sdk` 的 `iOS.props`），需要 `dotnet workload install ios`；
+  导出时会 `dotnet publish` 真机 `ios-arm64` + 模拟器 `iossimulator-*` 再合成 xcframework，首次很慢。
+- miniaudio 的 iOS 静态库**不入库**，由 `addons/miniaudio/native/build_unix.sh ios` 在 CI 现编
+  （必须 `-x objective-c` + `-DMA_NO_RUNTIME_LINKING`），再由 `MiniaudioIOSExportPlugin`（`_export_begin`
+  里判 `EditorExportPlatformIOS`）把 `.a` 与 `-framework AVFoundation/AudioToolbox/CoreAudio/CoreFoundation`
+  挂进 Xcode 工程。本机 Windows 无法编，macOS 上可手动跑。
+- `application/short_version` 留空 ⇒ `CFBundleShortVersionString` 取 `project.godot` 的 `config/version`
+  （四段如 `1.0.0.645`，与 `sync_version.py` 自动同步；将来上 App Store 需改成三段）。
 
-**绊线设计**：一旦上述前置条件齐备，`apple-check` 会**主动失败**，提醒把这个 job 改成真正的
-导出步骤（`release.py --export-only --platforms macos`），而不是继续假装通过。
+### 未做 / 待办
+
+- 未签名 IPA **不能装真机**，CI 只能校验结构；运行时（启动、音频、AOT 裁剪后的 LiteDB/Opencc）尚未验证。
+- `MiniaudioNative.cs` 的 iOS 分支用 `NativeLibrary.Load("miniaudio_bridge")` 解析静态链接符号，
+  NativeAOT 下是否生效未验证（失效则 MIDI 静音）；miniaudio 的 iOS AVAudioSession category 也还没设。
+- 后端 `UpdateManifestBuilder` 还没有 `ios` 平台键，`release.yml` 也不接受 `ios`；
+  将来有 Apple 开发者账号做真签名后再接入发布链路。
 
 ## 六、当前状态与遗留
 
 - Windows / Android 的启动自检是**硬校验**，全绿。
+- iOS 已接入影子构建（未签名 IPA，macos runner，仅按「二」的策略触发），未接入发布链路。
 - **Linux 启动自检是 `continue-on-error`（非阻塞）**：包在 runner 上稳定崩在
   「主题预设已应用」之后（此时 `Config loaded from PCK` 已打出、miniaudio 走 Null 后端
   初始化成功），而同一份代码在 Windows 上能完整跑到 `ALBUM_VIEW`。

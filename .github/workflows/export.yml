@@ -10,14 +10,18 @@ name: 导出构建
 #   - push：每次提交推送到任意分支都自动跑，三平台 + 真签名校验（不发布）
 #   - pull_request：改了构建/发布相关文件时自动跑，三平台 + 真签名校验（不发布）
 #   - workflow_dispatch：手动，可只挑部分平台
+#
+# iOS 触发策略（见 resolve-platforms job）：只在手动触发、push 到 main、或 PR 改动 iOS 相关
+# 路径时加入平台列表。原因不是费用（公开仓库的标准 macOS runner 不计费），而是单次要装
+# .NET ios workload + NativeAOT 编译 + Xcode 构建（20~40 分钟），且 macOS runner 并发有限。
 
 on:
   workflow_dispatch:
     inputs:
       platforms:
-        description: 平台，逗号分隔（windows / linux / android）
+        description: 平台，逗号分隔（windows / linux / android / ios）
         required: true
-        default: windows,linux,android
+        default: windows,linux,android,ios
         type: string
       keep_days:
         description: artifact 保留天数
@@ -26,11 +30,6 @@ on:
         # string 而不是 number：它会被原样传给可复用 workflow 的同名输入，
         # 那边也必须是 string（详见 _export-platforms.yml 里的说明与报错原文）。
         type: string
-      include_apple:
-        description: 是否跑 iOS/macOS 占位 job（macos runner 计费 10 倍，默认关）
-        required: false
-        default: false
-        type: boolean
   push:
     # 每次提交都触发导出构建；只限分支，避免发版打 tag 时再跑一遍
     branches:
@@ -132,13 +131,84 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+  resolve-platforms:
+    name: 决定本次平台
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      platforms: ${{ steps.resolve.outputs.platforms }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # PR 需要 origin/<base> 做 diff；fetch-depth 0 才有完整历史与分支
+          fetch-depth: 0
+          filter: blob:none
+      - name: 解析平台列表
+        id: resolve
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          # 表达式恒为字符串；非手动触发时为空，由脚本走各自分支
+          REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.platforms || '' }}
+          REF: ${{ github.ref }}
+          BASE_REF: ${{ github.base_ref }}
+        # iOS 只在三种情况跑（macOS runner 单次 20~40 分钟，且并发上限低）：
+        #   1) 手动 workflow_dispatch：平台列表完全由输入决定
+        #   2) push 到 main
+        #   3) pull_request 改动 iOS 相关路径（其它分支 push 不带 iOS）
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import os
+          import subprocess
+          import sys
+
+          event = os.environ.get("EVENT", "")
+          ref = os.environ.get("REF", "")
+          requested = os.environ.get("REQUESTED", "")
+          base = os.environ.get("BASE_REF", "")
+          desktop = ["windows", "linux", "android"]
+          # iOS 相关路径（命中任意一条就把 ios 加进平台列表）
+          ios_paths = (
+              "export_presets.cfg",
+              "project.godot",
+              ".csproj",
+              "CSharp/",
+              "addons/miniaudio/",
+              "tools/",
+              ".github/",
+          )
+
+          if event == "workflow_dispatch":
+              platforms = requested
+          elif event == "push":
+              platforms = ",".join(desktop + (["ios"] if ref == "refs/heads/main" else []))
+          elif event == "pull_request":
+              changed = []
+              if base:
+                  subprocess.run(["git", "fetch", "--quiet", "origin", base], check=False)
+                  diff = subprocess.run(
+                      ["git", "diff", "--name-only", f"origin/{base}...HEAD"],
+                      capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+                  )
+                  changed = [line.strip() for line in diff.stdout.splitlines() if line.strip()]
+              hit = [f for f in changed if any(f == p or f.startswith(p) or f.endswith(p) for p in ios_paths)]
+              print(f"PR 改动 iOS 相关文件: {', '.join(hit) if hit else '无'}", file=sys.stderr)
+              platforms = ",".join(desktop + (["ios"] if hit else []))
+          else:
+              platforms = ",".join(desktop)
+
+          print(f"本次平台: {platforms}", file=sys.stderr)
+          print(f"platforms={platforms}")
+          PY
+
   export:
     name: 导出
-    needs: unit-tests
+    needs: [unit-tests, resolve-platforms]
     uses: ./.github/workflows/_export-platforms.yml
     with:
-      # push / pull_request 事件没有 inputs 上下文，必须给回退值，否则平台列表为空直接失败
-      platforms: ${{ github.event_name == 'workflow_dispatch' && inputs.platforms || 'windows,linux,android' }}
+      # 平台列表由 resolve-platforms 统一决定（含 iOS 的触发策略），这里不再写回退值
+      platforms: ${{ needs.resolve-platforms.outputs.platforms }}
       # 必须给字符串：可复用 workflow 的输入若声明成 number，表达式结果（恒为字符串）
       # 会在建图阶段被拒（Unexpected value '7'），export job 直接消失。
       # 两个分支都统一成字符串，避免「只有某一种触发方式才炸」。
@@ -148,7 +218,6 @@ jobs:
       # release 模式缺 secret 会直接失败，绝不回落到测试签名。
       # 同仓库 PR / push / 手动运行能拿到 secret；fork PR 拿不到会明确失败而不是假通过。
       android_signing: release
-      include_apple: ${{ github.event_name == 'workflow_dispatch' && inputs.include_apple || false }}
     # fork PR 拿不到 secret，此时 job 内的 release 模式会明确失败而不是假通过
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -170,6 +239,7 @@ jobs:
             echo ""
             echo "- 版本：\`${{ needs.export.outputs.version }}\`（build \`${{ needs.export.outputs.build }}\`）"
             echo "- 结构自检 + 启动自检 + Android 签名身份校验均已通过"
+            echo "- iOS（若本次包含）产出的是**未签名 IPA**，不可直接安装到真机"
             echo "- 产物仅在 Actions 页保留 3~7 天，**这些包不对外发布**"
             echo "- 正式发版请运行「发布（手动）」工作流（release.yml）"
           } >> "$GITHUB_STEP_SUMMARY"

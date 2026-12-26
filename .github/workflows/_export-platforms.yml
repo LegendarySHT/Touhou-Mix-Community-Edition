@@ -1,4 +1,4 @@
-name: 导出三平台产物（可复用）
+name: 导出多平台产物（可复用）
 
 # 被两个入口调用：
 #   - export.yml   影子构建（每次提交 / PR / 手动）：只出 artifact 验证链路
@@ -9,7 +9,7 @@ on:
   workflow_call:
     inputs:
       platforms:
-        description: 平台，逗号分隔（windows / linux / android）
+        description: 平台，逗号分隔（windows / linux / android / ios）
         required: false
         default: windows,linux,android
         type: string
@@ -32,11 +32,6 @@ on:
         required: false
         default: shadow
         type: string
-      include_apple:
-        description: 是否跑 iOS/macOS 占位 job（macos runner 按 10 倍计费，默认关闭）
-        required: false
-        default: false
-        type: boolean
     # 调用方用 `secrets: inherit` 透传；这里显式声明（全部可选），
     # 好处是这个文件自己就把「发布需要哪三个 secret」写清楚了。
     secrets:
@@ -81,6 +76,7 @@ jobs:
       do_windows: ${{ steps.platforms.outputs.windows }}
       do_linux: ${{ steps.platforms.outputs.linux }}
       do_android: ${{ steps.platforms.outputs.android }}
+      do_ios: ${{ steps.platforms.outputs.ios }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -101,7 +97,7 @@ jobs:
           import sys
 
           raw = os.environ.get("REQUESTED", "")
-          known = ["windows", "linux", "android"]
+          known = ["windows", "linux", "android", "ios"]
           items = [p.strip().lower() for p in raw.replace(";", ",").split(",") if p.strip()]
           unknown = [p for p in items if p not in known]
           if unknown or not items:
@@ -498,14 +494,15 @@ jobs:
           retention-days: ${{ inputs.keep_days }}
           if-no-files-found: error
 
-  apple-placeholder:
-    name: iOS / macOS 占位（不产出可发布包）
+  ios:
+    name: iOS arm64（未签名 IPA）
     needs: prepare
-    if: inputs.include_apple
-    # macos runner 按 10 倍计费，所以默认关闭（include_apple=false），只在需要验证
-    # 「macOS 能不能装好 mono 引擎与模板」时手动开。
+    if: needs.prepare.outputs.do_ios == 'true'
+    # 公开仓库的标准 macOS runner 不计费（10 倍倍率只对私有仓库付费分钟生效），
+    # 但单次要装 .NET ios workload + NativeAOT 编译 + Xcode 构建，耗时远长于其它平台，
+    # 所以由调用方决定要不要把 ios 放进 platforms（见 export.yml 的触发策略）。
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
         with:
@@ -514,20 +511,57 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - name: 安装 .NET iOS workload
+        shell: bash
+        # C# iOS 导出走 NativeAOT（Godot.NET.Sdk 的 iOS.props：PublishAot/UseNativeAOTRuntime），
+        # dotnet publish -r ios-arm64 / iossimulator-* 依赖 ios workload 的 runtime pack
+        run: dotnet workload install ios
       - id: godot
         uses: ./.github/actions/setup-godot
         with:
           version: ${{ env.GODOT_VERSION }}
           platform: macos
-      - name: 记录引擎与模板
+      - name: 编译 iOS miniaudio 静态库
+        shell: bash
+        # 静态库不入库，CI 现编（需要 macOS + Xcode 的 iphoneos SDK，且必须按 Objective-C 编译）。
+        # 生成的 addons/miniaudio/libs/ios/libminiaudio_bridge.a 由 MiniaudioIOSExportPlugin 挂进 Xcode 工程。
+        run: bash addons/miniaudio/native/build_unix.sh ios
+      - name: 编译 C# 程序集
+        shell: bash
+        # 同其它平台：导入扫描前必须有程序集，否则引用 C# 类型的 GDScript 全部 parse error。
+        # GodotTargetPlatform=ios 决定 GODOT_IOS 等编译常量；这里显式关掉 PublishAot 只是
+        # 避免 Debug 预编译阶段去解析 NativeAOT runtime pack（真正的 AOT 发布在导出时由
+        # Godot 的 dotnet publish 触发，iOS.props 会重新打开 PublishAot）。
+        run: >-
+          dotnet build "Touhou Mix Community Edition.csproj" -c Debug
+          -p:GodotTargetPlatform=ios -p:PublishAot=false
+      - name: 预热导入缓存
+        timeout-minutes: 90
+        shell: bash
+        # headless 编辑器导入完成后不会退出（卡在关闭阶段），由脚本盯日志主动结束
+        run: >-
+          python3 tools/godot_prepare.py --godot "${{ steps.godot.outputs.godot }}"
+          --timeout-seconds 4800
+      - name: 导出并打包未签名 IPA
+        shell: bash
+        # Godot 预设 export_project_only=true：只写 Xcode 工程 + pck，不跑自带的签名流程；
+        # 无签名 xcodebuild + ditto 打 IPA 都在 tools/release.py 的 export_ios 里完成。
+        # 内部会 dotnet publish（NativeAOT，真机 + 模拟器），首次较慢。
+        run: >-
+          python3 tools/release.py --export-only --platforms ios
+          --godot "${{ steps.godot.outputs.godot }}"
+      - name: 校验产物结构
         shell: bash
         run: |
           set -euo pipefail
-          "${{ steps.godot.outputs.godot }}" --version || true
-          ls "${HOME}/Library/Application Support/Godot/export_templates" || true
-      - name: 核对 iOS / macOS 前置条件
-        shell: bash
-        # 只核对、不导出：仓库里还没有 iOS/macOS 导出预设，也没有工具链。
-        # 一旦前置条件齐备，这个 job 会主动失败当绊线，提醒把它改成真正的导出步骤。
-        run: >-
-          python3 tools/ci_release.py apple-check --godot "${{ steps.godot.outputs.godot }}"
+          version="${{ needs.prepare.outputs.version }}"
+          artifact="dist/THMIX-CE-${version}-ios-unsigned.ipa"
+          python3 tools/check_export.py --platform ios --version "$version"
+          summary="$GITHUB_STEP_SUMMARY"
+          echo "- ios: \`$(basename "$artifact")\` — $(stat -f%z "$artifact") 字节 — sha256 \`$(shasum -a 256 "$artifact" | cut -d' ' -f1)\`（未签名，不可直接安装到真机）" >> "$summary"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: THMIX-CE-${{ needs.prepare.outputs.version }}-ios
+          path: dist/THMIX-CE-${{ needs.prepare.outputs.version }}-ios-unsigned.ipa
+          retention-days: ${{ inputs.keep_days }}
+          if-no-files-found: error

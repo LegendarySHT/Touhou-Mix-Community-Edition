@@ -16,6 +16,8 @@
 from __future__ import annotations
 
 import argparse
+import plistlib
+import struct
 import sys
 import tarfile
 import zipfile
@@ -28,7 +30,10 @@ ARTIFACT_SUFFIX = {
     "windows": "win64.zip",
     "android": "arm64.apk",
     "linux": "linux-x86_64.tar.gz",
+    "ios": "ios-unsigned.ipa",
 }
+## iOS 包名（与 export_presets.cfg 的 application/bundle_identifier 一致）
+IOS_BUNDLE_ID = "com.touhoumix.ce"
 ## pck 里必须出现的资源（任意一条缺失都说明导出过滤条件漏了）
 PCK_MARKERS = [
     (b"song.mid", "谱面 MIDI"),
@@ -162,10 +167,85 @@ def check_android(path: Path, version: str, errors: list[str]) -> list[str]:
     return names
 
 
+def _macho_is_arm64(head: bytes) -> bool:
+    """按 Mach-O 头部判断是否为 64 位 ARM64（不依赖 macOS 的 lipo/file 命令）。"""
+    if len(head) < 8:
+        return False
+    # 磁盘上小端 64 位 Mach-O：CF FA ED FE → 按 <I 读出 0xFEEDFACF
+    if struct.unpack("<I", head[:4])[0] == 0xFEEDFACF:
+        cpu = struct.unpack("<I", head[4:8])[0]
+    elif struct.unpack(">I", head[:4])[0] == 0xFEEDFACF:
+        cpu = struct.unpack(">I", head[4:8])[0]
+    else:
+        return False
+    return cpu == 0x0100000C  # CPU_TYPE_ARM64
+
+
+def check_ios(path: Path, version: str, errors: list[str]) -> list[str]:
+    with zipfile.ZipFile(path) as archive:
+        names = archive.namelist()
+        apps = sorted({
+            n.split("/")[1]
+            for n in names
+            if n.startswith("Payload/") and n.count("/") >= 2 and n.split("/")[1].endswith(".app")
+        })
+        if len(apps) != 1:
+            errors.append(f"ios: Payload/ 下应恰有一个 .app，实际 {apps or '无'}")
+            return names
+        app = apps[0]
+        prefix = f"Payload/{app}/"
+
+        if f"{prefix}_CodeSignature/CodeResources" in names:
+            errors.append("ios: 产物带签名（存在 _CodeSignature），本产物应为未签名 IPA")
+
+        info: dict = {}
+        plist_name = prefix + "Info.plist"
+        if plist_name not in names:
+            errors.append(f"ios: 缺少 {plist_name}")
+        else:
+            try:
+                info = plistlib.loads(archive.read(plist_name))
+            except Exception as exc:  # noqa: BLE001 - 任何解析失败都要报出来
+                errors.append(f"ios: Info.plist 无法解析: {exc}")
+
+        if info:
+            bundle_id = str(info.get("CFBundleIdentifier") or "")
+            if bundle_id != IOS_BUNDLE_ID:
+                errors.append(f"ios: CFBundleIdentifier 应为 {IOS_BUNDLE_ID}，实际 {bundle_id!r}")
+            short_version = str(info.get("CFBundleShortVersionString") or "")
+            if short_version != version:
+                errors.append(f"ios: CFBundleShortVersionString 应为 {version}，实际 {short_version!r}")
+            exec_name = str(info.get("CFBundleExecutable") or app[:-4])
+        else:
+            exec_name = app[:-4]
+
+        binary_name = prefix + exec_name
+        if binary_name not in names:
+            errors.append(f"ios: 缺少主程序 {binary_name}")
+        elif not _macho_is_arm64(archive.read(binary_name)[:8]):
+            errors.append(f"ios: 主程序 {exec_name} 不是 arm64 Mach-O")
+
+        pcks = [n for n in names if n.startswith(prefix) and n.endswith(".pck") and "/" not in n[len(prefix):]]
+        if len(pcks) != 1:
+            errors.append(f"ios: app 内应恰有一个 .pck，实际 {len(pcks)} 个")
+        else:
+            _check_pck(errors, "ios", archive.read(pcks[0]))
+
+        # C# 程序集在 iOS 上以 NativeAOT xcframework 形式内嵌（Godot 导出时生成）
+        if not any("_aot.xcframework/" in n or n.endswith("_aot.xcframework") for n in names):
+            errors.append("ios: 缺少 .NET AOT framework（*_aot.xcframework），C# 代码未打进包")
+
+        # miniaudio 静态库由导出插件复制进 app 目录并加入 pbxproj 链接
+        if not any(n.endswith("/libminiaudio_bridge.a") for n in names):
+            errors.append("ios: 缺少 libminiaudio_bridge.a（miniaudio iOS 导出插件未生效，MIDI 会静音）")
+    return names
+
+
 CHECKERS = {
     "windows": check_windows,
     "linux": check_linux,
     "android": check_android,
+    "ios": check_ios,
 }
 
 
