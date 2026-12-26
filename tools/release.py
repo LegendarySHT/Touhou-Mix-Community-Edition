@@ -51,6 +51,7 @@ import argparse
 import hashlib
 import json
 import os
+import plistlib
 import re
 import shutil
 import subprocess
@@ -710,6 +711,51 @@ def export_linux(godot: Path, version: str) -> Path:
     return archive_path
 
 
+def _patch_aot_xcframework(staging: Path, project_name: str) -> int:
+    """修正 Godot 4.8 生成的 *_aot.xcframework 的 Info.plist（上游缺陷的 workaround）。
+
+    Godot 导出 C# iOS 时，会把 .NET 生成的 `*_aot.xcframework` 里的 `.dylib` 转成 `.framework`
+    （godot/editor/export/editor_export_platform_apple_embedded.cpp::_convert_to_framework，
+    4.8-stable 与 master 相同，未修复），但写回的 Info.plist 把 BinaryPath 也写成了
+    `<Name>.framework`（目录本身）。XCFramework 规范要求 BinaryPath 是
+    `<Name>.framework/<Name>`，于是 xcodebuild 直接报
+    `error: There is no XCFramework found at '.../*_aot.xcframework'`（退出码 65）。
+
+    这里用 plistlib 把 BinaryPath 改回正确值，并校验目标二进制确实存在。返回修正的条目数。
+    """
+    fixed = 0
+    app_dir = staging / project_name
+    for plist_path in sorted(app_dir.glob("dylibs/**/*_aot.xcframework/Info.plist")):
+        try:
+            with plist_path.open("rb") as fh:
+                plist = plistlib.load(fh)
+        except Exception as exc:  # noqa: BLE001 - 解析失败要报出来，但不能静默跳过
+            print(f"[WARN] 无法解析 {plist_path}：{exc}")
+            continue
+        changed = False
+        for lib in plist.get("AvailableLibraries", []):
+            library_path = str(lib.get("LibraryPath", ""))
+            binary_path = str(lib.get("BinaryPath", ""))
+            if not library_path.endswith(".framework"):
+                continue
+            framework_name = library_path[: -len(".framework")]
+            expected = f"{library_path}/{framework_name}"
+            if binary_path != expected:
+                lib["BinaryPath"] = expected
+                changed = True
+            target = plist_path.parent / str(lib.get("LibraryIdentifier", "")) / expected
+            if not target.is_file():
+                raise ReleaseError(f"AOT framework 二进制不存在: {target}")
+        if changed:
+            with plist_path.open("wb") as fh:
+                plistlib.dump(plist, fh, fmt=plistlib.FMT_XML)
+            fixed += 1
+            print(f"[FIX] 修正 {plist_path.relative_to(staging)} 的 BinaryPath（Godot 转换缺陷）")
+    if fixed == 0:
+        print("[WARN] 未发现需要修正的 *_aot.xcframework（若 xcodebuild 报找不到 XCFramework 请检查这里）")
+    return fixed
+
+
 def export_ios(godot: Path, version: str) -> Path:
     """导出 iOS 未签名 IPA（仅 macOS + Xcode）。
 
@@ -749,6 +795,9 @@ def export_ios(godot: Path, version: str) -> Path:
         raise ReleaseError(
             f"Godot 未生成 Xcode 工程: {xcodeproj}（iOS 预设需 application/export_project_only=true）"
         )
+
+    # Godot 把 AOT xcframework 里的 dylib 转 framework 时写坏了 BinaryPath，不修 xcodebuild 必失败
+    _patch_aot_xcframework(staging, project_name)
 
     derived = staging / "build"
     build_cmd = [

@@ -231,9 +231,22 @@ def check_ios(path: Path, version: str, errors: list[str]) -> list[str]:
         else:
             _check_pck(errors, "ios", archive.read(pcks[0]))
 
-        # C# 程序集在 iOS 上以 NativeAOT xcframework 形式内嵌（Godot 导出时生成）
-        if not any("_aot.xcframework/" in n or n.endswith("_aot.xcframework") for n in names):
-            errors.append("ios: 缺少 .NET AOT framework（*_aot.xcframework），C# 代码未打进包")
+        # C# 程序集在 iOS 上以 NativeAOT framework 形式内嵌。
+        # Godot 生成的 `*_aot.xcframework` 由 Xcode 的 Embed Frameworks 阶段解析成
+        # `Payload/<App>.app/Frameworks/<程序集名>.framework` 放进包；若 Xcode 原样拷贝
+        # xcframework 则按 *_aot.xcframework 识别（两种布局都接受）。
+        frameworks = sorted({
+            n.split("/")[3]
+            for n in names
+            if n.startswith(prefix + "Frameworks/") and n.count("/") >= 4 and n.split("/")[3].endswith(".framework")
+        })
+        if frameworks:
+            for fw in frameworks:
+                binary = fw[: -len(".framework")]
+                if f"{prefix}Frameworks/{fw}/{binary}" not in names:
+                    errors.append(f"ios: 内嵌 framework {fw} 缺少二进制 {binary}")
+        elif not any("_aot.xcframework/" in n or n.endswith("_aot.xcframework") for n in names):
+            errors.append("ios: 缺少 .NET AOT framework（Frameworks/*.framework 或 *_aot.xcframework），C# 代码未打进包")
 
         # miniaudio 静态库由导出插件复制进 app 目录并加入 pbxproj 链接
         if not any(n.endswith("/libminiaudio_bridge.a") for n in names):

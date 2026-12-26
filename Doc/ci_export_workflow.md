@@ -220,9 +220,13 @@ Godot 自带的 iOS 导出会跑 `xcodebuild archive -allowProvisioningUpdates` 
    `.xcodeproj` + 应用目录 + `.pck`（`team_id` 填占位值 `THMIXCE000` 只为过校验，无签名构建不用它）；
 2. `tools/release.py` 的 `export_ios()` 自己调
    `xcodebuild -project ... -scheme THMIX-CE-<ver> -configuration Release -sdk iphoneos -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= DEVELOPMENT_TEAM= build`；
-3. 取 `.app` 放进 `Payload/`，用 `ditto -c -k --keepParent` 打 IPA（**必须 ditto**，zip 会丢 framework 的符号链接）；
-4. `tools/check_export.py --platform ios` 校验结构：`Payload/*.app/Info.plist`（bundle id / 版本）、
-   `.pck` 标记、主程序 arm64 Mach-O、`*_aot.xcframework`（.NET AOT）、`libminiaudio_bridge.a`、
+3. 修 Godot 的 AOT xcframework 缺陷：Godot 4.8（及 master）把 `.NET` 的 `*_aot.xcframework`
+   里 `.dylib` 转 `.framework` 时，把 Info.plist 的 `BinaryPath` 也写成了 `<Name>.framework`（目录），
+   规范应为 `<Name>.framework/<Name>`，xcodebuild 会报 `There is no XCFramework found at ...`。
+   `release.py::_patch_aot_xcframework()` 用 `plistlib` 修正它并校验二进制存在；
+4. 取 `.app` 放进 `Payload/`，用 `ditto -c -k --keepParent` 打 IPA（**必须 ditto**，zip 会丢 framework 的符号链接）；
+5. `tools/check_export.py --platform ios` 校验结构：`Payload/*.app/Info.plist`（bundle id / 版本）、
+   `.pck` 标记、主程序 arm64 Mach-O、`Frameworks/*.framework`（.NET AOT 内嵌）、`libminiaudio_bridge.a`、
    无 `_CodeSignature`（确认未签名）。
 
 注意点：

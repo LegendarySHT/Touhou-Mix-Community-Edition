@@ -32,7 +32,10 @@ func _supports_platform(platform: EditorExportPlatform) -> bool:
 	return platform is EditorExportPlatformAndroid
 
 ## 导出开始时把 Java 源码同步进 gradle 构建目录（早于 gradle 编译）
-func _export_begin(features: PackedStringArray, _is_debug: bool, _path: String, _flags: int) -> void:
+## 注意：_export_begin 对所有平台都会触发，不判平台的话 iOS/桌面导出会读不到 Android 预设项
+func _export_begin(_features: PackedStringArray, _is_debug: bool, _path: String, _flags: int) -> void:
+	if not (get_export_platform() is EditorExportPlatformAndroid):
+		return
 	_copy_java_sources()
 
 ## 同步策略：始终覆盖（保证模板重装后自动恢复）；源目录已删除/改名的文件按清单清理
