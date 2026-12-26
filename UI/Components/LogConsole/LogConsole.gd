@@ -1,7 +1,7 @@
 ## 全局实时日志抽屉。
 ##
 ## 界面结构在 LogConsole.tscn 里（可直接在编辑器里改布局、字号、间距、配色），
-## 本脚本只负责：数据同步、筛选/搜索、展开态、复制/清空、开关动画与手势。
+## 本脚本只负责：数据同步、筛选/搜索、展开态、复制/清空、开关动画、面板拖动/缩放与手势。
 ##
 ## 数据源是 GLogger 的内存环形缓冲（真实日志），不读写日志文件、不参与视图状态机。
 ## 入口：桌面 F12 / Esc、移动端顶部双指下滑（三指会被部分系统截屏手势抢先消费）。
@@ -11,6 +11,7 @@ const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 const ModelLib := preload("res://UI/Components/LogConsole/LogConsoleModel.gd")
 const EntryRowScene := preload("res://UI/Components/LogConsole/LogEntryRow.tscn")
 const Icons := preload("res://UI/Components/LogConsole/LogConsoleIcons.gd")
+const VirtualListLib := preload("res://UI/Components/LogConsole/LogConsoleVirtualList.gd")
 
 ## 刷新间隔（秒）：日志面板不需要每帧重建列表，0.25s 足够「实时」又不浪费帧预算
 const REFRESH_INTERVAL := 0.25
@@ -23,6 +24,15 @@ const PANEL_MAX_WIDTH := 1500.0
 ## 面板高度占视口比例与上限
 const PANEL_HEIGHT_RATIO := 0.82
 const PANEL_MAX_HEIGHT := 850.0
+## 拖动缩放时的最小面板尺寸
+const MIN_PANEL_WIDTH := 480.0
+const MIN_PANEL_HEIGHT := 400.0
+## 面板被拖出屏幕时至少留在视口内的边缘宽度/高度
+const PANEL_KEEP_VISIBLE_X := 80.0
+const PANEL_KEEP_VISIBLE_Y := 60.0
+## 右下角缩放手柄尺寸与相对面板右下角的偏移（压在面板外角上）
+const GRIP_SIZE := 56.0
+const GRIP_OFFSET := Vector2(36.0, 40.0)
 ## 窄屏阈值：低于它隐藏「来源」列；再低隐藏「时间」列
 const WIDTH_HIDE_SOURCE := 800.0
 const WIDTH_HIDE_TIME := 600.0
@@ -45,6 +55,7 @@ const LEVEL_NAMES := ["调试", "信息", "警告", "错误"]
 @onready var _status_label: Label = %StatusLabel
 @onready var _shortcut_label: Label = %ShortcutLabel
 @onready var _close_btn: Button = %CloseBtn
+@onready var _grip: Button = %Grip
 
 @onready var _search: LineEdit = %SearchEdit
 @onready var _follow_btn: Button = %FollowBtn
@@ -54,7 +65,7 @@ const LEVEL_NAMES := ["调试", "信息", "警告", "错误"]
 @onready var _header_time: Control = %HC_Time
 @onready var _header_source: Control = %HC_Source
 @onready var _scroll: ScrollContainer = %Scroll
-@onready var _list: VBoxContainer = %List
+@onready var _list: Control = %List
 
 @onready var _empty: VBoxContainer = %Empty
 @onready var _empty_title: Label = %EmptyTitle
@@ -68,12 +79,18 @@ const LEVEL_NAMES := ["调试", "信息", "警告", "错误"]
 @onready var _session_label: Label = %SessionLabel
 
 var _model = ModelLib.new()
+## 日志列表的池化虚拟列表（只绑定视窗内的行）
+var _vlist = null
 ## 距下次拉取新日志的剩余时间
 var _refresh_accum: float = 0.0
-## 当前渲染的日志行（供计数与窄屏显隐）
+## 当前显示的日志条目（筛选/搜索后的结果）
 var _rows: Array = []
+## 与 _rows 一一对应的稳定键（时间+正文）
+var _row_keys: PackedStringArray = PackedStringArray()
 ## 已展开行的键（跨重建保留）
 var _expanded_ids: Dictionary = {}
+## 展开行高度缓存（键 → 高度，筛选/重绑后沿用）
+var _row_height_cache: Dictionary = {}
 ## 「清空」的二次确认态
 var _clear_mode: bool = false
 var _clear_reset_ms: int = 0
@@ -84,6 +101,15 @@ var _panel_width: float = 0.0
 var _input_touches: Dictionary = {}
 var _gesture_start: Dictionary = {}
 var _drag_captured: bool = false
+## 面板拖动 / 缩放手柄状态
+var _panel_moved: bool = false
+var _want_size: Vector2 = Vector2.ZERO
+var _drag_panel: bool = false
+var _drag_touch: bool = false
+var _drag_pending: bool = false
+var _panel_anchor: Vector2 = Vector2.ZERO
+var _resizing: bool = false
+var _resize_pending: bool = false
 ## 打开前的焦点控件，关闭时还回去
 var _previous_focus: Control = null
 ## 设置项 enable_log_console 的运行时镜像；false 时不响应任何入口
@@ -100,6 +126,7 @@ func _ready() -> void:
 	if ServiceHub.config != null and ServiceHub.config.has_key("enable_log_console"):
 		_enabled = ServiceHub.config.get_int("enable_log_console", 1) == 1
 	_connect_signals()
+	_setup_virtual_list()
 	_cache_colors()
 	apply_theme()
 	_load_logs()
@@ -109,13 +136,15 @@ func _ready() -> void:
 		ThemeMGR.register_theme_applier(self)
 
 func _exit_tree() -> void:
+	if _vlist != null:
+		_vlist.release()
+		_vlist = null
 	if ThemeMGR:
 		ThemeMGR.unregister_theme_applier(self)
 
 func _connect_signals() -> void:
 	# 图标在这里注入而不是写进 .tscn：SVG 需要编辑器导入产物，运行时生成则零依赖，
 	# 且颜色能跟随主题（按钮的 icon_*_color 会统一染色）
-	_close_btn.icon = Icons.get_icon("close")
 	_search.right_icon = Icons.get_icon("search")
 	_copy_btn.icon = Icons.get_icon("copy")
 	_clear_btn.icon = Icons.get_icon("trash")
@@ -124,6 +153,8 @@ func _connect_signals() -> void:
 	_follow_btn.icon = Icons.get_icon("pause")
 
 	_close_btn.pressed.connect(hide_console)
+	_header.gui_input.connect(_on_header_input)
+	_grip.gui_input.connect(_on_grip_input)
 	_search.text_changed.connect(_on_search_changed)
 	_follow_btn.pressed.connect(_toggle_follow)
 	_copy_btn.pressed.connect(copy_visible_logs)
@@ -252,9 +283,14 @@ func _apply_log_console_fonts_and_inputs(light: bool) -> void:
 	GlassStyle.apply_font(_follow_btn, "medium", 15)
 	for btn in _filter_buttons:
 		GlassStyle.apply_font(btn, "medium", 14)
-	for btn in [_close_btn, _follow_btn, _reset_btn, _reload_btn, _copy_btn, _clear_btn]:
+	for btn in [_reset_btn, _reload_btn, _copy_btn, _clear_btn]:
 		GlassStyle.apply_ghost_button(btn)
 		GlassStyle.apply_font(btn, "medium", 15)
+	# 缩放手柄无底板，只随主题改文字色
+	GlassStyle.apply_font(_grip, "medium", 20)
+	_grip.add_theme_color_override("font_color", _colors.text_dim)
+	_grip.add_theme_color_override("font_hover_color", _colors.text_primary)
+	_grip.add_theme_color_override("font_pressed_color", _colors.text_primary)
 	# 搜索框毛玻璃样式
 	_search.add_theme_stylebox_override("normal", _input_box(light, false))
 	_search.add_theme_stylebox_override("focus", _input_box(light, true))
@@ -278,6 +314,7 @@ func _load_logs() -> void:
 ## 重新拉取一次缓冲（清空后或点「重新载入」）
 func _reload_logs() -> void:
 	_expanded_ids.clear()
+	_row_height_cache.clear()
 	_model.request_full_resync()
 	_load_logs()
 	_show_toast("已重新载入实时日志")
@@ -308,78 +345,136 @@ func _on_search_changed(text: String) -> void:
 	_model.search_text = text
 	_rebuild_list()
 
-## 全量重建列表（筛选/搜索/主题变更时用）。
-## 【注意】不要用它做「新日志到达」的刷新：重建会销毁所有行，
-## 正在展开的行会被打断（用户点了展开又立刻被重建，看起来像「点了没反应」）。
-## 新日志走 `_append_new_rows()` 增量追加。
+## 全量刷新列表数据（筛选/搜索/主题变更时用）。
+## 虚拟列表只重绑视窗内的池项，不再实例化/销毁整批行节点。
 func _rebuild_list() -> void:
 	if not is_node_ready():
 		return
 	var old_scroll := _scroll.scroll_vertical
-	for child in _list.get_children():
-		_list.remove_child(child)
-		child.queue_free()
-	_rows.clear()
-
 	var filtered: Array[Dictionary] = _model.filtered_entries()
-	for entry in filtered:
-		_rows.append(_create_row(entry))
-
+	_set_rows_data(filtered)
 	_finish_list_update(filtered.is_empty())
-	_scroll.set_deferred("scroll_vertical",
-		maxi(0, int(_scroll.get_v_scroll_bar().max_value)) if _model.following else old_scroll)
+	if filtered.is_empty():
+		return
+	if _model.following:
+		_scroll_to_bottom()
+	else:
+		_scroll.set_deferred("scroll_vertical", maxi(0, old_scroll))
 
-## 增量追加：只把新出现的条目补到列表末尾，已有的行原地不动。
+## 跟随模式滚到底部：等容器布局与基准行高就绪后再按真实最大滚动距离定位
+func _scroll_to_bottom() -> void:
+	if _vlist == null:
+		return
+	if _vlist.base_height > 0.0 and _scroll.size.y > 0.0:
+		_scroll.scroll_vertical = int(ceil(_vlist.max_scroll()))
+	await get_tree().process_frame
+	if not is_inside_tree() or not _model.following or _vlist == null:
+		return
+	_scroll.scroll_vertical = int(ceil(_vlist.max_scroll()))
+	_vlist.sync(false)
+
+## 把筛选结果写进虚拟列表数据（不碰滚动位置，归位由调用方决定）
+func _set_rows_data(filtered: Array[Dictionary]) -> void:
+	_rows.clear()
+	_row_keys.clear()
+	for entry in filtered:
+		_rows.append(entry)
+		_row_keys.append(_row_key(entry))
+	if _vlist == null:
+		return
+	var heights := PackedFloat32Array()
+	heights.resize(_rows.size())
+	for i in _rows.size():
+		heights[i] = float(_row_height_cache.get(_row_keys[i], 0.0))
+	_vlist.set_rows(heights, false)
+
+## 增量追加：只把新出现的条目补到数据末尾，已绑定的池项原地不动。
 ## 这样展开状态、滚动位置、正在阅读的行都不会被刷新打断。
 func _append_new_rows() -> void:
 	if not is_node_ready():
 		return
 	var filtered: Array[Dictionary] = _model.filtered_entries()
-	# 现有行的键序列；新列表如果以它开头，就只需追加尾部
-	var existing_keys := PackedStringArray()
-	for row in _rows:
-		existing_keys.append(_row_key(row.entry))
-
-	var same_prefix := filtered.size() >= existing_keys.size()
+	var old_count := _row_keys.size()
+	# 新列表如果以现有键序列开头，就只需追加尾部
+	var same_prefix := filtered.size() >= old_count
 	if same_prefix:
-		for i in range(existing_keys.size()):
-			if _row_key(filtered[i]) != existing_keys[i]:
+		for i in range(old_count):
+			if _row_key(filtered[i]) != _row_keys[i]:
 				same_prefix = false
 				break
-
 	if not same_prefix:
-		# 顺序变了（例如环形缓冲淘汰了最旧的），退回全量重建
+		# 顺序变了（例如环形缓冲淘汰了最旧的），退回整体刷新
 		_rebuild_list()
 		return
-
-	for i in range(existing_keys.size(), filtered.size()):
-		_rows.append(_create_row(filtered[i]))
-
-	_finish_list_update(filtered.is_empty())
+	for i in range(old_count, filtered.size()):
+		_rows.append(filtered[i])
+		_row_keys.append(_row_key(filtered[i]))
+	var added := PackedFloat32Array()
+	added.resize(_rows.size() - old_count)
+	for i in range(old_count, _rows.size()):
+		added[i - old_count] = float(_row_height_cache.get(_row_keys[i], 0.0))
+	if _vlist != null:
+		_vlist.append_rows(_rows.size(), added)
+	_finish_list_update(_rows.is_empty())
 	if _model.following:
-		_scroll.set_deferred("scroll_vertical", int(_scroll.get_v_scroll_bar().max_value))
+		_scroll_to_bottom()
 
 ## 行的稳定标识（时间+正文）：用于判断是不是同一行
 func _row_key(entry: Dictionary) -> String:
 	return "%s|%s" % [entry.get("time", ""), entry.get("message", "")]
 
-## 创建一行并接入信号与主题
-func _create_row(entry: Dictionary) -> Control:
-	var row := EntryRowScene.instantiate()
-	row.entry = entry
-	row.level = int(entry.get("level", 0))
-	row.accent_color = _level_color(row.level)
-	var key := _row_key(entry)
-	row.expanded = bool(_expanded_ids.get(key, false))
-	row.expansion_changed.connect(_on_row_expansion.bind(row, key))
+## 初始化虚拟列表（池项首次创建时连信号；换绑时填数据与主题）
+func _setup_virtual_list() -> void:
+	if _vlist != null:
+		return
+	_vlist = VirtualListLib.new()
+	_vlist.row_gap = 4.0
+	_vlist.on_row_ready = _on_row_ready
+	_vlist.on_row_bind = _on_row_bind
+	_vlist.setup(_scroll, _list, EntryRowScene)
+
+## 池项首次创建：信号只连一次，回调里按 row_index / 当前数据取值
+func _on_row_ready(row: Variant) -> void:
+	row.expansion_changed.connect(_on_row_expansion.bind(row))
 	row.copy_requested.connect(_copy_entry)
-	_list.add_child(row)
+	row.height_changed.connect(_on_row_height_changed.bind(row))
+
+## 池项换绑到数据索引：填日志数据、展开态与主题色
+func _on_row_bind(row: Variant, idx: int) -> void:
+	if idx < 0 or idx >= _rows.size():
+		return
+	var entry: Dictionary = _rows[idx]
+	var level := int(entry.get("level", 0))
+	row.bind_entry(entry, level, _level_color(level),
+		bool(_expanded_ids.get(_row_keys[idx], false)))
 	row.set_column_visibility(_panel_width >= WIDTH_HIDE_TIME, _panel_width >= WIDTH_HIDE_SOURCE)
+	_apply_row_theme(row)
+
+## 行主题色（池项换绑时重刷，避免沿用旧等级/旧主题的颜色）
+func _apply_row_theme(row: Variant) -> void:
 	var light := ThemeMGR.get_appearance() == "light"
 	row.apply_theme_colors(_colors.text_primary, _colors.text_secondary,
 		Color(1, 1, 1, 0.34) if light else Color(1, 1, 1, 0.045),
 		_stack_bg(), _stack_text_color())
-	return row
+
+## 行高变化（展开/收起/宽度变化）：写回虚拟列表，让后续行跟着重排
+func _on_row_height_changed(row: Variant) -> void:
+	if _vlist == null or not is_instance_valid(row):
+		return
+	var idx := _row_index_of(row)
+	if idx < 0 or idx >= _row_keys.size():
+		return
+	var h := float(row.measured_height())
+	if h <= 1.0:
+		return
+	_row_height_cache[_row_keys[idx]] = h
+	_vlist.set_row_height(idx, h)
+
+## 池项当前绑定的数据索引（未绑定时为 -1）
+func _row_index_of(row: Variant) -> int:
+	if not is_instance_valid(row):
+		return -1
+	return int(row.get_meta(&"row_index", -1))
 
 ## 列表更新后的公共收尾：空状态、计数、空态文案
 func _finish_list_update(is_empty: bool) -> void:
@@ -398,27 +493,27 @@ func _finish_list_update(is_empty: bool) -> void:
 	# 计数必须在列表更新之后刷：_refresh_counts 依赖 _rows
 	_refresh_counts()
 
-func _on_row_expansion(row: Variant, key: String) -> void:
-	_expanded_ids[key] = row.expanded
+func _on_row_expansion(row: Variant) -> void:
+	var idx := _row_index_of(row)
+	if idx < 0 or idx >= _row_keys.size():
+		return
+	_expanded_ids[_row_keys[idx]] = row.expanded
 	# 展开后主动滚进可视区：详情很长时，玩家会以为点了没反应
 	if row.expanded:
 		_scroll_row_into_view.call_deferred(row)
 
-func _scroll_row_into_view(row: Control) -> void:
+## 展开行滚进视窗：等一帧让展开后的高度先上报到虚拟列表，再按新偏移定位
+func _scroll_row_into_view(row: Variant) -> void:
 	if not is_instance_valid(row) or not row.is_inside_tree():
+		return
+	# 先记下展开行的索引：等帧期间池项可能被换绑
+	var idx := _row_index_of(row)
+	if idx < 0:
 		return
 	await get_tree().process_frame
-	if not is_instance_valid(row) or not row.is_inside_tree():
+	if not is_inside_tree() or _vlist == null or idx >= _vlist.total:
 		return
-	var bar: VScrollBar = _scroll.get_v_scroll_bar()
-	var row_top := row.position.y
-	var row_bottom := row_top + row.size.y
-	var view_top := float(_scroll.scroll_vertical)
-	var view_bottom := view_top + _scroll.size.y
-	if row_top >= view_top and row_bottom <= view_bottom:
-		return
-	var target: float = row_top if row_top < view_top else row_bottom - _scroll.size.y
-	bar.value = clampf(target, 0.0, maxf(0.0, bar.max_value - bar.page))
+	_vlist.scroll_index_into_view(idx)
 
 # ===== 操作 =====
 
@@ -433,12 +528,12 @@ func _reset_filters() -> void:
 func _toggle_follow() -> void:
 	_model.following = not _model.following
 	_model.paused_count = 0
-	_follow_btn.text = "实时跟随" if _model.following else "已暂停滚动"
+	_follow_btn.text = "实时跟随" if _model.following else "暂停滚动"
 	_follow_btn.icon = Icons.get_icon("pause" if _model.following else "play")
 	_status_label.text = "会话进行中" if _model.following else "滚动已暂停"
 	_pending_label.text = ""
-	if _model.following:
-		_scroll.scroll_vertical = int(_scroll.get_v_scroll_bar().max_value)
+	if _model.following and _vlist != null:
+		_scroll_to_bottom()
 	# 状态点颜色跟随「是否在跟随」，由 apply_theme 统一刷
 	apply_theme()
 
@@ -462,6 +557,7 @@ func _on_clear_pressed() -> void:
 	_reset_clear_mode()
 	_model.clear()
 	_expanded_ids.clear()
+	_row_height_cache.clear()
 	_rebuild_list()
 	_show_toast("已清空面板历史（磁盘日志文件未受影响）")
 
@@ -505,6 +601,12 @@ func _process(delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	# 设置里关闭面板后，快捷键与手势一律不响应
 	if not _enabled:
+		return
+	if _resizing:
+		_resize_event(event)
+		return
+	if _drag_panel:
+		_panel_drag_event(event)
 		return
 	if event is InputEventKey:
 		var key := event as InputEventKey
@@ -555,6 +657,10 @@ func set_enabled(enabled: bool) -> void:
 		_input_touches.clear()
 		_gesture_start.clear()
 		_drag_captured = false
+		_drag_panel = false
+		_resizing = false
+		_drag_pending = false
+		_resize_pending = false
 		if visible:
 			hide_console()
 
@@ -574,40 +680,234 @@ func show_console() -> void:
 	_load_logs()
 	# 先按当前视口摆好位置再入动画，否则首帧会从旧尺寸的旧坐标滑入
 	_layout_panel()
-	_panel.position.y = -_panel.size.y - 20
-	_panel.modulate.a = 0.0
-	AniMGR.animate_position(_panel, Vector2(_panel.position.x, PANEL_TOP_MARGIN), 0.32, "log_console_drawer")
-	AniMGR.animate_fade_in(_panel, 0.22, "log_console_fade")
+	if _vlist != null:
+		# 显示后容器要过一帧才完成布局，届时再按真实视窗绑定行
+		_vlist.call_deferred(&"sync", false)
+	if _panel_moved:
+		# 玩家拖动/缩放过：保留原位置与尺寸，直接淡入
+		_panel.modulate.a = 0.0
+		AniMGR.animate_fade_in(_panel, 0.22, "log_console_fade")
+	else:
+		_panel.position.y = -_panel.size.y - 20
+		_update_grip()
+		# 滑入期间手柄不跟手：先隐藏，入场结束再显示
+		_grip.visible = false
+		_panel.modulate.a = 0.0
+		var tween: Tween = AniMGR.animate_position(_panel,
+			Vector2(_panel.position.x, PANEL_TOP_MARGIN), 0.32, "log_console_drawer")
+		if tween != null:
+			tween.finished.connect(_on_drawer_shown)
+		else:
+			_on_drawer_shown()
+		AniMGR.animate_fade_in(_panel, 0.22, "log_console_fade")
 	if FocusMGR and FocusMGR.is_keyboard_mode():
 		_search.grab_focus.call_deferred()
 
+func _on_drawer_shown() -> void:
+	if visible:
+		_grip.visible = true
+		_update_grip()
+
 func hide_console() -> void:
 	visible = false
-	# 关掉时把抽屉移出可视区，下次展开不需要先闪一帧旧位置
-	_panel.position.y = -_panel.size.y - 20
+	_drag_panel = false
+	_resizing = false
+	_drag_pending = false
+	_resize_pending = false
+	_grip.visible = true
+	# 未手动移动过时把抽屉移出可视区，下次展开不需要先闪一帧旧位置
+	if not _panel_moved:
+		_panel.position.y = -_panel.size.y - 20
 	_panel.modulate.a = 1.0
 	if _previous_focus and is_instance_valid(_previous_focus):
 		_previous_focus.grab_focus()
 
-## 面板尺寸与窄屏列显隐。尺寸仍由代码算（要随视口变化），布局细节都在场景里。
+## 面板尺寸、位置与窄屏列显隐。
+## 没被拖动/缩放过时按视口居中并随视口自适应；动过后保留自定义位置与尺寸并夹在视口内。
 func _layout_panel() -> void:
 	if not is_node_ready():
 		return
 	var viewport_size := get_viewport_rect().size
-	_panel_width = clampf(viewport_size.x - PANEL_MARGIN * 2.0, 0.0, PANEL_MAX_WIDTH)
-	var panel_height := minf(viewport_size.y * PANEL_HEIGHT_RATIO, PANEL_MAX_HEIGHT)
-	_panel.size = Vector2(_panel_width, panel_height)
-	_panel.position = Vector2((viewport_size.x - _panel_width) * 0.5, PANEL_TOP_MARGIN)
+	var max_w := maxf(1.0, viewport_size.x - PANEL_MARGIN * 2.0)
+	var max_h := maxf(1.0, viewport_size.y - PANEL_MARGIN * 2.0)
+	# 面板自身内容（工具栏/表头等）也有最小尺寸，下限取两者较大值
+	var content_min := _panel.get_combined_minimum_size()
+	var min_w := minf(maxf(MIN_PANEL_WIDTH, content_min.x), max_w)
+	var min_h := minf(maxf(MIN_PANEL_HEIGHT, content_min.y), max_h)
+	var target_size := _default_panel_size(viewport_size)
+	if _want_size.x > 0.0 or _want_size.y > 0.0:
+		target_size = _want_size
+	target_size.x = clampf(target_size.x, min_w, max_w)
+	target_size.y = clampf(target_size.y, min_h, max_h)
+	_panel.size = target_size
+	if _panel_moved:
+		_clamp_panel()
+	else:
+		_panel.position = Vector2((viewport_size.x - _panel.size.x) * 0.5, PANEL_TOP_MARGIN)
+	_update_grip()
+	_apply_column_layout(true)
+	if _vlist != null:
+		_vlist.sync(false)
 
+## 默认自适应尺寸（未手动调整过时随视口变化）
+func _default_panel_size(viewport_size: Vector2) -> Vector2:
+	var w := clampf(viewport_size.x - PANEL_MARGIN * 2.0, 0.0, PANEL_MAX_WIDTH)
+	var h := minf(viewport_size.y * PANEL_HEIGHT_RATIO, PANEL_MAX_HEIGHT)
+	return Vector2(w, h)
+
+## 把面板夹回视口：允许拖出屏幕，但必须保留一段能抓回来的区域
+func _clamp_panel() -> void:
+	var viewport_size := get_viewport_rect().size
+	var keep_x := minf(PANEL_KEEP_VISIBLE_X, _panel.size.x)
+	var keep_y := minf(PANEL_KEEP_VISIBLE_Y, _panel.size.y)
+	_panel.position.x = clampf(_panel.position.x,
+		keep_x - _panel.size.x,
+		maxf(keep_x - _panel.size.x, viewport_size.x - keep_x))
+	_panel.position.y = clampf(_panel.position.y, 0.0,
+		maxf(0.0, viewport_size.y - keep_y))
+
+## 手柄贴在面板右下角（位于面板外，不受 PanelContainer 的 clip_contents 裁剪）
+func _update_grip() -> void:
+	_grip.position = _panel.position + _panel.size - GRIP_OFFSET
+	_grip.size = Vector2(GRIP_SIZE, GRIP_SIZE)
+
+## 按面板宽度更新窄屏列显隐（表头与行同一套规则，列宽才能一一对应）
+func _apply_column_layout(refresh_truncation: bool) -> void:
+	_panel_width = _panel.size.x
 	var narrow := _panel_width < WIDTH_HIDE_SOURCE
 	var show_time := _panel_width >= WIDTH_HIDE_TIME
 	_status_label.visible = not narrow
 	_session_label.visible = _panel_width >= 600.0
-	# 表头与行用同一套规则显隐，列宽才能继续一一对应
 	_header_source.visible = not narrow
 	_header_time.visible = show_time
-	for row in _rows:
-		if is_instance_valid(row):
-			row.set_column_visibility(show_time, not narrow)
-			# 宽度变了，正文是否被省略号截断也可能变，需要重算「能不能展开」
+	if _vlist == null:
+		return
+	for row in _vlist.bound_nodes():
+		if not is_instance_valid(row):
+			continue
+		row.set_column_visibility(show_time, not narrow)
+		# 宽度变了，正文是否被省略号截断、展开行高度都可能变，需要重算
+		if refresh_truncation:
 			row.refresh_truncation()
+
+# ===== 面板拖动与缩放 =====
+
+## 标题栏按下：只记录状态，位移在 _input 里按「首次移动当基准」做增量，
+## 避免混用 _gui_input 的局部坐标与 _input 的视口坐标
+func _on_header_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if mb.pressed:
+			_begin_panel_drag(false)
+		accept_event()
+	elif event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		if st.pressed:
+			_begin_panel_drag(true)
+		accept_event()
+
+## 开始拖动标题栏：若还在入场滑动动画里，先停掉位移 tween 并恢复手柄显示
+func _begin_panel_drag(touch: bool) -> void:
+	AniMGR.stop_tween("log_console_drawer")
+	_grip.visible = true
+	_update_grip()
+	_drag_panel = true
+	_drag_touch = touch
+	_drag_pending = true
+
+func _on_grip_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if mb.pressed:
+			_resizing = true
+			_drag_touch = false
+			_resize_pending = true
+		accept_event()
+	elif event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		if st.pressed:
+			_resizing = true
+			_drag_touch = true
+			_resize_pending = true
+		accept_event()
+
+func _panel_drag_event(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and not _drag_touch:
+		_panel_move_to((event as InputEventMouseMotion).position)
+	elif event is InputEventScreenDrag and _drag_touch:
+		_panel_move_to((event as InputEventScreenDrag).position)
+	elif event is InputEventMouseButton:
+		# 松手不看来源：真机同时有触摸与模拟鼠标两路事件，任一路抬起都结束拖动
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed:
+			_drag_panel = false
+			_drag_pending = false
+	elif event is InputEventScreenTouch:
+		if not (event as InputEventScreenTouch).pressed:
+			_drag_panel = false
+			_drag_pending = false
+
+func _panel_move_to(pos: Vector2) -> void:
+	if _drag_pending:
+		_drag_pending = false
+		_panel_anchor = pos
+		return
+	if pos == _panel_anchor:
+		return
+	_panel.position += pos - _panel_anchor
+	_panel_anchor = pos
+	_panel_moved = true
+	_clamp_panel()
+	_update_grip()
+
+func _resize_event(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and not _drag_touch:
+		_resize_to((event as InputEventMouseMotion).position)
+	elif event is InputEventScreenDrag and _drag_touch:
+		_resize_to((event as InputEventScreenDrag).position)
+	elif event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed:
+			_resizing = false
+			_resize_pending = false
+			_apply_column_layout(true)
+	elif event is InputEventScreenTouch:
+		if not (event as InputEventScreenTouch).pressed:
+			_resizing = false
+			_resize_pending = false
+			_apply_column_layout(true)
+
+func _resize_to(pos: Vector2) -> void:
+	if _resize_pending:
+		_resize_pending = false
+		_panel_anchor = pos
+		return
+	if pos == _panel_anchor:
+		return
+	var d := pos - _panel_anchor
+	_panel_anchor = pos
+	var viewport_size := get_viewport_rect().size
+	var max_w := maxf(1.0, viewport_size.x - PANEL_MARGIN * 2.0)
+	var max_h := maxf(1.0, viewport_size.y - PANEL_MARGIN * 2.0)
+	# 面板自身内容（工具栏/表头等）也有最小尺寸，下限取两者较大值
+	var content_min := _panel.get_combined_minimum_size()
+	var min_w := minf(maxf(MIN_PANEL_WIDTH, content_min.x), max_w)
+	var min_h := minf(maxf(MIN_PANEL_HEIGHT, content_min.y), max_h)
+	var new_size := _panel.size + d
+	new_size.x = clampf(new_size.x, min_w, max_w)
+	new_size.y = clampf(new_size.y, min_h, max_h)
+	_panel.size = new_size
+	_want_size = _panel.size
+	_panel_moved = true
+	# 往右下拖时面板可能顶出屏幕：把整块往里推，保证右下角不出界
+	_panel.position.x = clampf(_panel.position.x, PANEL_MARGIN,
+		maxf(PANEL_MARGIN, viewport_size.x - PANEL_MARGIN - _panel.size.x))
+	_panel.position.y = clampf(_panel.position.y, 0.0,
+		maxf(0.0, viewport_size.y - PANEL_MARGIN - _panel.size.y))
+	_update_grip()
+	# 拖动过程中每帧只切列显隐，不重算截断/展开行高，松手后再统一刷新
+	_apply_column_layout(false)

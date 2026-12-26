@@ -15,6 +15,8 @@ const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 signal expansion_changed
 ## 请求复制这一条日志
 signal copy_requested(entry: Dictionary)
+## 行高度变化（展开/收起/换行重排后）：虚拟列表据此更新行高与后续行位置
+signal height_changed
 
 @onready var _expand_btn: Button = %ChevronBtn
 @onready var _chevron: Control = %Chevron
@@ -84,6 +86,23 @@ func _refresh_interactive_deferred() -> void:
 	if not is_inside_tree():
 		return
 	refresh_truncation()
+
+## 池化复用：换绑一条日志并刷新显示（虚拟列表复用行节点时调用）
+func bind_entry(p_entry: Dictionary, p_level: int, p_accent: Color, p_expanded: bool) -> void:
+	entry = p_entry
+	level = p_level
+	accent_color = p_accent
+	expanded = p_expanded
+	if not is_node_ready():
+		return
+	_press_armed = false
+	_bind_entry()
+	_update_interactive()
+	_refresh_interactive_deferred()
+
+## 当前内容需要的最小高度（虚拟列表据此更新行高）
+func measured_height() -> float:
+	return maxf(get_combined_minimum_size().y, custom_minimum_size.y)
 
 ## 绑定数据到各控件（不改任何布局属性）
 func _bind_entry() -> void:
@@ -199,6 +218,7 @@ func _apply_expanded() -> void:
 		_message_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		# 恢复默认行高（场景里 HBox 会把 Cell 拉到 Row 的统一高度）
 		_message_cell.custom_minimum_size.y = 0.0
+		call_deferred("_notify_height_changed")
 
 ## 整行点击：在「松开」时切换，且必须与按下位置一致。
 ##
@@ -300,10 +320,15 @@ func _sync_cell_height() -> void:
 	# 边距/字距差异：实测传入 398 返回宽度 380、高度 253，而 Label 真实排版是 283
 	# （差整整一行 30px），会导致最后一行被压掉或顶部偏移。
 	var needed := _message_label.get_minimum_size().y
-	if needed <= 1.0:
-		return
-	# +4 是行高取整余量；因为是绝对值，重复调用不会累积
-	_message_cell.custom_minimum_size.y = needed + 4.0
+	if needed > 1.0:
+		# +4 是行高取整余量；因为是绝对值，重复调用不会累积
+		_message_cell.custom_minimum_size.y = needed + 4.0
+	_notify_height_changed()
+
+## 高度变化通知（延迟路径走这里，避免在绑定/布局流程中重入）
+func _notify_height_changed() -> void:
+	if is_inside_tree():
+		height_changed.emit()
 
 ## 切换展开态（点箭头与点整行走同一入口，保证状态一致）
 ## 不可展开的行直接忽略：避免面板按 key 恢复展开态时把无内容的行撑开。

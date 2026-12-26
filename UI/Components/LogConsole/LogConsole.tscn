@@ -2,6 +2,12 @@
 
 [ext_resource type="Script" uid="uid://t7npr518tx52" path="res://UI/Components/LogConsole/LogConsole.gd" id="1_console"]
 [ext_resource type="Script" uid="uid://cjysha4djpbyb" path="res://UI/Components/LogConsole/LogConsoleIcon.gd" id="2_icon"]
+[ext_resource type="Texture2D" uid="uid://68fry5jr6m8l" path="res://Resources/icon/icon_set2.png" id="3_closeicon"]
+[ext_resource type="Theme" uid="uid://d0x0ea1hnbce6" path="res://UI/Theme/PopupTheme.tres" id="4_popup_theme"]
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_close"]
+atlas = ExtResource("3_closeicon")
+region = Rect2(80, 80, 80, 80)
 
 [sub_resource type="StyleBoxFlat" id="SB_panel"]
 bg_color = Color(0.063, 0.078, 0.114, 0.99)
@@ -136,6 +142,7 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
+theme = ExtResource("4_popup_theme")
 script = ExtResource("1_console")
 
 [node name="Panel" type="PanelContainer" parent="." unique_id=297213937]
@@ -160,6 +167,7 @@ layout_mode = 2
 theme_override_styles/panel = SubResource("SB_header")
 
 [node name="HeaderMargin" type="MarginContainer" parent="Panel/Layout/Header" unique_id=1056351111]
+mouse_filter = 2
 layout_mode = 2
 theme_override_constants/margin_left = 20
 theme_override_constants/margin_top = 12
@@ -167,10 +175,12 @@ theme_override_constants/margin_right = 20
 theme_override_constants/margin_bottom = 12
 
 [node name="HeaderRow" type="HBoxContainer" parent="Panel/Layout/Header/HeaderMargin" unique_id=1612035828]
+mouse_filter = 2
 layout_mode = 2
 theme_override_constants/separation = 12
 
 [node name="Logo" type="PanelContainer" parent="Panel/Layout/Header/HeaderMargin/HeaderRow" unique_id=1814871565]
+mouse_filter = 2
 custom_minimum_size = Vector2(42, 42)
 layout_mode = 2
 size_flags_vertical = 4
@@ -182,21 +192,25 @@ mouse_filter = 2
 script = ExtResource("2_icon")
 
 [node name="Titles" type="VBoxContainer" parent="Panel/Layout/Header/HeaderMargin/HeaderRow" unique_id=1985472225]
+mouse_filter = 2
 layout_mode = 2
 size_flags_vertical = 4
 theme_override_constants/separation = 1
 
 [node name="TitleRow" type="HBoxContainer" parent="Panel/Layout/Header/HeaderMargin/HeaderRow/Titles" unique_id=116282234]
+mouse_filter = 2
 layout_mode = 2
 theme_override_constants/separation = 10
 
 [node name="TitleLabel" type="Label" parent="Panel/Layout/Header/HeaderMargin/HeaderRow/Titles/TitleRow" unique_id=316756554]
+mouse_filter = 2
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 26
 text = "实时日志"
 
 [node name="BadgeLabel" type="Label" parent="Panel/Layout/Header/HeaderMargin/HeaderRow/Titles/TitleRow" unique_id=99890473]
+mouse_filter = 2
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 13
@@ -204,12 +218,14 @@ theme_override_styles/normal = SubResource("SB_badge")
 text = "  实时  "
 
 [node name="SubtitleLabel" type="Label" parent="Panel/Layout/Header/HeaderMargin/HeaderRow/Titles" unique_id=1415924351]
+mouse_filter = 2
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 15
 text = "运行诊断与问题反馈"
 
 [node name="Right" type="HBoxContainer" parent="Panel/Layout/Header/HeaderMargin/HeaderRow" unique_id=991156549]
+mouse_filter = 2
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 12
@@ -223,12 +239,14 @@ size_flags_vertical = 4
 mouse_filter = 2
 
 [node name="StatusLabel" type="Label" parent="Panel/Layout/Header/HeaderMargin/HeaderRow/Right" unique_id=960530276]
+mouse_filter = 2
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 17
 text = "会话进行中"
 
 [node name="ShortcutLabel" type="Label" parent="Panel/Layout/Header/HeaderMargin/HeaderRow/Right" unique_id=1404200506]
+mouse_filter = 2
 unique_name_in_owner = true
 custom_minimum_size = Vector2(45, 28)
 layout_mode = 2
@@ -240,14 +258,17 @@ vertical_alignment = 1
 
 [node name="CloseBtn" type="Button" parent="Panel/Layout/Header/HeaderMargin/HeaderRow/Right" unique_id=1419000164]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(42, 42)
+custom_minimum_size = Vector2(44, 44)
 layout_mode = 2
 size_flags_vertical = 4
 tooltip_text = "收起日志面板 · Esc"
 focus_mode = 1
 mouse_default_cursor_shape = 2
-theme_type_variation = &"ButtonFlat"
-theme_override_constants/icon_max_width = 20
+theme_type_variation = &"ButtonClose"
+theme_override_constants/icon_max_width = 24
+icon = SubResource("AtlasTexture_close")
+icon_alignment = 1
+expand_icon = true
 
 [node name="Toolbar" type="MarginContainer" parent="Panel/Layout" unique_id=1443178142]
 layout_mode = 2
@@ -282,9 +303,10 @@ size_flags_vertical = 4
 tooltip_text = "暂停自动滚动，不停止日志采集"
 focus_mode = 1
 mouse_default_cursor_shape = 2
-theme_type_variation = &"ButtonFlat"
+theme_type_variation = &"ButtonTab"
+theme_override_constants/h_separation = 8
 theme_override_constants/icon_max_width = 18
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 15
 toggle_mode = true
 text = "实时跟随"
 
@@ -455,11 +477,11 @@ size_flags_horizontal = 3
 size_flags_vertical = 3
 horizontal_scroll_mode = 0
 
-[node name="List" type="VBoxContainer" parent="Panel/Layout/BodyPanel/BodyMargin/BodyColumn/Scroll" unique_id=117321360]
+[node name="List" type="Control" parent="Panel/Layout/BodyPanel/BodyMargin/BodyColumn/Scroll" unique_id=117321360]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_constants/separation = 4
+mouse_filter = 1
 
 [node name="Empty" type="VBoxContainer" parent="Panel/Layout/BodyPanel/BodyMargin/BodyColumn" unique_id=463095541]
 unique_name_in_owner = true
@@ -574,3 +596,17 @@ layout_mode = 2
 theme_override_font_sizes/font_size = 14
 text = "本会话实时缓冲 · 清空不影响磁盘日志文件"
 text_overrun_behavior = 3
+
+[node name="Grip" type="Button" parent="." unique_id=244939999]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(56, 56)
+layout_mode = 0
+offset_left = 1464.0
+offset_top = 580.0
+offset_right = 1520.0
+offset_bottom = 636.0
+tooltip_text = "拖动调整窗口大小"
+focus_mode = 0
+mouse_default_cursor_shape = 12
+text = "◢"
+flat = true

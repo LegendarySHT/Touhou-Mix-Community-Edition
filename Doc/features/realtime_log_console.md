@@ -38,6 +38,8 @@ LogConsole（F12 / 顶部双指下滑）
 
 **为什么是双指不是三指**：部分设备的系统三指手势是截屏，会抢先消费事件导致面板永远打不开。
 
+**面板位置与尺寸**：拖动标题栏可移动面板，拖动右下角 `◢` 手柄可调整尺寸（下限 480×400，且不小于面板内容最小尺寸）；拖出屏幕时至少保留一段可抓回区域。移动/缩放过后面板会记住位置与尺寸，关闭再打开不再重置；未手动调整时随视口自适应居中。
+
 **设置项**：常规设置 → `实时日志面板`（`enable_log_console`，高级项，默认开启）。关闭后：
 
 - F12 / 双指下滑都不再响应，已打开的面板立即收起；
@@ -53,8 +55,9 @@ LogConsole（F12 / 顶部双指下滑）
 |---|---|
 | `UI/Components/LogConsole/LogConsole.tscn` | 面板整棵树：`Panel → Layout → Header / Toolbar / BodyPanel / Footer` |
 | `UI/Components/LogConsole/LogEntryRow.tscn` | 单行日志：`Root → Row`（各列）+ `Detail`（展开区） |
-| `LogConsole.gd` | 数据同步、筛选/搜索、展开态、复制/清空、开关动画、双指手势 |
-| `LogEntryRow.gd` | 绑定一条日志到控件、应用等级色、维护展开态 |
+| `LogConsole.gd` | 数据同步、筛选/搜索、展开态、复制/清空、开关动画、面板拖动/缩放、双指手势 |
+| `LogConsoleVirtualList.gd` | 可变行高池化虚拟列表：只绑定视窗附近的行，按行高（含展开行）维护滚动偏移 |
+| `LogEntryRow.gd` | 绑定/池化换绑一条日志到控件、应用等级色、维护展开态、行高变化通知 |
 | `LogConsoleModel.gd` | 增量同步 + 过滤 + 导出（纯逻辑，可单测） |
 | `LogConsoleColumns.gd` | 列宽常量（表头与行共用的唯一来源） |
 | `LogConsoleIcon.gd` | 用 `_draw()` 画的小图标（箭头、状态点等） |
