@@ -3992,12 +3992,26 @@ public partial class MeltySynthPlayer : Node
 		bool reuseMidi = cachedMidi != null && cachedPath == path;
 		if (!reuseMidi)
 		{
-			using var stream = OpenFileAsStream(path, preferSystemIo);
-			var parsed = new MidiFile(stream);
-			lock (_midiCacheLock)
+			try
 			{
-				_midiFile = parsed;
-				_midiFilePath = path;
+				using var stream = OpenFileAsStream(path, preferSystemIo);
+				var parsed = new MidiFile(stream);
+				lock (_midiCacheLock)
+				{
+					_midiFile = parsed;
+					_midiFilePath = path;
+				}
+			}
+			catch (Exception ex)
+			{
+				// 解析失败时清空缓存，避免调用方把上一首的 _midiFile 当成本曲继续播放
+				lock (_midiCacheLock)
+				{
+					_midiFile = null;
+					_midiFilePath = "";
+				}
+				ThreadSafeLog.PrintErr($"[MeltySynthPlayer] LoadMidiFile failed: {path}: {ex.Message}");
+				return;
 			}
 		}
 		// 换曲同样丢弃遗留的手动音符事件（后台换曲路径不经过 stop()，故这里也要清）

@@ -231,7 +231,8 @@ namespace MeltySynth
             int tick = 0;
             byte lastStatus = 0;
 
-            while (true)
+            // 按轨道声明长度边界读取；部分 MIDI 省略 EndOfTrack 元事件，不能依赖它结束
+            while (reader.BaseStream.Position < end)
             {
                 var delta = reader.ReadIntVariableLength();
                 var first = reader.ReadByte();
@@ -321,6 +322,11 @@ namespace MeltySynth
 
                 lastStatus = first;
             }
+
+            // 轨道到声明末尾仍未遇到 EndOfTrack，按当前位置补上结束标记
+            messages.Add(Message.EndOfTrack(trackIndex));
+            ticks.Add(tick);
+            return (messages, ticks);
         }
 
         private static (Message[], TimeSpan[], int[]) MergeTracks(List<Message>[] messageLists, List<int>[] tickLists, int resolution)
