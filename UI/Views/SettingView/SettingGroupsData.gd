@@ -113,6 +113,7 @@ static func get_setting_groups() -> Array:
 				"name_zh": "网络连接",
 				"description": "查看连接状态，失败时可点击重试",
 				"type": "TYPE_BUTTON",
+				"advanced": true,
 				"on_click": "_retry_connection"
 			},
 			{
@@ -121,6 +122,7 @@ static func get_setting_groups() -> Array:
 				"name_zh": "在线内容缓存",
 				"description": "缓存排行榜、评论、商店与个人资料",
 				"type": "TYPE_OPTION",
+				"advanced": true,
 				"options": [
 					{"text_en": "Off", "text_zh": "关闭"},
 					{"text_en": "On", "text_zh": "开启"}
@@ -202,7 +204,17 @@ static func get_setting_groups() -> Array:
 				"name_zh": "重置内置资源",
 				"description": "重新加载内置资源",
 				"type": "TYPE_BUTTON",
+				"advanced": true,
 				"on_click": "_reload_builtin_resources"
+			},
+			{
+				"id": "restore_default_config",
+				"name_en": "Restore Default Settings",
+				"name_zh": "恢复默认配置",
+				"description": "将配置项恢复为默认值（不影响资源存储位置）",
+				"type": "TYPE_BUTTON",
+				"advanced": true,
+				"on_click": "_restore_default_config"
 			},
 		]
 	},
@@ -506,6 +518,7 @@ static func get_setting_groups() -> Array:
 				"name_zh": "判定方式",
 				"description": "选择音符判定方式",
 				"type": "TYPE_OPTION",
+				"advanced": true,
 				"options": [
 					{"text_en": "Nearest", "text_zh": "最临近"},
 					{"text_en": "Best Timing (First In, First Out)", "text_zh": "最佳时机(先现先判)"}
@@ -748,6 +761,7 @@ static func get_setting_groups() -> Array:
 				"name_zh": "光效绘制层级",
 				"description": "光效在音符下方或上方绘制",
 				"type": "TYPE_OPTION",
+				"advanced": true,
 				"options": [
 					{"text_en": "Below Notes", "text_zh": "音符下"},
 					{"text_en": "Above Notes", "text_zh": "音符上"}
@@ -774,6 +788,7 @@ static func get_setting_groups() -> Array:
 				"name_zh": "轨道光效宽度",
 				"description": "光效宽度跟随音符或轨道宽度",
 				"type": "TYPE_OPTION",
+				"advanced": true,
 				"options": [
 					{"text_en": "Note Width", "text_zh": "跟随音符宽度"},
 					{"text_en": "Lane Width", "text_zh": "跟随轨道宽度"}

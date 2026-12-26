@@ -67,6 +67,9 @@ func _on_view_ready() -> void:
 
 	_setup_focus_tabs()
 
+	# 恢复默认配置完成后重新读取配置并重建设置列表
+	%SettingList.restore_defaults_applied.connect(_load_config_from_file)
+
 	# 从 ConfigLoader 加载配置
 	_load_config_from_file()
 

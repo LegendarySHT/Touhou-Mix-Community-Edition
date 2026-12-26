@@ -538,6 +538,82 @@ func reload_config() -> bool:
 	GLogger.info("Configuration reload complete with user priority", "ConfigManager")
 	return true
 
+## 恢复默认配置：将运行时配置重置为默认 config.ini 并写回用户配置文件。
+## 资源存储位置（custom_storage_path）保持当前值：实际存储根由引导指针决定，
+## 重置不会迁移文件，只会让设置显示与磁盘不一致。
+## 用户配置文件只写「保留项 + 配置版本」，其余键交由默认配置补齐，
+## 使「未显式设置」的平台默认（如移动端 ui_scale_mode）仍按未设置处理。
+## 返回是否成功；失败时内存配置保持不变。
+func reset_to_defaults() -> bool:
+	var default_config = load_config(DEFAULT_CONFIG_PATH)
+	if default_config.is_empty():
+		push_error("[Config] 恢复默认配置失败：默认配置不可用: %s" % DEFAULT_CONFIG_PATH)
+		GLogger.error("reset_to_defaults: default config unavailable", "ConfigManager")
+		return false
+
+	var preserved_storage_path := ""
+	if has_key("custom_storage_path"):
+		preserved_storage_path = str(get_value("custom_storage_path", "", _current_config))
+
+	var version_section := _find_section_of_key("config_version", default_config)
+	if version_section.is_empty():
+		push_error("[Config] 恢复默认配置失败：默认配置缺少 config_version")
+		GLogger.error("reset_to_defaults: config_version missing in default config", "ConfigManager")
+		return false
+	var user_config: Dictionary = {}
+	user_config[version_section] = {"config_version": CONFIG_VERSION}
+	if not preserved_storage_path.is_empty():
+		var storage_section := _find_section_of_key("custom_storage_path", default_config)
+		if storage_section.is_empty():
+			push_error("[Config] 恢复默认配置失败：默认配置缺少 custom_storage_path")
+			GLogger.error("reset_to_defaults: custom_storage_path missing in default config", "ConfigManager")
+			return false
+		if not user_config.has(storage_section):
+			user_config[storage_section] = {}
+		user_config[storage_section]["custom_storage_path"] = preserved_storage_path
+
+	# 先写盘：写盘失败时不改内存配置
+	var content := _serialize_ini(user_config)
+	PathHelper.ensure_dir_exists(USER_CONFIG_PATH.get_base_dir())
+	var file := FileAccess.open(USER_CONFIG_PATH, FileAccess.WRITE)
+	if file == null:
+		push_error("[Config] 恢复默认配置失败：无法写入用户配置 %s (Error: %d)" % [
+			USER_CONFIG_PATH, FileAccess.get_open_error()])
+		GLogger.error("reset_to_defaults: cannot write user config %s" % USER_CONFIG_PATH, "ConfigManager")
+		return false
+	file.store_string(content)
+	file.close()
+	configs[USER_CONFIG_PATH] = user_config
+
+	# 记录旧值用于逐键通知
+	var old_values := {}
+	for section in _current_config.keys():
+		var old_section = _current_config[section]
+		if old_section is Dictionary:
+			for key in old_section.keys():
+				old_values[key] = old_section[key]
+
+	_current_config = merge_with_defaults(user_config, default_config)
+	_prune_misplaced_keys()
+	_rebuild_key_index()
+
+	var changed := 0
+	for section in _current_config.keys():
+		var section_data = _current_config[section]
+		if not (section_data is Dictionary):
+			continue
+		for key in section_data.keys():
+			var new_value = section_data[key]
+			var old_value = old_values.get(key, null)
+			if old_value != null and str(old_value) == str(new_value):
+				continue
+			changed += 1
+			if EvtBus != null:
+				EvtBus.config_changed.emit(key, new_value)
+
+	GLogger.info("Configuration restored to defaults: %d keys changed" % changed, "ConfigManager")
+	return true
+
 ## 检查并迁移配置版本
 ## 版本不匹配时按 **key 名** 迁移：从旧结构 section 里逐个取出键，到新默认配置里找它
 ## 现在属于哪个 section，再写过去。key 全局唯一（同一个键不会出现在两个 section），

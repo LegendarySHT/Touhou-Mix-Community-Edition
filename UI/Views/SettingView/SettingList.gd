@@ -1,6 +1,9 @@
 extends BaseScrollList
 class_name SettingList
 
+## 恢复默认配置完成：由 SettingView 重新加载设置列表
+signal restore_defaults_applied
+
 var item_separator: String = "res://UI/Views/SettingView/Seperator.tscn"
 var setting_items: Dictionary = {}  # 存储所有设置项，键为id，值为SettingItem
 
@@ -34,8 +37,10 @@ const NOTE_COLOR_SINGLE_IDS: Array[String] = [
 var _initial_config: Dictionary = {}
 # 当前待保存的配置（setting_id → 已转换好类型的最终值）
 var _pending_config: Dictionary = {}
-# 防止「重置内置资源」执行期间重复点击
+# 防止「重置内置资源」确认/执行期间重复点击
 var _reload_builtin_running: bool = false
+# 防止「恢复默认配置」确认/执行期间重复点击
+var _restore_default_running: bool = false
 
 # 即时型设置的运行时应用器注册表（由设置数据的 "applier" 字段引用）
 # 键为 applier 名，值为 Callable(id, converted_value)；仅负责把变更应用到运行时
@@ -744,12 +749,17 @@ func _refresh_connection_item() -> void:
 		btn.tooltip_text = tooltip
 
 
-# 重置内置资源：调用 FileSystemManager 重新复制默认资源
+# 重置内置资源：确认后调用 FileSystemManager 重新复制默认资源
 func _reload_builtin_resources() -> void:
 	if _reload_builtin_running:
 		return
+	_reload_builtin_running = true
+	var confirmed: bool = await _confirm_action(
+		"确定要重置内置资源吗？\n将重新复制内置谱面、皮肤和背景图，同名文件会被覆盖。")
+	if not confirmed:
+		_reload_builtin_running = false
+		return
 	if ServiceHub.fs:
-		_reload_builtin_running = true
 		GLogger.info("Reloading built-in resources...", "SettingList")
 		if EvtBus:
 			EvtBus.notify("正在重置内置资源…")
@@ -759,7 +769,43 @@ func _reload_builtin_resources() -> void:
 		if EvtBus:
 			EvtBus.notify("内置资源已重置")
 	else:
+		_reload_builtin_running = false
 		push_warning("[SettingList] FileSystemManager not available")
+
+# 恢复默认配置：确认后将运行时配置重置为默认 config.ini 并写回用户配置文件
+func _restore_default_config() -> void:
+	if _restore_default_running:
+		return
+	_restore_default_running = true
+	var confirmed: bool = await _confirm_action(
+		"确定要将配置项恢复为默认值吗？\n此操作不可撤销，资源存储位置将保持不变。")
+	if not confirmed:
+		_restore_default_running = false
+		return
+	var config_manager := ServiceHub.config
+	var restored := false
+	if config_manager != null:
+		restored = config_manager.reset_to_defaults()
+	else:
+		push_warning("[SettingList] ConfigManager not available")
+	_restore_default_running = false
+	if not restored:
+		GLogger.warning("Restore default configuration failed", "SettingList")
+		if EvtBus:
+			EvtBus.notify("恢复默认配置失败")
+		return
+	GLogger.info("Configuration restored to defaults", "SettingList")
+	restore_defaults_applied.emit()
+	if EvtBus:
+		EvtBus.notify("已恢复默认配置")
+
+## 破坏性操作的确认弹窗；弹窗不可用时按取消处理，避免未经确认直接执行
+func _confirm_action(text: String) -> bool:
+	var popup := PopupWindow.instance
+	if popup == null:
+		push_warning("[SettingList] PopupWindow not available, action cancelled")
+		return false
+	return await popup.show_message(text, true)
 
 # ===== 存储位置设置弹窗入口 =====
 # 流程：弹窗输入/浏览目标路径 → Android 权限检查 → 路径校验 → 非空警告 → 迁移 → 提示重启
@@ -1174,6 +1220,8 @@ func _apply_advanced_visibility() -> void:
 	if created:
 		# 新建项里有 5 个受难度预设控制的下落参数，补一次锁定态
 		_apply_difficulty_lock_state(true)
+		# 内容依赖运行时状态的项在懒创建后补刷新（如网络连接的状态文案与按钮）
+		_refresh_connection_item()
 		# 容器里做过 move_child，list_items 的相对顺序需同步，
 		# 否则基类的按索引访问与 position.y 二分查找会与视觉顺序不一致
 		list_items.sort_custom(_sort_list_items_by_tree_order)
