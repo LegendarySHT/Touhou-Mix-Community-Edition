@@ -47,6 +47,40 @@ public sealed class ReplaySimulatorTests
     }
 
     [Test]
+    public void GenerateChartThenRunWithChartMatchesRun()
+    {
+        var midi = ReplayTestData.BuildTwoSecondNoteMidi();
+        var header = ReplayTestData.CreateHeader(autoMode: true);
+        var events = new[]
+        {
+            ReplayEvent.State(ReplayStateCodec.Serialize(header.Judge)),
+            ReplayEvent.Tick(0.0),
+            ReplayEvent.Tick(500.0),
+            ReplayEvent.Tick(1000.0),
+            ReplayEvent.Tick(1500.0),
+            ReplayEvent.Tick(2000.0),
+            ReplayEvent.Tick(3000.0),
+        };
+
+        var chart = ReplaySimulator.GenerateChart(midi, header);
+        var viaChart = ReplaySimulator.RunWithChart(chart, header, events);
+        var direct = ReplaySimulator.Run(midi, header, events);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(chart.ChartFingerprint, Is.EqualTo(direct.ChartFingerprint));
+            Assert.That(chart.ConfigFingerprint, Is.EqualTo(direct.ConfigFingerprint));
+            Assert.That(chart.JudgmentCount, Is.EqualTo(direct.Claim.TotalNotes));
+            Assert.That(viaChart.ChartFingerprint, Is.EqualTo(direct.ChartFingerprint));
+            Assert.That(viaChart.ConfigFingerprint, Is.EqualTo(direct.ConfigFingerprint));
+            Assert.That(
+                ReplaySimulator.CompareClaim(direct.Claim, viaChart.Claim),
+                Is.Empty);
+            Assert.That(viaChart.Judgments, Has.Count.EqualTo(direct.Judgments.Count));
+        });
+    }
+
+    [Test]
     public void RecorderEncodesDecodesAndPassesSimulatorSelfCheck()
     {
         var midi = ReplayTestData.BuildTwoSecondNoteMidi();

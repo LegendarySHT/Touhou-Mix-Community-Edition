@@ -1,6 +1,6 @@
 # 回放与成绩复算系统实施计划
 
-> 状态：**Phase 0 已完成（待进入 Phase 1）** — 2026-12-25 制定；2026-12-26 Windows 与 Android 真实完整局自校验通过；最新实施进度见 §12 Phase 0。
+> 状态：**Phase 0 与 Phase 1 实现并上线（2026-12-26）** — 2026-12-25 制定；2026-12-26 Windows 与 Android 真实完整局自校验通过；Phase 1 两步上传、服务端存储、影子校验与保真度汇总工具已落地并通过两端全量测试；后端 `884bc5b` 已薄发布（迁移 `AddScoreReplays` 已应用、线上冒烟通过）；待用 Phase 1 客户端采集 P1-6 真实样本后做 D-4 决策。
 > 范围：客户端（本仓库）+ 服务端（`thmix-backend`）。实现时以本文件为计划唯一来源；有变更先改本文件。
 > 术语：**谱面生成配置** = 一局开始时客户端实际用于生成音符序列的完整有效参数集 + 启用的 (track, channel) 集合（不是 ini 原文）。
 
@@ -141,7 +141,7 @@
 | `midiHash` | 与成绩一致 |
 | `chartFingerprint` | 生成后音符表的 SHA-256（定义见 5.4） |
 | `configFingerprint` | 生成配置 + 启用集合的 SHA-256（定义见 5.4） |
-| `generation` | 生成配置（17 项，按位精确） + `enabledPairs`（`[[track,channel],...]`，用于显示） + `enabledIndices`（权威重生成用） |
+| `generation` | 生成配置（17 项，按位精确） + `enabledIndices`（权威重生成用）；`enabledPairs`（`[[track,channel],...]`，用于显示）留作 Phase 2 的增量可选字段（不改 `schemaVersion` 与 `ConfigFingerprint`） |
 | `judge` | 判定有效参数与几何（字段清单见本节下方说明） |
 | `claim` | 与上传成绩相同的汇总字段（不含 `deviceId`）：`totalScore / maxCombo / accuracy / pp / rank / perfect..miss / early / late / totalNotes / cleared / playDurationMs` |
 | `clientSelfCheck` | 客户端本地重算结果 `{ok, diffs:[...]}`（影子期诊断用，服务端不信任它） |
@@ -255,6 +255,7 @@
   - `rank == "W"` → 400 `replay_not_allowed_for_withdrawn`（D-6）；
   - 头部 `schemaVersion` 支持（否则 400 `replay_schema_unsupported`）；
   - 头部 `midiHash == score.MidiHash`；头部 `claim` 与 `Scores` 行的对应字段一致（不一致 → 400 `replay_claim_mismatch`）；
+  - `endReason == "finished"` 且 `judge.autoMode == false`（AUTO 事件流不允许作为可验证成绩上传，否则 400 `replay_invalid`）；
   - 大小限制；
   - 幂等：同 `ScoreId` 已有回放且 `PayloadSha256` 相同 → 200（重复上传成功）；不同 → 409 `replay_already_uploaded`（回放封存后不可改）。
 - 成功：落库（`VerifyStatus = pending`），返回 `{ "verifyStatus": "pending" }`。
@@ -267,7 +268,7 @@
 
 **④ 回放元数据：`GET /api/scores/{id}/replay/meta`（公开，JSON）**
 
-- 返回：`scoreId / schemaVersion / generator·judge·score·verifier 版本 / midiHash / chartFingerprint / configFingerprint / generation（完整生成配置，含 17 项与 enabledPairs）/ payloadSha256 / payloadBytes / verifyStatus / verifiedAt`。
+- 返回：`scoreId / schemaVersion / generator·judge·score·verifier 版本 / midiHash / chartFingerprint / configFingerprint / generation（17 项生成配置 + enabledIndices；enabledPairs 显示字段按上文留待 Phase 2 增量扩展）/ payloadSha256 / payloadBytes / verifyStatus / verifiedAt`。
 - 这是“查看他人生成配置”的数据源；排行榜响应保持不动（D-2），客户端在用户点开某条成绩时再拉 meta。
 
 ### 7.3 复算服务 `ReplayVerifier`
@@ -278,7 +279,7 @@
 
 1. 取 `pending` 回放 + 对应 `Scores` 行（W 行直接标 `error` / 跳过）。
 2. 读 `wwwroot/charts/{hash}.mid`，重算 MD5 必须等于 `hash`（文件完整性自检）。
-3. `Thmix.Core.MidiParse` 解析 → 按 `enabledIndices` 取子集（并核对与 `enabledPairs` 的映射）。
+3. `Thmix.Core.MidiParse` 解析 → 按 `enabledIndices` 取子集（`enabledPairs` 映射核对待 Phase 2 补入显示字段后启用）。
 4. `ChartGen.Generate(config)` → 音符表 → `ChartFingerprint` 与头部比对（不符 → `mismatch`，归因 `chart_fingerprint`）。
 5. `ReplaySimulator.Run(midi, header, events)` → 逐判定序列 + 汇总；与 `Scores` 行比对（口径见 §5.5）。
 6. 写 `VerifyStatus / VerifySummaryJson / VerifiedAt / VerifierVersion`。
@@ -418,7 +419,7 @@
 - 自动化覆盖：`tests/csharp` 51 项（判定 19、计分 18、回放/录制/编解码/指纹、MIDI 与谱面生成）；`tests/csharp/fixtures/replay_phase0_golden.json` 固定一份合成长条局的 Replay v1 复算结果。计分黄金值按迁移前 `ScoreCalculator.gd` 公式核对；该夹具本身是迁移后生成，不能冒充迁移前真机基线。
 - 自校验诊断落盘：`Game/ReplayDiagnostics.gd` 在完整局自校验失败时自动把 `.thmreplay` 写入本地 `<存储根>/ReplayDiagnostics/`（成功局仅在 `THMIX_REPLAY_DIAGNOSTICS=1/true/all` 时保存）；文件只留本地，绝不自动上传，AUTO / 限制失败 / W 退出路径不会生成。新增 `tests/unit/game/test_replay_diagnostics.gd` 4 项。
 - 跨平台共享内核：同一份 `Thmix.Core` 源码分别在 Windows 与 WSL Ubuntu 24.04（.NET SDK 10.0.405）上跑 `tests/csharp`，均 51/51 通过；2026-12-26 Windows 与 Android 真机完整局均观察到 `Replay self-check passed`（见下）。
-- 后端共享源：`tools/sync_thmix_core.py` 将 15 个 `.cs/.csproj` 同步到 `thmix-backend/src/Thmix.Core/` 并生成 `ThmixCore.manifest.json`（逐文件 SHA-256 + `THMIXCORE1` 组合摘要，当前 `70123873d103ad2755bee5ec03c742a8eb4feaaff12d261f0d328d589f07fe64`）；`--check` 通过。后端 `ThmixBackend.sln` 已纳入 `Thmix.Core`，新增 `ThmixCoreManifestTests`（文件集合、逐文件摘要、组合摘要、`ReplaySchema == 1`），后端全量测试 713/713 通过。
+- 后端共享源：`tools/sync_thmix_core.py` 将 15 个 `.cs/.csproj` 同步到 `thmix-backend/src/Thmix.Core/` 并生成 `ThmixCore.manifest.json`（逐文件 SHA-256 + `THMIXCORE1` 组合摘要，Phase 0 时为 `70123873d103ad2755bee5ec03c742a8eb4feaaff12d261f0d328d589f07fe64`；Phase 1 拆分 `GenerateChart`/`RunWithChart` 后更新为 `728c52782f194d12d4b8e92bd3b7e23c455370b65a2ad001e78792cc0a100c98`）；`--check` 通过。后端 `ThmixBackend.sln` 已纳入 `Thmix.Core`，新增 `ThmixCoreManifestTests`（文件集合、逐文件摘要、组合摘要、`ReplaySchema == 1`），后端全量测试 713/713 通过。
 - 本机验证通过：`dotnet build CSharp/ThmixCore/Thmix.Core.csproj --nologo`（0 warning / 0 error）、`python tools/run_tests.py`（C# 51/51 + GUT 257/257）、主工程编译（仅原有 56 个 MediaSession CA1416 warning）与指定 Godot 控制台启动检查（退出码 0，无 `WARNING:/ERROR:/SCRIPT ERROR/Exception`）；`python tools/sync_thmix_core.py --check` 通过（15 个文件，摘要一致）。
 - **真实完整局验收证据（2026-12-26）**：
   - Windows 本机日志 `D:\Touhou Mix Dev\ThmixData\Logs\game_2026-12-26.log` L2504-L2505：`Game finished!` 后紧接 `Replay self-check passed: midi=4dd13b17fd808ac90b35e3568248278e events=5023 bytes=42024 chart=ed890e518a9042b392c3aef6e8c823eafd325d71b8221ef2dd822acc8ed18a2d config=9d89d05016df2d1a270d03b8399ce0dea1ca6fc774d2767de9dd31754a9ef2a8`。
@@ -428,13 +429,23 @@
 
 ### Phase 1 — 两步上传 + 服务端存储 + 影子校验
 
-- [ ] P1-1 迁移 `ScoreReplays` 表（§7.1）
-- [ ] P1-2 `POST /api/scores/{id}/replay`（鉴权/幂等/大小/W 拒绝/claim 校验）+ 测试
-- [ ] P1-3 `GET /api/scores/{id}/replay`、`GET .../replay/meta`（公开）+ 测试
-- [ ] P1-4 客户端两步上传（`ScoreManager` 会话状态 + `ScoreView` 重试语义）
-- [ ] P1-5 `ReplayVerifier`（BackgroundService，单并发，缓存）+ `verifyStatus / summary`
-- [ ] P1-6 保真度数据采集与汇总报告 → D-4 决策
+- [x] P1-1 迁移 `ScoreReplays` 表（§7.1）
+- [x] P1-2 `POST /api/scores/{id}/replay`（鉴权/幂等/大小/W 拒绝/claim 校验）+ 测试
+- [x] P1-3 `GET /api/scores/{id}/replay`、`GET .../replay/meta`（公开）+ 测试
+- [x] P1-4 客户端两步上传（`ScoreManager` 会话状态 + `ScoreView` 重试语义）
+- [x] P1-5 `ReplayVerifier`（BackgroundService，单并发，缓存）+ `verifyStatus / summary`
+- [x] P1-6 保真度汇总报告工具（`tools/replay_fidelity_report.py` + 5 项单测）；部署与生产库空样本基线已完成；真实样本采集与 D-4 决策待进行
 - **退出标准**：端到端跑通（成绩 → 回放 → 影子校验状态）；W 无回放；旧成绩/旧客户端一切照旧；单测覆盖上传/幂等/越权/超限/W。
+
+**Phase 1 实施记录（2026-12-26）**
+
+- 后端落库与接口：`AddScoreReplays` 迁移新增 `ScoreReplays`（`ScoreId` PK、`VerifyStatus` 索引、FK 级联删除）；`ScoreReplaysController` 提供 `POST /api/scores/{id}/replay`（`Write` 限流、256 KiB 请求上限与 4 MiB 解压上限）、公开 `GET .../replay`（ETag=`PayloadSha256`、immutable、If-None-Match 304）与 `GET .../replay/meta`。上传校验覆盖登录/匿名设备归属、W 拒绝、schema/大小/解码、`endReason=finished`、`judge.autoMode=true` 拒绝（`replay_invalid`，防止伪造 AUTO 输入流）、`midiHash`，以及头部 `claim` 与 `Scores` 行的比对（整数/rank/cleared 全等，accuracy ≤1e-9、pp ≤1e-6、playDurationMs ≤0.5 ms）；同 `ScoreId` 同 SHA-256 幂等（200），不同内容 409 `replay_already_uploaded`。
+- 影子校验：`ReplayVerifierBackgroundService` 每 2 s 轮询 `pending`，进程内单并发；`ReplayVerificationService` 校验 payload/版本/谱面文件 MD5，调用共享内核重生成、重放并与 `Scores` 行比对，写 `VerifyStatus/VerifySummaryJson/VerifiedAt/VerifierVersion`，任何结果都不改 `Scores`、榜单或 PP。生成结果缓存按 §7.3 实现：`ReplayChartCache`（容量 64 LRU，键 `midiHash|configFingerprint|generatorVersion`，只缓存音符表）；共享内核 `ReplaySimulator` 拆出 `GenerateChart()` / `RunWithChart()`，原 `Run()` 入口保持不变。
+- 客户端两步上传：`NetManager._request_binary()`（优先 `NetPool`，回退 `HTTPRequest.request_raw`）发送 gzip 回放；`ScoreManager.upload_score(midi, snapshot, replay_blob)` 第 1 步拿到 `data.id` 后 POST `{server}/api/scores/{id}/replay`（`Content-Type: application/octet-stream` + `X-Device-Id`，登录带 Bearer）；单槽会话按 `(midiHash, 成绩字段键, replay_blob)` 复用，第 2 步失败后重试只补传第 2 步。`ScoreView.request_upload` 传递回放字节并新增 `classify_upload_result()`；第 2 步失败时成绩仍按成功处理（发 `score_uploaded`、查排名、弹等级面板），文案「成绩已上传，回放上传失败：…」+ 重试按钮。`ScoreView._cleanup()` 递增 `_upload_generation` 并清空成绩/回放缓存；`PlayView` 仅完整非 AUTO 局传入 `_pending_replay_blob`，W 路径继续丢弃录制且不传回放。
+- 保真度报告工具：`thmix-backend/tools/replay_fidelity_report.py`（标准库只读 sqlite3；`--db`、`--format markdown|json`）按平台（os/arch）、平台/版本、状态与 note 汇总通过率（overall 与 decided）、失败原因、p50/p95/max 校验耗时及 mismatch/error/unsupported 明细；5 项 Python 单测通过。部署后采集真实样本，运行本工具生成报告并做 D-4 决策。
+- 验证（2026-12-26）：后端全量 `dotnet test` **745/745**（含迁移、manifest、控制器、上传/校验/缓存测试）；客户端 `python tools/run_tests.py` **C# 52/52 + GUT 266/266**（新增回放会话/分类测试 9 项）；Python 5/5；Godot 控制台启动检查退出码 0，无 `WARNING:/ERROR:/SCRIPT ERROR/Exception`；`python tools/sync_thmix_core.py --check` 通过（15 文件，摘要 `728c52782f194d12d4b8e92bd3b7e23c455370b65a2ad001e78792cc0a100c98`）；两端 `git diff --check` 干净。
+- 部署（2026-12-26）：后端 `feature/replay-phase0` `884bc5b` 薄发布（`--ship-image --skip-sync`，备份 `thmix-20261226-153359`，回退点 `fcbc84c`）。`thmix-backend:884bc5b` healthy、cloudflared 未重启；`__EFMigrationsHistory` 已含 `20261226070117_AddScoreReplays` 且 `ScoreReplays` 表存在；线上 `/api/health` 200，`GET /api/scores/999999999/replay` 与 `.../replay/meta` 404 `replay_not_found`，空 body `POST .../replay` 400 `replay_invalid`；只读报告工具对生产库空样本输出正常。发布前修 Dockerfile：build 阶段 restore 前补拷 `src/Thmix.Core/Thmix.Core.csproj`（含回归测试 `tools/deploy/tests/test_dockerfile_project_refs.py`），Docker build 验证通过。
+- 设计落点与待办：`enabledPairs` 显示字段未进入 Replay v1（v1 头部与 `ConfigFingerprint` 只含 17 项配置 + `enabledIndices`，足以无歧义重生成与校验；Phase 2 以增量可选字段补充显示，不改 `schemaVersion` 与指纹）；待办：用包含 Phase 1 两步上传的客户端在 Windows/Android 及不同帧率、卡顿条件下完整游玩上传，运行保真度报告，完成 D-4（§10/§15）。
 
 ### Phase 2 — 回放观看 + 配置查看
 
@@ -500,7 +511,7 @@
 - [ ] D-4：保真度数据出来后，选 §10 的哪种处置（A/B/C/D）与阈值。
 - [ ] 最终容差：`accuracy` / `pp` 容差与逐判定 offset 容差的最终值（先按 §5.5 初值）。
 - [ ] 回放保留策略 / GC：全量保留多久；是否只保留每玩家最佳/榜单前列。
-- [ ] 第 2 步失败时的结算页文案与“成功”判定：成绩成功但回放失败是否仍显示“成绩上传成功”（默认是，回放失败单独提示 + 重试）。
+- [x] 第 2 步失败时的结算页文案与“成功”判定：成绩成功按“成绩已上传”处理（照常刷新排名/等级面板），回放失败单独提示「成绩已上传，回放上传失败：…」并提供只补传第 2 步的重试按钮（Phase 1 已实现）。
 - [ ] 自回放本地存档是否 v1 就做（建议 Phase 2）。
 - [ ] 是否把“已验证/未验证”展示到榜单（D-4 之后再说；当前不做）。
 - [ ] 实测复核：平均回放体积、单次验证耗时、SQLite BLOB 增长。

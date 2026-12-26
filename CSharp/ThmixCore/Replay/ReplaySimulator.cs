@@ -29,6 +29,23 @@ public sealed class ReplaySimulationResult
 }
 
 /// <summary>
+/// 由 MIDI + 生成配置得到的谱面音符表（不含判定/计分）。
+/// 服务端可按 (midiHash, configFingerprint, generatorVersion) 在进程内复用。
+/// </summary>
+public sealed class ReplayChart
+{
+    public int LaneCount;
+    public float[] StartsMs = Array.Empty<float>();
+    public float[] DurationsMs = Array.Empty<float>();
+    public int[] Lanes = Array.Empty<int>();
+    public int[] Pitches = Array.Empty<int>();
+    public int[] Types = Array.Empty<int>();
+    public int JudgmentCount;
+    public string ChartFingerprint = string.Empty;
+    public string ConfigFingerprint = string.Empty;
+}
+
+/// <summary>
 /// Replay v1 的统一复算入口：MIDI 解析 → 谱面生成 → 指纹 → 有序事件重放 → 计分。
 /// 不依赖 Godot，客户端自校验与服务端验证必须调用这里。
 /// </summary>
@@ -37,14 +54,15 @@ public static class ReplaySimulator
     public const double AccuracyTolerance = 1e-9;
     public const double PpTolerance = 1e-6;
 
-    public static ReplaySimulationResult Run(
+    /// <summary>
+    /// 解析 MIDI 并按 header.Generation 生成谱面音符表；不执行判定/计分。
+    /// </summary>
+    public static ReplayChart GenerateChart(
         byte[] midiBytes,
-        ReplayHeader header,
-        IReadOnlyList<ReplayEvent> events)
+        ReplayHeader header)
     {
         ArgumentNullException.ThrowIfNull(midiBytes);
         ArgumentNullException.ThrowIfNull(header);
-        ArgumentNullException.ThrowIfNull(events);
 
         var midi = new MidiParser().ParsePlain(midiBytes);
         if (!midi.Success)
@@ -102,9 +120,56 @@ public static class ReplaySimulator
         var pitches = generator.SnapshotPitch();
         var types = generator.SnapshotType();
 
+        return new ReplayChart
+        {
+            LaneCount = config.LaneCount,
+            StartsMs = starts,
+            DurationsMs = durations,
+            Lanes = lanes,
+            Pitches = pitches,
+            Types = types,
+            JudgmentCount = generator.JudgmentCount,
+            ChartFingerprint = ReplayFingerprints.Chart(
+                config.LaneCount,
+                starts,
+                durations,
+                lanes,
+                pitches,
+                types),
+            ConfigFingerprint = ReplayFingerprints.Config(config),
+        };
+    }
+
+    public static ReplaySimulationResult Run(
+        byte[] midiBytes,
+        ReplayHeader header,
+        IReadOnlyList<ReplayEvent> events)
+    {
+        ArgumentNullException.ThrowIfNull(events);
+        var chart = GenerateChart(midiBytes, header);
+        return RunWithChart(chart, header, events);
+    }
+
+    /// <summary>
+    /// 用已生成的谱面音符表重放输入并计分（服务端缓存命中路径）。
+    /// </summary>
+    public static ReplaySimulationResult RunWithChart(
+        ReplayChart chart,
+        ReplayHeader header,
+        IReadOnlyList<ReplayEvent> events)
+    {
+        ArgumentNullException.ThrowIfNull(chart);
+        ArgumentNullException.ThrowIfNull(header);
+        ArgumentNullException.ThrowIfNull(events);
+
         var judge = new JudgeCore();
         judge.Configure(header.Judge);
-        judge.LoadSequences(starts, durations, lanes, pitches, types);
+        judge.LoadSequences(
+            chart.StartsMs,
+            chart.DurationsMs,
+            chart.Lanes,
+            chart.Pitches,
+            chart.Types);
         var score = new ScoreCore();
 
         var judgments = new List<ReplayJudgmentRecord>();
@@ -145,14 +210,8 @@ public static class ReplaySimulator
         var rank = score.GetRank();
         var result = new ReplaySimulationResult
         {
-            ChartFingerprint = ReplayFingerprints.Chart(
-                config.LaneCount,
-                starts,
-                durations,
-                lanes,
-                pitches,
-                types),
-            ConfigFingerprint = ReplayFingerprints.Config(config),
+            ChartFingerprint = chart.ChartFingerprint,
+            ConfigFingerprint = chart.ConfigFingerprint,
             Claim = new ReplayClaim
             {
                 TotalScore = score.GetTotalScoreInt(),
@@ -167,7 +226,7 @@ public static class ReplaySimulator
                 Miss = score.JudgeCounts[(int)Judgment.Miss],
                 Early = score.EarlyCount,
                 Late = score.LateCount,
-                TotalNotes = generator.JudgmentCount,
+                TotalNotes = chart.JudgmentCount,
                 Cleared = rank != "F" && rank != "W",
                 PlayDurationMs = header.Claim.PlayDurationMs,
             },

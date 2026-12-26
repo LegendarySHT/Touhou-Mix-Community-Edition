@@ -1577,7 +1577,7 @@ func _on_game_finished() -> void:
 	GlobalNodes.score_view.set_display(play_result, current_midi, _is_auto_mode_play)
 	# 异步上传成绩（由 ScoreView 展示结果与重试按钮，不阻塞结算界面）
 	if not _is_auto_mode_play:
-		GlobalNodes.score_view.request_upload(current_midi, snap)
+		GlobalNodes.score_view.request_upload(current_midi, snap, _pending_replay_blob)
 
 ## 异步上传成绩（fire-and-forget，失败仅记日志）
 func _upload_score_async(midi: MidiData, snapshot: Dictionary) -> void:

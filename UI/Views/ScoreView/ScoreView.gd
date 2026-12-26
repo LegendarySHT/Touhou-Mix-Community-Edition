@@ -13,6 +13,8 @@ const RANK_FETCH_LIMIT: int = 100
 # 待上传/重试的成绩数据
 var _upload_midi: MidiData = null
 var _upload_snapshot: Dictionary = {}
+## 待上传/重试的 gzip 回放字节（空 = 无回放，例如旧行为或 W 退出）
+var _upload_replay: PackedByteArray = PackedByteArray()
 var _upload_tween: Tween = null
 # 上传状态提示的语气（neutral / accent / success / error）
 var _upload_tone: String = "neutral"
@@ -404,6 +406,12 @@ func _on_state_changed(old_state: UIStateManager.UIState, new_state: UIStateMana
 
 ## 释放视图内部资源（循环动画 Tween），保留节点壳
 func _cleanup() -> void:
+	# 离开结算页即作废在途上传回调，并丢弃待重试的成绩/回放缓存
+	_upload_generation += 1
+	_upload_midi = null
+	_upload_snapshot = {}
+	_upload_replay = PackedByteArray()
+	_manual_pending = false
 	_kill_loop_ani()
 	_kill_pp_tween()
 	%StatsPanel.stop_reveal()
@@ -673,9 +681,11 @@ func _place_staged_node(node: Control, from_offset: Vector2, from_scale: Vector2
 	node.modulate.a = 0.0
 
 ## 由 PlayView 在进入结算界面后调用，异步上传成绩并展示结果/重试按钮
-func request_upload(midi: MidiData, snapshot: Dictionary) -> void:
+func request_upload(midi: MidiData, snapshot: Dictionary,
+		replay_blob: PackedByteArray = PackedByteArray()) -> void:
 	_upload_midi = midi
 	_upload_snapshot = snapshot
+	_upload_replay = replay_blob
 	_manual_pending = false
 	if _is_auto_upload_enabled():
 		_do_upload_score()
@@ -756,11 +766,12 @@ func _do_upload_score() -> void:
 	_set_upload_state("正在上传成绩...", "accent")
 	%RetryBtn.visible = false
 	var gen := _upload_generation
-	var result = await ServiceHub.score.upload_score(midi, _upload_snapshot)
+	var result = await ServiceHub.score.upload_score(midi, _upload_snapshot, _upload_replay)
 	# 期间离开本页或已进入新一局，丢弃本次结果
 	if not is_inside_tree() or gen != _upload_generation:
 		return
-	if result.get("ok", false):
+	var outcome := classify_upload_result(result)
+	if outcome == "success":
 		# 通知个人信息页刷新统计
 		EvtBus.score_uploaded.emit(midi.file_hash)
 		_set_upload_state("成绩上传成功", "success")
@@ -769,7 +780,15 @@ func _do_upload_score() -> void:
 		_fetch_score_rank(midi, _upload_snapshot, gen)
 		# 上传成功后再弹出玩家等级面板
 		_show_level_panel_on_upload_success()
-	elif result.get("skipped", false):
+	elif outcome == "replay_failed":
+		# 成绩已入库：排名/等级/刷新事件与成功一致，仅单独提示回放失败并保留重试
+		EvtBus.score_uploaded.emit(midi.file_hash)
+		_fetch_score_rank(midi, _upload_snapshot, gen)
+		_show_level_panel_on_upload_success()
+		var replay_err := str(result.get("error", "上传异常"))
+		_set_upload_state("成绩已上传，回放上传失败：%s" % replay_err, "error")
+		%RetryBtn.visible = true
+	elif outcome == "skipped":
 		GLogger.info("Score upload skipped: %s (midi=%s)" % [
 			str(result.get("error", "")), midi.file_hash], "ScoreView")
 		EvtBus.score_upload_failed.emit(midi.file_hash)
@@ -794,6 +813,18 @@ func _do_upload_score() -> void:
 			_set_upload_state("成绩上传失败：%s" % err, "error")
 		%RetryBtn.visible = true
 
+## 把 upload_score 的返回字典归类为结算页可处理的结果。
+## replay_failed：成绩第一步成功、回放第二步失败（成绩已入库，仅回放待重试）。
+static func classify_upload_result(result: Dictionary) -> String:
+	if result.get("ok", false):
+		return "success"
+	if result.get("skipped", false):
+		return "skipped"
+	if str(result.get("stage", "")) == "replay" \
+			and bool(result.get("score_uploaded", false)):
+		return "replay_failed"
+	return "failed"
+
 func _on_score_sync_retry_btn_pressed() -> void:
 	_show_upload_slide()
 	_do_upload_score()
@@ -801,6 +832,10 @@ func _on_score_sync_retry_btn_pressed() -> void:
 ## 成绩上传成功后弹出玩家等级面板，并同步最新玩家信息
 func _show_level_panel_on_upload_success() -> void:
 	if not _is_logged_in():
+		return
+	if _level_panel_shown:
+		# 回放重试成功会再次走成绩成功分支，等级面板已弹出时避免重复入场动画
+		_update_player_info()
 		return
 	_level_panel_shown = true
 	# 等其它页面入场动画播放完毕再弹出，避免看起来像一进来面板就在
