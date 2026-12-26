@@ -15,6 +15,12 @@ signal window_close
 signal chart_download_requested(item: Dictionary)
 ## 详情页的在线赞踩计数变化（宿主据此刷新商店卡片）
 signal chart_reaction_changed(midi_hash: String, like_count: int, dislike_count: int)
+## 成绩详情页举报请求（宿主接入服务端举报接口）
+signal score_report_requested(record: Dictionary)
+## 成绩详情页查看回放请求（宿主接入回放数据 / 播放器）
+signal score_replay_requested(record: Dictionary)
+## 成绩详情页查看个人信息请求（宿主跳转到玩家资料页）
+signal score_profile_requested(record: Dictionary)
 
 var _confirm: bool = false
 ## 窗口内遮罩（场景里的 %WindowDim）：面板外的暗化与点击都由它承担
@@ -28,7 +34,8 @@ const _WINDOW_SIZE: Array[Vector2] = [
 	Vector2(850, 600),
 	Vector2(1500, 700),
 	Vector2(950, 850),
-	Vector2(1300, 840)
+	Vector2(1300, 840),
+	Vector2(1320, 860)
 	]
 
 ## 收藏夹列表项（与快捷菜单同一套视觉）
@@ -56,6 +63,7 @@ const PAGE_TITLES := {
 	8: "存储目录冲突",
 	9: "选择收藏夹",
 	10: "谱面详情",
+	11: "成绩详情",
 }
 
 ## title 为空时取 PAGE_TITLES；closable=false 时隐藏右上角关闭按钮（强制提示不给绕过入口）
@@ -81,6 +89,8 @@ func _pop_up_window(page: int = 0, window_title: String = "", closable: bool = t
 		panel_size = _WINDOW_SIZE[2]
 	elif page == 10:
 		panel_size = _WINDOW_SIZE[3]
+	elif page == 11:
+		panel_size = _WINDOW_SIZE[4]
 	else:
 		panel_size = _WINDOW_SIZE[0]
 	# 清掉上一次关闭动画留下的变换，新一次入场由 _window_popup_animate 重新给起点
@@ -234,6 +244,10 @@ func _ready() -> void:
 		func(midi_hash: String, like_count: int, dislike_count: int) -> void:
 			chart_reaction_changed.emit(midi_hash, like_count, dislike_count)
 	)
+	# 成绩详情页操作请求：宿主连接对应信号时转发，否则由页面提示接口暂未接入
+	%ScoreDetailPage.report_requested.connect(_on_score_report_requested)
+	%ScoreDetailPage.replay_requested.connect(_on_score_replay_requested)
+	%ScoreDetailPage.profile_requested.connect(_on_score_profile_requested)
 
 	# 监听内置 popup 生命周期信号
 	about_to_popup.connect(func() -> void: _window_popup_animate(true))
@@ -915,3 +929,48 @@ func refresh_chart_detail_state() -> void:
 func close_chart_detail() -> void:
 	if is_chart_detail_open():
 		_request_close()
+
+# 弹出成绩详情页
+## from_rect：成绩条目在屏幕上的矩形，给了就从条目位置展开
+func show_score_detail(record: Dictionary, from_rect: Rect2 = Rect2()) -> void:
+	if record.is_empty():
+		GLogger.warning("PopupWindow.show_score_detail: 成绩记录为空")
+		return
+	%ScoreDetailPage.setup(record)
+	_pop_up_window(11, "成绩详情", true, from_rect)
+	await window_close
+
+## 当前是否停在成绩详情页
+func is_score_detail_open() -> bool:
+	return visible and %Tabs.current_tab == 11
+
+## 收起成绩详情页
+func close_score_detail() -> void:
+	if is_score_detail_open():
+		_request_close()
+
+
+func _on_score_report_requested(record: Dictionary) -> void:
+	if _has_signal_listener(&"score_report_requested"):
+		score_report_requested.emit(record)
+	else:
+		%ScoreDetailPage.show_hint("举报功能暂未接入服务端接口")
+
+func _on_score_replay_requested(record: Dictionary) -> void:
+	if _has_signal_listener(&"score_replay_requested"):
+		score_replay_requested.emit(record)
+	else:
+		%ScoreDetailPage.show_hint("查看回放功能暂未接入服务端接口")
+
+func _on_score_profile_requested(record: Dictionary) -> void:
+	if _has_signal_listener(&"score_profile_requested"):
+		score_profile_requested.emit(record)
+	else:
+		%ScoreDetailPage.show_hint("查看个人信息功能暂未接入")
+
+
+func _has_signal_listener(signal_name: StringName) -> bool:
+	for conn in get_signal_connection_list(signal_name):
+		if conn.get("callable") != null:
+			return true
+	return false

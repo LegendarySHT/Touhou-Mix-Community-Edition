@@ -2,6 +2,9 @@ extends ListItemBase
 
 const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 
+## 点击条目请求展开成绩详情（携带完整成绩记录与条目在屏幕上的矩形）
+signal detail_requested(record: Dictionary, source_rect: Rect2)
+
 # 组件宽度缩放适配（手机面板宽 / 桌面面板窄，效果不同）：
 # 面板宽度 ≥ SCALE_MAX_WIDTH 时子组件不缩放(1)，≤ SCALE_MIN_WIDTH 时缩到 SCALE_MIN_SCALE，中间线性过渡
 const SCALE_MIN_WIDTH := 600.0
@@ -10,6 +13,9 @@ const SCALE_MIN_SCALE := 0.8
 
 # 使用玩家uid查找玩家信息？
 var player_uid
+
+## 当前条目对应的完整成绩记录（排行榜条目或本地最佳记录）
+var _record: Dictionary = {}
 
 func _ready() -> void:
 	resized.connect(_update_scale)
@@ -191,6 +197,18 @@ func setup_player_info(uid):
 	# 头像，玩家名
 	
 
+## 设置条目对应的完整成绩记录，点击时随详情请求发出
+func set_record(record: Dictionary) -> void:
+	_record = record.duplicate(true)
+	if _record.has("uid"):
+		player_uid = _record.get("uid")
+	elif _record.has("userId"):
+		player_uid = _record.get("userId")
+
+
 # 展开该玩家的相关信息
 func _on_btn_pressed():
-	pass
+	if _record.is_empty():
+		GLogger.warning("ScoreListItem: 成绩记录为空，无法打开详情")
+		return
+	detail_requested.emit(_record, get_global_rect())

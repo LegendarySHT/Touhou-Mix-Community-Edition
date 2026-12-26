@@ -307,6 +307,12 @@ func _render_scores(scores: Array) -> void:
 			continue
 		var node = create_and_add_item(str(s.get("id", i)), "score")
 		var rank_pos := i + 1  # 排名从 1 开始
+		var record: Dictionary = s.duplicate(true)
+		record["_leaderboard_rank"] = rank_pos
+		record["_midi_hash"] = _current_midi.file_hash if _current_midi != null else ""
+		record["_is_local_best"] = false
+		node.set_record(record)
+		node.detail_requested.connect(_on_score_detail_requested)
 		var accuracy_pct := float(s.get("accuracy", 0.0)) * 100.0
 		var rank_str := str(s.get("rank", "F"))
 		node.setup_score(
@@ -361,6 +367,12 @@ func _show_local_best(midi: MidiData) -> void:
 	_hide_message()
 	clear_items()
 	var node := create_and_add_item("local_best", "score")
+	var record: Dictionary = local.duplicate(true)
+	record["_leaderboard_rank"] = 1
+	record["_midi_hash"] = midi.file_hash
+	record["_is_local_best"] = true
+	node.set_record(record)
+	node.detail_requested.connect(_on_score_detail_requested)
 	# 本地最佳固定排名第 1，成绩行无头像需求，保持默认头像占位
 	node.setup_player_name("Offline Score")
 	node.setup_score(
@@ -376,6 +388,14 @@ func _show_local_best(midi: MidiData) -> void:
 			int(local.get("badCount", 0)),
 			int(local.get("missCount", 0))
 		)
+
+## 点击排行榜条目：从条目矩形展开成绩详情弹窗
+func _on_score_detail_requested(record: Dictionary, source_rect: Rect2) -> void:
+	if PopupWindow.instance == null:
+		GLogger.warning("ScoreList: PopupWindow 实例不可用，无法打开成绩详情")
+		return
+	PopupWindow.instance.show_score_detail(record, source_rect)
+
 
 ## 显示提示信息（经 TabView 下 FailMessage 节点，作为独立页展示）
 ## 排行榜标签页未激活时仅缓存，切回时再展示，避免抢占其它标签页

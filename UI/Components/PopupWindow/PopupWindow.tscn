@@ -18,6 +18,7 @@
 [ext_resource type="Script" uid="uid://b47npyuqw7acg" path="res://UI/Views/PlayView/NoteBatchDrawer.gd" id="23_drawer"]
 [ext_resource type="Script" uid="uid://ubq33mvyg5jv" path="res://UI/Components/PopupWindow/ChartDetailPage.gd" id="cd_1_detail"]
 [ext_resource type="Theme" uid="uid://d0x0ea1hnbce6" path="res://UI/Theme/PopupTheme.tres" id="popup_theme"]
+[ext_resource type="PackedScene" uid="uid://dn7wq2m5x8r4k" path="res://UI/Components/PopupWindow/ScoreDetailPage.tscn" id="sd_1_page"]
 
 [sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_6vipk"]
 content_margin_left = 20.0
@@ -2610,6 +2611,13 @@ theme_override_constants/icon_max_width = 34
 theme_override_font_sizes/font_size = 18
 text = "下载谱面"
 icon = SubResource("cd_Atlas_download")
+
+[node name="ScoreDetailPage" parent="Window/WindowBG/Tabs" instance=ExtResource("sd_1_page")]
+unique_id=1847392056
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+metadata/_tab_index = 11
 
 [connection signal="focus_exited" from="Window/WindowBG/Tabs/DelayAdjust/Stack/HBoxC/DelayValue" to="Window/WindowBG/Tabs/DelayAdjust" method="_on_delay_focus_exited"]
 [connection signal="text_changed" from="Window/WindowBG/Tabs/DelayAdjust/Stack/HBoxC/DelayValue" to="Window/WindowBG/Tabs/DelayAdjust" method="_on_delay_text_changed"]
