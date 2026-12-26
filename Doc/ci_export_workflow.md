@@ -174,6 +174,9 @@ Android 用一次性测试签名，包不可发布。用途：在没装 Godot �
   `No export template found at the expected path`，而脚本侧的自检还会假通过。
 - Windows 固定用 `*_console.exe`：GUI 子系统的 exe 在 CI 里 stdout 不接管道，
   导出失败只剩一个退出码，看不到引擎的任何日志。
+- macOS：4.8 起 mono 包按架构发布 `Godot_v4.8-stable_mono_macos.arm64.zip` / `.x86_64.zip`
+  （旧名 `mono_macos.universal.zip` 会 404，由 `uname -m` 选择）；解压必须用 `ditto -x -k`
+  而不是 python zipfile（.app 里的符号链接会被解坏）；macos 还会校验模板里有 `ios.zip`。
 - 桌面端包必须含 `data_<项目名>_<平台>/`（.NET 程序集，约 105MB）。缺了 Godot 只打一行
   `ERROR: .NET: Assemblies not found`、退出码仍是 0，所以打包前后都有强校验。
 

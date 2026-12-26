@@ -46,7 +46,14 @@ runs:
         case "$GODOT_PLATFORM" in
           windows) zip_name="Godot_v${GODOT_VERSION}-stable_mono_win64.zip" ;;
           linux)   zip_name="Godot_v${GODOT_VERSION}-stable_mono_linux_x86_64.zip" ;;
-          macos)   zip_name="Godot_v${GODOT_VERSION}-stable_mono_macos.universal.zip" ;;
+          macos)
+            # 4.8 起 macOS mono 不再发 universal 包，按架构分 .arm64.zip / .x86_64.zip
+            # （Godot_v4.8-stable_mono_macos.universal.zip 会 404）
+            case "$(uname -m)" in
+              arm64) zip_name="Godot_v${GODOT_VERSION}-stable_mono_macos.arm64.zip" ;;
+              *)     zip_name="Godot_v${GODOT_VERSION}-stable_mono_macos.x86_64.zip" ;;
+            esac
+            ;;
           *) echo "::error::未知平台 $GODOT_PLATFORM"; exit 1 ;;
         esac
 
@@ -79,8 +86,14 @@ runs:
         if [ -z "$engine" ]; then
           echo "下载 $zip_name"
           curl -fL --retry 3 --retry-delay 2 -o "$root/$zip_name" "$base/$zip_name"
-          "$py" -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' \
-            "$root/$zip_name" "$root/engine"
+          if [ "$GODOT_PLATFORM" = "macos" ]; then
+            # macOS 的 .app 里有符号链接，python zipfile 会把它们解成普通文件弄坏包，
+            # 必须用 ditto（保留符号链接与权限位）
+            ditto -x -k "$root/$zip_name" "$root/engine"
+          else
+            "$py" -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' \
+              "$root/$zip_name" "$root/engine"
+          fi
           rm -f "$root/$zip_name"
           engine="$(find_engine)"
         fi
@@ -98,14 +111,23 @@ runs:
           curl -fL --retry 3 --retry-delay 2 -o "$root/$tpz" "$base/$tpz"
           rm -rf "$root/tpl-tmp"
           mkdir -p "$root/tpl-tmp"
-          "$py" -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' \
-            "$root/$tpz" "$root/tpl-tmp"
+          if [ "$GODOT_PLATFORM" = "macos" ]; then
+            ditto -x -k "$root/$tpz" "$root/tpl-tmp"
+          else
+            "$py" -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' \
+              "$root/$tpz" "$root/tpl-tmp"
+          fi
           mkdir -p "$templates_dir"
           cp -R "$root/tpl-tmp/templates/." "$templates_dir/"
           rm -rf "$root/tpl-tmp" "$root/$tpz"
         fi
         if [ ! -f "$templates_dir/android_source.zip" ]; then
           echo "::error::模板安装后仍缺 android_source.zip（目录 $templates_dir）"
+          exit 1
+        fi
+        # iOS 导出用 ios.zip（Xcode 工程模板 + libgodot.ios.*.xcframework）
+        if [ "$GODOT_PLATFORM" = "macos" ] && [ ! -f "$templates_dir/ios.zip" ]; then
+          echo "::error::模板安装后仍缺 ios.zip（目录 $templates_dir）"
           exit 1
         fi
 
