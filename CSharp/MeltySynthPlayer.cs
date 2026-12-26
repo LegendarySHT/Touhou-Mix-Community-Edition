@@ -151,6 +151,10 @@ public partial class MeltySynthPlayer : Node
 	// 正常差值在缓冲时长量级；超过它才说明人声真的没跟上。
 	private const double StartupAlignToleranceMs = 60.0;
 	private double _lastPositionMs = 0.0;  // 最后已知播放位置（暂停/seek 后保持，供 get_position_ms 读取）
+	// 暂停时判定钟锚点的原始位置（未扣设备延迟）与对应净位置；resume() 按原始位置重锚，
+	// 避免把 get_position_ms() 已扣过输出延迟的净位置再扣一次导致恢复瞬间回跳。
+	private double _pausedRawPositionMs = 0.0;
+	private double _pausedNetPositionMs = 0.0;
 	private int _seekPositionHoldFrames = 0;  // seek 后短暂保持目标位置，避免渲染钟未更新瞬回 0
 	// 本会话是否已进入时间轴：起播成功、正数 seek、整桥重建按正数位置恢复均置位；
 	// stop/曲终/换曲/soundfont 重载复位。供快照区分 Preparing（未起播）与 Stopped。
@@ -578,6 +582,12 @@ public partial class MeltySynthPlayer : Node
 		if (positionMs > 0.0)
 		{
 			_lastPositionMs = positionMs;
+			if (_paused)
+			{
+				// 暂停中整桥重建：sequencer 原始位置已改为 positionMs，暂停重锚同步更新
+				_pausedNetPositionMs = _lastPositionMs;
+				_pausedRawPositionMs = _lastPositionMs;
+			}
 			// 打断恢复后墙钟必须从新位置起算，否则锚点还停在打断前
 			_seekAnchorMs = positionMs;
 		}
@@ -1360,6 +1370,8 @@ public partial class MeltySynthPlayer : Node
 		});
 		_sequencerStarted = false;  // 重置标志，下次 play() 会重新启动
 		_lastPositionMs = 0.0;  // 重置最后已知位置（stop 语义为回到开头）
+		_pausedRawPositionMs = 0.0;
+		_pausedNetPositionMs = 0.0;
 		// 未落盘的 seek 与位置保持计数一并作废
 		_pendingSeekMs = double.NaN;
 		_seekPositionHoldFrames = 0;
@@ -1469,6 +1481,12 @@ public partial class MeltySynthPlayer : Node
 			// 同步上层缓存，使 get_position_ms 立即反映目标位置；
 			// hold 若干帧避免 sequencer 渲染钟尚未反映新位置时瞬回 0
 			_lastPositionMs = positionMs;
+			if (_paused)
+			{
+				// 暂停期间 seek 后保持既有续播行为：按新的缓存位置重锚
+				_pausedNetPositionMs = _lastPositionMs;
+				_pausedRawPositionMs = _lastPositionMs;
+			}
 			_seekPositionHoldFrames = 10;
 			_seekAnchorMs = positionMs;
 			InvalidateJudgeClock();
@@ -3266,12 +3284,34 @@ public partial class MeltySynthPlayer : Node
 		// 暂停态必须只在这里翻转（单一来源）：媒体键 "play"、UI 状态策略都靠它判断
 		// "是不是被暂停了、该不该恢复"。只在 pause_with_vocal 里设会漏掉内部调用（如
 		// 切到非播放页），表现为"暂停后按继续没反应"。
-		_paused = true;
 		// 暂停位置取当前判定钟（与画面显示一致）。若改用渲染钟重算，恢复时判定钟按
 		// audioRef 重锚会多出外推量，音符会在继续瞬间往前跳一段。
+		bool wasPaused = _paused;
+		_paused = true;
 		if (_sequencer != null && _sequencerStarted)
 		{
-			_lastPositionMs = get_position_ms();
+			if (!wasPaused)
+			{
+				_lastPositionMs = get_position_ms();
+				_pausedNetPositionMs = _lastPositionMs;
+				if (_lastPositionMs > 0.0)
+				{
+					// 净位置 + 当前输出延迟 = 判定钟读取前应处于的原始位置
+					double latencyMs = (_audioOutput != null && _audioOutput.IsPlaying)
+						? _audioOutput.GetLatencyMs() : 0.0;
+					_pausedRawPositionMs = _lastPositionMs + latencyMs;
+				}
+				else
+				{
+					// 位置被钳在 0（开局/预卷提前起播）时净位置丢失了原始信息，取渲染位置
+					_pausedRawPositionMs = Math.Max(0.0, get_raw_position_ms());
+				}
+			}
+		}
+		else
+		{
+			_pausedNetPositionMs = _lastPositionMs;
+			_pausedRawPositionMs = Math.Max(0.0, _lastPositionMs);
 		}
 		InvalidateJudgeClock();  // 恢复时按暂停后的音频参考重建锚点
 		playing = false;
@@ -3307,12 +3347,20 @@ public partial class MeltySynthPlayer : Node
 	/// <summary>恢复播放 (接口方法)。返回 true 表示已真正续播，false 表示音源未就绪、已推迟到加载完成后续播。</summary>
 	public bool resume()
 	{
+		bool wasPaused = _paused;
 		_paused = false;
 		_pausedRepairPending = false;
 		_resetAudioWatchdog();
 		// 以暂停位置直接重建判定钟：首次读取时 renderedMs 仍是暂停时的旧值，
 		// 若让音频参考重锚会多出外推量，恢复瞬间音符前跳。
-		ReanchorJudgeClock(_lastPositionMs);
+		// 重锚值必须是未扣设备延迟的原始位置；暂停位置经 get_position_ms() 已扣过延迟，
+		// 直接用会再扣一次导致恢复瞬间音符回跳。暂停期间若发生过 seek/换曲则不沿用旧原始值。
+		double resumeAnchorMs = _lastPositionMs;
+		if (wasPaused && _lastPositionMs == _pausedNetPositionMs)
+		{
+			resumeAnchorMs = _pausedRawPositionMs;
+		}
+		ReanchorJudgeClock(resumeAnchorMs);
 		// 音源后台加载/切换尚未完成（_sequencer 可能仍是旧合成器）：不在旧合成器上续播，
 		// 改为记录意图，待 FinalizeSoundfontLoad 用新合成器续播，避免切换瞬间静音。
 		if (!_sfFinalized && (_sfLoadThread != null || _sfParseDone))
@@ -3979,6 +4027,8 @@ public partial class MeltySynthPlayer : Node
 	_sequencerStarted = false;  // 重置标志，等待 play() 调用
 	_hasEnteredTimeline = false;  // 重置进入时间轴标志
 	_lastPositionMs = 0.0;  // 清除上一首 MIDI 的位置残留
+	_pausedRawPositionMs = 0.0;
+	_pausedNetPositionMs = 0.0;
 		// 换曲重置回绕基准：否则新曲起始位置相对旧曲回绕点大幅后退，
 		// 会被音频回调误判为"又回绕了一次"，导致连续切歌
 		if (_audioOutput is MiniaudioAudioOutputBridge maNewSong)

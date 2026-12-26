@@ -23,6 +23,7 @@ const CSHARP_PLAYER := "res://CSharp/MeltySynthPlayer.cs"
 const CSHARP_TRANSPORT := "res://CSharp/MeltySynthPlayer.Transport.cs"
 const TRACK_VIEW := "res://UI/Views/TrackView/TrackView.gd"
 const PLAY_VIEW := "res://UI/Views/PlayView/PlayView.gd"
+const PLAY_SESSION := "res://UI/Views/PlayView/PlaySession.gd"
 const PLAYBACK_DISPLAY := "res://Game/PlaybackDisplay.gd"
 
 
@@ -126,8 +127,17 @@ func test_离开打歌页不会把后端按成暂停() -> void:
 		return
 	var setter_end := src.find("\nfunc ", setter_start)
 	var setter := src.substr(setter_start, (setter_end - setter_start) if setter_end > 0 else -1)
-	assert_true(setter.contains("is_playing"),
-		"is_pause 的 setter 必须在 pause() 前判断 is_playing：离开页面时已经 stop()，"
+	assert_true(setter.contains("_play_session.pause()"),
+		"is_pause 的 setter 必须把暂停委托给 PlaySession")
+	var session_src := _strip_comments(_source(PLAY_SESSION))
+	var pause_start := session_src.find("func pause() -> void:")
+	assert_true(pause_start >= 0, "PlaySession 必须提供 pause()")
+	if pause_start < 0:
+		return
+	var pause_end := session_src.find("\nfunc ", pause_start + 10)
+	var pause_body := session_src.substr(pause_start, (pause_end - pause_start) if pause_end > 0 else -1)
+	assert_true(pause_body.contains("is_playing"),
+		"PlaySession.pause 必须在 pause() 前判断 is_playing：离开页面时已经 stop()，"
 		+ "再无条件 pause() 会把后端留在 Paused，让 TrackView 误走同曲续播快路径")
 
 

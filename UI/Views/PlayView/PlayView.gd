@@ -4,6 +4,10 @@ class_name PlayView
 
 ## 播放相关枚举（换曲入口的 SongMode 等；真值在 C# MeltySynth）
 const PlaybackTypesLib := preload("res://Game/PlaybackTypes.gd")
+## 预卷与正式游玩会话控制（起播、倒计时、暂停/继续、预卷交接）
+const PlaySessionLib := preload("res://UI/Views/PlayView/PlaySession.gd")
+## 准备信息面板与暂停菜单表现控制
+const PlayPauseMenuLib := preload("res://UI/Views/PlayView/PlayPauseMenu.gd")
 
 ## 结算界面返回演奏并重开一局时触发（LT_Btn 在 SCORE_VIEW 点击触发）
 signal retry_pressed
@@ -39,8 +43,15 @@ var _is_finishing_game: bool = false
 ## 用它把同一局的多次退出请求折叠成一次，避免连续回退多级页面
 var _is_quitting: bool = false
 
-## 游戏是否已正式开始, 用于区分开局准备阶段是否完成并可以开始
-var _game_started: bool = false
+## 本局流程阶段：准备 →（暂停等待）→ 预卷/正式游玩。
+enum GamePhase { IDLE, PREPARING, READY_WAIT, RUNNING }
+
+## 当前流程阶段。
+var _phase: GamePhase = GamePhase.IDLE
+## 预卷与正式游玩会话。
+var _play_session: PlaySessionLib = null
+## 准备信息面板与暂停菜单控制。
+var _play_menu: PlayPauseMenuLib = null
 
 ## 自定义 HUD 编辑模式：进入打歌页但不播放，只调 HUD 布局
 var _hud_edit_mode: bool = false
@@ -148,7 +159,13 @@ func _on_view_ready() -> void:
 	# 从配置加载键盘和轨道相关的参数
 	_load_lane_parameters()
 	_load_note_skin_setting()
-	
+
+	if playback_mgr == null:
+		push_error("PlaybackDisplay not initialized!")
+		return
+	_play_session = PlaySessionLib.new(playback_mgr)
+	_play_menu = PlayPauseMenuLib.new(%CenterBackground, %PauseMenu)
+
 	# 窗口大小变化
 	get_window().size_changed.connect(_init_lane_display)
 	if not get_viewport().size_changed.is_connected(_apply_overlay_design_scale):
@@ -180,11 +197,6 @@ func _on_view_ready() -> void:
 		_prepare_game()
 	)
 	
-	# 初始化MIDI播放管理器
-	if playback_mgr == null:
-		push_error("PlaybackDisplay not initialized!")
-		return
-
 	# 【midi_finished 的订阅跟随"本页是否活跃"，见 _set_game_signal_subscribed】
 	# 它是**后端全局**信号：播放器页（唯一合法的背景播放页）放完一首时同样会发。
 	# 常驻订阅会让播放器页的歌一放完就触发本页的结算流程 —— 它内部会 stop() 掉
@@ -308,23 +320,21 @@ func _process(delta: float) -> void:
 			# 起播后的显示链（hud/统一游玩钟/FlowArea）对预卷与正常播放一致执行——
 			# 音符从屏幕上方落下正是靠预卷期间持续喂负位置。
 			var clock_from_audio := false
-			if _pre_roll_remaining_ms > 0.0:
-				_pre_roll_remaining_ms -= delta * 1000.0
-				if _pre_roll_remaining_ms > 0.0:
-					# 起播时机由播放器判定（提前量 = 输出延迟 + 视觉校准延迟），见 begin_preroll
-					playback_mgr.tick_preroll(_pre_roll_remaining_ms)
-					_set_game_clock_direct(-_pre_roll_remaining_ms)
-				else:
-					_handoff_to_audio_clock()
+			match _play_session.advance_pre_roll(delta * 1000.0):
+				PlaySessionLib.AdvanceResult.COUNTDOWN:
+					_set_game_clock_direct(-_play_session.pre_roll_remaining_ms)
+				PlaySessionLib.AdvanceResult.HANDED_OFF:
+					_apply_handoff_clock(_play_session.last_handoff_crossed)
 					clock_from_audio = true
-			else:
-				clock_from_audio = true
+				PlaySessionLib.AdvanceResult.NONE:
+					# 预卷暂停时不推进；已进入正式游玩后按音频钟推进
+					clock_from_audio = _play_session.is_playing()
 			if clock_from_audio:
 				_update_game_clock_from_audio(delta)
 			current_time = _game_clock_ms
 			# 音频栈崩溃时判定钟由墙钟继续推进，不能让它把进度条推到曲终而误触发结算；
 			# 转为强制暂停并让设备健康评估走恢复流程。
-			if _session_started and _pre_roll_remaining_ms <= 0.0 \
+			if _play_session.is_playing() \
 					and playback_mgr.is_playing \
 					and playback_mgr.is_audio_output_failed():
 				_on_audio_output_lost(-1)
@@ -336,7 +346,7 @@ func _process(delta: float) -> void:
 		# 故停滞检测必须改用音频回调钟（get_raw_position_ms）——音频中断/曲终时停止增长的是它。
 		# 预卷倒计时期间音频设备刻意停着，raw 钟本就不动，检测不适用。
 		# 暂停期间同理（raw 钟被冻结），必须跳过，否则会被误判成音频中断。
-		if _pre_roll_remaining_ms <= 0.0 and not is_pause:
+		if _play_session.is_playing() and not is_pause:
 			var stall_clock_ms: float = playback_mgr.get_raw_position_ms() if playback_mgr else current_time
 			if stall_clock_ms > 0.0 and abs(stall_clock_ms - _last_playback_position) < 0.5:
 				_position_stall_frames += 1
@@ -514,8 +524,11 @@ func _on_state_changed(_oldState: UIStateManager.UIState, state: UIStateManager.
 		_is_finishing_game = false
 		_limit_retry_active = false
 		_limit_retry_elapsed = 0.0
-		# 置回 UI 暂停态（上面已 stop()，setter 里"仅在 is_playing 时才 pause()"的门
-		# 保证不会把后端从 Stopped 按成 Paused —— 那会让 TrackView 误走同曲续播快路径，
+		_phase = GamePhase.IDLE
+		_play_session.reset()
+		_play_menu.abort_transitions()
+		# 置回 UI 暂停态（上面已 stop()，会话仅在 is_playing 时才 pause()，
+		# 不会把后端从 Stopped 按成 Paused —— 那会让 TrackView 误走同曲续播快路径，
 		# 使打歌期间写入的运行时静音跨页残留）
 		is_pause = true
 
@@ -647,34 +660,24 @@ func _regenerate_global_random_colors() -> void:
 	flow_area.set_random_colors(palette, true)
 	GLogger.info("Generated global random note colors: %s" % str(palette.keys()), "PlayView")
 
+## 是否处于游玩冻结态（准备、等待继续或暂停菜单打开）：FlowArea/HUD 据此冻结表现与输入。
 var is_pause: bool = false:
 	set(v):
+		var was_pause := is_pause
 		is_pause = v
 		_last_playback_position = -1.0
 		_position_stall_frames = 0
-		if playback_mgr:
-			if is_pause:
-				# 【只在后端确实在播时才 pause()】`pause()` 会把后端置成 _paused=true，
-				# 而 TrackView 进页靠 `is_paused` 判断要不要走「同曲续播」快路径
-				# （不重载、不重放谱面配置）。离开本页时上面已经 stop()（playing=false），
-				# 此时再 pause() 就是"把一个已停的播放器按成暂停"，后端被留在 Paused，
-				# 于是 TrackView 误命中快路径、打歌期间写进 _mutedVirtualChannels 的运行时
-				# 静音全部残留（它的唯一 Clear 点在 LoadMidiFile）——表现就是"回 TrackView
-				# 后仍然只有启用音轨发声，手动静音开关一次才恢复"。
-				if playback_mgr.is_playing:
-					playback_mgr.pause()
-			elif _pre_roll_remaining_ms > 0.0:
-				# 预卷倒计时中：起播由播放器的 begin/tick/end_preroll 三件套负责。
-				# 此时调 C# resume() 会把 sequencer 拉起来从 0 起播，预卷作废 ——
-				# 旧机制靠 C# resume() 的负 offset 守卫防这个，预卷归 UI 侧倒计时后，
-				# 门控随之移到本处（C# 已无负时间轴可作判据）。
-				pass
-			else:
-				playback_mgr.resume()
-				# 暂停期间音频钟冻结，恢复时硬锚定统一游玩钟，避免音符位置大跳
-				_game_clock_needs_anchor = true
+		if _play_session == null:
+			GLogger.warning("Pause state changed before play session initialized", "PlayView")
+			return
+		if was_pause == is_pause:
+			return
+		if is_pause:
+			_play_session.pause()
+		elif _play_session.resume():
+			_game_clock_needs_anchor = true
 
-func show_or_hide_menu():
+func show_or_hide_menu() -> void:
 	# 限制失败演出期间不响应暂停菜单，等重试自动开始
 	if _limit_retry_active:
 		return
@@ -682,36 +685,70 @@ func show_or_hide_menu():
 	if _hud_edit_mode:
 		_hud_editor.request_close()
 		return
-	if is_pause and %PauseMenu.visible:
-		if _game_started:
-			# 只有在"准备阶段就呼出暂停菜单"时，预卷才还没被玩家看到过，需要重新起算；
-			# 已经正常打起来过的会话（来电打断 / 手动暂停）绝不能重起预卷 ——
-			# 那等于把播放位置拉回曲首，表现就是"挂断电话回来声音从头重播"。
-			# 打断恢复的位置由 C# RecreateAudioOutputBridge 负责，这里只负责继续播。
-			if not _session_started:
-				_begin_pre_roll("menu resume (pre-roll never played)")
-				_game_clock_needs_anchor = true
-			# 淡出期间遮罩子树仍可见，先让输入穿透，否则紧接的点击会被菜单吞掉
-			for c in %CenterBackground.get_children(true):
-				if c is Control:
-					c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			is_pause = false
-			_interrupted_pause = false
-			if _session_started and playback_mgr:
-				playback_mgr.evaluate_audio_device_health("menu_resume")
-			AniMGR.animate_fade_out(%CenterBackground, 0.2, "_show_bg")
-		AniMGR.animate_fade_out(%PauseMenu, 0.2, "_show_menu")
+	if _play_menu.is_open():
+		_resume_from_pause_menu()
 	else:
 		_show_pause_menu()
 
+## 收起暂停菜单并按当前阶段恢复流程。
+func _resume_from_pause_menu() -> void:
+	_interrupted_pause = false
+	match _phase:
+		GamePhase.PREPARING:
+			# 准备未完成：只收菜单，准备流程继续；可开始时再检查暂停状态
+			_play_menu.close(not _play_menu.is_ready_panel_active())
+		GamePhase.READY_WAIT:
+			_play_menu.close(true)
+			_start_game_from_ready("menu resume (ready wait)")
+		GamePhase.RUNNING:
+			_play_menu.close(true)
+			is_pause = false
+			if _play_session.is_playing() and playback_mgr:
+				playback_mgr.evaluate_audio_device_health("menu_resume")
+		GamePhase.IDLE:
+			_play_menu.close(true)
+			GLogger.warning("Pause menu resumed without an active game", "PlayView")
+		_:
+			_play_menu.close(true)
+			GLogger.warning("Unexpected phase on menu resume: %s" % str(_phase), "PlayView")
+
+## 打开暂停菜单：冻结流程并显示遮罩与按钮。
 func _show_pause_menu() -> void:
 	is_pause = true
-	for c in %CenterBackground.get_children(true):
-		if c is Control:
-			c.mouse_filter = Control.MOUSE_FILTER_STOP
-	if not %CenterBackground.visible:
-		AniMGR.animate_fade_in(%CenterBackground, 0.2, "_show_bg")
-	AniMGR.animate_fade_in(%PauseMenu, 0.2, "_show_menu")
+	_play_menu.open()
+
+## 准备完成但处于暂停时进入等待，继续后由 _resume_from_pause_menu 起局。
+func _enter_ready_wait(reason: String) -> void:
+	_phase = GamePhase.READY_WAIT
+	_play_menu.mark_ready_panel_inactive()
+	is_pause = true
+	GLogger.info("Preparation ready, awaiting resume (%s)" % reason, "PlayView")
+
+## 准备阶段结束，启动预卷并进入游玩。
+func _start_game_from_ready(stage: String) -> void:
+	_play_menu.mark_ready_panel_inactive()
+	_play_start_time = Time.get_ticks_msec()
+	_phase = GamePhase.RUNNING
+	# 视觉钟硬锚定：预卷从负时间起，正式起播时对齐音频钟
+	_game_clock_needs_anchor = true
+	_game_clock_hold_ms = 0.0
+	is_pause = false
+	_play_session.start_pre_roll(stage)
+
+## 准备动画信息面板自动淡出；期间呼出暂停菜单会中断淡出并返回。
+func _fade_out_ready_panel(gen: int) -> bool:
+	if not _play_menu.start_ready_fade_out():
+		return false
+	while _play_menu.is_ready_fading_out():
+		await get_tree().process_frame
+		if not _is_prepare_active(gen, "ready fade"):
+			return false
+	return true
+
+## 预卷交接时按播放器返回结果设置统一游玩钟的起播锚定与保持。
+func _apply_handoff_clock(crossed: bool) -> void:
+	_game_clock_needs_anchor = true
+	_game_clock_hold_ms = 0.0 if crossed else _HANDOFF_HOLD_MS
 
 # ==================== 自定义 HUD 编辑模式 ====================
 
@@ -765,16 +802,19 @@ func _on_window_focus_exited() -> void:
 	_auto_pause_on_background("window_focus_exited")
 
 func _auto_pause_on_background(reason: String) -> bool:
-	if UiStatMGR.current_state != UIStateManager.UIState.PLAY_VIEW:
-		return false
 	# 限制失败演出期间歌曲已停，不再弹暂停菜单（否则会覆盖重试流程）
-	if _limit_retry_active:
+	if UiStatMGR.current_state != UIStateManager.UIState.PLAY_VIEW \
+			or _limit_retry_active or _play_menu.is_open():
+		return false
+	# 准备阶段自动暂停同样只打开菜单，准备完成后由就绪检查等待继续
+	if _phase == GamePhase.PREPARING:
+		_show_pause_menu()
+		GLogger.info("Auto pause triggered during preparation: %s" % reason, "PlayView")
+		return true
+	if is_pause:
 		return false
 	if playback_mgr and not playback_mgr.is_playing:
 		return false
-	if is_pause:
-		return false
-
 	_show_pause_menu()
 	GLogger.info("Auto pause triggered by background event: %s" % reason, "PlayView")
 	return true
@@ -785,7 +825,7 @@ func _on_audio_output_lost(reason: int) -> void:
 		return
 	if _limit_retry_active or _is_finishing_game:
 		return
-	if not _session_started:
+	if not _play_session.is_active():
 		return
 	if is_pause:
 		# 暂停中再次失效：保留待恢复标记，交由 C# 暂停态修复重试
@@ -804,15 +844,20 @@ func _on_audio_output_lost(reason: int) -> void:
 func _on_audio_output_recovered(_rebuilt: bool) -> void:
 	if UiStatMGR.current_state != UIStateManager.UIState.PLAY_VIEW:
 		return
-	if not _interrupted_pause or not _session_started or not is_pause:
+	if not _interrupted_pause or not _play_session.is_active() or not is_pause:
 		return
+	GLogger.info("Audio output recovered, resuming gameplay", "PlayView")
+	_resume_after_interruption("output_recovered", false)
+
+## 音频中断恢复后统一收起暂停菜单并解除传输暂停。
+func _resume_after_interruption(trigger: String, evaluate_health: bool) -> void:
 	_interrupted_pause = false
 	_audio_recovery_wait_sec = -1.0
-	GLogger.info("Audio output recovered, resuming gameplay", "PlayView")
+	_play_menu.close(true)
 	is_pause = false
+	if evaluate_health and _play_session.is_playing() and playback_mgr:
+		playback_mgr.evaluate_audio_device_health(trigger)
 	_game_clock_needs_anchor = true
-	AniMGR.animate_fade_out(%CenterBackground, 0.2, "_show_bg")
-	AniMGR.animate_fade_out(%PauseMenu, 0.2, "_show_menu")
 
 ## 音频焦点事件（Android AudioManager）：
 ##   GAIN(0) → 焦点归还：这是恢复音频设备唯一能成功的时刻，就地拉起设备并继续播放。
@@ -828,26 +873,20 @@ func _on_audio_focus_changed(state: int) -> void:
 		# 焦点归还
 		if not _interrupted_pause:
 			return
-		# 防御：只有"本局确实起播过"才自动恢复。曲终后 / 准备阶段都不该被拉起来 ——
-		# 后者会 seek 回预卷（曲首），与"继续播放"的语义不符。
-		if not _session_started:
+		if not _play_session.is_active():
 			_interrupted_pause = false
+			if _phase == GamePhase.PREPARING or _phase == GamePhase.READY_WAIT:
+				if _play_menu.is_open():
+					_resume_from_pause_menu()
 			return
-		_interrupted_pause = false
 		GLogger.info("Audio focus regained: resuming playback", "PlayView")
-		# 先解除传输暂停（is_pause setter 会调 resume()），健康评估才能看到真实起播结果
-		is_pause = false
-		if playback_mgr:
-			playback_mgr.evaluate_audio_device_health("focus_gain")
-		_game_clock_needs_anchor = true
-		AniMGR.animate_fade_out(%CenterBackground, 0.2, "_show_bg")
-		AniMGR.animate_fade_out(%PauseMenu, 0.2, "_show_menu")
+		_resume_after_interruption("focus_gain", true)
 		return
 
-	# 焦点丢失：暂停。只有在**真的暂停成功**时才记下"是我们的自动暂停"，
-	# 否则焦点归还时会把一个已经结束的会话重新拉起来。
-	#
-	if is_pause:
+	# 焦点丢失：暂停。只有在真的暂停成功时才记录为自动暂停。
+	if _play_menu.is_open():
+		return
+	if is_pause and _phase != GamePhase.PREPARING:
 		return
 	if _auto_pause_on_background("audio_focus_lost_%d" % state):
 		_interrupted_pause = true
@@ -874,11 +913,8 @@ func _prepare_game(midi:MidiData = current_midi) -> void:
 	_is_finishing_game = false
 	_limit_retry_active = false
 	_limit_retry_elapsed = 0.0
-	_game_started = false
-	# 本局是否已经真正起播过（预卷完成、进入正常播放）。与 _game_started 不同：
-	# 后者在"准备阶段就呼出暂停菜单"那条路上也会被置 true（它表达的是"继续=直接开局"），
-	# 所以不能拿它判断"预卷是否已经消费过"。见 show_or_hide_menu。
-	_session_started = false
+	_phase = GamePhase.PREPARING
+	_play_session.reset()
 	_audio_recovery_wait_sec = -1.0
 	_is_auto_mode_play = false
 	_last_playback_position = -1.0
@@ -933,11 +969,7 @@ func _prepare_game(midi:MidiData = current_midi) -> void:
 
 	# 计算初始seek位置：-1000ms（固定：给予UI准备时间）- 音符下落时间（配置项）。
 	# 只读预卷时长，倒计时在准备动画结束后由 game start 起算。
-	_prepare_pre_roll_duration()
-	# 关闭准备动画时扣掉预卷的空白余量：那段没有面板遮挡、也没有任何音符，
-	# 只剩"等"；扣掉后预卷 = 音符下落时间，资源一预热完音符就开始入场。
-	_pre_roll_skip_ms = 0.0 if play_ready_animation else \
-			maxf(0.0, _pre_roll_duration_ms - flow_area.note_generation_lead_time)
+	_configure_pre_roll(play_ready_animation)
 	# 视觉钟硬锚定：开局 pre-roll 从负时间起，首次 resume 对齐音频钟
 	_game_clock_needs_anchor = true
 	is_pause = true
@@ -960,13 +992,8 @@ func _prepare_game(midi:MidiData = current_midi) -> void:
 	if gen_task_id >= 0:
 		await key_sequence_mgr.await_generate_keys(gen_task_id)
 
-	# 代次守卫：等待期间被新一轮 _prepare_game 取代则整轮作废（见方法开头的说明）
-	if not _is_current_game_gen(my_gen, "note generation"):
-		return
-
-	# 解析/生成序列期间若用户已退出播放视图，立即中止后续启动流程，
-	if UiStatMGR.current_state != UIStateManager.UIState.PLAY_VIEW:
-		GLogger.info("Prepare aborted: left PLAY_VIEW during note generation", "PlayView")
+	# 代次/视图守卫：等待期间被新一轮 _prepare_game 取代或离开打歌页则整轮作废
+	if not _is_prepare_active(my_gen, "note generation"):
 		return
 
 	# 全量快照：把 C# KeySequenceCore 全部序列的静态数据一次写入平行数组 + 结算总音符数
@@ -988,11 +1015,11 @@ func _prepare_game(midi:MidiData = current_midi) -> void:
 	# 输出设备开流是 ~30ms 的阻塞 native 调用。
 	playback_mgr.prewarm_audio_device()
 	await get_tree().process_frame
-	if not _is_current_game_gen(my_gen, "audio prewarm"):
+	if not _is_prepare_active(my_gen, "audio prewarm"):
 		return
 	# 判定粒子精灵图在预卷前分包预热，避免打歌期间同步读盘解码。
 	await flow_area.prewarm_spark_packs_async()
-	if not _is_current_game_gen(my_gen, "spark prewarm"):
+	if not _is_prepare_active(my_gen, "spark prewarm"):
 		return
 	playback_mgr.prepare_vocal_playback()
 
@@ -1002,33 +1029,29 @@ func _prepare_game(midi:MidiData = current_midi) -> void:
 		var remain_ms := 3000 - (Time.get_ticks_msec() - panel_start_ms)
 		if remain_ms > 0:
 			await get_tree().create_timer(remain_ms / 1000.0).timeout
-		# 等待期间若用户主动呼出了暂停菜单，则不再自动淡出遮罩并开始播放，
-		# 交给用户从暂停菜单手动"继续"（标记 _game_started 使"继续"等同于直接开局）
-		if %PauseMenu.visible:
-			GLogger.info("Ready phase done but pause menu opened, skipping auto-start (awaiting user resume)", "PlayView")
-			_game_started = true
+		if not _is_prepare_active(my_gen, "ready phase"):
 			return
-		await AniMGR.animate_fade_out(%CenterBackground, 1).finished
+		# 准备阶段内暂停菜单可自由开关，只有可以开始时才检查是否处于暂停
+		if _play_menu.is_open():
+			_enter_ready_wait("pause menu opened during ready phase")
+			return
+		var fade_ok: bool = await _fade_out_ready_panel(my_gen)
+		if not fade_ok:
+			return
+		if not _is_prepare_active(my_gen, "ready fade"):
+			return
+		if _play_menu.is_open():
+			_enter_ready_wait("pause menu opened during ready fade")
+			return
 
-	# 准备阶段若用户已退出播放视图（打开菜单后强退/返回），不再启动播放：
-	# 同样要防"新一轮已开始"——否则旧轮会把 is_pause 置回 false，和新轮抢播放态
-	if not _is_current_game_gen(my_gen, "ready phase"):
+	if not _is_prepare_active(my_gen, "ready phase"):
 		return
-	if UiStatMGR.current_state != UIStateManager.UIState.PLAY_VIEW:
-		GLogger.info("Prepare aborted: left PLAY_VIEW during ready phase", "PlayView")
+	if _play_menu.is_open():
+		_enter_ready_wait("pause menu opened during preparation")
 		return
-
-	# 记录游玩开始时间（用于统计游玩时长）
-	_play_start_time = Time.get_ticks_msec()
-	# 【预卷在此刻起算】准备动画期间倒计时尚未开始（is_pause=true 时 FlowArea 不显示，
-	# 起了也白起），所以这里起算的整段 1.7s（0.7 下落 + 1.0 余量）完整发生在玩家眼前，
-	# 第一批音符从屏幕上方正常落下——原"负 seek 后台空跑 + game start 重新 seek"的
-	# 双阶段补丁已随预卷去负化取消（见 _begin_pre_roll 注释）。
-	_begin_pre_roll("game start")
-	# 开始播放MIDI
-	_game_started = true
-	_session_started = true
-	is_pause = false
+	_play_menu.set_input_blocked(false)
+	# 预卷在此刻起算，第一批音符从屏幕上方正常落下
+	_start_game_from_ready("game start")
 
 ## 加载MIDI（不再处理FlowArea初始化，该部分由KeySequenceManager处理）
 func _load_and_convert_midi_notes(midi_data: MidiData) -> void:
@@ -1106,59 +1129,23 @@ func _is_current_game_gen(gen: int, stage: String) -> bool:
 		[stage, gen, _game_generation], "PlayView")
 	return false
 
-## 开局预卷：时长（正值，毫秒）+ 主线程倒计时剩余。
-## 状态：_pre_roll_remaining_ms < 0 = 未激活；> 0 = 倒计时中；== 0 = 已起播。
-var _pre_roll_duration_ms: float = 0.0
-var _pre_roll_remaining_ms: float = -1.0
-# 预卷里需要跳过的空白余量（毫秒）：预卷 = PrerollMarginMs(1000) + 音符下落时间，
-# 其中余量那段屏幕上还没有任何音符。有准备动画面板遮着时看不见，关掉动画后它就是
-# "资源都预热完了还干等"的那段时间，故关闭动画时扣掉，只保留下落时间。
-var _pre_roll_skip_ms: float = 0.0
+## 本轮准备是否仍有效：代次未变且仍停留在打歌页。
+func _is_prepare_active(gen: int, stage: String) -> bool:
+	if not _is_current_game_gen(gen, stage):
+		return false
+	if UiStatMGR.current_state != UIStateManager.UIState.PLAY_VIEW:
+		GLogger.info("Prepare aborted: left PLAY_VIEW during %s" % stage, "PlayView")
+		return false
+	return true
 
-## 本局是否已经真正起播过（预卷跑完、进入正常播放）。
-## 用于区分"准备阶段就呼出的暂停菜单"（预卷还没被看到，继续时要重起预卷）
-## 与"已经打起来后的暂停/打断"（绝不能再 seek 回曲首）。
-var _session_started: bool = false
-
-## 读取预卷时长（准备阶段调用；倒计时由 game start 起算）。
-func _prepare_pre_roll_duration() -> void:
-	if playback_mgr == null:
-		return
-	_pre_roll_duration_ms = playback_mgr.get_pre_roll_duration_ms()
-
-## 起算预卷倒计时（玩家即将看到音符的那一刻：game start / 菜单续播）。
-func _begin_pre_roll(stage: String) -> void:
-	var remaining_ms: float = maxf(0.0, _pre_roll_duration_ms - _pre_roll_skip_ms)
-	# 关闭准备动画扣掉的空白余量可能让剩余时长短于提前起播所需（输出延迟 + 视觉校准延迟）：
-	# 提前起播被截断会把起播的同步开销落在音符下落途中，交接后视觉钟还会停在 0 直到延迟跑完。
-	# 按播放器给出的最小时长补齐，只补延迟真正占用的部分。
-	if playback_mgr != null:
-		var required_ms: float = playback_mgr.get_preroll_required_remaining_ms()
-		if required_ms > remaining_ms:
-			GLogger.info("Pre-roll extended for audio latency: %.0fms -> %.0fms" % [remaining_ms, required_ms], "PlayView")
-			remaining_ms = required_ms
-	_pre_roll_remaining_ms = remaining_ms
-	# 统一游玩钟硬锚定：预卷从负时间起，起播时对齐音频钟
-	_game_clock_needs_anchor = true
-	_game_clock_hold_ms = 0.0
-	# 起播时机与提前量都交给播放器（begin_preroll / tick_preroll / end_preroll）：
-	# 它知道自己的输出延迟和视觉校准延迟，上层不需要也不该自己算。
-	playback_mgr.begin_preroll(_pre_roll_remaining_ms)
-	# 预卷被配置扣成 0（准备动画关闭 + 下落时间为 0）时立刻交接：
-	# 否则 _process 永远走不到起播那一步，声音根本不会开始。
-	if _pre_roll_remaining_ms <= 0.0:
-		_handoff_to_audio_clock()
-		return
-	GLogger.info("Pre-roll countdown started: %.0fms (%s)" % [_pre_roll_remaining_ms, stage], "PlayView")
-
-## 预卷归零：把时钟所有权交给音频钟。
-## 正常情况下播放器已提前起播，"听到的位置"此刻正好到 0；它的返回值告诉我们
-## 位置是否真的越过了 0 —— 没越过说明提前量估小，留一小段兜底硬锚避免渲染钟抢跑。
-func _handoff_to_audio_clock() -> void:
-	_pre_roll_remaining_ms = 0.0
-	_game_clock_needs_anchor = true
-	_game_clock_hold_ms = 0.0 if playback_mgr.end_preroll() else _HANDOFF_HOLD_MS
-	GLogger.info("Pre-roll finished, playback started", "PlayView")
+## 读取并配置本局预卷时长与跳过余量。
+## 预卷 = PrerollMarginMs(1000) + 音符下落时间，其中余量段屏幕上还没有任何音符；
+## 有准备动画面板遮着时看不见，关闭动画后扣掉，只保留下落时间。
+func _configure_pre_roll(play_ready_animation: bool) -> void:
+	var duration_ms: float = playback_mgr.get_pre_roll_duration_ms()
+	var skip_ms: float = 0.0 if play_ready_animation else \
+			maxf(0.0, duration_ms - flow_area.note_generation_lead_time)
+	_play_session.configure_pre_roll(duration_ms, skip_ms)
 
 ## 全量生成完成后的收尾（应用手动分类 + 结算总音符数），仅在 _prepare_game 内调用一次
 func _finish_playback_setup() -> void:
@@ -1408,7 +1395,7 @@ func _on_game_finished() -> void:
 	if _is_finishing_game:
 		return
 	# 音频栈崩溃导致墙钟判定钟/进度条走到曲尾时，不结算；转为强制暂停等待恢复
-	if _session_started and playback_mgr.is_audio_output_failed():
+	if _play_session.is_active() and playback_mgr.is_audio_output_failed():
 		_on_audio_output_lost(-1)
 		return
 	_is_finishing_game = true
@@ -1553,6 +1540,7 @@ func _midi_key(midi: MidiData) -> String:
 func _init_display(show_ready_animation: bool = true, same_chart: bool = false):
 	_is_finishing_game = false
 	%Hud.init_display()
+	_play_menu.reset(show_ready_animation)
 
 	# 同谱面重试复用已加载的封面与已烘焙的背景；背景烘焙已被释放或配置变更时重新应用
 	var bg_key := _midi_key(current_midi)
@@ -1562,8 +1550,6 @@ func _init_display(show_ready_animation: bool = true, same_chart: bool = false):
 			%Cover.texture = cover_texture
 		bg.set_cover(cover_texture, bg_key)
 
-	if show_ready_animation:
-		AniMGR.animate_fade_in(%CenterBackground, 0.2, "_show_bg")
 	%Album.set_scroll_text(current_midi.album_name if not current_midi.album_name.is_empty() else current_midi.artist_name)
 	%Song.set_scroll_text(current_midi.song_name)
 	%Artist.set_scroll_text(current_midi.author_name if current_midi.author_name else "Unknow")
@@ -1585,10 +1571,7 @@ func _init_display(show_ready_animation: bool = true, same_chart: bool = false):
 		current_midi.name,
 		%Difficulty.text)
 
-	%PauseMenu.visible = false
 	%SongInfo.visible = true
-
-	%CenterBackground.visible = show_ready_animation
 	is_pause = true
 	
 	# 恢复flow_area显示
