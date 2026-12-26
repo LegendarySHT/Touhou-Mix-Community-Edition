@@ -219,7 +219,10 @@ Godot 自带的 iOS 导出会跑 `xcodebuild archive -allowProvisioningUpdates` 
 1. `export_presets.cfg` 的 `iOS` 预设设 `application/export_project_only=true`：Godot 只写
    `.xcodeproj` + 应用目录 + `.pck`（`team_id` 填占位值 `THMIXCE000` 只为过校验，无签名构建不用它）；
 2. `tools/release.py` 的 `export_ios()` 自己调
-   `xcodebuild -project ... -scheme THMIX-CE-<ver> -configuration Release -sdk iphoneos -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= DEVELOPMENT_TEAM= build`；
+   `xcodebuild -project THMIX-CE-ios.xcodeproj -scheme THMIX-CE-ios -configuration Release -sdk iphoneos -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= DEVELOPMENT_TEAM= build`；
+   暂存目录里的工程名固定 `THMIX-CE-ios`（**不能带版本号**：Godot 4.8 的 `_copy_asset` 用
+   `get_file().get_basename()` 重算 app 目录名，会把 `THMIX-CE-1.0.0.901` 的 `.901` 当扩展名截掉，
+   导致 pbxproj 引用不存在的 `THMIX-CE-1.0.0/...`）；带版本号的名字只用于最终 IPA 文件名；
 3. 修 Godot 的 AOT xcframework 缺陷：Godot 4.8（及 master）把 `.NET` 的 `*_aot.xcframework`
    里 `.dylib` 转 `.framework` 时，把 Info.plist 的 `BinaryPath` 也写成了 `<Name>.framework`（目录），
    规范应为 `<Name>.framework/<Name>`，xcodebuild 会报 `There is no XCFramework found at ...`。

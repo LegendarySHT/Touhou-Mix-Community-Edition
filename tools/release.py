@@ -774,8 +774,13 @@ def export_ios(godot: Path, version: str) -> Path:
             raise ReleaseError(f"找不到 {tool}：iOS 导出需要安装 Xcode 命令行工具")
 
     staging = _make_staging("ios")
-    # 路径基名决定 Xcode 工程名 / scheme 名；用不含空格的 THMIX-CE-<ver>，避免 pbxproj 引用问题
-    project_name = f"THMIX-CE-{version}"
+    # 路径基名决定 Xcode 工程名 / scheme 名 / app 目录名。**不能带版本号**：
+    # Godot 4.8 的 _copy_asset 用 `p_out_dir.get_file().get_basename()` 重算 app 目录名，
+    # 会把 "THMIX-CE-1.0.0.901" 的 ".901" 当扩展名截掉 → pbxproj 里的
+    # `<app>/dylibs/.../*_aot.xcframework` 指向不存在的 "THMIX-CE-1.0.0/..."，
+    # xcodebuild 报 "There is no XCFramework found at ..."。所以 staging 里用无点号的名字，
+    # 带版本号的名字只用在最终产物文件名上。
+    project_name = "THMIX-CE-ios"
     dest = staging / f"{project_name}.ipa"
 
     cmd = [
