@@ -229,7 +229,8 @@ Godot 自带的 iOS 导出会跑 `xcodebuild archive -allowProvisioningUpdates` 
    `release.py::_patch_aot_xcframework()` 用 `plistlib` 修正它并校验二进制存在；
 4. 取 `.app` 放进 `Payload/`，用 `ditto -c -k --keepParent` 打 IPA（**必须 ditto**，zip 会丢 framework 的符号链接）；
 5. `tools/check_export.py --platform ios` 校验结构：`Payload/*.app/Info.plist`（bundle id / 版本）、
-   `.pck` 标记、主程序 arm64 Mach-O、`Frameworks/*.framework`（.NET AOT 内嵌）、`libminiaudio_bridge.a`、
+   `.pck` 标记、主程序 arm64 Mach-O 且含 miniaudio bridge 符号（静态库是链接进主程序的，
+   不会作为独立文件出现在 IPA 里）、`Frameworks/*.framework`（.NET AOT 内嵌）、
    无 `_CodeSignature`（确认未签名）。
 
 注意点：

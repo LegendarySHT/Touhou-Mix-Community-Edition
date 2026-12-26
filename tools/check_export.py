@@ -222,8 +222,14 @@ def check_ios(path: Path, version: str, errors: list[str]) -> list[str]:
         binary_name = prefix + exec_name
         if binary_name not in names:
             errors.append(f"ios: 缺少主程序 {binary_name}")
-        elif not _macho_is_arm64(archive.read(binary_name)[:8]):
-            errors.append(f"ios: 主程序 {exec_name} 不是 arm64 Mach-O")
+        else:
+            blob = archive.read(binary_name)
+            if not _macho_is_arm64(blob[:8]):
+                errors.append(f"ios: 主程序 {exec_name} 不是 arm64 Mach-O")
+            # miniaudio 静态库是「链接进主程序」的（-lminiaudio_bridge），不会作为独立文件出现在
+            # IPA 里；只能查主程序是否带 bridge 的符号名/日志字符串，缺失说明导出插件没把 .a 挂进工程
+            elif b"ma_bridge_init" not in blob and b"[miniaudio_bridge]" not in blob:
+                errors.append("ios: 主程序缺少 miniaudio bridge（未链接 libminiaudio_bridge.a，MIDI 会静音）")
 
         pcks = [n for n in names if n.startswith(prefix) and n.endswith(".pck") and "/" not in n[len(prefix):]]
         if len(pcks) != 1:
@@ -247,10 +253,6 @@ def check_ios(path: Path, version: str, errors: list[str]) -> list[str]:
                     errors.append(f"ios: 内嵌 framework {fw} 缺少二进制 {binary}")
         elif not any("_aot.xcframework/" in n or n.endswith("_aot.xcframework") for n in names):
             errors.append("ios: 缺少 .NET AOT framework（Frameworks/*.framework 或 *_aot.xcframework），C# 代码未打进包")
-
-        # miniaudio 静态库由导出插件复制进 app 目录并加入 pbxproj 链接
-        if not any(n.endswith("/libminiaudio_bridge.a") for n in names):
-            errors.append("ios: 缺少 libminiaudio_bridge.a（miniaudio iOS 导出插件未生效，MIDI 会静音）")
     return names
 
 
