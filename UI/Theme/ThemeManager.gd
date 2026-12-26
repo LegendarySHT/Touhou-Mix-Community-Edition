@@ -377,9 +377,8 @@ const UI_SCALE_RESOLUTIONS: Array[Vector2i] = [
 const UI_SCALE_LAYOUT_INFLUENCE := 0.5
 ## 已下线的 0.5x 档位索引，读取旧配置时回退到 1.0x
 const UI_SCALE_DEPRECATED_4K := 2
-## 平台默认档位：桌面 1440p，移动端 720p
-const UI_SCALE_DEFAULT_DESKTOP := 1
-const UI_SCALE_DEFAULT_MOBILE := 3
+## 默认档位：1080p（1.0x），桌面与移动端一致
+const UI_SCALE_DEFAULT := 0
 
 func get_ui_scale_mode() -> int:
 	return _ui_scale_mode
@@ -431,13 +430,12 @@ func _on_ui_scale_config_changed(key: String, value: Variant) -> void:
 	elif key == "*":
 		apply_configured_ui_scale()
 
-## 冷启动应用：由 Main 在配置预加载后调用。平台默认只在用户未显式配置时生效。
+## 冷启动应用：由 Main 在配置预加载后调用。默认档位只在用户未显式配置时生效。
 func apply_configured_ui_scale() -> void:
 	var cfg := ServiceHub.config
-	var platform_default := UI_SCALE_DEFAULT_MOBILE if OS.has_feature("mobile") else UI_SCALE_DEFAULT_DESKTOP
-	var mode := cfg.get_int("ui_scale_mode", platform_default)
+	var mode := cfg.get_int("ui_scale_mode", UI_SCALE_DEFAULT)
 	if not _user_config_has_key("ui_scale_mode"):
-		mode = platform_default
+		mode = UI_SCALE_DEFAULT
 	set_ui_scale(mode)
 
 func _user_config_has_key(key: String) -> bool:
