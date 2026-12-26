@@ -282,6 +282,36 @@ public sealed class JudgeCoreTests
         });
     }
 
+    [Test]
+    public void ConfigureAndApplyStatePreserveSpawnColors()
+    {
+        var core = CreateCore();
+        core.State.ConfigureSpawn(
+            2,
+            new[] { 100.0f, 300.0f },
+            100.0f,
+            new[] { 0.25f, 0.5f, 0.75f, 1.0f, 1f, 0f, 0f, 1f, 0f, 1f, 0f, 1f },
+            Array.Empty<float>(),
+            Array.Empty<byte>(),
+            20.0f,
+            20.0f,
+            20.0f,
+            20.0f);
+        var config = core.Config;
+        core.Configure(config);
+        core.ApplyState(config);
+        Load(core, 0, 1000, 0, 0);
+        core.Tick(0.0);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(core.State.GetColorR(0), Is.EqualTo(0.25f));
+            Assert.That(core.State.GetColorG(0), Is.EqualTo(0.5f));
+            Assert.That(core.State.GetColorB(0), Is.EqualTo(0.75f));
+            Assert.That(core.State.GetColorA(0), Is.EqualTo(1.0f));
+        });
+    }
+
     private static JudgeCore CreateCore(Action<ReplayJudgeConfig>? configure = null)
     {
         var config = new ReplayJudgeConfig

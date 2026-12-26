@@ -255,13 +255,10 @@ public sealed class JudgeCore
 
     private void ApplyGeometry(ReplayJudgeConfig config)
     {
-        _state.ConfigureSpawn(
+        _state.ConfigureGeometry(
             Math.Max(1, config.LaneCount),
             config.LaneCenters,
             config.NoteVisualWidth,
-            new float[12],
-            Array.Empty<float>(),
-            Array.Empty<byte>(),
             config.BlockHalfHeight,
             config.SlideHalfHeight,
             config.LongHeadHalfHeight,

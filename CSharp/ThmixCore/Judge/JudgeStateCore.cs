@@ -268,11 +268,8 @@ public sealed class JudgeStateCore
         float[] typeColorsRgba, float[] laneColorsRgba, byte[] laneHasColor,
         float blockHalf, float slideHalf, float longHeadHalf, float longTailHalf)
     {
-        int lc = Math.Max(1, laneCount);
-        bool laneCountChanged = lc != _cfgLaneCount;
-        _cfgLaneCount = lc;
-        _cfgLaneCenters = laneCenters ?? Array.Empty<float>();
-        _cfgNoteVisualWidth = noteVisualWidth > 0f ? noteVisualWidth : 1f;
+        ConfigureGeometry(laneCount, laneCenters, noteVisualWidth,
+            blockHalf, slideHalf, longHeadHalf, longTailHalf);
         _cfgTypeColors = new float[12];
         if (typeColorsRgba != null)
         {
@@ -280,6 +277,17 @@ public sealed class JudgeStateCore
         }
         _cfgLaneColors = laneColorsRgba ?? Array.Empty<float>();
         _cfgLaneHasColor = laneHasColor ?? Array.Empty<byte>();
+    }
+
+    /// <summary>仅更新生成布局与尺寸，保留已下发的颜色配置。</summary>
+    public void ConfigureGeometry(int laneCount, float[] laneCenters, float noteVisualWidth,
+        float blockHalf, float slideHalf, float longHeadHalf, float longTailHalf)
+    {
+        int lc = Math.Max(1, laneCount);
+        bool laneCountChanged = lc != _cfgLaneCount;
+        _cfgLaneCount = lc;
+        _cfgLaneCenters = laneCenters ?? Array.Empty<float>();
+        _cfgNoteVisualWidth = noteVisualWidth > 0f ? noteVisualWidth : 1f;
         _cfgBlockHalf = blockHalf;
         _cfgSlideHalf = slideHalf;
         _cfgLongHeadHalf = longHeadHalf;
