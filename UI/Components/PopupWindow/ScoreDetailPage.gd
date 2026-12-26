@@ -22,7 +22,6 @@ extends Control
 ## 举报 / 查看回放 / 查看个人信息 通过 PopupWindow 的 score_*_requested 信号接入。
 
 const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
-const ConfigParser := preload("res://Utilities/ConfigParser.gd")
 const StoreIconsLib := preload("res://UI/Views/StoreView/StoreIcons.gd")
 const JudgeDistributionBarScript := preload("res://UI/Views/ScoreView/JudgeDistributionBar.gd")
 const MeterBarScript := preload("res://UI/Views/ScoreView/MeterBar.gd")
@@ -1039,7 +1038,7 @@ func _time_text_from_unix(unix: int) -> String:
 	var ts := unix
 	# 兼容毫秒级时间戳
 	if ts > 100000000000:
-		ts = int(ts / 1000)
+		ts = int(ts / 1000.0)
 	var bias := int(Time.get_time_zone_from_system().get("bias", 0)) * 60
 	var d := Time.get_datetime_dict_from_unix_time(ts + bias)
 	return "%04d-%02d-%02d %02d:%02d:%02d" % [
