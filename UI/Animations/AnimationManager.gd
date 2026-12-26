@@ -76,24 +76,33 @@ func animate_list_item_horizontal(target: BaseScrollList, center_index: int, hor
 	tween.set_ease(EASING_STANDARD)
 	tween.set_trans(Tween.TRANS_CUBIC)
 
-	var screen_rect = get_viewport().get_visible_rect()
-	var container: Container = target.container
-
-	var range_left = maxi(center_index - 3, 0)
-	var range_right = mini(center_index + 10, container.get_child_count())
-
+	var nodes := _list_item_transition_nodes(target, center_index)
 	var touched := false
-	for i in range(range_left, range_right):
-		var tag = container.get_child(i)
-		if not tag.get_global_rect().intersects(screen_rect):
-			pass
-		tween.tween_property(tag,"offset_transform_position:x",horizon_delta,0.05)
+	for tag in nodes:
+		if tag == null or not is_instance_valid(tag):
+			continue
+		tween.tween_property(tag, "offset_transform_position:x", horizon_delta, 0.05)
 		touched = true
 	# 列表为空 / 范围无子项时没有任何补间：直接收掉，避免空 Tween 报错
 	if not touched:
 		tween.kill()
 		return null
 	return tween
+
+## 转场横向滑动作用的列表项节点：普通列表取容器子项，虚拟列表取当前窗口内绑定的池项
+func _list_item_transition_nodes(target: BaseScrollList, center_index: int) -> Array:
+	var nodes: Array = []
+	if target == null or not is_instance_valid(target):
+		return nodes
+	var container: Container = target.container
+	if container != null:
+		var range_left := maxi(center_index - 3, 0)
+		var range_right := mini(center_index + 10, container.get_child_count())
+		for i in range(range_left, range_right):
+			nodes.append(container.get_child(i))
+	elif target.has_method("get_transition_nodes"):
+		nodes = target.call("get_transition_nodes", center_index)
+	return nodes
 
 ## 创建透明度动画
 func animate_modulate(target: Node, to_color: Color, duration: float = DURATION_NORMAL,
@@ -765,10 +774,8 @@ func animate_ui_in(ui_name: String, _old_state: UIStateManager.UIState) -> Tween
 				sa.offset_transform_position = Vector2.ZERO
 			
 			var sIndex = out_item_idx
-			var vbox := album_list.container
-			# 选中项退出时左移过，返回时先复位其 modulate（索引无效时跳过，不阻断滑回）
-			if sIndex >= 0 and sIndex < vbox.get_child_count():
-				vbox.get_child(sIndex).modulate = Color(1, 1, 1, 1)
+			# 返回时把池项摆回左移起点再滑回原位，同时恢复透明度
+			album_list.reset_transition_visuals(sIndex, offscreen_left_offset(album_list, 120.0).x)
 			
 			tween = animate_list_item_horizontal(album_list, sIndex, 0, tween_id)
 			

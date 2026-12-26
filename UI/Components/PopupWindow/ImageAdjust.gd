@@ -288,21 +288,11 @@ func _on_cover_style_selected(_index: int) -> void:
 ## 优先用界面已加载的封面，避免重复 IO；AlbumList 不可用时回退到数据层取第一个
 func _get_preview_cover_texture() -> Texture2D:
 	var album_list := GlobalNodes.album_view
-	if album_list is BaseScrollList:
-		var container: Container = album_list.container
-		if container and container.get_child_count() > 0:
-			# 收集所有有效封面，避免随机到空封面
-			var covers: Array[Texture2D] = []
-			for i in range(container.get_child_count()):
-				var item: Node = container.get_child(i)
-				if not is_instance_valid(item):
-					continue
-				# AlbumListItem 的封面在 $Cover TextureRect
-				var cover_rect: TextureRect = item.get_node_or_null("Cover")
-				if cover_rect and cover_rect.texture:
-					covers.append(cover_rect.texture)
-			if not covers.is_empty():
-				return covers[randi() % covers.size()]
+	if album_list != null and is_instance_valid(album_list):
+		# 已绑定池项当前持有的封面纹理，避免随机到尚未加载的空封面
+		var covers := album_list.get_bound_cover_textures()
+		if not covers.is_empty():
+			return covers[randi() % covers.size()]
 	# 回退：数据层取第一个可用封面
 	var data_mgr := DataMGR
 	var fs_mgr := ServiceHub.fs

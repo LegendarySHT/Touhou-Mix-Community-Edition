@@ -1,6 +1,6 @@
 ## 专辑列表项组件
 ## 继承自 CoverListItemBase，显示专辑信息
-## 两阶段构建：bind_with_dict（Phase A 绑定身份，不查 ChartDB/不刷新显示）→ fill_display（Phase B 填内容）
+## 池化复用：bind_with_dict 绑定身份/按钮，fill_display 按展开态与展开进度填内容与视觉
 class_name AlbumListItem
 extends CoverListItemBase
 
@@ -49,17 +49,21 @@ var _frame_focus: StyleBoxFlat = null
 var _badge_sb: StyleBoxFlat = null
 var _abbr_sb: StyleBoxFlat = null
 
-## 展开动画补间
+## 独立使用（SelectedAlbum 头卡）时的本地展开补间
 var expand_tween: Tween
-## 本次切换的吸附是否由父级展开动画统一驱动（避免计时器结束后再次触发吸附）
-var expand_snap_managed_by_parent: bool = false
+## 当前展开视觉进度（0=折叠，1=展开），驱动尺寸/字号/分隔线与缩写标签插值
+var expand_fraction: float = 0.0
+## 独立补间的起止进度与目标布局
+var _own_from_e: float = 0.0
+var _own_to_e: float = 0.0
+var _own_expand_layout: bool = false
 ## 当前自适应宽度下的项尺寸与内部缩放系数
 var item_size_collapsed: Vector2 = ITEM_SIZE_COLLAPSED
 var item_size_expanded: Vector2 = ITEM_SIZE_EXPANDED
 var header_size: Vector2 = HEADER_SIZE
 var layout_scale: float = 1.0
 
-## 是否已 ready 且填充过显示（fill_display 后置 true；bind 阶段保持 false 等待 Phase B）
+## 是否已 ready 且填充过显示
 var _has_ready: bool = false
 ## 折叠态标题/分隔线布局基线，用于展开后恢复
 var _base_title_min_y: float = 0.0
@@ -79,7 +83,7 @@ func _ready() -> void:
 	_save_text_layout_baseline()
 	ThemeMGR.register_theme_applier(self)
 	apply_theme()
-	# 显示填充由 fill_display() 统一驱动（Phase B），_ready 不再阻塞等待信号
+	# 显示填充由宿主调用 fill_display() 驱动，_ready 不再阻塞等待信号
 	if _is_header() and self.button_pressed:
 		on_item_button_toggled(true)
 
@@ -303,7 +307,7 @@ func _apply_badge_style() -> void:
 		return
 	_badge_sb.bg_color = Color(song_count_accent.r, song_count_accent.g, song_count_accent.b, 0.95)
 
-## 绑定专辑身份（两阶段构建 Phase A：仅设身份字段与按钮装配，不查 ChartDB、不刷新显示）
+## 绑定专辑身份与按钮组（只设身份字段与信号连接，不查 ChartDB、不刷新显示）
 func bind_with_dict(parent: AlbumView, d: Dictionary, index: int, bg: ButtonGroup) -> void:
 	item_dict = d
 	item_id = String(d.get("id", ""))
@@ -315,15 +319,16 @@ func bind_with_dict(parent: AlbumView, d: Dictionary, index: int, bg: ButtonGrou
 
 	enable_selected_animation(button, parent)
 
-## 填充显示（两阶段构建 Phase B：标签/封面/名称滚动；复用项同时复位展开/选中动画态）
-func fill_display() -> void:
-	_refresh_display()
+## 填充显示：标签/封面/名称滚动，并按展开态与展开进度复位视觉
+func fill_display(expanded: bool, progress: float) -> void:
+	_refresh_display(expanded, progress)
 	_has_ready = true
 
-## 兼容入口：bind + fill 一次完成（外部调用方仍可用；AlbumView 两阶段构建分开调用）
+## 兼容入口：bind + fill 一次完成
 func setup_with_dict(parent: AlbumView, d: Dictionary, index: int, bg: ButtonGroup) -> void:
 	bind_with_dict(parent, d, index, bg)
-	fill_display()
+	var expanded: bool = parent != null and parent.selected_item == index
+	fill_display(expanded, 1.0 if expanded else 0.0)
 
 ## 设置显示的专辑内容（静态 SelectedAlbum 头部卡片用：不接按钮组、不绑定列表，仅填充显示）
 ## 头部卡片恒为展开态：若处于收起态（点击返回 AlbumView 后）先复位展开再刷内容
@@ -351,15 +356,14 @@ func _refresh_labels() -> void:
 		abbr_label.text = abbr
 	song_count_label.text = "%d" % item_dict.get("song_count", 0)
 
-## 复用刷新：重置展开/选中动画态 + 更新显示 + 重新加载封面
+## 复用刷新：重置动画/交互态 + 更新标签 + 按展开态与进度应用视觉 + 重新加载封面
 ## 保留旧封面显示直到新封面加载完成（switch_cover_data 不清空 texture）
-func _refresh_display() -> void:
+func _refresh_display(expanded: bool, progress: float) -> void:
 	_refresh_labels()
 
-	# 清理残留动画/选中态（展开动画改过尺寸/字号/NameBox 透明度，需复位到折叠默认）
-	if expand_tween:
+	if expand_tween != null and expand_tween.is_valid():
 		expand_tween.kill()
-		expand_tween = null
+	expand_tween = null
 	if pulse_tween:
 		pulse_tween.kill()
 		pulse_tween = null
@@ -367,32 +371,15 @@ func _refresh_display() -> void:
 		press_tween.kill()
 		press_tween = null
 	offset_transform_scale = Vector2.ONE
-	# 两阶段构建中，当前选中项可能已被 toggle 展开（select_item 置位 selected_item）。
-	# Phase B 分批填充走到该项时需保留展开态，否则会被复位成折叠（表现为"展开后自动收起"）。
-	var keep_expanded: bool = parent_node != null \
-		and parent_node.selected_item == item_index \
-		and button.button_pressed
-	if keep_expanded:
-		var expanded_size := header_size if _is_header() else item_size_expanded
-		var expanded_font := maxi(1, roundi(float(TITLE_FONT_HEADER if _is_header() else TITLE_FONT_EXPANDED) * layout_scale))
-		custom_minimum_size = expanded_size
-		GlassStyle.apply_font(album_name_label, "semibold", expanded_font)
-		_layout_expanded_title(expanded_size.y, expanded_font)
-		line.self_modulate.a = 1.0
-		abbr_label.offset_transform_scale = Vector2.ONE * 1.5
-		button.set_pressed_no_signal(true)
-		is_selected = true
-	else:
-		custom_minimum_size = item_size_collapsed
-		GlassStyle.apply_font(album_name_label, "semibold", maxi(1, roundi(float(TITLE_FONT_COLLAPSED) * layout_scale)))
-		_restore_text_layout()
-		line.self_modulate.a = 0.0
-		abbr_label.offset_transform_scale = Vector2.ONE
-		button.set_pressed_no_signal(false)
-		is_selected = false
+	_pass_focus = false
+	clear_mouse_press_state()
+
+	button.set_pressed_no_signal(expanded)
+	is_selected = expanded
+	apply_theme()
+	apply_expand_visual(progress, expanded)
 	if album_name_label.has_method("refresh"):
 		album_name_label.call("refresh")
-
 	switch_cover_data()
 
 ## 重写基类虚函数：返回专辑封面 Texture2D
@@ -415,58 +402,51 @@ func _resolve_cover_path() -> String:
 		return ""
 	return fs_mgr.default_cover_if_missing(ChartDB.GetAlbumCoverPath(String(item_dict.get("id", ""))))
 
-## 专辑按钮切换回调
+## 专辑按钮切换回调：列表内由宿主统一调度展开/收起动画，独立使用（头卡）时本地补间
 func on_item_button_toggled(toggled_on: bool) -> void:
-	expand_snap_managed_by_parent = false
 	if parent_node != null and parent_node.has_method("request_album_item_toggle_anim"):
 		parent_node.request_album_item_toggle_anim(self, toggled_on)
-	else:
-		if expand_tween:
-			expand_tween.kill()
+		if toggled_on:
+			parent_node.selected_item = item_index
+		return
+	if expand_tween != null and expand_tween.is_valid():
+		expand_tween.kill()
+	expand_tween = null
+	_own_from_e = expand_fraction
+	_own_to_e = 1.0 if toggled_on else 0.0
+	_own_expand_layout = toggled_on
+	var tween := AniMGR.create_managed_tween(self)
+	expand_tween = tween
+	tween.set_ease(Tween.EASE_OUT)
+	tween.set_trans(Tween.TRANS_SINE)
+	tween.tween_method(_apply_own_toggle_progress, 0.0, 1.0, EXPAND_TWEEN_DURATION)
+	tween.finished.connect(func() -> void:
+		if expand_tween == tween:
 			expand_tween = null
-		var tween := AniMGR.create_managed_tween(self)
-		expand_tween = tween
-		tween.set_ease(Tween.EASE_OUT)
-		tween.set_trans(Tween.TRANS_SINE)
-		tween.set_parallel(true)
-		add_expand_anim_to_tween(tween, toggled_on)
-		tween.finished.connect(func ():
-			if expand_tween == tween:
-				expand_tween = null
-			tween.kill()
-			# 字号变化后重算滚动布局
-			album_name_label.refresh()
-		)
+		tween.kill()
+		# 字号变化后重算滚动布局
+		album_name_label.refresh()
+	)
 
-	if toggled_on and parent_node:
-		parent_node.selected_item = item_index
+func _apply_own_toggle_progress(p: float) -> void:
+	apply_expand_visual(lerpf(_own_from_e, _own_to_e, p), _own_expand_layout)
 
-	# 因为塞在tween里的话，节点在屏幕外似乎无法触发，所以就成下面这样了
-	await get_tree().create_timer(EXPAND_TWEEN_DURATION).timeout
-	if toggled_on and parent_node and parent_node.selected_item == item_index \
-			and not expand_snap_managed_by_parent:
-		parent_node.need_snap = true
-
-## 返回切换动画完成后的目标尺寸
-func get_toggle_target_size(toggled_on: bool) -> Vector2:
-	if _is_header():
-		return header_size
-	return item_size_expanded if toggled_on else item_size_collapsed
-
-## 将当前项的展开/收起属性动画追加到指定补间，并立即应用文本布局
-func add_expand_anim_to_tween(tween: Tween, toggled_on: bool) -> void:
-	var expa: int = 1 if toggled_on else 0
-	var target_size := get_toggle_target_size(toggled_on)
+## 按展开进度应用尺寸/字号/分隔线/缩写标签，并立即应用目标态的文本布局
+func apply_expand_visual(e: float, expanded_layout: bool) -> void:
+	expand_fraction = e
+	var collapsed_size := header_size if _is_header() else item_size_collapsed
+	var expanded_size := header_size if _is_header() else item_size_expanded
+	custom_minimum_size = collapsed_size.lerp(expanded_size, e)
 	var base_font := maxi(1, roundi(float(TITLE_FONT_COLLAPSED) * layout_scale))
-	var expanded_font := maxi(1, roundi(float(TITLE_FONT_HEADER if _is_header() else TITLE_FONT_EXPANDED) * layout_scale))
-	tween.tween_property(self, "custom_minimum_size", target_size, EXPAND_TWEEN_DURATION)
-	tween.tween_property(album_name_label, "theme_override_font_sizes/font_size",
-		base_font + (expanded_font - base_font) * expa, EXPAND_TWEEN_DURATION)
-	tween.tween_property(line, "self_modulate:a", float(expa), EXPAND_TWEEN_DURATION)
+	var expanded_font_title := TITLE_FONT_HEADER if _is_header() else TITLE_FONT_EXPANDED
+	var expanded_font := maxi(1, roundi(float(expanded_font_title) * layout_scale))
+	var font_size := roundi(lerpf(float(base_font), float(expanded_font), e))
+	album_name_label.add_theme_font_size_override("font_size", font_size)
+	line.self_modulate.a = e
 	# abbr 标签：展开放大到 1.5，收起还原 1
-	tween.tween_property(abbr_label, "offset_transform_scale", Vector2.ONE * (1.0 + 0.5 * expa), EXPAND_TWEEN_DURATION)
-	if toggled_on:
-		_layout_expanded_title(target_size.y, expanded_font)
+	abbr_label.offset_transform_scale = Vector2.ONE * (1.0 + 0.5 * e)
+	if expanded_layout:
+		_layout_expanded_title(expanded_size.y, expanded_font)
 	else:
 		_restore_text_layout()
 

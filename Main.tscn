@@ -374,29 +374,16 @@ anchor_bottom = 1.0
 grow_vertical = 2
 size_flags_horizontal = 0
 theme_override_constants/scrollbar_h_separation = 24
-horizontal_scroll_mode = 3
+horizontal_scroll_mode = 0
 script = ExtResource("7_w3rk5")
-container_path = NodePath("VBox/VBox")
 list_item_class = "res://UI/Views/AlbumView/albumNode.tscn"
 metadata/_edit_lock_ = true
 
-[node name="VBox" type="VBoxContainer" parent="Skew/SkewC/AlbumList" unique_id=1809549679]
-layout_mode = 2
-
-[node name="MarginTop" type="Control" parent="Skew/SkewC/AlbumList/VBox" unique_id=347624655]
-custom_minimum_size = Vector2(0, 250)
-layout_mode = 2
-
-[node name="VBox" type="VBoxContainer" parent="Skew/SkewC/AlbumList/VBox" unique_id=1696024062]
+[node name="ListContent" type="Control" parent="Skew/SkewC/AlbumList" unique_id=1729451301]
 layout_mode = 2
 size_flags_horizontal = 3
+size_flags_vertical = 3
 mouse_filter = 2
-theme_override_constants/separation = 10
-alignment = 1
-
-[node name="MarginBottom" type="Control" parent="Skew/SkewC/AlbumList/VBox" unique_id=273776046]
-custom_minimum_size = Vector2(0, 900)
-layout_mode = 2
 
 [node name="SortedMidisList" type="ScrollContainer" parent="Skew/SkewC" unique_id=1679713169]
 unique_name_in_owner = true
