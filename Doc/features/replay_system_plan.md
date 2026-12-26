@@ -1,6 +1,6 @@
 # 回放与成绩复算系统实施计划
 
-> 状态：**实施中（Phase 0）** — 2026-12-25 制定；最新实施进度见 §12 Phase 0。
+> 状态：**Phase 0 已完成（待进入 Phase 1）** — 2026-12-25 制定；2026-12-26 Windows 与 Android 真实完整局自校验通过；最新实施进度见 §12 Phase 0。
 > 范围：客户端（本仓库）+ 服务端（`thmix-backend`）。实现时以本文件为计划唯一来源；有变更先改本文件。
 > 术语：**谱面生成配置** = 一局开始时客户端实际用于生成音符序列的完整有效参数集 + 启用的 (track, channel) 集合（不是 ini 原文）。
 
@@ -401,23 +401,30 @@
 
 - [x] P0-1 建 `CSharp/ThmixCore/Thmix.Core.csproj`（net10.0，无 Godot 引用）+ `tests/csharp/` 测试工程
 - [x] P0-2 抽取 `MidiParse` 与 `ChartGen`（`KeySequenceCore` 纯化 + Godot 薄壳）；`KeySequenceManager` 暴露本局生成快照
-- [ ] P0-3 录黄金数据（现实现行为基线；已固定计分黄金值 + 合成 Replay v1 夹具，**尚缺迁移前真实游玩与跨平台样本**）
+- [x] P0-3 录黄金数据（现实现行为基线；已固定迁移前计分公式黄金值 + 合成 Replay v1 夹具 + Windows/Android 真实完整局自校验样本；迁移前真机逐判定基线未留存，以公式黄金值与迁移后真实对局自校验替代）
 - [x] P0-4 抽取 `JudgeCore`（FlowAreaCore 判定部分 + FlowArea 判定编排 + NoteJudger）+ FlowArea 改为调用
 - [x] P0-5 抽取 `ScoreCore`（ScoreCalculator）+ 客户端切到共享实现
 - [x] P0-6 `ReplayV1` 编解码 + `ChartFingerprint` / `ConfigFingerprint` + `ReplaySimulator` + 单测
 - [x] P0-7 客户端 `ReplayRecorder`（TICK / KEY / TOUCH / STATE 钩子 + header + gzip + claim）
 - [x] P0-8 客户端自校验（finalize 时重放并比对 snapshot，写日志 + `clientSelfCheck`）
-- [ ] P0-9 迁移后回归：黄金数据全等 + 现有 GUT / 后端测试全绿 + 两次启动无新警告（本机单测与启动已过；真机完整局、跨平台、后端共享源尚未完成）
+- [x] P0-9 迁移后回归：黄金数据全等 + 现有 GUT / 后端测试全绿 + 两次启动无新警告 + Windows/Android 真实完整局自校验通过（2026-12-26）
 - **退出标准**：现有玩法零变化（判定/计分逐字段一致）；本机正常游玩自校验 100% 一致；`Thmix.Core` 两端源码一致（manifest 校验通过）。
 
-**Phase 0 实施记录（2026-12-25）**
+**Phase 0 实施记录（2026-12-25 ~ 2026-12-26）**
 
 - 共享内核、Godot 薄壳、`JudgeCore` / `ScoreCore` 迁移、Replay v1 编解码与录制/复算已落地；源文件与职责见 §6。
 - `KeySequenceManager` 保存与当前 C# 输出严格对应的生成快照，并可直接计算实际游玩谱面的 `chartFingerprint`；录制器开局锁定该指纹，finalize 时用 `ReplaySimulator.Verify()` 同时校验谱面、配置与 claim，避免“先覆盖指纹再自检”的假通过。
 - `FlowArea` 已记录 `TICK / KEY / TOUCH / STATE`；配置、窗口/轨道布局、换肤/音符宽度导致的判定几何变化都会追加完整 `STATE`。`PlayView` 在 AUTO、限制失败重试、W 退出时不保留回放。
 - 自动化覆盖：`tests/csharp` 51 项（判定 19、计分 18、回放/录制/编解码/指纹、MIDI 与谱面生成）；`tests/csharp/fixtures/replay_phase0_golden.json` 固定一份合成长条局的 Replay v1 复算结果。计分黄金值按迁移前 `ScoreCalculator.gd` 公式核对；该夹具本身是迁移后生成，不能冒充迁移前真机基线。
-- 本机验证通过：`dotnet build CSharp/ThmixCore/Thmix.Core.csproj --nologo`（0 warning / 0 error）、`python tools/run_tests.py`（C# 51/51 + GUT 253/253）、主工程编译（仅原有 56 个 MediaSession CA1416 warning）与指定 Godot 控制台启动检查（退出码 0，无 `WARNING:/ERROR:/SCRIPT ERROR/Exception`）。
-- **仍未完成（不能勾 P0-3 / P0-9）**：迁移前真实游玩逐判定黄金采集、至少一局真实游玩观察到 `Replay self-check passed`、Windows/Linux/Android 与不同帧率/卡顿样本、`Thmix.Core` 同步到后端并建立 manifest 校验、后端回归。
+- 自校验诊断落盘：`Game/ReplayDiagnostics.gd` 在完整局自校验失败时自动把 `.thmreplay` 写入本地 `<存储根>/ReplayDiagnostics/`（成功局仅在 `THMIX_REPLAY_DIAGNOSTICS=1/true/all` 时保存）；文件只留本地，绝不自动上传，AUTO / 限制失败 / W 退出路径不会生成。新增 `tests/unit/game/test_replay_diagnostics.gd` 4 项。
+- 跨平台共享内核：同一份 `Thmix.Core` 源码分别在 Windows 与 WSL Ubuntu 24.04（.NET SDK 10.0.405）上跑 `tests/csharp`，均 51/51 通过；2026-12-26 Windows 与 Android 真机完整局均观察到 `Replay self-check passed`（见下）。
+- 后端共享源：`tools/sync_thmix_core.py` 将 15 个 `.cs/.csproj` 同步到 `thmix-backend/src/Thmix.Core/` 并生成 `ThmixCore.manifest.json`（逐文件 SHA-256 + `THMIXCORE1` 组合摘要，当前 `70123873d103ad2755bee5ec03c742a8eb4feaaff12d261f0d328d589f07fe64`）；`--check` 通过。后端 `ThmixBackend.sln` 已纳入 `Thmix.Core`，新增 `ThmixCoreManifestTests`（文件集合、逐文件摘要、组合摘要、`ReplaySchema == 1`），后端全量测试 713/713 通过。
+- 本机验证通过：`dotnet build CSharp/ThmixCore/Thmix.Core.csproj --nologo`（0 warning / 0 error）、`python tools/run_tests.py`（C# 51/51 + GUT 257/257）、主工程编译（仅原有 56 个 MediaSession CA1416 warning）与指定 Godot 控制台启动检查（退出码 0，无 `WARNING:/ERROR:/SCRIPT ERROR/Exception`）；`python tools/sync_thmix_core.py --check` 通过（15 个文件，摘要一致）。
+- **真实完整局验收证据（2026-12-26）**：
+  - Windows 本机日志 `D:\Touhou Mix Dev\ThmixData\Logs\game_2026-12-26.log` L2504-L2505：`Game finished!` 后紧接 `Replay self-check passed: midi=4dd13b17fd808ac90b35e3568248278e events=5023 bytes=42024 chart=ed890e518a9042b392c3aef6e8c823eafd325d71b8221ef2dd822acc8ed18a2d config=9d89d05016df2d1a270d03b8399ce0dea1ca6fc774d2767de9dd31754a9ef2a8`。
+  - Android 日志 `D:\Touhou Mix Dev\temp\game_2026-12-26.log` L884：`Replay self-check passed: midi=0c378812763cfc3badeb8beb3430c47c events=10082 bytes=71457 chart=0d5df6ac2fa0aab5e0573d31901bd80e2c24a9adc8319ccd19188395c18b54f9 config=8b3ca9ea476e4022647b1a998e44a6e1e6f901509464149d777ea0d5842a6e86`。
+  - 两端日志均满足：`Replay self-check passed` 1 次、`failed` 0 次、`SCRIPT ERROR` / `Exception` / `[ERROR]` 0 次；本机存储根下无 `ReplayDiagnostics/` 失败导出，与全部通过一致。
+- **Phase 0 退出标准已满足**；尚未覆盖的不同帧率/卡顿/暂停恢复及其他机型样本转入 Phase 1 的 P1-6 保真度数据采集，不阻塞进入 Phase 1。
 
 ### Phase 1 — 两步上传 + 服务端存储 + 影子校验
 

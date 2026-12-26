@@ -4,6 +4,7 @@ class_name PlayView
 
 ## 播放相关枚举（换曲入口的 SongMode 等；真值在 C# MeltySynth）
 const PlaybackTypesLib := preload("res://Game/PlaybackTypes.gd")
+const ReplayDiagnosticsLib := preload("res://Game/ReplayDiagnostics.gd")
 
 ## 结算界面返回演奏并重开一局时触发（LT_Btn 在 SCORE_VIEW 点击触发）
 signal retry_pressed
@@ -943,6 +944,17 @@ func _finalize_replay_recording(snapshot: Dictionary) -> void:
 	var compressed_bytes := int(result.get("compressedBytes", 0))
 	var chart_fp := str(result.get("chartFingerprint", ""))
 	var config_fp := str(result.get("configFingerprint", ""))
+	var diagnostics_dir := PathHelper.get_storage_root() + "ReplayDiagnostics/"
+	var diagnostic_path := ReplayDiagnosticsLib.maybe_dump(
+		diagnostics_dir,
+		current_midi.file_hash,
+		_pending_replay_blob,
+		bool(result.get("selfCheckOk", false)),
+		OS.get_environment(ReplayDiagnosticsLib.ENV_VAR),
+		Time.get_datetime_string_from_system(true),
+		Time.get_ticks_usec())
+	if not diagnostic_path.is_empty():
+		GLogger.info("Replay diagnostic saved: %s" % diagnostic_path, "Replay")
 	if bool(result.get("selfCheckOk", false)):
 		GLogger.info("Replay self-check passed: midi=%s events=%d bytes=%d chart=%s config=%s" % [
 			current_midi.file_hash, event_count, compressed_bytes, chart_fp, config_fp], "Replay")
