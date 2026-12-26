@@ -508,6 +508,8 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          # miniaudio 静态库要从源码现编，需要 miniaudio 子模块（其它平台用仓库里已有的预编译库，不用拉）
+          submodules: recursive
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
