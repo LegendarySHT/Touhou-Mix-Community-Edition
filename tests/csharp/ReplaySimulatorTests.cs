@@ -30,7 +30,7 @@ public sealed class ReplaySimulatorTests
             Assert.That(result.ChartFingerprint,
                 Is.EqualTo("9465671e967599341e54876a2d3c62d16af6bff78a5cd74abc0c20c7ac834081"));
             Assert.That(result.ConfigFingerprint,
-                Is.EqualTo("909a72691011eb5268080191f636194c1a654352e4f2f3280dc0a40b2a10ce92"));
+                Is.EqualTo("5eb92975c6bd5dfb5b016ea801c32efd17be0ed03dcddc8c81c72da8721b6f25"));
             Assert.That(result.Claim.TotalScore, Is.EqualTo(204));
             Assert.That(result.Claim.MaxCombo, Is.EqualTo(2));
             Assert.That(result.Claim.Accuracy, Is.EqualTo(1.0));

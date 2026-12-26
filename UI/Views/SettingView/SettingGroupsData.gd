@@ -170,6 +170,17 @@ static func get_setting_groups() -> Array:
 				]
 			},
 			{
+				"id": "save_replay_diagnostics",
+				"name_en": "Save Replay Diagnostics",
+				"name_zh": "保存回放诊断数据",
+				"description": "将本地回放与谱面诊断文件保存到存储目录，仅用于排查问题，不会上传",
+				"type": "TYPE_OPTION",
+				"options": [
+					{"text_en": "Off", "text_zh": "关闭"},
+					{"text_en": "On", "text_zh": "开启"}
+				]
+			},
+			{
 				"id": "show_upload_button",
 				"name_en": "Show Upload Button",
 				"name_zh": "显示上传按钮",

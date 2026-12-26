@@ -129,6 +129,20 @@ func get_current_chart_fingerprint() -> String:
 		return ""
 	return _core.GetChartFingerprint(int(config["lane_count"]))
 
+## 诊断用：导出当前输出谱面音符数组（与桌面复算工具同格式）。仅本地诊断开关开启时调用。
+func dump_current_chart_array(path: String) -> bool:
+	if _core == null or _output_snapshot.is_empty():
+		return false
+	var config: Dictionary = _output_snapshot.get("config", {})
+	if not config.has("lane_count"):
+		return false
+	return _core.DumpChartArray(path, int(config["lane_count"]))
+
+func get_runtime_diagnostic_json() -> String:
+	if _core == null:
+		return ""
+	return _core.GetRuntimeDiagnosticJson()
+
 ## 将快照配置 + 时间参数写入 C# 核心（worker 线程调用；每次运行前应用）
 func _configure_core(core: KeySequenceCore, config: Dictionary, timebase: int, bpm_timeline_data: Array) -> void:
 	core.Configure(int(config["lane_count"]), int(config["density_cap_per_sec"]),

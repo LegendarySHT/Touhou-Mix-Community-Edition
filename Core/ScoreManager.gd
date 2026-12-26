@@ -31,6 +31,10 @@ var _uploading_hashes: Dictionary = {}
 ## { midi_hash, payload_key, score_id, replay_blob }
 var _replay_session: Dictionary = {}
 
+## 后台回放上传去重：score_id → true。成绩上传完成后回放在此独立继续，
+## 不阻塞结算页，也不计入 is_upload_in_flight()。
+var _background_replay_uploads: Dictionary = {}
+
 func _ready() -> void:
 	if instance == null:
 		instance = self
@@ -216,8 +220,9 @@ static func replay_error_code(result: Dictionary) -> String:
 	return str(result.get("error", "replay_upload_failed"))
 
 
-## 上传成绩（对外入口）：只负责登记/注销在途状态，所有提前返回都在内层函数里，
-## 这样「上传中」标记不会因为中途 return 而泄漏（GDScript 没有 try/finally）。
+## 上传成绩（对外入口）：只等待第一步成绩入库，成功后由内层启动后台回放上传
+## 并立即返回。这样结算页/经验面板不必等回放 POST；成绩上传的「在途」标记
+## 也在回放开始时已经注销，不会被慢回放拖住。
 func upload_score(midi: MidiData, snapshot: Dictionary,
 		replay_blob: PackedByteArray = PackedByteArray()) -> Dictionary:
 	if midi.file_hash.is_empty():
@@ -235,10 +240,10 @@ func upload_score(midi: MidiData, snapshot: Dictionary,
 	return result
 
 
-## 上传成绩的实际流程
+## 上传成绩的实际流程（只 await 成绩 POST；回放作为后台任务继续）
 ## midi: MidiData 对象（需要 file_hash 非空）
 ## snapshot: ScoreCalculator.get_snapshot() 返回的字典
-## replay_blob: 第 2 步上传的 gzip 回放字节（空 = 旧行为，只传成绩）
+## replay_blob: 后台第 2 步上传的 gzip 回放字节（空 = 只传成绩）
 ## 返回 { ok, status, data, error, skipped? }
 ## 去重逻辑由服务端处理：同设备/同用户 + 同 MIDI 只保留最高分
 func _upload_score_inner(midi: MidiData, snapshot: Dictionary,
@@ -257,11 +262,16 @@ func _upload_score_inner(midi: MidiData, snapshot: Dictionary,
 		if not retry_auth.get("ok", false):
 			return _auth_error_result(str(retry_auth.get("error", "not_logged_in")))
 		var retry_score_id := int(_replay_session.get("score_id", 0))
-		return await _upload_replay_step(
-			retry_score_id,
-			replay_blob,
-			str(retry_auth.get("token", "")),
-			{ "ok": true, "status": 200, "data": null, "result_code": 0, "error": "" })
+		var retry_result := {
+			"ok": true,
+			"status": 200,
+			"data": { "id": retry_score_id },
+			"result_code": 0,
+			"error": "",
+		}
+		_start_background_replay_upload(
+			retry_score_id, replay_blob, str(retry_auth.get("token", "")), retry_result)
+		return retry_result
 
 	# 服务端谱面表是在线成绩的权威来源。本地存在但服务端不存在时静默跳过，
 	# 不进入鉴权和成绩 POST；服务端仍会在 POST 内重复校验以覆盖并发删除。
@@ -281,7 +291,9 @@ func _upload_score_inner(midi: MidiData, snapshot: Dictionary,
 	# 预检通过后谱面仍可能被并发删除；统一按静默跳过处理。
 	if not result.get("ok", false) and int(result.get("status", 0)) == 404:
 		return _chart_not_found_result()
-	if not result.get("ok", false) or replay_blob.is_empty():
+	if not result.get("ok", false):
+		return result
+	if replay_blob.is_empty():
 		return result
 	var data: Variant = result.get("data", null)
 	var score_id := 0
@@ -289,12 +301,33 @@ func _upload_score_inner(midi: MidiData, snapshot: Dictionary,
 		var data_dict: Dictionary = data
 		score_id = int(data_dict.get("id", 0))
 	if score_id <= 0:
-		return _replay_failure_result(
-			0,
-			{ "ok": false, "status": 0, "data": result.get("data", null), "error": "score_id_missing" },
-			result)
+		GLogger.warning(
+			"Replay upload skipped: score id missing from score response", "ScoreMGR")
+		return result
 	_replay_session = build_replay_session(midi_hash, payload_key, score_id, replay_blob)
-	return await _upload_replay_step(score_id, replay_blob, token, result)
+	_start_background_replay_upload(score_id, replay_blob, token, result)
+	return result
+
+
+## 成绩已经入库后，在 ScoreManager 节点上启动独立回放上传协程。
+## 不 await：即使调用方（结算页）已经离开，回放仍会继续发送。
+func _start_background_replay_upload(score_id: int, replay_blob: PackedByteArray,
+		token: String, score_result: Dictionary) -> void:
+	if score_id <= 0 or replay_blob.is_empty():
+		return
+	if _background_replay_uploads.has(score_id):
+		return
+	_background_replay_uploads[score_id] = true
+	_run_background_replay_upload(score_id, replay_blob, token, score_result)
+
+
+func _run_background_replay_upload(score_id: int, replay_blob: PackedByteArray,
+		token: String, score_result: Dictionary) -> void:
+	var replay_result: Dictionary = await _upload_replay_step(
+		score_id, replay_blob, token, score_result)
+	_background_replay_uploads.erase(score_id)
+	if replay_result.get("ok", false):
+		GLogger.info("Replay uploaded in background: score=%d" % score_id, "ScoreMGR")
 
 
 ## 已登录：确保 access token 有效（过期则自动 refresh）；否则保持匿名上传。

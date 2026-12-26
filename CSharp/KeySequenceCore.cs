@@ -102,6 +102,110 @@ public partial class KeySequenceCore : RefCounted
             _gen.SnapshotPitch(),
             _gen.SnapshotType());
 
+    /// <summary>
+    /// 诊断用：把当前谱面音符数组按与桌面复算工具相同的二进制格式落盘
+    /// （int32 laneCount、uint32 count、逐音符 start/dur/lane/pitch/type、uint32 judgmentCount）。
+    /// 只在显式开启本地诊断时调用，不参与正常流程。
+    /// </summary>
+    public bool DumpChartArray(string path, int laneCount)
+    {
+        if (string.IsNullOrEmpty(path) || _gen.GameSeqCount <= 0)
+        {
+            return false;
+        }
+        try
+        {
+            var starts = _gen.SnapshotStartMs();
+            var durations = _gen.SnapshotDurMs();
+            var lanes = _gen.SnapshotLane();
+            var pitches = _gen.SnapshotPitch();
+            var types = _gen.SnapshotType();
+            using var stream = new System.IO.FileStream(
+                path,
+                System.IO.FileMode.Create,
+                System.IO.FileAccess.Write);
+            using var writer = new System.IO.BinaryWriter(stream);
+            writer.Write(laneCount);
+            writer.Write((uint)starts.Length);
+            for (var index = 0; index < starts.Length; index++)
+            {
+                writer.Write(starts[index]);
+                writer.Write(durations[index]);
+                writer.Write(lanes[index]);
+                writer.Write(pitches[index]);
+                writer.Write(types[index]);
+            }
+            writer.Write((uint)_gen.JudgmentCount);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public string GetRuntimeDiagnosticJson()
+    {
+        var assembly = typeof(KeySequenceGenerator).Assembly;
+        var location = assembly.Location ?? string.Empty;
+        var fileBytes = 0L;
+        var fileSha256 = string.Empty;
+        try
+        {
+            if (!string.IsNullOrEmpty(location) && System.IO.File.Exists(location))
+            {
+                var bytes = System.IO.File.ReadAllBytes(location);
+                fileBytes = bytes.LongLength;
+                fileSha256 = System.Convert.ToHexString(
+                    System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
+            }
+        }
+        catch
+        {
+            // Assembly.Location may point outside a readable filesystem on mobile.
+        }
+
+        var loadedAssemblies = new List<Dictionary<string, object?>>();
+        foreach (var loaded in System.AppDomain.CurrentDomain.GetAssemblies())
+        {
+            if (!string.Equals(loaded.GetName().Name, "Thmix.Core",
+                    System.StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            loadedAssemblies.Add(new Dictionary<string, object?>
+            {
+                ["fullName"] = loaded.FullName,
+                ["moduleVersionId"] = loaded.ManifestModule.ModuleVersionId.ToString("D"),
+                ["imageRuntimeVersion"] = loaded.ImageRuntimeVersion,
+                ["location"] = loaded.Location ?? string.Empty,
+            });
+        }
+
+        var runtime = new Dictionary<string, object?>
+        {
+            ["framework"] = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
+            ["os"] = System.Runtime.InteropServices.RuntimeInformation.OSDescription,
+            ["processArchitecture"] = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString(),
+            ["osArchitecture"] = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString(),
+            ["environmentVersion"] = System.Environment.Version.ToString(),
+            ["runtimeDirectory"] = System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(),
+            ["dynamicCodeSupported"] = System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported,
+            ["dynamicCodeCompiled"] = System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeCompiled,
+            ["assemblyFullName"] = assembly.FullName,
+            ["assemblyVersion"] = assembly.GetName().Version?.ToString() ?? string.Empty,
+            ["assemblyInformationalVersion"] = System.Reflection.CustomAttributeExtensions
+                .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(assembly)
+                ?.InformationalVersion ?? string.Empty,
+            ["moduleVersionId"] = assembly.ManifestModule.ModuleVersionId.ToString("D"),
+            ["location"] = location,
+            ["fileBytes"] = fileBytes,
+            ["fileSha256"] = fileSha256,
+            ["loadedAssemblies"] = loadedAssemblies,
+        };
+        return System.Text.Json.JsonSerializer.Serialize(runtime);
+    }
+
     /// <summary>把当前输出序列直接构建到 FlowAreaCore，静态序列不再在 GDScript 侧保存副本。</summary>
     public void BuildFlowAreaCore(FlowAreaCore target, int laneCount, bool connectLines)
     {

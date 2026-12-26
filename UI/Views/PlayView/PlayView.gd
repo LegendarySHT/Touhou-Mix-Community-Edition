@@ -903,6 +903,51 @@ func _begin_replay_recording() -> void:
 		return
 	_replay_recorder = recorder
 	flow_area.set_replay_recorder(recorder)
+	if _is_replay_diagnostics_enabled():
+		_dump_replay_chart_diagnostic(generation, chart_fingerprint)
+
+
+func _is_replay_diagnostics_enabled() -> bool:
+	if ServiceHub.config == null:
+		return true
+	return ReplayDiagnosticsLib.is_enabled(
+		ServiceHub.config.get_int(ReplayDiagnosticsLib.CONFIG_KEY, 1))
+
+## 本地诊断：把本局实际谱面音符数组与时间参数落入当前存储根，供与桌面重算结果
+## 逐字节比对。受 save_replay_diagnostics 开关控制（默认开），绝不自动上传。
+func _dump_replay_chart_diagnostic(generation: Dictionary, chart_fingerprint: String) -> void:
+	var chart_dir := PathHelper.get_storage_root() + "ReplayDiagnostics/"
+	if not PathHelper.ensure_dir_exists(chart_dir):
+		return
+	var nonce := Time.get_ticks_usec()
+	var file_name := ReplayDiagnosticsLib.build_chart_file_name(
+		current_midi.file_hash, chart_fingerprint, nonce)
+	var chart_path := chart_dir.path_join(file_name)
+	if not key_sequence_mgr.dump_current_chart_array(chart_path):
+		GLogger.warning("Replay chart diagnostic failed: %s" % chart_path, "Replay")
+		return
+	var meta := {
+		"midiHash": current_midi.file_hash,
+		"chartFingerprint": chart_fingerprint,
+		"timebase": int(generation.get("timebase", 0)),
+		"bpmTimeline": generation.get("bpmTimeline", []),
+		"generationConfig": generation.get("config", {}),
+		"enabledIndices": generation.get("enabledIndices", []),
+		"engine": Engine.get_version_info(),
+		"osName": OS.get_name(),
+		"architecture": Engine.get_architecture_name(),
+		"processorName": OS.get_processor_name(),
+		"processorCount": OS.get_processor_count(),
+	}
+	var runtime_meta: Variant = JSON.parse_string(
+		str(key_sequence_mgr.get_runtime_diagnostic_json()))
+	if runtime_meta is Dictionary:
+		meta["runtime"] = runtime_meta
+	var meta_file := FileAccess.open(chart_path.get_basename() + ".json", FileAccess.WRITE)
+	if meta_file != null:
+		meta_file.store_string(JSON.stringify(meta))
+		meta_file.close()
+	GLogger.info("Replay chart diagnostic saved: %s" % chart_path, "Replay")
 
 func _discard_replay_recording() -> void:
 	if flow_area != null:
@@ -952,7 +997,8 @@ func _finalize_replay_recording(snapshot: Dictionary) -> void:
 		bool(result.get("selfCheckOk", false)),
 		OS.get_environment(ReplayDiagnosticsLib.ENV_VAR),
 		Time.get_datetime_string_from_system(true),
-		Time.get_ticks_usec())
+		Time.get_ticks_usec(),
+		_is_replay_diagnostics_enabled())
 	if not diagnostic_path.is_empty():
 		GLogger.info("Replay diagnostic saved: %s" % diagnostic_path, "Replay")
 	if bool(result.get("selfCheckOk", false)):

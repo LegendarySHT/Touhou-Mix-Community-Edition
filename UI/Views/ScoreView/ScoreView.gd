@@ -814,7 +814,8 @@ func _do_upload_score() -> void:
 		%RetryBtn.visible = true
 
 ## 把 upload_score 的返回字典归类为结算页可处理的结果。
-## replay_failed：成绩第一步成功、回放第二步失败（成绩已入库，仅回放待重试）。
+## 新流程中回放已在 ScoreManager 后台续传，正常只会返回 success/failed/skipped；
+## replay_failed 保留用于兼容旧会话结果，仍按「成绩已入库」处理。
 static func classify_upload_result(result: Dictionary) -> String:
 	if result.get("ok", false):
 		return "success"

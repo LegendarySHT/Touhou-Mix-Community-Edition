@@ -106,6 +106,7 @@ internal static class ReplayJson
     private static void WriteGeneration(Utf8JsonWriter writer, ReplayGenerationConfig config)
     {
         writer.WriteStartObject();
+        WriteF32(writer, "cooldown_seconds", config.CooldownSeconds);
         writer.WriteNumber("density_cap_per_sec", config.DensityCapPerSec);
         writer.WritePropertyName("enabledIndices");
         writer.WriteStartArray();
@@ -137,6 +138,7 @@ internal static class ReplayJson
         RequireKind(element, JsonValueKind.Object, "generation");
         return new ReplayGenerationConfig
         {
+            CooldownSeconds = ReadF32(element, "cooldown_seconds"),
             DensityCapPerSec = ReadInt(element, "density_cap_per_sec"),
             EnabledIndices = ReadIntArray(element, "enabledIndices"),
             GenerateInstantConnect = ReadBool(element, "generate_instant_connect"),

@@ -1,6 +1,6 @@
 # 回放与成绩复算系统实施计划
 
-> 状态：**Phase 0 与 Phase 1 实现并上线（2026-12-26）** — 2026-12-25 制定；2026-12-26 Windows 与 Android 真实完整局自校验通过；Phase 1 两步上传、服务端存储、影子校验与保真度汇总工具已落地并通过两端全量测试；后端 `884bc5b` 已薄发布（迁移 `AddScoreReplays` 已应用、线上冒烟通过）；待用 Phase 1 客户端采集 P1-6 真实样本后做 D-4 决策。
+> 状态：**Phase 0 与 Phase 1 实现并上线（2026-12-26）** — 2026-12-25 制定；2026-12-26 Windows 与 Android 真实完整局自校验通过；Phase 1 两步上传、服务端存储、影子校验与保真度汇总工具已落地并通过两端全量测试；后端已发布（含 413 回放上限与 `cooldown_seconds` 修复；迁移 `AddScoreReplays` 已应用）；21:24 已确认并修复 `cooldown_seconds` 漏写回放头导致的跨端谱面复算分叉（见 §9.3.1）；21:53 Android 真机新样本 Score 639 首次得到服务端 `verified / scoreDelta=0`；**D-4 暂缓，回放校验继续仅作影子记录，不影响成绩/榜单/PP，等待线上自然样本积累后再研究异常与处置。**
 > 范围：客户端（本仓库）+ 服务端（`thmix-backend`）。实现时以本文件为计划唯一来源；有变更先改本文件。
 > 术语：**谱面生成配置** = 一局开始时客户端实际用于生成音符序列的完整有效参数集 + 启用的 (track, channel) 集合（不是 ini 原文）。
 
@@ -28,7 +28,7 @@
 | D-1 | 判定复现采用 **A 方案**：记录帧时钟轨迹 + 运行时判定参数/几何快照；不做“时间线纯化”重构，不改现有手感。 |
 | D-2 | 排行榜保持现状：同一 MIDI 的所有生成配置混排；**不做**“同配置榜”、不做筛选/分组/改排序口径。 |
 | D-3 | 上传分两步：① `POST /api/scores` 拿 `id`；② `POST /api/scores/{id}/replay` 上传回放。 |
-| D-4 | 验证结果处理节奏**待定**：先看各种干扰条件（不同机型、平台、帧率、卡顿等）下分数重算能否完整还原，再决定是否拒绝/降级。在此之前只做影子校验（只算、只记、不影响成绩）。 |
+| D-4 | **暂缓决策（2026-12-26）**：继续只做影子校验与数据收集，回放校验暂不起任何成绩处置作用（不拒绝、不降级、不改分、不影响榜单/PP/上传结果）。先让服务端收集一段时间的线上自然样本，之后依据 `verifyStatus / VerifySummaryJson` 着重排查异常数据，再决定是否需要处置以及采用何种策略。 |
 | D-5 | 回放**公开**（任何玩家可下载观看）。 |
 | D-6 | **W（中途退出）不保存回放**；服务端同样拒绝给 W 成绩挂回放。 |
 | D-7 | **保留谱面生成自由度**：不强制统一/标准配置；服务端按每局记录的生成配置还原该局谱面。 |
@@ -227,7 +227,7 @@
 | `GeneratorVersion` / `JudgeVersion` / `ScoreVersion` / `VerifierVersion` | 内核与校验器版本（VerifierVersion 独立自增，改校验逻辑就 +1） |
 | `ChartFingerprint` / `ConfigFingerprint` | 头部抄一份，便于查询/展示 |
 | `PayloadSha256` / `PayloadBytes` | 内容寻址与幂等判断 |
-| `Payload`（BLOB） | gzip 回放字节（v1 默认放表内；单条上限设 256 KiB 压缩后，超限直接 413） |
+| `Payload`（BLOB） | gzip 回放字节（v1 默认放表内；单条上限设 2 MiB 压缩后 / 16 MiB 解压后，超限直接 413） |
 | `EndReason` | `finished` |
 | `VerifyStatus` | `pending / verified / mismatch / unsupported / error` |
 | `VerifySummaryJson` | 差异字段、计数、最大偏差、复算版本、耗时等 |
@@ -248,7 +248,7 @@
 
 **② 上传回放：`POST /api/scores/{id}/replay`（两步之第 2 步）**
 
-- 请求体：`application/octet-stream`（gzip 回放）；`Content-Length` 上限 256 KiB（解压后 4 MiB 上限，防 zip bomb）。
+- 请求体：`application/octet-stream`（gzip 回放）；`Content-Length` 上限 2 MiB（解压后 16 MiB 上限，防 zip bomb）。
 - 身份校验：与第 1 步同一身份 —— 登录用户 `Scores.UserId == 当前用户`；匿名则请求头/查询带 `deviceId` 且等于 `Scores.DeviceId`（与现有匿名上传同一信任级别）。不一致 → 403 `replay_forbidden`。
 - 校验：
   - `Scores` 行存在（404 `score_not_found`）；
@@ -316,12 +316,12 @@
 - 新增上传会话状态（`ScoreManager` 内按 `midiHash` 或单槽）：
   `{ midiHash, snapshot, replay_blob, scoreId: 0, replay_uploaded: false }`。
 - `upload_score(midi, snapshot, replay_blob = PackedByteArray())`：
-  1. 现有第 1 步（查谱面 / 鉴权 / POST /api/scores）→ 成功后记 `scoreId = data.id`。
-  2. 若 `replay_blob` 非空 → `POST {server}/api/scores/{scoreId}/replay`（`Content-Type: application/octet-stream`，加 `X-Device-Id` 或匿名 `deviceId` 查询参数用于归属校验）。
-  3. 第 2 步失败 → 返回 `ok=false, stage="replay", scoreId=...`；重试时**跳过第 1 步**、只重发第 2 步（用同一个 `replay_blob`；服务端按 sha256 幂等）。
+  1. 只 `await` 第 1 步（查谱面 / 鉴权 / POST /api/scores），成功后记 `scoreId = data.id` 并**立即返回**；返回的 `ok` 只代表成绩已入库。
+  2. 若 `replay_blob` 非空 → 在 `ScoreManager` 节点上启动独立后台协程 `POST {server}/api/scores/{scoreId}/replay`（`Content-Type: application/octet-stream`，加 `X-Device-Id` 或匿名 `deviceId` 查询参数用于归属校验）；协程不 `await`，离开结算页后仍继续。
+  3. 回放后台失败只记日志，不改变成绩成功结果，也不计入 `is_upload_in_flight()`；`_replay_session` 仍保留，同一 `(midiHash, 成绩字段, replay_blob)` 再次上传时只补传回放（服务端按 sha256 幂等）。
 - `ScoreView._do_upload_score()`（`:730`）：
   - 保存 `_upload_replay`（与 `_upload_midi/_upload_snapshot` 同生命周期；离开结算页清掉）；
-  - 成功判定 = 两步都成功（影子期第 2 步失败是否算“成绩上传失败”？**默认**：第 1 步成功即“成绩已上传”，第 2 步失败单独提示“回放上传失败，可重试”，不阻塞成绩展示。实现时二选一并在代码注释里对齐本行）；
+  - 成功判定 = 成绩第 1 步成功。成绩 POST 完成后立刻更新“成绩上传成功”、刷新排名并弹出等级面板；回放继续后台上传，不再让结算页等待或提示回放失败；
   - 自动上传（`auto_upload_score=1`）与手动模式都走同一流程；离线/草稿/跳过分支保持现状（不上传回放）。
 - `ServiceHub.net` 现有 `_request` 只发 JSON；回放用 `PackedByteArray` body → 走 `HTTPRequest.request_raw` 风格的新方法（参考 `_request_multipart` 的 `request_raw` 用法，`Core/NetManager.gd:414`）。
 
@@ -358,7 +358,34 @@
 - **正常条件**：逐判定序列完全一致（note、结果、signed offset 差 ≤ `1e-6` ms）；计数 / `maxCombo` / `totalScore(int)` / `cleared` / `rank` 全等；`accuracy` 差 ≤ `1e-9`；`pp` 差 ≤ `1e-6`；`clientSelfCheck.ok` 100%。
 - **干扰条件**：不得出现系统性偏差；任何 mismatch 必须归因到四类之一并在修复后复测：① 录制遗漏（漏钩子/漏状态）② 快照缺少判定参数 ③ 跨平台浮点差异（记录具体字段与差值）④ 实现 bug。
 - **明确不要求**：换一个帧率重算“同一局”等于原帧率的分数（帧率本来就会改变实际判定）；要求的是**重放该局记录 = 该局发生的判定与分数**。
-- **产出**：一份保真度报告（按平台/帧率/设置分组的通过率与差异明细）+ 基于它的 D-4 决策（是否拒绝/降级/仅展示）。
+- **产出**：一份保真度报告（按平台/帧率/设置分组的通过率与差异明细），作为 D-4 暂缓期间异常排查与未来处置决策的依据。
+
+### 9.3.1 P1-6 Android 样本差异调查记录（2026-12-26）
+
+> 结论更新（21:24）：根因已确认是回放编码漏写第 17 项生成配置 `cooldown_seconds`，不是 Android/JIT/浮点差异。以下按时间保留历史排查记录，其中“不是配置序列化”等阶段性判断已被本节末尾的根因结论推翻。
+
+- 生产库首批 4 条 Android/arm64 回放（ScoreId 625–628）均为 `mismatch / chart_fingerprint`，录制头里的 `clientSelfCheck.ok` 均为 `true`；其中 3 条同时出现判定/分数差异，627 只有谱面指纹差异。
+- 已排除生成器算法内的常见跨运行时来源：4 首 MIDI 无重复排序键/悬空配对/同 tick Tempo 冲突；FMA、多种舍入、flush-to-zero、CoreCLR、桌面 ARM64 Mono 8、APK 自带 .NET 10 Mono（JIT 与解释器）、QEMU `-cpu max` 以及 Android 16 + ARM64 翻译环境均不能改变 4 条原始谱面数组。APK 自带 `Thmix.Core.dll` 与当前源码 Release 构建在这 4 条输入上的输出也逐字节一致。
+- **2026-12-26 17:2x 的新 APK 样本（ScoreId 631/632）推翻了“旧包”结论**：两局头部 `clientSelfCheck.ok=true`，`configFingerprint` 与服务端一致，但服务端重算 `chartFingerprint` 仍不同（631 服务端 `adbcc6a9…` vs 头部 `c9b12d37…`；632 `f58b6c32…` vs `e9e62f3f…`）。631 判定总数 925→925，但 perfect 916→911、good 0→2、miss 0→3；632 判定总数 1871→1865，perfect 1773→1663、miss 7→68、maxCombo 838→265。
+- 已排除的输入差异：632 本机 `song.mid` 与线上 `GET /api/charts/{hash}/file` 逐字节相同（MD5 `465153ec…`，27718 B）；回放 JSON 浮点位模式往返不改变配置（`configFingerprint` 两端一致）；对 `TickToMs` / `CalcLaneX` 做显式 FMA 变体在 631/632 上不改变结果。桌面 CoreCLR 加 APK 自带 `Thmix.Core.dll` 可稳定复现服务端的两个指纹。
+- 当前判断：同一份程序集在真机 Android/arm64 .NET 10 Mono 上运行（运行时生成与自校验彼此一致）与在桌面/QEMU 宿主上运行会生成不同谱面；分叉发生在生成器的浮点/结构化决策（排序匹配、密度淘汰），不是录制漏事件或配置序列化。已把本地谱面数组诊断设为正常对局常开（临时代码，不依赖环境变量或标记文件）：录制成功启动后，把本局实际谱面音符数组（与桌面 harness 同二进制格式）和 `timebase`/`bpmTimeline` 写入**当前设备存储根**下的 `ReplayDiagnostics/chart_<短MIDI>_<短指纹>_<nonce>.bin/.json`（自定义存储位置也遵循设置）。下次真机样本可直接与桌面 `raw_harness` 输出逐字节 diff，定位是 JIT 层级差异还是 FP 语义差异；之后决定在生成器内做位级确定化并升 `generatorVersion`。诊断文件只留本地、绝不上传；影子模式与既有 6 条样本保持不变。
+- **ScoreId 634 真机样本（18:05 落盘）进一步缩小范围**：手机谱面指纹 `d547e7ff749f…`，桌面/QEMU 重算为 `f07d1626bef3…`；两端均有 866 个音符/判定，只有 33 个音符槽位的 `lane` 不同，`startMs` / `durationMs` / `pitch` / `type` 全部一致。首个最终谱面差异是 `note[64]`（`t=12871.249023 ms`、pitch 71、原轨 11）：手机 lane 6，桌面 lane 11。这个时刻只是首次“最终轨道”差异，不能当作首次触点分配分歧。33 个槽位中，手机保持原轨 7 个、桌面保持原轨 15 个、两边都移动 11 个。
+- 634 已排除：历史 Debug/Release 与多个旧 APK 的 `Thmix.Core.dll`、APK 内 Android Mono 运行时程序集/本地库、`monovm_execute_assembly` 与 Godot 实际使用的 `coreclr_initialize + coreclr_create_delegate` 入口差异、QEMU 下多种 ARM CPU 型号、RN/FZ/DN/FZ+DN 浮点模式，以及 `max_touch_count=1`（单触点会得到 705 个音符与另一指纹，不匹配手机的 866 个音符）。13.2 s 轨迹里能形成硬可行分配的 4 个批次，最优/次优代价差最低仍为 3770.418；这些明确胜出的匹配不可能被普通末位舍入翻转。其余批次是硬约束无解后回退软约束，现有轨迹尚未完整记录软代价边际。
+- **仍未证明的关键点**：尚未取得手机当时实际加载的 `Thmix.Core.dll` 身份，因此不能把剩余原因直接断言为 CPU/JIT；仍需区分“手机安装包/程序集与本地 APK 不同”和“同程序集在真机运行时走了不同的边界状态/结构化决策”。诊断 JSON 现已增加：`Thmix.Core` 的程序集全名/版本、MVID、可读时的文件 SHA-256、已加载同名程序集清单、.NET/OS/架构、动态代码能力、生成配置、引擎版本、CPU 名/核数。诊断二进制生成后会用该 JSON 与 APK 内程序集对照；这一步仍只写设备本地存储根，不参与谱面生成、上传或校验。本次取证 APK SHA-256 为 `4e0d65bbd5179364282a319ce29fbe1170ab7aca418c0626a3e4149046b00de6`，包内 `Thmix.Core.dll` MVID 为 `d4728c44-40a2-4060-b039-661af309d6ce`，可据此直接判断手机报告的 MVID 是否来自该包。
+- **20:43/20:44 两条新样本关闭“装错内核”这一大分支**：手机 JSON 报告 `Thmix.Core` MVID = `d4728c44-40a2-4060-b039-661af309d6ce`，与取证 APK 完全一致；.NET 10.0.2 / Android API 34 / Arm64 / SM8250，17 项生成配置也一致。两条实际谱面分别为 1265 和 695 个音符，看似矛盾；但该曲简介明确写“普通版开启 Track1、困难版开启 Track1,2”。把同一 APK 内 `Thmix.Core.dll` 放到 Windows 复算：全部（Track1+2）得到 `132706b7a20c…`，仅 Track1 得到 `43c29128046f…`，与手机两个指纹逐字一致。因此这两局是主动切换生成输入后的合法差异，不是跨平台分叉，也证明该内核在真机与 Windows 上至少对这两条输入完全一致。
+- 下一步做单变量定点复测：手机继续使用当前取证 APK，重新游玩 Score 634 对应 MIDI `bd5d4297…`，保持与 18:05 样本相同的生成配置，并且只启用 **Track1 / Channel 0**（634 回放头的 920 个启用索引全部属于 `1:0`），不再切 Track。确认新谱面是否仍为 `d547e7ff749f…`，还是恢复为 Windows/QEMU 的 `f07d1626bef3…`。若仍分叉，再按阶段轨迹定位；若恢复一致，则原样本更可能来自当时的旧安装包/旧进程，而不是一个可稳定复现的运行时问题。客户端诊断代码现已补记完整 `enabledIndices`，将在下一次导出 APK 时生效；后续不再需要从音符数量推断启用了哪些轨道。
+- **20:58 定点复测已确认可稳定复现**：仍用同一取证安装包、MVID `d4728c44-…`、.NET 10.0.2 / Android API 34 / SM8250、相同 17 项配置，只开 Track1 后连续两局都生成 `d547e7ff749f…`；四份 634 诊断 `.bin` 的 SHA-256 同为 `018730b520c266aa856f4d37cba3a31bce867b6263571485c76c63fe0d1866ba`。所以这不是旧包/旧进程偶发现象，当前 APK 已具备稳定复现条件。整曲桌面代价轨迹还发现 81.800 s 的一个软约束最优/次优差仅 `0.000244`，但它晚于最早最终轨道差异（12.871 s），不能单独解释全部现象；更早的触点状态/可行性边界仍需轨迹确认。
+- 下一取证包在生成器内临时记录 `BUILD`（块序列）、每次 `COST`（hard/soft 双代价逐位模式）、`ASSIGN/TOUCH`（分配、降级类型、触点状态）、`DENSITY/REPOS/FINAL` 阶段数组，并从 `KeySequenceCore` 写到同目录 `.trace.txt`。桌面同一 634 输入在开启插桩时仍为 `f07d1626bef3…`，轨迹约 209 KB；手机若仍为 `d547…`，可直接找第一条不同的代价/分配/状态，若反而变成 `f07d…`，则说明插桩改变了 JIT 代码生成、问题属于代码生成敏感型。取证 APK 为 `dist/THMIX-CE-replay-trace-20261226-210754-debug.apk`，SHA-256 `eb63a1889b20b9bad06b9d25548229fbede64650aeba6a1ed2afe7321e0e2afa`，包内插桩核心 MVID `79df17bb-5b63-4d7d-8d4e-ab68e690b3c6`。该插桩只为 APK 取证，生成后已从工作区撤回，共享内核 `sync_thmix_core --check` 继续通过。
+- **21:24 根因确认（修正前述“不是配置序列化”的阶段性结论）**：`ReplayJson.WriteGeneration/ReadGeneration` 漏写了第 17 项生成配置 `cooldown_seconds`。真机实时生成使用配置 `0.2 s`（`0x3e4ccccd`），但旧回放头序列化时省略该字段；桌面/服务端解码后该字段回到默认值 `0`，于是相同 MIDI、相同输入和其余 16 项配置也重算出不同谱面。这不是 Android/JIT/CPU/浮点差异，生成器在这份输入上是跨平台一致的。直接证据：① 634 回放头 `generation` 只有 16 项，没有 `cooldown_seconds`，而手机诊断 JSON 明确记录 `0.2`；② 原回放头解码得到 `cooldown=0`，重算为桌面指纹 `f07d1626bef3…`，只补回 `0.2` 后重算逐字节得到手机指纹 `d547e7ff749f…`；③ 两端轨迹的首处原始差异在 `t=1085.562866 ms`，该批块与 touch1 距上次按下的间隔为 `178.570984 ms`：手机按 `0.2 s` 冷却判不可行，桌面因解码为 `0` 判可行，时间与逻辑完全吻合；④ 旧 `configFingerprint` 也未包含 `cooldown_seconds`，因此 `0` 与 `0.2` 得到同一个 `3c3030c1…`，配置指纹没有发现这个漏项。
+- **修复与回归（21:24）**：共享内核 `ReplayJson` 已把 `cooldown_seconds` 纳入回放头写出、读入和 `ConfigFingerprint`；634 补写 `0x3e4ccccd` 后经新编解码端到端重生成得到 `d547e7ff749f…`，新配置指纹为 `c4d4576c17288f2122beac949275d21d674b69d5437df8b791c73ea8a3b5f488`。C# 回归新增“缺字段拒绝”及“cooldown 影响配置指纹”断言，客户端 C# 53/53 通过。旧版客户端写出的缺字段 v1 回放现在会因 `missing required property: cooldown_seconds` 被拒绝，不能再用作跨平台保真度证据；需要安装修复后的客户端重新游玩并上传。此前基于这些旧样本得到的 `mismatch / chart_fingerprint`（包括 ScoreId 625–634）都受该漏项影响，D-4 判定前必须重新采集。
+- **21:39 修复包与后端已就绪**：新 Android 调试包为 `dist/THMIX-CE-replay-cooldown-fix-20261226-213607-debug.apk`（185,353,485 字节，SHA-256 `64d3687991435980a457ddcccb8df6dda6c29b254b71abe15089f32eb6502e55`，versionCode 645）；`check_export.py --platform android`、APK v2 签名校验均通过，包内 `assets/.godot/mono/publish/arm64/Thmix.Core.dll` 已含 `cooldown_seconds` 字符串。后端已用当前工作区源码薄发布为 `thmix-backend:83455c9-dirty-12262139`（同时含此前的 413 回放上限修复与本次 `cooldown` 修复），21:39 切换后 healthy，备份 `/vol2/thmix-backup/thmix-20261226-213919`，`cloudflared` 未重启；容器内 `Thmix.Core.dll` SHA-256 `e6ac9e1e6d4ce74ffcba4c1f40a0541735dc10a8c23fa974dcf9a57166f23317`，且包含 `cooldown_seconds`，公网 `/api/health`、谱面接口均 200。用 634 的真实输入在补回 `cooldown=0.2` 后跑完整 `ReplaySimulator.Run + Verify`，`verifyDiffs` 为空。下一步：在 Android 安装该新包，完整游玩并上传一局，确认服务端产生新的 `verified` 样本后再继续 D-4。
+- **21:53 首个修复后真机有效样本（Score 639）**：Android 新包完成一局 MIDI `bd5d4297…`，客户端回放头为 `clientVersion=1.0.0.645`、`cooldown_seconds=0x3e4ccccd (0.2)`、`chartFingerprint=d547e7ff749f…`、`configFingerprint=c4d4576c17288f2122beac949275d21d674b69d5437df8b791c73ea8a3b5f488`，`clientSelfCheck.ok=true`，payload 140,874 字节、866 最大连击、总分 102,229；设备诊断 `chart_bd5d4297_d547e7ff749f_60803171.json`（21:50:39）报告 `MVID=cb763232-420e-484c-825f-48b4ca491fe1`、.NET 10.0.2 / Android / SM8250、920 个启用索引且 `cooldown=0.2`。线上 `POST /api/scores/639/replay` 返回 200，影子校验日志为 `status=verified note=ok scoreDelta=0`（耗时 95 ms）；回放元数据确认 `verifyStatus=verified`、`payloadSha256=08f298dc…`、生成配置含 `cooldown_seconds: 0.2`。这证明修复后 Android 真机与 Linux 服务端重新生成、判定和计分逐项一致，旧样本（625–638）的 miss/mismatch 不再用于保真度统计，后续继续覆盖不同机型/帧率/卡顿等矩阵。
+
+### 9.3.2 回放 413 记录（2026-12-26）
+
+- 新 APK 第 633 局（MIDI `e812954f…`，时长 316990 ms，SS）第 2 步上传返回 `413 replay_too_large`。当时上限为 256 KiB 压缩 / 4 MiB 解压；相邻 632（244.5 s）已 246129 B、631（193.7 s）180443 B，633 正常增长必然超过 256 KiB。
+- 处置：服务端 `ReplayLimits` 与客户端共享 `ReplayCodec` 统一上调为 **2 MiB 压缩 / 16 MiB 解压**（`[RequestSizeLimit]`、`Content-Length` 预检、流式读取与解码共用同一上限），新增控制器回归测试 `Upload_BodyAboveOld256KiBLimit_IsNotRejectedAsTooLarge`（300 KiB 请求不再返回 413）。后端回放相关测试 34/34、客户端 C# 52/52 通过；改动后 `ThmixCore` 组合摘要 `fd956d2973cdfcb88dcd987b18319cdd49a273afdc8b138528e68be886341620`。
+- 633 的回放字节仍在客户端结算页会话中：新后端发布后，在结算页点“重试”可只补第 2 步回放上传（未重启游戏时）；否则需重打一局。成绩本身已入库，不受影响。
 
 ### 9.4 快速自测（开发期）
 
@@ -368,10 +395,11 @@
 
 ---
 
-## 10. 验证结果状态机与处置（D-4 待定）
+## 10. 验证结果状态机与处置（D-4 暂缓）
 
 - 状态：`pending` →（Verifier）→ `verified` | `mismatch` | `unsupported` | `error`。
 - **影子期（当前默认）**：任何状态都不影响成绩入库/上榜/PP/显示。`verified` 只表示“与记录一致”，**不是“人类打的”**。
+- **D-4 暂缓（2026-12-26 决定）**：保持上述影子模式继续采集线上自然样本；当前不设置自动拒绝、降级、隐藏、扣分或通知。后续定期用保真度报告查看 `verified / mismatch / error / unsupported` 分布与异常样本，再围绕异常单独研究根因和处置。修复前缺 `cooldown_seconds` 的旧样本（625–638）不纳入新阶段正常样本统计。
 - 处置可选（D-4 决策后写回本文件并实现其中一种/组合）：
   - A. 仅记录/展示（meta 可见）；
   - B. 客户端标记（成绩/榜单项显示“已验证/未验证”，不改排序）；
@@ -417,7 +445,7 @@
 - `KeySequenceManager` 保存与当前 C# 输出严格对应的生成快照，并可直接计算实际游玩谱面的 `chartFingerprint`；录制器开局锁定该指纹，finalize 时用 `ReplaySimulator.Verify()` 同时校验谱面、配置与 claim，避免“先覆盖指纹再自检”的假通过。
 - `FlowArea` 已记录 `TICK / KEY / TOUCH / STATE`；配置、窗口/轨道布局、换肤/音符宽度导致的判定几何变化都会追加完整 `STATE`。`PlayView` 在 AUTO、限制失败重试、W 退出时不保留回放。
 - 自动化覆盖：`tests/csharp` 51 项（判定 19、计分 18、回放/录制/编解码/指纹、MIDI 与谱面生成）；`tests/csharp/fixtures/replay_phase0_golden.json` 固定一份合成长条局的 Replay v1 复算结果。计分黄金值按迁移前 `ScoreCalculator.gd` 公式核对；该夹具本身是迁移后生成，不能冒充迁移前真机基线。
-- 自校验诊断落盘：`Game/ReplayDiagnostics.gd` 在完整局自校验失败时自动把 `.thmreplay` 写入本地 `<存储根>/ReplayDiagnostics/`（成功局仅在 `THMIX_REPLAY_DIAGNOSTICS=1/true/all` 时保存）；文件只留本地，绝不自动上传，AUTO / 限制失败 / W 退出路径不会生成。新增 `tests/unit/game/test_replay_diagnostics.gd` 4 项。
+- 自校验诊断落盘：`Game/ReplayDiagnostics.gd` 在完整局自校验失败时自动把 `.thmreplay` 写入本地 `<存储根>/ReplayDiagnostics/`（成功局仅在 `THMIX_REPLAY_DIAGNOSTICS=1/true/all` 时保存）；文件只留本地，绝不自动上传，AUTO / 限制失败 / W 退出路径不会生成。另有临时谱面数组诊断（常开，不依赖环境变量或标记文件）：正常对局录制成功启动后，把本局实际谱面音符数组与 `timebase`/`bpmTimeline` 导出到**当前设备存储根**的 `ReplayDiagnostics/`（见 §9.3.1）；同样只留本地。`tests/unit/game/test_replay_diagnostics.gd` 5 项。
 - 跨平台共享内核：同一份 `Thmix.Core` 源码分别在 Windows 与 WSL Ubuntu 24.04（.NET SDK 10.0.405）上跑 `tests/csharp`，均 51/51 通过；2026-12-26 Windows 与 Android 真机完整局均观察到 `Replay self-check passed`（见下）。
 - 后端共享源：`tools/sync_thmix_core.py` 将 15 个 `.cs/.csproj` 同步到 `thmix-backend/src/Thmix.Core/` 并生成 `ThmixCore.manifest.json`（逐文件 SHA-256 + `THMIXCORE1` 组合摘要，Phase 0 时为 `70123873d103ad2755bee5ec03c742a8eb4feaaff12d261f0d328d589f07fe64`；Phase 1 拆分 `GenerateChart`/`RunWithChart` 后更新为 `728c52782f194d12d4b8e92bd3b7e23c455370b65a2ad001e78792cc0a100c98`）；`--check` 通过。后端 `ThmixBackend.sln` 已纳入 `Thmix.Core`，新增 `ThmixCoreManifestTests`（文件集合、逐文件摘要、组合摘要、`ReplaySchema == 1`），后端全量测试 713/713 通过。
 - 本机验证通过：`dotnet build CSharp/ThmixCore/Thmix.Core.csproj --nologo`（0 warning / 0 error）、`python tools/run_tests.py`（C# 51/51 + GUT 257/257）、主工程编译（仅原有 56 个 MediaSession CA1416 warning）与指定 Godot 控制台启动检查（退出码 0，无 `WARNING:/ERROR:/SCRIPT ERROR/Exception`）；`python tools/sync_thmix_core.py --check` 通过（15 个文件，摘要一致）。
@@ -434,18 +462,18 @@
 - [x] P1-3 `GET /api/scores/{id}/replay`、`GET .../replay/meta`（公开）+ 测试
 - [x] P1-4 客户端两步上传（`ScoreManager` 会话状态 + `ScoreView` 重试语义）
 - [x] P1-5 `ReplayVerifier`（BackgroundService，单并发，缓存）+ `verifyStatus / summary`
-- [x] P1-6 保真度汇总报告工具（`tools/replay_fidelity_report.py` + 5 项单测）；部署与生产库空样本基线已完成；真实样本采集与 D-4 决策待进行
+- [x] P1-6 保真度汇总报告工具（`tools/replay_fidelity_report.py` + 5 项单测）；部署与生产库空样本基线已完成；真实样本持续影子收集中，D-4 按 2026-12-26 决定暂缓
 - **退出标准**：端到端跑通（成绩 → 回放 → 影子校验状态）；W 无回放；旧成绩/旧客户端一切照旧；单测覆盖上传/幂等/越权/超限/W。
 
 **Phase 1 实施记录（2026-12-26）**
 
-- 后端落库与接口：`AddScoreReplays` 迁移新增 `ScoreReplays`（`ScoreId` PK、`VerifyStatus` 索引、FK 级联删除）；`ScoreReplaysController` 提供 `POST /api/scores/{id}/replay`（`Write` 限流、256 KiB 请求上限与 4 MiB 解压上限）、公开 `GET .../replay`（ETag=`PayloadSha256`、immutable、If-None-Match 304）与 `GET .../replay/meta`。上传校验覆盖登录/匿名设备归属、W 拒绝、schema/大小/解码、`endReason=finished`、`judge.autoMode=true` 拒绝（`replay_invalid`，防止伪造 AUTO 输入流）、`midiHash`，以及头部 `claim` 与 `Scores` 行的比对（整数/rank/cleared 全等，accuracy ≤1e-9、pp ≤1e-6、playDurationMs ≤0.5 ms）；同 `ScoreId` 同 SHA-256 幂等（200），不同内容 409 `replay_already_uploaded`。
+- 后端落库与接口：`AddScoreReplays` 迁移新增 `ScoreReplays`（`ScoreId` PK、`VerifyStatus` 索引、FK 级联删除）；`ScoreReplaysController` 提供 `POST /api/scores/{id}/replay`（`Write` 限流、2 MiB 请求上限与 16 MiB 解压上限，见 §9.3.2）、公开 `GET .../replay`（ETag=`PayloadSha256`、immutable、If-None-Match 304）与 `GET .../replay/meta`。上传校验覆盖登录/匿名设备归属、W 拒绝、schema/大小/解码、`endReason=finished`、`judge.autoMode=true` 拒绝（`replay_invalid`，防止伪造 AUTO 输入流）、`midiHash`，以及头部 `claim` 与 `Scores` 行的比对（整数/rank/cleared 全等，accuracy ≤1e-9、pp ≤1e-6、playDurationMs ≤0.5 ms）；同 `ScoreId` 同 SHA-256 幂等（200），不同内容 409 `replay_already_uploaded`。
 - 影子校验：`ReplayVerifierBackgroundService` 每 2 s 轮询 `pending`，进程内单并发；`ReplayVerificationService` 校验 payload/版本/谱面文件 MD5，调用共享内核重生成、重放并与 `Scores` 行比对，写 `VerifyStatus/VerifySummaryJson/VerifiedAt/VerifierVersion`，任何结果都不改 `Scores`、榜单或 PP。生成结果缓存按 §7.3 实现：`ReplayChartCache`（容量 64 LRU，键 `midiHash|configFingerprint|generatorVersion`，只缓存音符表）；共享内核 `ReplaySimulator` 拆出 `GenerateChart()` / `RunWithChart()`，原 `Run()` 入口保持不变。
 - 客户端两步上传：`NetManager._request_binary()`（优先 `NetPool`，回退 `HTTPRequest.request_raw`）发送 gzip 回放；`ScoreManager.upload_score(midi, snapshot, replay_blob)` 第 1 步拿到 `data.id` 后 POST `{server}/api/scores/{id}/replay`（`Content-Type: application/octet-stream` + `X-Device-Id`，登录带 Bearer）；单槽会话按 `(midiHash, 成绩字段键, replay_blob)` 复用，第 2 步失败后重试只补传第 2 步。`ScoreView.request_upload` 传递回放字节并新增 `classify_upload_result()`；第 2 步失败时成绩仍按成功处理（发 `score_uploaded`、查排名、弹等级面板），文案「成绩已上传，回放上传失败：…」+ 重试按钮。`ScoreView._cleanup()` 递增 `_upload_generation` 并清空成绩/回放缓存；`PlayView` 仅完整非 AUTO 局传入 `_pending_replay_blob`，W 路径继续丢弃录制且不传回放。
-- 保真度报告工具：`thmix-backend/tools/replay_fidelity_report.py`（标准库只读 sqlite3；`--db`、`--format markdown|json`）按平台（os/arch）、平台/版本、状态与 note 汇总通过率（overall 与 decided）、失败原因、p50/p95/max 校验耗时及 mismatch/error/unsupported 明细；5 项 Python 单测通过。部署后采集真实样本，运行本工具生成报告并做 D-4 决策。
-- 验证（2026-12-26）：后端全量 `dotnet test` **745/745**（含迁移、manifest、控制器、上传/校验/缓存测试）；客户端 `python tools/run_tests.py` **C# 52/52 + GUT 266/266**（新增回放会话/分类测试 9 项）；Python 5/5；Godot 控制台启动检查退出码 0，无 `WARNING:/ERROR:/SCRIPT ERROR/Exception`；`python tools/sync_thmix_core.py --check` 通过（15 文件，摘要 `728c52782f194d12d4b8e92bd3b7e23c455370b65a2ad001e78792cc0a100c98`）；两端 `git diff --check` 干净。
+- 保真度报告工具：`thmix-backend/tools/replay_fidelity_report.py`（标准库只读 sqlite3；`--db`、`--format markdown|json`）按平台（os/arch）、平台/版本、状态与 note 汇总通过率（overall 与 decided）、失败原因、p50/p95/max 校验耗时及 mismatch/error/unsupported 明细；5 项 Python 单测通过。部署后持续采集真实样本，定期运行本工具生成报告排查异常；D-4 暂缓。
+- 验证（2026-12-26）：后端全量 `dotnet test` **745/745**（含迁移、manifest、控制器、上传/校验/缓存测试）；客户端 `python tools/run_tests.py` **C# 52/52 + GUT 266/266**（新增回放会话/分类测试 9 项）；Python 5/5；Godot 控制台启动检查退出码 0，无 `WARNING:/ERROR:/SCRIPT ERROR/Exception`；`python tools/sync_thmix_core.py --check` 通过（15 文件，摘要当时为 `728c52782f194d12d4b8e92bd3b7e23c455370b65a2ad001e78792cc0a100c98`；上限调整后为 `fd956d2973cdfcb88dcd987b18319cdd49a273afdc8b138528e68be886341620`，见 §9.3.2）；两端 `git diff --check` 干净。
 - 部署（2026-12-26）：后端 `feature/replay-phase0` `884bc5b` 薄发布（`--ship-image --skip-sync`，备份 `thmix-20261226-153359`，回退点 `fcbc84c`）。`thmix-backend:884bc5b` healthy、cloudflared 未重启；`__EFMigrationsHistory` 已含 `20261226070117_AddScoreReplays` 且 `ScoreReplays` 表存在；线上 `/api/health` 200，`GET /api/scores/999999999/replay` 与 `.../replay/meta` 404 `replay_not_found`，空 body `POST .../replay` 400 `replay_invalid`；只读报告工具对生产库空样本输出正常。发布前修 Dockerfile：build 阶段 restore 前补拷 `src/Thmix.Core/Thmix.Core.csproj`（含回归测试 `tools/deploy/tests/test_dockerfile_project_refs.py`），Docker build 验证通过。
-- 设计落点与待办：`enabledPairs` 显示字段未进入 Replay v1（v1 头部与 `ConfigFingerprint` 只含 17 项配置 + `enabledIndices`，足以无歧义重生成与校验；Phase 2 以增量可选字段补充显示，不改 `schemaVersion` 与指纹）；待办：用包含 Phase 1 两步上传的客户端在 Windows/Android 及不同帧率、卡顿条件下完整游玩上传，运行保真度报告，完成 D-4（§10/§15）。
+- 设计落点与待办：`enabledPairs` 显示字段未进入 Replay v1（v1 头部与 `ConfigFingerprint` 只含 17 项配置 + `enabledIndices`，足以无歧义重生成与校验；Phase 2 以增量可选字段补充显示，不改 `schemaVersion` 与指纹）；待办：继续用 Phase 1 客户端在 Windows/Android 及不同帧率、卡顿条件下自然游玩上传，持续运行保真度报告排查异常；D-4 暂缓（§10/§15）。
 
 ### Phase 2 — 回放观看 + 配置查看
 
@@ -455,7 +483,7 @@
 - [ ] P2-4 自回放（本地录制文件）
 - **退出标准**：任意公开回放可正确观看，回放判定/分数与成绩一致；配置展示与 meta 一致。
 
-### Phase 3 — 处置策略（待 D-4）
+### Phase 3 — 处置策略（D-4 暂缓）
 
 - [ ] 按 §10 拍板后写入本节 + 实现；回归测试与客户端展示同步
 
@@ -474,7 +502,7 @@
 | 跨平台浮点 | `exp/log/pow` 等库函数可能有末位差异 | 判定阈值比较不含超越函数（输入时钟是记录值）；分数比较用容差；实测记录差值 |
 | 规则漂移 | 客户端继续改计分/判定 | 版本常量 + 服务端版本表；不识别 → `unsupported`；同一提交必须同步内核版本 |
 | 服务端成本 | 每次上传都要重生成 + 模拟 | 单并发后台队列；`(midiHash, configFingerprint)` 生成缓存；单局模拟规模小（万级 tick） |
-| 存储增长 | 每局回放几十 KiB | v1 BLOB 上限 256 KiB；后续按数据量再定 GC（如只留 PB/榜单/90 天） |
+| 存储增长 | 每局回放几十至几百 KiB | v1 BLOB 上限 2 MiB（压缩后）；后续按数据量再定 GC（如只留 PB/榜单/90 天） |
 | 隐私 | 回放公开 + 输入节奏可暴露习惯 | 不含 deviceId/用户名；token 局内重映射；匿名成绩回放同样匿名展示 |
 | 误伤/模型 | 高端玩家时间偏差极小；自由配置下容易谱面“过于完美” | 影子期 → 人工复核 → 只做风控分，不自动处罚 |
 | 上传重试重复 | 现有重试会重新 POST 成绩 | 两步上传会话状态记住 `scoreId`，只补第 2 步 |
@@ -511,7 +539,38 @@
 - [ ] D-4：保真度数据出来后，选 §10 的哪种处置（A/B/C/D）与阈值。
 - [ ] 最终容差：`accuracy` / `pp` 容差与逐判定 offset 容差的最终值（先按 §5.5 初值）。
 - [ ] 回放保留策略 / GC：全量保留多久；是否只保留每玩家最佳/榜单前列。
-- [x] 第 2 步失败时的结算页文案与“成功”判定：成绩成功按“成绩已上传”处理（照常刷新排名/等级面板），回放失败单独提示「成绩已上传，回放上传失败：…」并提供只补传第 2 步的重试按钮（Phase 1 已实现）。
+- [x] 第 2 步失败时的结算页文案与“成功”判定：成绩成功按“成绩已上传”处理（照常刷新排名/等级面板）；结算页只等待成绩 POST，回放改为 `ScoreManager` 后台续传，回放失败只记日志、不阻塞/不吓阻玩家退出（2026-12-26 合回前调整，见 §16）。
 - [ ] 自回放本地存档是否 v1 就做（建议 Phase 2）。
 - [ ] 是否把“已验证/未验证”展示到榜单（D-4 之后再说；当前不做）。
 - [ ] 实测复核：平均回放体积、单次验证耗时、SQLite BLOB 增长。
+
+---
+
+## 16. 合回 main 前体验调整与性能实测（2026-12-26）
+
+### 16.1 上传顺序：成绩优先、回放后台
+
+- `ScoreManager.upload_score()` 现在在成绩 `POST /api/scores` 成功并取得 `data.id` 后立即返回；`ScoreView` 按原逻辑更新描述文本、刷新排名、弹出等级/经验面板。
+- 回放字节交给 `ScoreManager` 的独立后台协程继续 `POST /api/scores/{scoreId}/replay`，不阻塞 UI，也不计入成绩上传中的 `_uploading_hashes`；玩家离开结算页或继续操作不会影响已入库成绩，回放协程仍留在 `ScoreManager` 上继续发送。
+- 回放失败不再覆盖“成绩上传成功”状态，只在 `ScoreMGR` 日志记录；旧 `replay_failed` 归类与提示分支保留兼容但正常流程不会触发。W（中途退出）仍丢弃回放、只传 W 成绩。
+- 回归测试 `tests/integration/core/test_score_upload_order.gd` 用挂起的假回放请求锁定时序：`upload_score()` 返回时回放尚未完成，放行后后台协程才完成。
+
+### 16.2 诊断数据总开关
+
+- 新增配置 `save_replay_diagnostics`（`[General]`，默认 `1` 开启；设置页「常规 → 保存回放诊断数据」可关闭）。
+- 开启时保持现有行为：每局谱面诊断照常落盘；完成局自校验失败回放默认落盘，成功局仍仅在 `THMIX_REPLAY_DIAGNOSTICS=1/true/all` 时落盘。
+- 关闭后 `PlayView` 不写谱面数组/元数据诊断，`ReplayDiagnostics.maybe_dump()` 也不写回放诊断（包括失败局）；不影响回放录制与上传。
+
+### 16.3 回放记录性能实测（桌面基准，真实 Android 样本 634）
+
+测试对象：MIDI `bd5d4297…`、866 个判定、时长约 6 分钟的真实回放，事件 23,593 个（TICK 21,862 / TOUCH 1,729 / STATE 2），回放压缩后约 143.6 KiB（旧样本 634，仅在基准内存中补写 `cooldown_seconds=0.2` 以适配新内核，事件流与音符数不变）。环境：Windows 桌面、Godot 4.8 Mono 控制台 headless、.NET 10.0.102（不是 Android 真机绝对耗时）。
+
+| 项目 | 实测 | 说明 |
+|---|---|---|
+| 录制追加（C# `ReplayRecorder`） | 全曲中位约 4.0–4.2 ms（100 次） | 23,593 事件整局合计；不是每帧 |
+| GDScript→C# 录制桥接 | 23,593 事件中位约 12.7–21.4 ms/整曲；单次 `Tick` 中位约 0.38–0.45 µs | 同环境空循环基线约 0.024 µs/次 |
+| 每帧录制增量（60 FPS） | 约 0.4 µs / 帧，占 16.67 ms 帧预算约 0.002% | 连续游玩过程的可感知卡顿很难由这里造成 |
+| 开局谱面诊断落盘 | 中位约 2.7–3.8 ms / 局（23 KiB 文件） | 每局开始一次；受新开关控制；Android 存储可能更慢 |
+| 结算 Finalize（重生成 + 回放 + 校验 + gzip） | 中位约 35–70 ms / 局（不同预热状态），偶发 100 ms+ | 每局结束一次；与回放体积/判定数相关，不在游玩中持续发生 |
+
+结论：连续游玩期间录制本身每帧仅增加约 0.4 µs（另有输入/状态事件时才追加），不足以解释持续掉帧；若体感卡顿发生在开局或曲终，更可能对应一次性诊断落盘（约 3–4 ms 桌面）与结算 Finalize（约 35–70 ms 桌面），可在真机上用 0/1 帧时间对比继续复核。基准脚本为临时工具（`temp/`，不入库）。

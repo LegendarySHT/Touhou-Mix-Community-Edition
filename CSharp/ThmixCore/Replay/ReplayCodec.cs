@@ -16,8 +16,8 @@ public static class ReplayCodec
     private static readonly byte[] Magic = Encoding.ASCII.GetBytes("THMRPLY1");
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
-    public const int MaxCompressedBytes = 16 * 1024 * 1024;
-    public const int MaxExpandedBytes = 64 * 1024 * 1024;
+    public const int MaxCompressedBytes = 2 * 1024 * 1024;
+    public const int MaxExpandedBytes = 16 * 1024 * 1024;
     public const int MaxHeaderBytes = 1024 * 1024;
     public const int MaxStateBytes = 1024 * 1024;
 
