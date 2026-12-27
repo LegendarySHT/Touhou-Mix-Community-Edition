@@ -48,18 +48,6 @@ const JUDGE_COLORS: Array[Color] = [
 const NOT_PROVIDED := "未提供"
 ## 回放未记录该字段（仅在回放/接口确实不保存时使用，避免与普通缺省混淆）
 const NOT_RECORDED := "回放未记录"
-## 难度预设对应的 5 项生成参数（与 OptionPanel.DIFFICULTY_PRESETS 同值，用于从回放生成配置反推难度）
-const DIFFICULTY_PRESET_VALUES: Dictionary = {
-	0: {"max_simultaneous_blocks": 2, "min_tap_interval": 0.3, "min_touch_cooldown_time": 0.3,
-		"max_touch_move_speed": 800.0, "max_block_coalesce_time": 5},
-	1: {"max_simultaneous_blocks": 2, "min_tap_interval": 0.15, "min_touch_cooldown_time": 0.15,
-		"max_touch_move_speed": 1200.0, "max_block_coalesce_time": 8},
-	2: {"max_simultaneous_blocks": 3, "min_tap_interval": 0.15, "min_touch_cooldown_time": 0.1,
-		"max_touch_move_speed": 99999.0, "max_block_coalesce_time": 12},
-	3: {"max_simultaneous_blocks": 8, "min_tap_interval": 0.0, "min_touch_cooldown_time": 0.0,
-		"max_touch_move_speed": 99999.0, "max_block_coalesce_time": 0},
-}
-const DIFFICULTY_CUSTOM_ID := 4
 const TIMING_HISTOGRAM_BINS := 12
 const PERFECT_BIN_COUNT := 5
 
@@ -901,17 +889,22 @@ func _build_config_pane() -> void:
 	var explicit_section := _make_section_card("显性配置")
 	%ConfigPane.add_child(explicit_section["card"])
 	var explicit_body: VBoxContainer = explicit_section["body"]
-	_add_info_rows(explicit_body, [
+	var explicit_rows: Array = [
 		["输入模式", "keyboard_mode", _fmt_input_mode()],
-		["难度", "difficulty", _fmt_difficulty()],
-		["触屏轨道数", "lane_count", _fmt_touch_lanes()],
-		["键盘轨道数", "keyboard_mode_keys", _fmt_keyboard_lanes()],
-		["当前生效轨道数", "lane_count / keyboard_mode_keys", _fmt_effective_lanes()],
-		["键盘键位", "keyboard_mode_keys", _fmt_keyboard_keys()],
+	]
+	# 难度仅在记录显式携带时展示，不使用生成参数反推
+	if _cfg_raw("difficulty")["found"]:
+		explicit_rows.append(["难度", "difficulty", _fmt_difficulty()])
+	explicit_rows.append(["轨道数", _track_count_key_subtitle(), _fmt_effective_lanes()])
+	var input_mode := _config_mode_keyboard()
+	if input_mode == 1 or (input_mode < 0 and _cfg_raw("keyboard_mode_keys")["found"]):
+		explicit_rows.append(["键盘键位", "keyboard_mode_keys", _fmt_keyboard_keys()])
+	explicit_rows.append_array([
 		["音符方块大小", "block_size", _fmt_block_size()],
 		["长条长度缩放", "long_block_length_scaling", _fmt_long_scaling()],
 		["长条时间上限", "long_block_max_time", _fmt_long_max_time()],
-	], true)
+	])
+	_add_info_rows(explicit_body, explicit_rows, true)
 
 	var implicit_section := _make_section_card("隐性配置")
 	%ConfigPane.add_child(implicit_section["card"])
@@ -1050,48 +1043,18 @@ func _config_mode_keyboard() -> int:
 
 func _fmt_difficulty() -> String:
 	var raw := _cfg_raw("difficulty")
-	if raw["found"]:
-		var value = raw["value"]
-		var id := -1
-		if value is int or value is float:
-			id = int(round(float(value)))
-		elif value is String and value.strip_edges().is_valid_int():
-			id = value.strip_edges().to_int()
-		if id >= 0 and id < DIFFICULTY_NAMES.size():
-			return "%s（%d）" % [DIFFICULTY_NAMES[id], id]
-		if id == DIFFICULTY_CUSTOM_ID:
-			return "Custom（%d，自定义）" % id
-		var text := str(value).strip_edges()
-		return text if not text.is_empty() else NOT_PROVIDED
-	var inferred := _infer_difficulty_id()
-	if inferred < 0:
+	if not raw["found"]:
 		return NOT_PROVIDED
-	if inferred == DIFFICULTY_CUSTOM_ID:
-		return "Custom（%d，自定义）" % inferred
-	return "%s（%d，由生成参数推断）" % [DIFFICULTY_NAMES[inferred], inferred]
-
-
-## 从生成参数反推难度预设：5 项参数与某个预设完全一致则取该预设，否则 Custom；无生成配置返回 -1
-func _infer_difficulty_id() -> int:
-	if _config.is_empty() and _generation_config().is_empty():
-		return -1
-	for preset_id in [0, 1, 2, 3]:
-		var preset: Dictionary = DIFFICULTY_PRESET_VALUES.get(preset_id, {})
-		if preset.is_empty():
-			continue
-		var matched := true
-		for canonical in preset:
-			var raw := _cfg_raw(str(canonical))
-			if not raw["found"]:
-				matched = false
-				break
-			var value := _to_float(raw["value"])
-			if is_nan(value) or not is_equal_approx(value, float(preset[canonical])):
-				matched = false
-				break
-		if matched:
-			return int(preset_id)
-	return DIFFICULTY_CUSTOM_ID
+	var value = raw["value"]
+	var id := -1
+	if value is int or value is float:
+		id = int(round(float(value)))
+	elif value is String and value.strip_edges().is_valid_int():
+		id = value.strip_edges().to_int()
+	if id >= 0 and id < DIFFICULTY_NAMES.size():
+		return "%s（%d）" % [DIFFICULTY_NAMES[id], id]
+	var text := str(value).strip_edges()
+	return text if not text.is_empty() else NOT_PROVIDED
 
 
 func _lane_count_raw() -> Dictionary:
@@ -1126,18 +1089,9 @@ func _keyboard_lane_count_raw() -> Dictionary:
 	return {"found": false, "value": 0}
 
 
-func _fmt_touch_lanes() -> String:
-	var raw := _lane_count_raw()
-	return "%d 轨" % int(raw["value"]) if raw["found"] else NOT_PROVIDED
-
-
-func _fmt_keyboard_lanes() -> String:
-	var raw := _keyboard_lane_count_raw()
-	if raw["found"]:
-		return "%d 轨" % int(raw["value"])
-	if _config_mode_keyboard() == 0:
-		return "触屏模式不使用"
-	return NOT_PROVIDED
+## 轨道数一行对应的配置键说明：按当前输入模式取实际生效的那一项
+func _track_count_key_subtitle() -> String:
+	return "keyboard_mode_keys" if _config_mode_keyboard() == 1 else "lane_count"
 
 
 func _fmt_keyboard_keys() -> String:
@@ -1147,33 +1101,34 @@ func _fmt_keyboard_keys() -> String:
 		if not keys_text.is_empty():
 			return keys_text
 	var mode := _config_mode_keyboard()
+	if mode == 1:
+		return NOT_RECORDED
 	if mode == 0:
 		return "触屏模式不使用"
-	if mode == 1:
-		var kb := _keyboard_lane_count_raw()
-		if kb["found"]:
-			return "%d 轨（键位%s）" % [int(kb["value"]), NOT_RECORDED]
-		return "键位%s" % NOT_RECORDED
 	return NOT_PROVIDED
 
 
+## 有效轨道数：两种模式统一显示为同一行，优先用回放头记录的实际生效轨道数
 func _fmt_effective_lanes() -> String:
 	var mode := _config_mode_keyboard()
 	var effective := _record_int_opt([
 		"effectiveLaneCount", "effective_lane_count", "judgeLaneCount",
 	])
 	if effective["found"]:
-		if mode == 1:
-			return "%d（键盘）" % int(effective["value"])
-		if mode == 0:
-			return "%d（触屏）" % int(effective["value"])
-		return str(int(effective["value"]))
+		return "%d 轨" % int(effective["value"])
 	if mode == 1:
 		var kb := _keyboard_lane_count_raw()
-		return "%d（键盘）" % int(kb["value"]) if kb["found"] else "未提供（键盘模式）"
+		return "%d 轨" % int(kb["value"]) if kb["found"] else NOT_PROVIDED
 	if mode == 0:
 		var touch := _lane_count_raw()
-		return "%d（触屏）" % int(touch["value"]) if touch["found"] else "未提供（触屏模式）"
+		return "%d 轨" % int(touch["value"]) if touch["found"] else NOT_PROVIDED
+	if _cfg_raw("keyboard_mode_keys")["found"]:
+		var kb_fallback := _keyboard_lane_count_raw()
+		if kb_fallback["found"]:
+			return "%d 轨" % int(kb_fallback["value"])
+	var lane_fallback := _lane_count_raw()
+	if lane_fallback["found"]:
+		return "%d 轨" % int(lane_fallback["value"])
 	return NOT_PROVIDED
 
 
@@ -1258,29 +1213,56 @@ func _track_config_text() -> String:
 			return "无法从回放解析音轨配置"
 		return NOT_PROVIDED
 	var value = raw["value"]
-	if value is Dictionary:
-		var dict: Dictionary = value
-		if dict.is_empty():
-			return "空（未启用轨道）"
-		var keys: Array = dict.keys()
-		keys.sort_custom(func(a: Variant, b: Variant) -> bool:
-			return str(a).to_int() < str(b).to_int())
-		var parts: Array[String] = []
-		for key in keys:
-			var channels = dict[key]
-			if channels is Array:
-				var channel_texts: Array[String] = []
-				for ch in channels:
-					var channel_value := _to_float(ch)
-					if is_nan(channel_value):
-						channel_texts.append(str(ch))
-					else:
-						channel_texts.append(str(int(round(channel_value))))
-				parts.append("轨 %s: 通道 %s" % [str(key), ",".join(channel_texts)])
-			else:
-				parts.append("轨 %s: %s" % [str(key), str(channels)])
-		return "；".join(parts)
-	return str(value)
+	if not (value is Dictionary):
+		return str(value)
+	var dict: Dictionary = value
+	if dict.is_empty():
+		return "空（未启用轨道）"
+	# 按通道汇总启用的轨道：CH0:轨1,轨2; CH1:轨3
+	var channel_tracks: Dictionary = {}
+	for key in dict.keys():
+		var track_key := _index_key_text(key)
+		var channels = dict[key]
+		if not (channels is Array):
+			GLogger.warning("ScoreDetailPage: 轨道配置通道列表格式异常 (%s)" % str(key), "ScoreDetailPage")
+			continue
+		for ch in channels:
+			var channel_key := _index_key_text(ch)
+			if not channel_tracks.has(channel_key):
+				channel_tracks[channel_key] = {}
+			(channel_tracks[channel_key] as Dictionary)[track_key] = true
+	if channel_tracks.is_empty():
+		return "空（未启用轨道）"
+	var channel_keys: Array = channel_tracks.keys()
+	channel_keys.sort_custom(_index_key_less)
+	var parts: Array[String] = []
+	for channel_key in channel_keys:
+		var tracks: Array = (channel_tracks[channel_key] as Dictionary).keys()
+		tracks.sort_custom(_index_key_less)
+		var track_labels: Array[String] = []
+		for track_key in tracks:
+			track_labels.append("轨%s" % str(track_key))
+		parts.append("CH%s:%s" % [str(channel_key), ",".join(track_labels)])
+	return "; ".join(parts)
+
+
+## 轨道/通道编号统一成去掉小数部分的文本（兼容 JSON 缓存读回的浮点数）
+func _index_key_text(value: Variant) -> String:
+	var number := _to_float(value)
+	if is_nan(number):
+		return str(value)
+	return str(int(round(number)))
+
+
+## 轨道/通道编号排序：数字按数值升序，非数字排在后面按字符串排序
+func _index_key_less(a: Variant, b: Variant) -> bool:
+	var num_a := _to_float(a)
+	var num_b := _to_float(b)
+	if not is_nan(num_a) and not is_nan(num_b):
+		return int(round(num_a)) < int(round(num_b))
+	if is_nan(num_a) != is_nan(num_b):
+		return not is_nan(num_a)
+	return str(a) < str(b)
 
 
 func _fmt_bool_value(value: Variant) -> String:

@@ -24,7 +24,7 @@ func test_回放生成配置可推断难度并补全输入模式与轨道() -> v
 		"hand_model_enabled": true, "key_width": 40.0, "screen_width": 1920.0,
 		"long_max_time": 0.0, "long_length_scaling": 1.0, "enabledIndices": [1, 2, 3, 4],
 	}})
-	assert_eq(page.call("_fmt_difficulty"), "Normal（1，由生成参数推断）")
+	assert_eq(page.call("_fmt_difficulty"), "未提供", "难度仅能推测时不显示")
 	assert_eq(page.call("_fmt_input_mode"), "未提供", "仅 meta 时缺 judge 信息")
 	page.apply_replay_stats({
 		"keyboardMode": true, "effectiveLaneCount": 8, "playDurationMs": 123000.0,
@@ -36,12 +36,11 @@ func test_回放生成配置可推断难度并补全输入模式与轨道() -> v
 		"selected_track_configs": {"1": [0], "2": [0, 2]},
 	})
 	assert_eq(page.call("_fmt_input_mode"), "键盘模式")
-	assert_eq(page.call("_fmt_keyboard_lanes"), "8 轨")
-	assert_eq(page.call("_fmt_effective_lanes"), "8（键盘）")
-	assert_true(str(page.call("_fmt_keyboard_keys")).contains("8 轨"))
+	assert_eq(page.call("_fmt_effective_lanes"), "8 轨")
+	assert_true(str(page.call("_fmt_keyboard_keys")).contains("回放未记录"))
 	assert_eq(page.call("_platform_text"), "Android")
 	assert_true(str(page.call("_format_play_duration")).contains("2:03"))
-	assert_eq(page.call("_track_config_text"), "轨 1: 通道 0；轨 2: 通道 0,2")
+	assert_eq(page.call("_track_config_text"), "CH0:轨1,轨2; CH2:轨2")
 	var early_raw: Dictionary = page.call("_record_int_opt", ["earlyCount", "early_count"])
 	var late_raw: Dictionary = page.call("_record_int_opt", ["lateCount", "late_count"])
 	assert_eq(int(early_raw.get("value", -1)), 60, "回放统计应补全 Early 计数")
