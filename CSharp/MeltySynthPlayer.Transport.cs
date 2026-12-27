@@ -1601,7 +1601,14 @@ public partial class MeltySynthPlayer
 			_loadedVocalFilePath = native;
 		}
 		bool positioned = ma.SeekVocal(Math.Max(0.0, offsetMs));
-		ma.ResumeVocal();
+		if (_vocalDisabledByUser || _vocalMutedBySpeed || _vocalSeekSuspended)
+		{
+			ma.PauseVocal();
+		}
+		else
+		{
+			ma.ResumeVocal();
+		}
 		if (positioned)
 		{
 			// 起播前定位成功 = 新会话：清掉"目标不可达"闩锁（失败则保留，由上层判断）
@@ -1653,11 +1660,8 @@ public partial class MeltySynthPlayer
 		// 负值（人声落后）合法，不再 clamp。
 		ma.SetVocalOffsetMs(offsetMs);
 		ma.ResetVocalOffsetGate();
+		// 起播/暂停由 SeekVocalToMidi 按 playing 与人声抑制状态决定
 		SeekVocalToMidi(midiPositionMs);
-		if (playing)
-		{
-			ma.ResumeVocal();
-		}
 		ThreadSafeLog.Print($"[MeltySynthPlayer] start_vocal_at: {native} midi={midiPositionMs:F0}ms offset={offsetMs:F0}ms");
 		return true;
 	}

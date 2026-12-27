@@ -86,6 +86,9 @@ public partial class MeltySynthPlayer
 			// 晚放行一个回调（约 5ms），陈旧 true 才是问题，而卸载路径同时会把门重置。
 			private volatile bool _vocalLoaded = false;
 			private float _vocalVolumeLinear = 1.0f;
+			// 【跨线程】主线程写入的人声抑制标记（用户关闭 / 倍速静音 / 定位挂起），
+			// 音频回调的偏移门控与主线程各起播入口据此禁止人声出声。
+			private volatile bool _vocalPlaybackSuppressed = false;
 
 			// ---- 统计 ----
 			private float _lastSampleL = 0;
@@ -278,9 +281,15 @@ public partial class MeltySynthPlayer
 				}
 			}
 
+			public void SetVocalPlaybackSuppressed(bool suppressed)
+			{
+				_vocalPlaybackSuppressed = suppressed;
+			}
+
 			public void PlayVocal()
 			{
 				if (_bridgeHandle == IntPtr.Zero || !_vocalLoaded) return;
+				if (_vocalPlaybackSuppressed) return;
 				var r = MiniaudioNative.ma_bridge_vocal_play(_bridgeHandle);
 				if (r != MiniaudioNative.Result.Ok)
 				{
@@ -454,7 +463,7 @@ public partial class MeltySynthPlayer
 		/// </summary>
 		private void TickVocalOffsetGateInCallback()
 		{
-			if (_vocalOffsetGatePassed || !_vocalLoaded || _sequencer == null)
+			if (_vocalOffsetGatePassed || !_vocalLoaded || _sequencer == null || _vocalPlaybackSuppressed)
 			{
 				return;
 			}
@@ -965,6 +974,7 @@ public void ResetEndOfSequence()
 					}
 					_playing = true;
 					_lastCallbackEntryTicks = Stopwatch.GetTimestamp();
+					_lastRenderTimestampTicks = _lastCallbackEntryTicks;
 					AudioStartFailed = false;
 
 				ThreadSafeLog.Print("[MeltySynthPlayer][miniaudio] Playback started (DIRECT MODE)");

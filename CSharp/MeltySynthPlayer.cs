@@ -155,6 +155,13 @@ public partial class MeltySynthPlayer : Node
 	// 避免把 get_position_ms() 已扣过输出延迟的净位置再扣一次导致恢复瞬间回跳。
 	private double _pausedRawPositionMs = 0.0;
 	private double _pausedNetPositionMs = 0.0;
+	// 暂停时缓存的设备输出延迟（毫秒）：设备停掉后 IsPlaying 为 false，暂停中变速/seek/桥重建仍按它补偿
+	private double _pausedLatencyMs = 0.0;
+	// 播放中变速时输出延迟补偿的过渡区间：旧倍速补偿 → 新倍速补偿，时长约一个设备延迟
+	private double _speedLatencyCompFromMs = 0.0;
+	private double _speedLatencyCompToMs = 0.0;
+	private long _speedLatencyCompTicks = 0;
+	private double _speedLatencyCompDurationMs = 0.0;
 	private int _seekPositionHoldFrames = 0;  // seek 后短暂保持目标位置，避免渲染钟未更新瞬回 0
 	// 本会话是否已进入时间轴：起播成功、正数 seek、整桥重建按正数位置恢复均置位；
 	// stop/曲终/换曲/soundfont 重载复位。供快照区分 Preparing（未起播）与 Stopped。
@@ -198,7 +205,33 @@ public partial class MeltySynthPlayer : Node
 	/// 并在换曲/stop 时复位（人声开关是 per-MIDI 的，不该跨曲沿用）。
 	/// volatile：主线程写（UI），音频回调侧的显示读取在主线程同步循环里。
 	/// </summary>
-	private volatile bool _vocalDisabledByUser = false;
+	private bool _vocalDisabledByUserStorage = false;
+	// 用户显式人声开关；外部 set_vocal_enabled_runtime 写入时同步记录，供倍速结束还原。
+	private bool _vocalDisabledByUser
+	{
+		get => Volatile.Read(ref _vocalDisabledByUserStorage);
+		set
+		{
+			if (_vocalMutedBySpeed)
+			{
+				// 倍速静音期间记录外部开关，仍保持人声关闭
+				_vocalDisabledBeforeSpeed = value;
+				Volatile.Write(ref _vocalDisabledByUserStorage, true);
+			}
+			else
+			{
+				Volatile.Write(ref _vocalDisabledByUserStorage, value);
+			}
+			UpdateVocalPlaybackSuppressed();
+		}
+	}
+	// 播放倍速（1.0 为原速）；set_playback_speed 钳制后写入 _sequencer.Speed。
+	private double _playbackSpeed = 1.0;
+	private const double MinPlaybackSpeed = 0.25;
+	private const double MaxPlaybackSpeed = 4.0;
+	// 倍速期间暂存的人声开关状态与静音标记，恢复原速后还原。
+	private volatile bool _vocalMutedBySpeed = false;
+	private volatile bool _vocalDisabledBeforeSpeed = false;
 	private string _loadedVocalFilePath = "";
 	private float _vocalVolumeLinear = 1.0f;
 
@@ -417,6 +450,7 @@ public partial class MeltySynthPlayer : Node
 
 		_audioOutput = bridge;
 		_activeAudioPeriodFrames = ResolveAudioPeriodFrames(OS.GetName());
+		UpdateVocalPlaybackSuppressed();
 		ThreadSafeLog.Print("[MeltySynthPlayer] Audio bridge initialized with synthesizers preset");
 	}
 
@@ -495,7 +529,25 @@ public partial class MeltySynthPlayer : Node
 		// 每恢复一次就叠加一次，表现为"恢复后声音比画面前一点"这类极难查的同步偏差。
 		// get_raw_position_ms() 才是 sequencer 的时间域，且同样处理了预卷负值与 pending seek。
 		// 注意不要 Math.Max(0,...)：预卷是负值，钳掉会毁掉开局预卷。
-		var preInterruptPositionMs = wasPlaying ? get_raw_position_ms() : _lastPositionMs;
+		double preInterruptPositionMs;
+		if (wasPlaying)
+		{
+			preInterruptPositionMs = get_raw_position_ms();
+		}
+		else if (_paused && _lastPositionMs == _pausedNetPositionMs)
+		{
+			// 暂停中重建：sequencer 需要的是原始位置，避免把净位置当原始位置导致恢复后偏移
+			preInterruptPositionMs = _pausedRawPositionMs;
+		}
+		else if (playing && _judgeAnchorValid)
+		{
+			// 续播起播失败后重建：暂停态已清除，按刚建立的判定钟原始锚点恢复
+			preInterruptPositionMs = _judgeAnchorMs;
+		}
+		else
+		{
+			preInterruptPositionMs = _lastPositionMs;
+		}
 
 		_audioOutput.Dispose();
 		_audioOutput = null;
@@ -505,13 +557,14 @@ public partial class MeltySynthPlayer : Node
 		{
 			return;
 		}
+		UpdateVocalPlaybackSuppressed();
 
 		if (_sequencer != null && _autoSynth != null)
 		{
 		// 【先恢复 MIDI 位置，再 SetSynthesizers】不能两件事反过来：
 		// 打断恢复走的是"重建合成器"分支，那条路径自己会把 _sequencerStarted
 		// 清掉。顺序错了的话刚 seek 好的位置会立刻被清成 0。
-			RestoreSequencerPositionAfterBridgeRecreate(preInterruptPositionMs);
+			RestoreSequencerPositionAfterBridgeRecreate(preInterruptPositionMs, playing || _paused || wasPlaying);
 			_audioOutput.SetSynthesizers(_sequencer, _autoSynth, _manualSynth, _useSeparateSynthForManual);
 			_audioOutput.SetVolume(_volumeLinear);
 			// 重建 = 新的播放会话：清掉旧桥留下的回绕基准，避免渲染钟相对旧基准回跳
@@ -557,7 +610,7 @@ public partial class MeltySynthPlayer : Node
 	/// 整桥重建后把 sequencer 拉回打断前的位置（含预卷负值）。
 	/// 新建的 sequencer 位置恒为 0，不恢复就等于"从头重播"。
 	/// </summary>
-	private void RestoreSequencerPositionAfterBridgeRecreate(double positionMs)
+	private void RestoreSequencerPositionAfterBridgeRecreate(double positionMs, bool activateSequencer = true)
 	{
 		if (_sequencer == null || _midiFile == null)
 		{
@@ -565,29 +618,39 @@ public partial class MeltySynthPlayer : Node
 		}
 		WithSynthLock(() =>
 		{
-			if (!_sequencerStarted)
+			if (activateSequencer)
 			{
-				_sequencer.Play(_midiFile, false);
-				_sequencerStarted = true;
-			}
-			// Seek 内部会把负值/超长都钳进 [0, Length]；恢复位置由调用方保证非负
-			if (positionMs > 0.0)
-			{
-				_sequencer.Seek(TimeSpan.FromMilliseconds(positionMs));
-				_hasEnteredTimeline = true;
+				if (!_sequencerStarted)
+				{
+					_sequencer.Play(_midiFile, false);
+					_sequencerStarted = true;
+					ApplySequencerSpeedLocked();
+				}
+				// Seek 内部会把负值/超长都钳进 [0, Length]；恢复位置由调用方保证非负
+				if (positionMs > 0.0)
+				{
+					_sequencer.Seek(TimeSpan.FromMilliseconds(positionMs));
+					_hasEnteredTimeline = true;
+				}
 			}
 			ApplyInstrumentOverridesToSynth();
 		});
 
 		if (positionMs > 0.0)
 		{
-			_lastPositionMs = positionMs;
 			if (_paused)
 			{
-				// 暂停中整桥重建：sequencer 原始位置已改为 positionMs，暂停重锚同步更新
-				_pausedNetPositionMs = _lastPositionMs;
-				_pausedRawPositionMs = _lastPositionMs;
+				// 暂停中整桥重建：sequencer 原始位置已改为 positionMs，缓存净位置按设备延迟回算
+				double pausedSpeed = _sequencer != null ? (double)_sequencer.Speed : 1.0;
+				_pausedRawPositionMs = positionMs;
+				_pausedNetPositionMs = Math.Max(0.0, positionMs - _pausedLatencyMs * pausedSpeed);
+				_lastPositionMs = _pausedNetPositionMs;
 			}
+			else
+			{
+				_lastPositionMs = positionMs;
+			}
+			_speedLatencyCompDurationMs = 0.0;
 			// 打断恢复后墙钟必须从新位置起算，否则锚点还停在打断前
 			_seekAnchorMs = positionMs;
 		}
@@ -936,6 +999,7 @@ public partial class MeltySynthPlayer : Node
 			}
 		}
 
+		EnforceVocalMuteForPlaybackSpeed();
 		// 传输/媒体/自动切歌心跳：取走回绕标志并推进播放列表、补发换曲信号、推媒体状态。
 		// （回绕检测在音频回调；这里在主线程消费 —— 前台每帧，后台由 Java ticker 的 bg_tick 叫醒。）
 		TickTransport(delta);
@@ -977,6 +1041,7 @@ public partial class MeltySynthPlayer : Node
 				{
 			_sequencer.Play(_midiFile, false);
 			_sequencerStarted = true;
+			ApplySequencerSpeedLocked();
 			_hasEnteredTimeline = true;  // 起播 = 进入时间轴（打歌预卷到期即走这里）
 			ApplyInstrumentOverridesToSynth();
 				}
@@ -1244,7 +1309,15 @@ public partial class MeltySynthPlayer : Node
 			WithSynthLock(() =>
 			{
 				_sequencer.Play(_midiFile, false);
+				// 设备停止期间已 seek 的目标位置：Play 会把渲染钟归零，需立即补一次 Seek，
+				// 避免从曲首渲染出瞬态音频后再由音频线程处理 seek。
+				if (!double.IsNaN(_seekAnchorMs))
+				{
+					_sequencer.Seek(TimeSpan.FromMilliseconds(Math.Max(0.0, _seekAnchorMs)));
+				}
 				_sequencerStarted = true;
+				_hasEnteredTimeline = true;
+				ApplySequencerSpeedLocked();
 				ApplyInstrumentOverridesToSynth();
 			});
 		}
@@ -1287,7 +1360,7 @@ public partial class MeltySynthPlayer : Node
 		{
 			return;
 		}
-		if (_vocalDisabledByUser || _vocalSeekSuspended)
+		if (_vocalDisabledByUser || _vocalMutedBySpeed || _vocalSeekSuspended)
 		{
 			return;
 		}
@@ -1362,19 +1435,23 @@ public partial class MeltySynthPlayer : Node
 		_vocalFinishedSignaled = false;
 		// 换曲/显式停止：人声的"用户显式关闭"状态回到由配置决定
 		// （在某首歌里关掉人声不该影响下一首）
-		_vocalDisabledByUser = false;
+		ResetPlaybackSpeedState(true);
 		// 与回调渲染互斥
 		WithSynthLock(() =>
 		{
 			_sequencer?.Stop();
+			ApplySequencerSpeedLocked();
 		});
 		_sequencerStarted = false;  // 重置标志，下次 play() 会重新启动
 		_lastPositionMs = 0.0;  // 重置最后已知位置（stop 语义为回到开头）
 		_pausedRawPositionMs = 0.0;
 		_pausedNetPositionMs = 0.0;
+		_pausedLatencyMs = 0.0;
+		_speedLatencyCompDurationMs = 0.0;
 		// 未落盘的 seek 与位置保持计数一并作废
 		_pendingSeekMs = double.NaN;
 		_seekPositionHoldFrames = 0;
+		_seekAnchorMs = double.NaN;
 		InvalidateJudgeClock();
 	}
 
@@ -1405,17 +1482,22 @@ public partial class MeltySynthPlayer : Node
 		ResetManualVoices();
 		// ma_bridge_stop 会等待回调完成，必须在锁外调用
 		_audioOutput?.Stop();
+		ResetPlaybackSpeedState(false);
 		// 与回调渲染互斥
 		WithSynthLock(() =>
 		{
 			_sequencer?.Stop();
+			ApplySequencerSpeedLocked();
 		});
 		_sequencerStarted = false;
 		_hasEnteredTimeline = false;
 		_lastPositionMs = _midiFile != null ? _midiFile.Length.TotalMilliseconds : 0.0;
+		_pausedLatencyMs = 0.0;
+		_speedLatencyCompDurationMs = 0.0;
 		// 同上：曲终后残留的待处理 seek 属于上一首，落到下一首起播的头几帧上就是位置错乱
 		_pendingSeekMs = double.NaN;
 		_seekPositionHoldFrames = 0;
+		_seekAnchorMs = double.NaN;
 		InvalidateJudgeClock();
 
 		// 通知 GDScript 侧。**两个信号名都要发**：
@@ -1449,26 +1531,45 @@ public partial class MeltySynthPlayer : Node
 	// RestartVocalOnLoopWrap 看到"位置大幅回退"而误判为回绕，进而触发一次
 	// 非预期的换曲。越界 seek 本来也没有语义。
 	// 负 seek 在下面的待处理分支里直接拒绝（预卷去负化，见 _pendingSeekMs 分支注释）。
-	double lengthMs = _midiFile.Length.TotalMilliseconds;
-	if (positionMs > 0.0 && !double.IsNaN(lengthMs) && lengthMs > 0.0)
-	{
-		positionMs = Math.Min(positionMs, lengthMs);
-	}
-
-	// 负 seek 已不支持（预卷去负化：预卷倒计时移 UI 侧，见下方待处理分支注释），
-	// 入口直接拒绝，不再挂 _pendingSeekMs。
 	if (positionMs < 0.0)
 	{
 		ThreadSafeLog.PrintErr($"[MeltySynthPlayer] negative seek {positionMs:F1}ms rejected (pre-roll moved to UI-side countdown)");
 		return;
 	}
 
+		// seek_ms 的入参是净位置（判定钟/可听位置口径），sequencer 需要原始位置（净位置 + 输出延迟补偿）
+		double speed = (double)_sequencer.Speed;
+		double latencyMs = 0.0;
+		if (_audioOutput != null)
+		{
+			if (_paused)
+			{
+				latencyMs = _pausedLatencyMs;
+				if (latencyMs <= 0.0)
+				{
+					latencyMs = _audioOutput.GetLatencyMs();
+				}
+				_pausedLatencyMs = latencyMs;
+			}
+			else
+			{
+				// 播放中或自然曲终后（输出已停但设备仍在）都按设备配置延迟换算
+				latencyMs = _audioOutput.GetLatencyMs();
+			}
+		}
+		double sequencerTargetMs = positionMs + latencyMs * speed;
+		if (!double.IsNaN(seekDurationMs) && seekDurationMs > 0.0)
+		{
+			sequencerTargetMs = Math.Min(sequencerTargetMs, Math.Max(0.0, seekDurationMs - 100.0));
+		}
+		double netTargetMs = Math.Max(0.0, sequencerTargetMs - latencyMs * speed);
+
 		// 暂停时设备已停，音频线程不再跑，交给它的 seek 不会被消费，主线程必须自己落一次。
 		// 下面仍照常排队：device 再次启动后回调会再落一次同目标（幂等），
 		// 覆盖"先 seek 再 play()"——Play() 会把位置清回 0，只靠本次直落会丢失目标。
 		if (_audioOutput is MiniaudioAudioOutputBridge maStopped && !maStopped.IsPlaying)
 		{
-			WithSynthLock(() => _sequencer.Seek(TimeSpan.FromMilliseconds(positionMs)));
+			WithSynthLock(() => _sequencer.Seek(TimeSpan.FromMilliseconds(sequencerTargetMs)));
 			// 主线程直落的 seek 也要清回绕基准：否则渲染钟从大值回跳会被下一帧的
 			// RestartVocalOnLoopWrap 误判成"回绕了一次"，导致 spurious 切歌。
 			maStopped.ResetEndOfSequence();
@@ -1480,23 +1581,30 @@ public partial class MeltySynthPlayer : Node
 		{
 			// 同步上层缓存，使 get_position_ms 立即反映目标位置；
 			// hold 若干帧避免 sequencer 渲染钟尚未反映新位置时瞬回 0
-			_lastPositionMs = positionMs;
+			_lastPositionMs = netTargetMs;
 			if (_paused)
 			{
-				// 暂停期间 seek 后保持既有续播行为：按新的缓存位置重锚
-				_pausedNetPositionMs = _lastPositionMs;
-				_pausedRawPositionMs = _lastPositionMs;
+				// 暂停期间 seek 后按新的净位置重锚，原始位置与 sequencer 一致
+				_pausedNetPositionMs = netTargetMs;
+				_pausedRawPositionMs = sequencerTargetMs;
 			}
+			_speedLatencyCompDurationMs = 0.0;
 			_seekPositionHoldFrames = 10;
-			_seekAnchorMs = positionMs;
+			_seekAnchorMs = sequencerTargetMs;
 			InvalidateJudgeClock();
-			ma.RequestSeek(positionMs);
+			ma.RequestSeek(sequencerTargetMs);
 			// 人声跟随 seek：人声走原生解码器、不与 sequencer 共用时钟，必须显式重定位，
 			// 否则拖动进度条只有 MIDI 跟着走、人声留在原处（原 GDScript _seek_vocal_to_midi_position）。
-			SeekVocalToMidi(positionMs);
+			SeekVocalToMidi(sequencerTargetMs);
 			return;
 		}
-		_pendingSeekMs = positionMs;
+		_pendingSeekMs = sequencerTargetMs;
+		if (_paused)
+		{
+			_lastPositionMs = netTargetMs;
+			_pausedNetPositionMs = netTargetMs;
+			_pausedRawPositionMs = sequencerTargetMs;
+		}
 	}
 
 	/// <summary>
@@ -1566,7 +1674,8 @@ public partial class MeltySynthPlayer : Node
 			return;
 		}
 		_vocalSeekSuspended = false;
-		if (playing)
+		UpdateVocalPlaybackSuppressed();
+		if (playing && !_vocalDisabledByUser && !_vocalMutedBySpeed)
 		{
 			ma.ResumeVocal();
 		}
@@ -1628,6 +1737,7 @@ public partial class MeltySynthPlayer : Node
 		}
 		_vocalSeekSuspended = true;
 		_vocalSeekSuspendReason = reason;
+		UpdateVocalPlaybackSuppressed();
 	}
 
 	/// <summary>清除人声目标不可达闩锁（成功 seek / 重载人声 / 停止播放时调用）。</summary>
@@ -1635,6 +1745,7 @@ public partial class MeltySynthPlayer : Node
 	{
 		_vocalSeekSuspended = false;
 		_vocalSeekSuspendReason = "";
+		UpdateVocalPlaybackSuppressed();
 		if (_audioOutput is MiniaudioAudioOutputBridge ma)
 		{
 			ma.ResetVocalSeekFailStreak();
@@ -2236,7 +2347,7 @@ public partial class MeltySynthPlayer : Node
 		}
 		// 用户在本曲里显式关掉了人声：保持关闭，不让配置把它重新拉起来
 		// （旧实现靠 _sync_vocal_with_midi 顶部检查 current_midi_data.vocal_enabled 达到同一效果）
-		if (_vocalDisabledByUser)
+		if (_vocalDisabledByUser && (!_vocalMutedBySpeed || _vocalDisabledBeforeSpeed))
 		{
 			ma.UnloadVocal();
 			_loadedVocalFilePath = "";
@@ -2324,7 +2435,8 @@ public partial class MeltySynthPlayer : Node
 		// 正好是 0。TickVocalSync 的「没在播就 Resume」只作每帧兜底（暂停恢复 / 漂移自愈），
 		// 两处判据一致，不会出现两处抢着起播。
 		bool startVocalNow = offsetMs >= 0.0 &&
-			(_currentSongMode != (int)SongMode.Performance || playing);
+			(_currentSongMode != (int)SongMode.Performance || playing) &&
+			!_vocalDisabledByUser && !_vocalMutedBySpeed;
 		if (startVocalNow)
 		{
 			ma.PlayVocal();
@@ -2419,7 +2531,14 @@ public partial class MeltySynthPlayer : Node
 	{
 		if (_audioOutput != null && _audioOutput.IsPlaying && _audioOutput is MiniaudioAudioOutputBridge maBridge)
 		{
-			return renderedMs + maBridge.GetExtrapolationMs();
+			// 尚未产出渲染帧时不做外推，避免起播首帧按倍速放大小偏差
+			if (renderedMs <= 0.0)
+			{
+				return renderedMs;
+			}
+			// 回调间隔外推量按当前倍速折算到 MIDI 时间轴
+			double speed = _sequencer != null ? _sequencer.Speed : 1.0;
+			return renderedMs + maBridge.GetExtrapolationMs() * speed;
 		}
 		return renderedMs;
 	}
@@ -2528,8 +2647,9 @@ public partial class MeltySynthPlayer : Node
 		}
 
 		double latencyMs = (_audioOutput != null && _audioOutput.IsPlaying) ? _audioOutput.GetLatencyMs() : 0.0;
+		double speed = _sequencer.Speed;
 		double elapsedMs = (Stopwatch.GetTimestamp() - _judgeAnchorTicks) / (double)Stopwatch.Frequency * 1000.0;
-		double wallRawMs = _judgeAnchorMs + elapsedMs * _sequencer.Speed;
+		double wallRawMs = _judgeAnchorMs + elapsedMs * speed;
 
 		// 慢速校准：健康区间内把墙钟稳稳拉向音频参考（只吸收一小部分，不产生位置跳变）；
 		// 误差超出去噪带说明音频确实被卡住/落后，此时保持墙钟推进（判定不冻结），
@@ -2541,7 +2661,8 @@ public partial class MeltySynthPlayer : Node
 			wallRawMs += errorMs * JudgeSlewGain;
 		}
 
-		double resultMs = Math.Max(0.0, wallRawMs - latencyMs);
+		double compMs = ComputeSpeedLatencyCompMs(latencyMs, speed, Stopwatch.GetTimestamp());
+		double resultMs = Math.Max(0.0, wallRawMs - compMs);
 		_lastPositionMs = resultMs;
 		return resultMs;
 	}
@@ -2618,6 +2739,200 @@ public partial class MeltySynthPlayer : Node
 	{
 		var virtualId = trackIndex * 16 + channel;
 		return _virtualChannelVolumes.TryGetValue(virtualId, out var volume) ? volume : 1.0f;
+	}
+
+	public double get_playback_speed() => _playbackSpeed;
+
+	/// <summary>设置播放倍速（钳制到 0.25~4.0）；非有限值拒绝并保持原速。</summary>
+	public void set_playback_speed(double speed)
+	{
+		if (double.IsNaN(speed) || double.IsInfinity(speed))
+		{
+			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] set_playback_speed rejected non-finite value: {speed}");
+			return;
+		}
+		speed = Math.Clamp(speed, MinPlaybackSpeed, MaxPlaybackSpeed);
+		if (Math.Abs(speed - _playbackSpeed) < 1e-9)
+		{
+			EnforceVocalMuteForPlaybackSpeed();
+			return;
+		}
+		double oldSpeed = _sequencer != null ? (double)_sequencer.Speed : _playbackSpeed;
+		bool pausedAnchorValid = _paused && _sequencer != null && _sequencerStarted && _lastPositionMs == _pausedNetPositionMs;
+		bool playingTransition = !_paused && _sequencer != null && _sequencerStarted && _judgeAnchorValid
+			&& _audioOutput != null && _audioOutput.IsPlaying;
+		if (playingTransition)
+		{
+			// 播放中变速：保持净位置连续，输出缓冲里残留的旧倍速内容在约一个设备延迟内过渡
+			double latencyMs = _audioOutput.GetLatencyMs();
+			long nowTicks = Stopwatch.GetTimestamp();
+			double currentCompMs = ComputeSpeedLatencyCompMs(latencyMs, oldSpeed, nowTicks);
+			double elapsedMs = (nowTicks - _judgeAnchorTicks) / (double)Stopwatch.Frequency * 1000.0;
+			double wallRawNow = _judgeAnchorMs + elapsedMs * oldSpeed;
+			_speedLatencyCompFromMs = currentCompMs;
+			_speedLatencyCompToMs = latencyMs * speed;
+			_speedLatencyCompTicks = nowTicks;
+			_speedLatencyCompDurationMs = latencyMs;
+			ReanchorJudgeClock(wallRawNow);
+		}
+		else
+		{
+			_speedLatencyCompDurationMs = 0.0;
+		}
+		_playbackSpeed = speed;
+		if (pausedAnchorValid)
+		{
+			// 暂停期间变速：保持净位置不变，按缓存的设备延迟与新倍速更新暂停锚点的原始位置
+			_pausedRawPositionMs = _pausedNetPositionMs + _pausedLatencyMs * speed;
+			_seekAnchorMs = _pausedRawPositionMs;
+		}
+		WithSynthLock(() =>
+		{
+			ApplySequencerSpeedLocked();
+			if (pausedAnchorValid && _sequencer != null)
+			{
+				// sequencer 的暂停位置按旧倍速缓存，需同步到新倍速对应的原始位置
+				_sequencer.Seek(TimeSpan.FromMilliseconds(Math.Max(0.0, _pausedRawPositionMs)));
+			}
+		});
+		if (!playingTransition)
+		{
+			InvalidateJudgeClock();
+		}
+		UpdateVocalForPlaybackSpeed(speed);
+		ThreadSafeLog.Print($"[MeltySynthPlayer] Playback speed: {speed:F2}x");
+	}
+
+	/// <summary>当前输出延迟补偿（毫秒）：播放中变速后按设备延迟时长线性过渡到新倍速补偿。</summary>
+	private double ComputeSpeedLatencyCompMs(double latencyMs, double speed, long nowTicks)
+	{
+		if (_speedLatencyCompDurationMs > 0.0)
+		{
+			double sinceMs = (nowTicks - _speedLatencyCompTicks) / (double)Stopwatch.Frequency * 1000.0;
+			if (sinceMs < _speedLatencyCompDurationMs)
+			{
+				double t = Math.Max(0.0, sinceMs / _speedLatencyCompDurationMs);
+				return _speedLatencyCompFromMs + (_speedLatencyCompToMs - _speedLatencyCompFromMs) * t;
+			}
+			_speedLatencyCompDurationMs = 0.0;
+		}
+		return latencyMs * speed;
+	}
+
+	/// <summary>在合成器锁内把当前倍速写入 sequencer（sequencer 未创建时跳过）。</summary>
+	private void ApplySequencerSpeedLocked()
+	{
+		if (_sequencer != null)
+		{
+			_sequencer.Speed = (float)_playbackSpeed;
+		}
+	}
+
+	/// <summary>把当前倍速写入 sequencer，供 Play/创建/加载后补齐。</summary>
+	private void ApplyPlaybackSpeedToSequencer()
+	{
+		WithSynthLock(ApplySequencerSpeedLocked);
+	}
+
+	/// <summary>内部写入人声关闭标记（不视为外部开关改动）。</summary>
+	private void SetVocalDisabledInternal(bool disabled)
+	{
+		Volatile.Write(ref _vocalDisabledByUserStorage, disabled);
+		UpdateVocalPlaybackSuppressed();
+	}
+
+	/// <summary>把当前人声抑制状态同步到音频桥，回调与各起播入口据此阻止人声出声。</summary>
+	private void UpdateVocalPlaybackSuppressed()
+	{
+		if (_audioOutput is MiniaudioAudioOutputBridge ma)
+		{
+			ma.SetVocalPlaybackSuppressed(_vocalDisabledByUser || _vocalMutedBySpeed || _vocalSeekSuspended);
+		}
+	}
+
+	/// <summary>复位倍速状态并解除倍速静音；clearVocalDisabled 为 true 时清空人声关闭标记。</summary>
+	private void ResetPlaybackSpeedState(bool clearVocalDisabled)
+	{
+		bool wasMuted = _vocalMutedBySpeed;
+		bool restoreDisabled = _vocalDisabledBeforeSpeed;
+		_vocalMutedBySpeed = false;
+		_vocalDisabledBeforeSpeed = false;
+		if (clearVocalDisabled)
+		{
+			Volatile.Write(ref _vocalDisabledByUserStorage, false);
+		}
+		else if (wasMuted)
+		{
+			// 曲终复位时还原倍速前的用户开关，而不是清空
+			Volatile.Write(ref _vocalDisabledByUserStorage, restoreDisabled);
+		}
+		_playbackSpeed = 1.0;
+		_speedLatencyCompDurationMs = 0.0;
+		UpdateVocalPlaybackSuppressed();
+	}
+
+	/// <summary>倍速期间静音人声，恢复原速时还原开关并把人声对齐到当前 MIDI 位置。</summary>
+	private void UpdateVocalForPlaybackSpeed(double newSpeed)
+	{
+		bool atNormalSpeed = Math.Abs(newSpeed - 1.0) < 1e-9;
+		if (atNormalSpeed)
+		{
+			if (!_vocalMutedBySpeed)
+			{
+				return;
+			}
+			_vocalMutedBySpeed = false;
+			SetVocalDisabledInternal(_vocalDisabledBeforeSpeed);
+			if (_vocalDisabledBeforeSpeed)
+			{
+				_vocalDisabledBeforeSpeed = false;
+				return;
+			}
+			_vocalDisabledBeforeSpeed = false;
+			if (_vocalDisabledByUser || _vocalSeekSuspended)
+			{
+				return;
+			}
+			double midiPositionMs = (_sequencer != null && _sequencerStarted) ? GetMidiContentClockMs() : _lastPositionMs;
+			if (_audioOutput is MiniaudioAudioOutputBridge maRestore && maRestore.IsVocalLoaded)
+			{
+				double vocalLengthMs = GetVocalLengthForClampMs();
+				double vocalTargetMs = ComputeVocalSeekPos(midiPositionMs, get_vocal_offset_ms());
+				if (maRestore.IsVocalFinished()
+					|| (vocalLengthMs > 0.0 && vocalTargetMs > vocalLengthMs))
+				{
+					// 已自然唱完或目标越界：保持静音，不做无意义的解码器定位
+					maRestore.PauseVocal();
+					return;
+				}
+			}
+			SeekVocalToMidi(midiPositionMs);
+			return;
+		}
+		if (!_vocalMutedBySpeed)
+		{
+			_vocalDisabledBeforeSpeed = _vocalDisabledByUser;
+			_vocalMutedBySpeed = true;
+		}
+		SetVocalDisabledInternal(true);
+		if (_audioOutput is MiniaudioAudioOutputBridge ma && ma.IsVocalLoaded)
+		{
+			ma.PauseVocal();
+		}
+	}
+
+	/// <summary>倍速期间维持人声静音；外部重新启用人声后仍按倍速静音处理。</summary>
+	private void EnforceVocalMuteForPlaybackSpeed()
+	{
+		if (!_vocalMutedBySpeed || Math.Abs(_playbackSpeed - 1.0) < 1e-9)
+		{
+			return;
+		}
+		SetVocalDisabledInternal(true);
+		if (_audioOutput is MiniaudioAudioOutputBridge ma && ma.IsVocalLoaded && ma.IsVocalPlaying())
+		{
+			ma.PauseVocal();
+		}
 	}
 
 	// 【系统时钟模式】事件派发时机改由系统墙钟驱动：sequencer 在每个 block 边界取一次
@@ -3288,31 +3603,41 @@ public partial class MeltySynthPlayer : Node
 		// audioRef 重锚会多出外推量，音符会在继续瞬间往前跳一段。
 		bool wasPaused = _paused;
 		_paused = true;
+		if (!wasPaused)
+		{
+			_pausedLatencyMs = 0.0;
+		}
 		if (_sequencer != null && _sequencerStarted)
 		{
 			if (!wasPaused)
 			{
+				double deviceLatencyMs = (_audioOutput != null && _audioOutput.IsPlaying)
+					? _audioOutput.GetLatencyMs() : 0.0;
 				_lastPositionMs = get_position_ms();
 				_pausedNetPositionMs = _lastPositionMs;
 				if (_lastPositionMs > 0.0)
 				{
-					// 净位置 + 当前输出延迟 = 判定钟读取前应处于的原始位置
-					double latencyMs = (_audioOutput != null && _audioOutput.IsPlaying)
-						? _audioOutput.GetLatencyMs() : 0.0;
-					_pausedRawPositionMs = _lastPositionMs + latencyMs;
+					// 净位置 + 输出延迟补偿 = 暂停前判定钟读取时的原始位置。
+					// 补偿统一按稳定态计算（不取变速过渡中的插值），与 resume/seek 的补偿口径一致。
+					_pausedLatencyMs = deviceLatencyMs;
+					_pausedRawPositionMs = _lastPositionMs + deviceLatencyMs * (double)_sequencer.Speed;
 				}
 				else
 				{
 					// 位置被钳在 0（开局/预卷提前起播）时净位置丢失了原始信息，取渲染位置
-					_pausedRawPositionMs = Math.Max(0.0, get_raw_position_ms());
+					double rawMs = get_raw_position_ms();
+					_pausedLatencyMs = (_audioOutput != null && _audioOutput.IsPlaying)
+						? _audioOutput.GetLatencyMs() : 0.0;
+					_pausedRawPositionMs = Math.Max(0.0, rawMs);
 				}
 			}
 		}
-		else
+		else if (!wasPaused)
 		{
 			_pausedNetPositionMs = _lastPositionMs;
 			_pausedRawPositionMs = Math.Max(0.0, _lastPositionMs);
 		}
+		_speedLatencyCompDurationMs = 0.0;
 		InvalidateJudgeClock();  // 恢复时按暂停后的音频参考重建锚点
 		playing = false;
 		_resetAudioWatchdog();
@@ -3360,9 +3685,9 @@ public partial class MeltySynthPlayer : Node
 		{
 			resumeAnchorMs = _pausedRawPositionMs;
 		}
-		ReanchorJudgeClock(resumeAnchorMs);
 		// 音源后台加载/切换尚未完成（_sequencer 可能仍是旧合成器）：不在旧合成器上续播，
 		// 改为记录意图，待 FinalizeSoundfontLoad 用新合成器续播，避免切换瞬间静音。
+		// 延后期间判定钟保持作废，位置冻结在音频参考上，避免延迟项为 0 时向前跳。
 		if (!_sfFinalized && (_sfLoadThread != null || _sfParseDone))
 		{
 			ThreadSafeLog.Print("[MeltySynthPlayer] SoundFont still loading/switching, deferring resume() until finalized");
@@ -3370,6 +3695,8 @@ public partial class MeltySynthPlayer : Node
 			playing = true;
 			return false;
 		}
+		_speedLatencyCompDurationMs = 0.0;
+		ReanchorJudgeClock(resumeAnchorMs);
 		PrepareAudioOutputForPlaybackStart();
 		if (_midiFile != null && _sequencer != null)
 		{
@@ -3383,11 +3710,13 @@ public partial class MeltySynthPlayer : Node
 					_sequencer.Play(_midiFile, false);
 					_sequencerStarted = true;
 					_hasEnteredTimeline = true;
+					ApplySequencerSpeedLocked();
 					ApplyInstrumentOverridesToSynth();
 				}
 				else
 				{
 					_sequencer.Resume();
+					ApplySequencerSpeedLocked();
 				}
 			});
 
@@ -3412,7 +3741,11 @@ public partial class MeltySynthPlayer : Node
 			if (_audioOutput is MiniaudioAudioOutputBridge maResume && maResume.IsVocalLoaded)
 			{
 				double off = get_vocal_offset_ms();
-				if (off >= 0.0 || get_raw_position_ms() >= -off)
+				if (_vocalDisabledByUser || _vocalMutedBySpeed || _vocalSeekSuspended)
+				{
+					maResume.PauseVocal();
+				}
+				else if (off >= 0.0 || get_raw_position_ms() >= -off)
 				{
 					maResume.ResumeVocal();
 				}
@@ -3448,6 +3781,31 @@ public partial class MeltySynthPlayer : Node
 	public void seek(float positionMs)
 	{
 		seek_ms((double)positionMs);
+	}
+
+	/// <summary>按视觉位置跳转（接口别名）。</summary>
+	public void seek_visual(float visualPositionMs)
+	{
+		seek_visual_ms((double)visualPositionMs);
+	}
+
+	/// <summary>
+	/// 按视觉位置跳转（已扣视觉校准延迟、未扣设备输出延迟）。
+	/// 回放等按显示时钟定位的路径使用；换算成净位置后交给 seek_ms 统一定位。
+	/// </summary>
+	public void seek_visual_ms(double visualPositionMs)
+	{
+		if (double.IsNaN(visualPositionMs) || double.IsInfinity(visualPositionMs))
+		{
+			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] seek_visual rejected non-finite value: {visualPositionMs}");
+			return;
+		}
+		if (_midiFile == null || _sequencer == null)
+		{
+			return;
+		}
+		double netTarget = Math.Max(0.0, visualPositionMs + _audioDelayMs);
+		seek_ms(netTarget);
 	}
 
 	/// <summary>获取总时长 (接口方法)</summary>
@@ -3703,6 +4061,7 @@ public partial class MeltySynthPlayer : Node
 		_synth = autoSynth;
 		_manualSynth = manualSynth;
 		_sequencer = sequencer;
+		ApplyPlaybackSpeedToSequencer();
 		_messageContext = msgCtx;
 		_handlers = handlers;
 
@@ -3715,7 +4074,7 @@ public partial class MeltySynthPlayer : Node
 	// 纯 soundfont 重载（未重新 load_midi）时重新加载 MIDI 文件
 		if (!string.IsNullOrEmpty(_file))
 		{
-			LoadMidiFile(_file);
+			LoadMidiFile(_file, preservePlaybackSpeed: true);
 		}
 
 		// LoadMidiFile 清掉了轨道音量/静音/乐器覆盖；按当前谱面运行时配置完整重放一次
@@ -3794,7 +4153,7 @@ public partial class MeltySynthPlayer : Node
 
 		if (!string.IsNullOrEmpty(_file))
 		{
-			LoadMidiFile(_file);
+			LoadMidiFile(_file, preservePlaybackSpeed: true);
 		}
 		if (_midiFile != null && _sequencer != null)
 		{
@@ -3802,6 +4161,7 @@ public partial class MeltySynthPlayer : Node
 			{
 				_sequencer.Play(_midiFile, false);
 				_sequencerStarted = true;
+				ApplySequencerSpeedLocked();
 				ApplyInstrumentOverridesToSynth();
 			});
 			// 谱面运行时配置：LoadMidiFile 已清空轨道状态，必须重放（与换曲走同一份实现）。
@@ -3881,6 +4241,7 @@ public partial class MeltySynthPlayer : Node
 		// 创建时按请求状态恢复系统时钟模式（音源 / 采样率重建后不能静默回落到关闭）
 		_sequencer.SetSystemClockMode(_systemClockRequested);
 		_sequencer.SetDiagnosticsEnabled(false);
+		ApplyPlaybackSpeedToSequencer();
 		ThreadSafeLog.Print($"[MeltySynthPlayer] Created sequencer with autoSynth (system clock: {(_systemClockRequested ? "ON" : "OFF")})");
 
 		// 手动音符合成器（独立，用于低延迟响应）
@@ -3937,7 +4298,7 @@ public partial class MeltySynthPlayer : Node
 	///      → 后台切歌后暂停再续播会把旧曲的 NoteOn 重发到新曲 = 幽灵音）
 	/// 故：新增"本曲"状态时，在这里加复位；只在 stop() 里加等于漏掉后台换曲。
 	/// </summary>
-	private void LoadMidiFile(string path, bool preferSystemIo = false)
+	private void LoadMidiFile(string path, bool preferSystemIo = false, bool preservePlaybackSpeed = false)
 	{
 		if (string.IsNullOrEmpty(path))
 		{
@@ -4025,7 +4386,17 @@ public partial class MeltySynthPlayer : Node
 		// 据它 UnloadVocal + return —— 若它跨曲残留，新歌的人声永远加载不出来。
 		// stop() 里确实清了，但**后台换曲路径不经过 stop()**（它直接停设备 + LoadMidiFile），
 		// 于是"熄屏自动切歌后新歌没人声"。LoadMidiFile 是两条路径的公共必经点。
-		_vocalDisabledByUser = false;
+		if (preservePlaybackSpeed)
+		{
+			// 音源重载同一首曲：保留倍速与倍速静音状态
+			ApplyPlaybackSpeedToSequencer();
+			UpdateVocalPlaybackSuppressed();
+		}
+		else
+		{
+			ResetPlaybackSpeedState(true);
+			ApplyPlaybackSpeedToSequencer();
+		}
 		// 同理：曲终/换曲时旧曲的"在响音符"簿记也必须清。
 		_activeNotesClearedOnLoad++;   // 每曲复位发生点（主线程装载路径）pause() 会据它决定续播是否重发
 		// NoteOn（_restoreHeldNotes = _activeNotes.Count > 0），而 resume() 只比对**音源代际**
@@ -4043,6 +4414,9 @@ public partial class MeltySynthPlayer : Node
 	_lastPositionMs = 0.0;  // 清除上一首 MIDI 的位置残留
 	_pausedRawPositionMs = 0.0;
 	_pausedNetPositionMs = 0.0;
+	_pausedLatencyMs = 0.0;
+	_speedLatencyCompDurationMs = 0.0;
+	_seekAnchorMs = double.NaN;
 		// 换曲重置回绕基准：否则新曲起始位置相对旧曲回绕点大幅后退，
 		// 会被音频回调误判为"又回绕了一次"，导致连续切歌
 		if (_audioOutput is MiniaudioAudioOutputBridge maNewSong)
@@ -4097,10 +4471,18 @@ public partial class MeltySynthPlayer : Node
 		}
 
 		var targetSeconds = targetMs / 1000.0;
-		var targetFrames = (long)(_sampleRate * targetSeconds);
+		double speed = _playbackSpeed > 0.0 ? _playbackSpeed : 1.0;
+		var targetFrames = (long)(_sampleRate * targetSeconds / speed);
+		// 系统时钟模式下每块 Render 都会把事件钟拉回墙钟基准，快速推进期间先切到渲染帧模式
+		bool restoreSystemClock = _sequencer.UseSystemClock;
+		if (restoreSystemClock)
+		{
+			_sequencer.SetSystemClockMode(false);
+		}
 
 		_sequencer.Play(_midiFile, false);
 		_sequencerStarted = true;
+		ApplySequencerSpeedLocked();
 		ApplyInstrumentOverridesToSynth();
 
 		var scratchLeft = new float[_synth.BlockSize];
@@ -4112,6 +4494,10 @@ public partial class MeltySynthPlayer : Node
 			var block = (int)Math.Min(remaining, _synth.BlockSize);
 			_sequencer.Render(scratchLeft.AsSpan(0, block), scratchRight.AsSpan(0, block));
 			remaining -= block;
+		}
+		if (restoreSystemClock)
+		{
+			_sequencer.SetSystemClockMode(true);
 		}
 	}
 

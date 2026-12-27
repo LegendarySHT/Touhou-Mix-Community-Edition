@@ -765,8 +765,28 @@ func collect_managed_garbage() -> void:
 	if MeltySynth != null and MeltySynth.has_method("collect_managed_garbage"):
 		MeltySynth.collect_managed_garbage()
 
+## 按视觉位置跳转（与 position_ms / get_visual_position_ms 同口径）。
 func seek(pos: float) -> void:
+	if MeltySynth != null: MeltySynth.seek_visual_ms(pos)
+	else: GLogger.warning("PlaybackDisplay.seek: MeltySynth 不可用", "PlaybackDisplay")
+## 按视觉位置跳转（别名，供语义明确的调用点使用）。
+func seek_visual(pos: float) -> void:
+	if MeltySynth != null: MeltySynth.seek_visual_ms(pos)
+	else: GLogger.warning("PlaybackDisplay.seek_visual: MeltySynth 不可用", "PlaybackDisplay")
+## 按可听（净）位置跳转（与 get_audible_position_ms 同口径）。
+func seek_audible(pos: float) -> void:
 	if MeltySynth != null: MeltySynth.seek_ms(pos)
+	else: GLogger.warning("PlaybackDisplay.seek_audible: MeltySynth 不可用", "PlaybackDisplay")
+func set_playback_speed(speed: float) -> void:
+	if MeltySynth != null:
+		MeltySynth.set_playback_speed(speed)
+	else:
+		GLogger.warning("PlaybackDisplay.set_playback_speed: MeltySynth 不可用", "PlaybackDisplay")
+func get_playback_speed() -> float:
+	if MeltySynth != null:
+		return MeltySynth.get_playback_speed()
+	GLogger.warning("PlaybackDisplay.get_playback_speed: MeltySynth 不可用", "PlaybackDisplay")
+	return 1.0
 func handle_media_command(action: String, pos_ms: float = -1.0) -> bool:
 	return MeltySynth.handle_media_command(action, pos_ms) if MeltySynth != null else false
 func get_position_ms() -> float:

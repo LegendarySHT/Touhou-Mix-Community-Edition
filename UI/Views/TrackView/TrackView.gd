@@ -1509,7 +1509,10 @@ func _on_deferred_play_resumed() -> void:
 	if _pending_resume_pos_ms >= 0.0:
 		var pos := _pending_resume_pos_ms
 		_pending_resume_pos_ms = -1.0
-		_seek_to(pos)
+		# 挂起位置取自可听位置，按同一口径定位
+		if midi_playback_manager != null:
+			midi_playback_manager.seek_audible(pos)
+			_sync_playheads(pos)
 
 ## 当乐器列表变更时，快速更新所有MidiTrack的选项
 func _refresh_all_track_instruments() -> void:

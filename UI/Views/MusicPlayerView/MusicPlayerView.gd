@@ -126,7 +126,7 @@ func _on_progress_drag_ended(value_changed: bool) -> void:
 		return
 	var mgr := ServiceHub.playback
 	if mgr != null:
-		mgr.handle_media_command("seek", %ProgressSlider.value)
+		mgr.seek(%ProgressSlider.value)
 
 ## 页面激活：注册媒体会话、灌入播放列表、起播、刷新界面。
 ## 幂等，且需在 _ready 之后再跑一遍——懒加载视图 add_child 后才进入树，_ready

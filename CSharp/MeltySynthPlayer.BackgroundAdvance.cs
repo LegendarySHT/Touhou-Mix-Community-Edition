@@ -344,7 +344,13 @@ public partial class MeltySynthPlayer
 		if (_sequencer == null || !_sfFinalized) return false;
 		try
 		{
-			WithSynthLock(() => _sequencer.Seek(System.TimeSpan.Zero));
+			// 与前台曲终一致：倍速复位到 1x，还原倍速静音暂存的人声开关
+			ResetPlaybackSpeedState(false);
+			WithSynthLock(() =>
+			{
+				_sequencer.Seek(System.TimeSpan.Zero);
+				ApplySequencerSpeedLocked();
+			});
 			pause_resume_vocal_for_restart();
 			play();   // 后台安全：原生 Play + 状态复位 + 设备重启
 			if (_audioOutput is MiniaudioAudioOutputBridge maWrap)
