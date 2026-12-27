@@ -353,6 +353,7 @@ static func _remember(url: String, tex: Texture2D) -> void:
 	# 满员时按最早写入顺序批量淘汰，避免整表清空导致紧接着的请求全部重新读盘
 	if _texture_cache.size() >= MAX_CACHE_SIZE:
 		var keys := _texture_cache.keys()
+		@warning_ignore("integer_division")
 		var evict_count := maxi(1, keys.size() / 4)
 		for i in evict_count:
 			_texture_cache.erase(keys[i])

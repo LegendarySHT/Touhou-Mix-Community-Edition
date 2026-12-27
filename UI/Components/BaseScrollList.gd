@@ -432,14 +432,21 @@ func trigger_cover_chain() -> void:
 func _load_covers_in_range(first: int, last: int, my_gen: int) -> void:
 	if first > last:
 		return
+	var item_count := list_items.size()
+	if item_count == 0:
+		return
+	first = maxi(first, 0)
+	last = mini(last, item_count - 1)
+	if first > last:
+		return
 	if selected_item >= first and selected_item <= last:
 		var sel := list_items[selected_item]
 		if is_instance_valid(sel) and sel is CoverListItemBase and not sel._cover_loaded:
 			sel.start_cover_load()
 	var batch := 0
 	for i in range(first, last + 1):
-		if my_gen != _cover_chain_generation:
-			return  # 被新视窗取代，静默退出
+		if my_gen != _cover_chain_generation or i >= list_items.size():
+			return  # 被新视窗取代或列表已变化，静默退出
 		var item := list_items[i]
 		if not is_instance_valid(item) or not (item is CoverListItemBase):
 			continue
@@ -448,6 +455,8 @@ func _load_covers_in_range(first: int, last: int, my_gen: int) -> void:
 			batch += 1
 			if batch % COVER_BATCH_SIZE == 0:
 				await get_tree().process_frame
+				if my_gen != _cover_chain_generation:
+					return
 
 func _process(delta: float) -> void:
 	# TRACK_VIEW 和 SETTINGS_VIEW 不需要 BaseScrollList 的触摸/滚动逻辑
@@ -806,6 +815,8 @@ func clear_items() -> void:
 				container.remove_child(item)
 			item.queue_free()
 
+	# 先使在途的封面分帧加载失效，避免清空后仍按旧索引访问 list_items
+	_cover_chain_generation += 1
 	list_items.clear()
 
 	# 重置封面视窗，使重建后的首次 _update_cover_window 必然重算并加载（避免新旧视窗索引巧合相同导致跳过）
