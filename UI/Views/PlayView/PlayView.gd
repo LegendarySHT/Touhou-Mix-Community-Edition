@@ -1482,6 +1482,8 @@ func _on_lane_config_changed(key: String, value: Variant) -> void:
 				GLogger.info("PlayView lane_count updated: %d" % lane_count, "PlayView")
 	
 		"keyboard_mode":
+			if _replay_active:
+				return
 			var new_mode = int(value) == 1
 			if new_mode != keyboard_mode:
 				keyboard_mode = new_mode
@@ -1890,6 +1892,8 @@ func _start_replay(payload: Dictionary) -> void:
 
 	var header_variant: Variant = payload.get("header", {})
 	var replay_header: Dictionary = header_variant if header_variant is Dictionary else {}
+	var judge_cfg_variant: Variant = replay_header.get("judge", {})
+	var replay_judge_cfg: Dictionary = judge_cfg_variant if judge_cfg_variant is Dictionary else {}
 	var judgments_variant: Variant = payload.get("judgments", [])
 	_replay_judgments = judgments_variant if judgments_variant is Array else []
 	var updates_variant: Variant = payload.get("score_updates", [])
@@ -1929,6 +1933,10 @@ func _start_replay(payload: Dictionary) -> void:
 	_position_stall_frames = 0
 	_phase = GamePhase.IDLE
 	_play_session.reset()
+
+	# 回放头的键盘模式决定本次回放的显示与轨道布局；旧回放缺少字段时沿用本地设置
+	if replay_judge_cfg.has("keyboardMode"):
+		keyboard_mode = bool(replay_judge_cfg.get("keyboardMode", false))
 
 	# 显示初始化（不走准备动画），隐藏准备面板，只保留 HUD/音符/控制条
 	_init_display(false, false)
@@ -1971,12 +1979,10 @@ func _start_replay(payload: Dictionary) -> void:
 		return
 
 	var src_viewport := Vector2(1920.0, 1080.0)
-	var judge_cfg_variant: Variant = replay_header.get("judge", {})
-	if judge_cfg_variant is Dictionary and not (judge_cfg_variant as Dictionary).is_empty():
-		flow_area.set_replay_display_config(judge_cfg_variant as Dictionary)
-		var judge_cfg: Dictionary = judge_cfg_variant
-		var vp_w := float(judge_cfg.get("viewportWidth", 0.0))
-		var vp_h := float(judge_cfg.get("viewportHeight", 0.0))
+	if not replay_judge_cfg.is_empty():
+		flow_area.set_replay_display_config(replay_judge_cfg)
+		var vp_w := float(replay_judge_cfg.get("viewportWidth", 0.0))
+		var vp_h := float(replay_judge_cfg.get("viewportHeight", 0.0))
 		if vp_w > 0.0 and vp_h > 0.0:
 			src_viewport = Vector2(vp_w, vp_h)
 	else:
@@ -2122,6 +2128,7 @@ func _exit_replay_state() -> void:
 			flow_area.auto_mode = ServiceHub.config.get_int("auto_mode") == 1
 			flow_area.limit_mode = ServiceHub.config.get_int("limit_mode", FlowArea.LIMIT_NONE)
 	if ServiceHub.config != null:
+		keyboard_mode = ServiceHub.config.get_int("keyboard_mode", 0) == 1
 		play_mode = ServiceHub.config.get_int("performing_mode") == 1
 	if _replay_bar != null and is_instance_valid(_replay_bar):
 		_replay_bar.set_interactive(false)

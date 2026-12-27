@@ -253,7 +253,7 @@ var _replay_lanes: PackedInt32Array = PackedInt32Array()
 var _replay_pitches: PackedInt32Array = PackedInt32Array()
 var _replay_types: PackedInt32Array = PackedInt32Array()
 var _replay_lane_count: int = 0
-## 回放显示参数覆盖（来自回放 header.judge：下落窗口/速度/缓动/线后速度/长条连接方式）
+## 回放显示参数覆盖（来自回放 header.judge：键盘模式/下落窗口/速度/缓动/线后速度/长条连接方式）
 var _replay_judge_override: Dictionary = {}
 ## 回放触摸/按键位置叠加层（按需创建）
 var _replay_touch_overlay: Control = null
@@ -581,7 +581,7 @@ func set_note_texture(texture_array: Array):
 func _collect_colored_atlas_colors() -> Dictionary:
 	if _resolved_colors.is_empty():
 		return {}
-	var keyboard_mode: bool = parent_node != null and bool(parent_node.get("keyboard_mode"))
+	var keyboard_mode: bool = _get_effective_keyboard_mode()
 	var type_colors: Dictionary = {}
 	for key in ["short", "instant", "long"]:
 		var fallback: Color = _resolved_colors.get(key, Color.WHITE)
@@ -687,7 +687,7 @@ func load_note_skin(skin_name: String = SkinManager.DEFAULT_SKIN_PRESET) -> void
 ## 根据 _skin_config + _random_colors + _global_random_colors 解析出最终音符颜色。
 ## 规则实现集中在 SkinManager.resolve_note_colors（与 NoteSkinAdjust 皮肤预览共用，避免两份逻辑漂移）
 func _resolve_note_colors() -> void:
-	var keyboard_mode: bool = parent_node != null and bool(parent_node.get("keyboard_mode"))
+	var keyboard_mode: bool = _get_effective_keyboard_mode()
 	_resolved_colors = SkinManager.resolve_note_colors(_skin_config, keyboard_mode,
 		_random_colors, _global_random_colors)
 
@@ -876,7 +876,7 @@ func _build_judge_state() -> Dictionary:
 		lane_centers[lane] = _note_center_x_for_lane(lane)
 	var viewport_size := get_viewport().get_visible_rect().size
 	var disp := _get_replay_display_params()
-	var keyboard_mode: bool = parent_node != null and bool(parent_node.get("keyboard_mode"))
+	var keyboard_mode: bool = bool(disp["keyboardMode"])
 	var finishing: bool = parent_node != null and parent_node.has_method("is_finishing_game") \
 		and parent_node.is_finishing_game()
 	return {
@@ -956,7 +956,7 @@ func set_replay_mode(enabled: bool) -> void:
 			_replay_touch_overlay.set_enabled(false)
 
 
-## 写入回放头部判定快照：回放显示使用其下落时长/缓动/线后速度/长条连接方式等参数；
+## 写入回放头部判定快照：回放显示使用其键盘模式、下落时长/缓动/线后速度/长条连接方式等参数；
 ## 轨道坐标、判定线位置与音符尺寸仍跟随当前界面布局，保证与 LaneEffect/皮肤对齐。
 func set_replay_display_config(judge_cfg: Dictionary) -> void:
 	_replay_judge_override = judge_cfg.duplicate(true) if not judge_cfg.is_empty() else {}
@@ -1128,7 +1128,13 @@ func _to_packed_float_lut(value: Variant, fallback: PackedFloat32Array) -> Packe
 		return out
 	return fallback
 
-## 当前帧生效的显示参数：正常对局用本地设置；回放优先采用 header.judge 的下落/缓动/长条连接参数，
+## 当前生效的键盘模式：回放优先读取 header.judge.keyboardMode，缺失时回退父节点当前设置。
+func _get_effective_keyboard_mode() -> bool:
+	if _replay_judge_override.has("keyboardMode"):
+		return bool(_replay_judge_override.get("keyboardMode", false))
+	return parent_node != null and bool(parent_node.get("keyboard_mode"))
+
+## 当前帧生效的显示参数：正常对局用本地设置；回放优先采用 header.judge 的键盘模式/下落/缓动/长条连接参数，
 ## 并按当前/记录视口高度比例换算 Y 向距离与速度，保持跨分辨率下落观感一致。
 func _get_replay_display_params() -> Dictionary:
 	var params := {
@@ -1140,6 +1146,7 @@ func _get_replay_display_params() -> Dictionary:
 		"longConnectCenter": _long_connect_center,
 		"beforeCurveLut": _curve_lut_before,
 		"afterCurveLut": _curve_lut_after,
+		"keyboardMode": _get_effective_keyboard_mode(),
 	}
 	if not _replay_mode or _replay_judge_override.is_empty():
 		return params
@@ -1161,6 +1168,7 @@ func _get_replay_display_params() -> Dictionary:
 	params["afterSpeedInv"] = maxf(1.0e-6, after_inv)
 	params["fallDistance"] = maxf(1.0, fall_distance)
 	params["longConnectCenter"] = bool(_replay_judge_override.get("longConnectCenter", _long_connect_center))
+	params["keyboardMode"] = bool(_replay_judge_override.get("keyboardMode", params["keyboardMode"]))
 	params["beforeCurveLut"] = _to_packed_float_lut(
 		_replay_judge_override.get("beforeCurveLut", null), _curve_lut_before)
 	params["afterCurveLut"] = _to_packed_float_lut(
