@@ -9,7 +9,7 @@ extends Control
 ##   displayName, username, avatarUrl；本地记录另带 timestamp / playDurationMs /
 ##   earlyCount / lateCount。
 ## 可选扩展字段（后端或上传侧接入后自动展示，兼容 snake_case / camelCase）：
-##   玩家：uid|userId, platform|devicePlatform, bio,
+##   玩家：platform|devicePlatform,
 ##         totalPp|playerPp（等级缺失时按 floor(sqrt(totalPp)) 推导）, level|playerLevel
 ##   成绩：totalNotes, earlyCount, lateCount, playDurationMs,
 ##         uploadedAt|playedAt|createdAt|timestamp,
@@ -46,6 +46,20 @@ const JUDGE_COLORS: Array[Color] = [
 	Color("#DC3450"),  # Miss
 ]
 const NOT_PROVIDED := "未提供"
+## 回放未记录该字段（仅在回放/接口确实不保存时使用，避免与普通缺省混淆）
+const NOT_RECORDED := "回放未记录"
+## 难度预设对应的 5 项生成参数（与 OptionPanel.DIFFICULTY_PRESETS 同值，用于从回放生成配置反推难度）
+const DIFFICULTY_PRESET_VALUES: Dictionary = {
+	0: {"max_simultaneous_blocks": 2, "min_tap_interval": 0.3, "min_touch_cooldown_time": 0.3,
+		"max_touch_move_speed": 800.0, "max_block_coalesce_time": 5},
+	1: {"max_simultaneous_blocks": 2, "min_tap_interval": 0.15, "min_touch_cooldown_time": 0.15,
+		"max_touch_move_speed": 1200.0, "max_block_coalesce_time": 8},
+	2: {"max_simultaneous_blocks": 3, "min_tap_interval": 0.15, "min_touch_cooldown_time": 0.1,
+		"max_touch_move_speed": 99999.0, "max_block_coalesce_time": 12},
+	3: {"max_simultaneous_blocks": 8, "min_tap_interval": 0.0, "min_touch_cooldown_time": 0.0,
+		"max_touch_move_speed": 99999.0, "max_block_coalesce_time": 0},
+}
+const DIFFICULTY_CUSTOM_ID := 4
 const TIMING_HISTOGRAM_BINS := 12
 const PERFECT_BIN_COUNT := 5
 
@@ -306,17 +320,98 @@ func set_replay_stats_state(state: String) -> void:
 	_refresh_stats_pane()
 
 
-## 注入由回放模拟得到的统计（准度曲线、时间偏移分布），刷新成绩数据页
+## 注入由回放模拟得到的统计（准度曲线、时间偏移分布），并刷新依赖回放头的成绩数据/谱面配置/更多信息各页
 func apply_replay_stats(stats: Dictionary) -> void:
 	_replay_stats = stats.duplicate(true) if not stats.is_empty() else {}
 	_replay_stats_state = ""
-	_refresh_stats_pane()
+	var scroll_value: int = %Scroll.scroll_vertical
+	_build_stats_pane()
+	_build_config_pane()
+	_build_extra_pane()
+	_refresh_player_header_texts()
+	if is_inside_tree():
+		await get_tree().process_frame
+		if is_instance_valid(%Scroll):
+			%Scroll.scroll_vertical = scroll_value
 
 
-## 重建成绩数据页并保持滚动位置
+## 注入公开玩家资料/统计（成绩详情页打开时由宿主补全头像、昵称、简介与总 PP）
+func apply_player_profile(profile: Dictionary, stats: Dictionary = {}) -> void:
+	if profile.is_empty() and stats.is_empty():
+		return
+	if not profile.is_empty():
+		_apply_profile_fields(profile)
+	if not stats.is_empty():
+		_apply_stats_fields(stats)
+	_avatar_version += 1
+	_fill_player_card()
+	var scroll_value: int = %Scroll.scroll_vertical
+	_build_extra_pane()
+	if is_inside_tree():
+		await get_tree().process_frame
+		if is_instance_valid(%Scroll):
+			%Scroll.scroll_vertical = scroll_value
+
+
+## 把公开资料字段合并进当前成绩记录
+func _apply_profile_fields(profile: Dictionary) -> void:
+	var display_name := _first_non_null_text(profile, ["displayName", "display_name"])
+	if not display_name.is_empty():
+		_record["displayName"] = display_name
+	var username := _first_non_null_text(profile, ["username", "userName"])
+	if not username.is_empty():
+		_record["username"] = username
+	if profile.has("bio") and profile["bio"] != null:
+		var bio_text := str(profile["bio"]).strip_edges()
+		_record["bio"] = "" if bio_text == "<null>" else bio_text
+	elif profile.has("signature") and profile["signature"] != null:
+		var sig_text := str(profile["signature"]).strip_edges()
+		_record["bio"] = "" if sig_text == "<null>" else sig_text
+	var avatar_url := _first_non_null_text(profile, ["avatarUrl", "avatar_url"])
+	if not avatar_url.is_empty():
+		_record["avatarUrl"] = avatar_url
+
+
+## 把公开玩家统计中的总 PP 合并进当前成绩记录（等级由 _player_subline_text 按 sqrt 推导）
+func _apply_stats_fields(stats: Dictionary) -> void:
+	var total_pp_raw := _find_numeric_field(stats, [
+		"totalPp", "totalPP", "total_pp", "pp", "playerPp", "player_pp",
+	])
+	if total_pp_raw["found"]:
+		_record["totalPp"] = float(total_pp_raw["value"])
+
+
+func _first_non_null_text(source: Dictionary, keys: Array) -> String:
+	for key in keys:
+		if not source.has(key) or source[key] == null:
+			continue
+		var text := str(source[key]).strip_edges()
+		if not text.is_empty() and text != "<null>":
+			return text
+	return ""
+
+
+func _find_numeric_field(source: Dictionary, keys: Array) -> Dictionary:
+	for key in keys:
+		if not source.has(key) or source[key] == null:
+			continue
+		var value := _to_float(source[key])
+		if not is_nan(value):
+			return {"found": true, "value": value}
+	return {"found": false, "value": 0.0}
+
+
+## 仅刷新顶部玩家卡片中的文本行（不重载头像）
+func _refresh_player_header_texts() -> void:
+	%HandleLabel.text = _player_subline_text()
+	%MetaLabel.text = _meta_text()
+
+
+## 重建成绩数据页与配置页（加载状态变化会影响配置页的音轨配置提示）并保持滚动位置
 func _refresh_stats_pane() -> void:
 	var scroll_value: int = %Scroll.scroll_vertical
 	_build_stats_pane()
+	_build_config_pane()
 	if is_inside_tree():
 		await get_tree().process_frame
 		if is_instance_valid(%Scroll):
@@ -368,11 +463,14 @@ func _fill_player_card() -> void:
 	var rank_pos_raw := _record_int_opt(rank_keys)
 	if rank_pos_raw["found"] and int(rank_pos_raw["value"]) > 0:
 		%RankLabel.text = "第 %d 名" % int(rank_pos_raw["value"])
+		%RankLabel.visible = true
 	elif _record_value(rank_keys)["found"]:
 		%RankLabel.text = "未上榜"
+		%RankLabel.visible = true
 	else:
-		# 游玩记录等数据源不带名次字段，不能据此判定未上榜
-		%RankLabel.text = "—"
+		# 游玩记录等数据源不带名次字段，隐藏而非显示占位横线
+		%RankLabel.text = ""
+		%RankLabel.visible = false
 	var pp_raw := _record_float_opt(["pp", "performancePoint", "performance_point"])
 	%PpLabel.text = "%.2f pp" % float(pp_raw["value"]) if pp_raw["found"] else "—"
 	%GradeLabel.text = _record_str_or_missing(["rank", "grade"])
@@ -422,16 +520,18 @@ func _load_avatar() -> void:
 		return
 	var url := avatar
 	if not (url.begins_with("http://") or url.begins_with("https://")):
-		if ServiceHub.net == null or not ServiceHub.net.is_online:
+		if ServiceHub.net == null or str(ServiceHub.net.server_url).is_empty():
 			return
 		url = "%s%s" % [ServiceHub.net.server_url, url]
 	var version := _avatar_version
-	HttpImageLoader.load(url, self, func(tex: Texture2D) -> void:
+	var on_loaded := func(tex: Texture2D) -> void:
 		if not is_instance_valid(self) or version != _avatar_version:
 			return
 		if tex != null:
 			%Avatar.texture = tex
-	)
+	HttpImageLoader.load_cached(url, self, on_loaded)
+	if ServiceHub.net != null and ServiceHub.net.is_online:
+		HttpImageLoader.load(url, self, on_loaded)
 
 
 func _accuracy_text() -> String:
@@ -800,7 +900,7 @@ func _build_config_pane() -> void:
 		snapshot_hint = "成绩记录未附带配置快照，以下为回放头部记录的谱面生成配置。"
 	%ConfigPane.add_child(_make_paragraph(snapshot_hint, 13, "muted"))
 
-	var explicit_section := _make_section_card("显性配置（直接影响谱面）")
+	var explicit_section := _make_section_card("显性配置")
 	%ConfigPane.add_child(explicit_section["card"])
 	var explicit_body: VBoxContainer = explicit_section["body"]
 	_add_info_rows(explicit_body, [
@@ -815,7 +915,7 @@ func _build_config_pane() -> void:
 		["长条时间上限", "long_block_max_time", _fmt_long_max_time()],
 	], true)
 
-	var implicit_section := _make_section_card("隐性配置（间接影响生成结果）")
+	var implicit_section := _make_section_card("隐性配置")
 	%ConfigPane.add_child(implicit_section["card"])
 	var implicit_body: VBoxContainer = implicit_section["body"]
 	_add_info_rows(implicit_body, [
@@ -843,17 +943,12 @@ func _build_config_pane() -> void:
 		["基准屏幕宽度", "screen_width", _fmt_config_number("screen_width", "px")],
 	], true)
 
-	var track_section := _make_section_card("轨道配置（影响参与生成的音符）")
+	var track_section := _make_section_card("轨道配置")
 	%ConfigPane.add_child(track_section["card"])
 	var track_body: VBoxContainer = track_section["body"]
-	var track_rows: Array = [
-		["音轨启用配置", "selected_track_configs", _track_config_text()],
-		["轨道配置已初始化", "_track_config_initialized", _track_init_text()],
-	]
-	var indices_text := _generation_indices_text()
-	if indices_text != NOT_PROVIDED:
-		track_rows.append(["启用音符索引", "enabledIndices", indices_text])
-	_add_info_rows(track_body, track_rows, true)
+	_add_info_rows(track_body, [
+		["启用的音轨与通道", "selected_track_configs", _track_config_text()],
+	], true)
 	_rebuild_replay_meta_config_section()
 
 
@@ -910,17 +1005,6 @@ func _generation_config() -> Dictionary:
 	return generation if not generation.is_empty() else {}
 
 
-## 启用音符索引摘要文本（来自回放 generation）；无数据返回 NOT_PROVIDED
-func _generation_indices_text() -> String:
-	var generation := _generation_config()
-	if generation.is_empty():
-		return NOT_PROVIDED
-	for key in ["enabledIndices", "enabled_indices"]:
-		if generation.has(key) and generation[key] != null:
-			return _format_generation_value(generation[key])
-	return NOT_PROVIDED
-
-
 func _track_raw(keys: Array) -> Dictionary:
 	var containers: Array = [_config]
 	containers.append_array(_record_containers())
@@ -968,18 +1052,48 @@ func _config_mode_keyboard() -> int:
 
 func _fmt_difficulty() -> String:
 	var raw := _cfg_raw("difficulty")
-	if not raw["found"]:
+	if raw["found"]:
+		var value = raw["value"]
+		var id := -1
+		if value is int or value is float:
+			id = int(round(float(value)))
+		elif value is String and value.strip_edges().is_valid_int():
+			id = value.strip_edges().to_int()
+		if id >= 0 and id < DIFFICULTY_NAMES.size():
+			return "%s（%d）" % [DIFFICULTY_NAMES[id], id]
+		if id == DIFFICULTY_CUSTOM_ID:
+			return "Custom（%d，自定义）" % id
+		var text := str(value).strip_edges()
+		return text if not text.is_empty() else NOT_PROVIDED
+	var inferred := _infer_difficulty_id()
+	if inferred < 0:
 		return NOT_PROVIDED
-	var value = raw["value"]
-	var id := -1
-	if value is int or value is float:
-		id = int(round(float(value)))
-	elif value is String and value.strip_edges().is_valid_int():
-		id = value.strip_edges().to_int()
-	if id >= 0 and id < DIFFICULTY_NAMES.size():
-		return "%s（%d）" % [DIFFICULTY_NAMES[id], id]
-	var text := str(value).strip_edges()
-	return text if not text.is_empty() else NOT_PROVIDED
+	if inferred == DIFFICULTY_CUSTOM_ID:
+		return "Custom（%d，自定义）" % inferred
+	return "%s（%d，由生成参数推断）" % [DIFFICULTY_NAMES[inferred], inferred]
+
+
+## 从生成参数反推难度预设：5 项参数与某个预设完全一致则取该预设，否则 Custom；无生成配置返回 -1
+func _infer_difficulty_id() -> int:
+	if _config.is_empty() and _generation_config().is_empty():
+		return -1
+	for preset_id in [0, 1, 2, 3]:
+		var preset: Dictionary = DIFFICULTY_PRESET_VALUES.get(preset_id, {})
+		if preset.is_empty():
+			continue
+		var matched := true
+		for canonical in preset:
+			var raw := _cfg_raw(str(canonical))
+			if not raw["found"]:
+				matched = false
+				break
+			var value := _to_float(raw["value"])
+			if is_nan(value) or not is_equal_approx(value, float(preset[canonical])):
+				matched = false
+				break
+		if matched:
+			return int(preset_id)
+	return DIFFICULTY_CUSTOM_ID
 
 
 func _lane_count_raw() -> Dictionary:
@@ -999,13 +1113,19 @@ func _keyboard_lane_count_raw() -> Dictionary:
 		if not is_nan(v):
 			return {"found": true, "value": int(round(v))}
 	var keys_raw := _cfg_raw("keyboard_mode_keys")
-	if not keys_raw["found"]:
-		return {"found": false, "value": 0}
-	var keys_text := str(keys_raw["value"]).strip_edges()
-	if keys_text.is_empty():
-		return {"found": false, "value": 0}
-	var tokens := ConfigParser.parse_lane_bindings(keys_text)
-	return {"found": true, "value": tokens.size()}
+	if keys_raw["found"]:
+		var keys_text := str(keys_raw["value"]).strip_edges()
+		if not keys_text.is_empty():
+			var tokens := ConfigParser.parse_lane_bindings(keys_text)
+			return {"found": true, "value": tokens.size()}
+	# 回放头 judge.laneCount 记录的是生效轨道数；键盘模式下即键盘轨道数
+	if _config_mode_keyboard() == 1:
+		var effective := _record_int_opt([
+			"effectiveLaneCount", "effective_lane_count", "judgeLaneCount",
+		])
+		if effective["found"]:
+			return {"found": true, "value": int(effective["value"])}
+	return {"found": false, "value": 0}
 
 
 func _fmt_touch_lanes() -> String:
@@ -1015,19 +1135,41 @@ func _fmt_touch_lanes() -> String:
 
 func _fmt_keyboard_lanes() -> String:
 	var raw := _keyboard_lane_count_raw()
-	return "%d 轨" % int(raw["value"]) if raw["found"] else NOT_PROVIDED
+	if raw["found"]:
+		return "%d 轨" % int(raw["value"])
+	if _config_mode_keyboard() == 0:
+		return "触屏模式不使用"
+	return NOT_PROVIDED
 
 
 func _fmt_keyboard_keys() -> String:
 	var raw := _cfg_raw("keyboard_mode_keys")
-	if not raw["found"]:
-		return NOT_PROVIDED
-	var keys_text := str(raw["value"]).strip_edges()
-	return keys_text if not keys_text.is_empty() else NOT_PROVIDED
+	if raw["found"]:
+		var keys_text := str(raw["value"]).strip_edges()
+		if not keys_text.is_empty():
+			return keys_text
+	var mode := _config_mode_keyboard()
+	if mode == 0:
+		return "触屏模式不使用"
+	if mode == 1:
+		var kb := _keyboard_lane_count_raw()
+		if kb["found"]:
+			return "%d 轨（键位%s）" % [int(kb["value"]), NOT_RECORDED]
+		return "键位%s" % NOT_RECORDED
+	return NOT_PROVIDED
 
 
 func _fmt_effective_lanes() -> String:
 	var mode := _config_mode_keyboard()
+	var effective := _record_int_opt([
+		"effectiveLaneCount", "effective_lane_count", "judgeLaneCount",
+	])
+	if effective["found"]:
+		if mode == 1:
+			return "%d（键盘）" % int(effective["value"])
+		if mode == 0:
+			return "%d（触屏）" % int(effective["value"])
+		return str(int(effective["value"]))
 	if mode == 1:
 		var kb := _keyboard_lane_count_raw()
 		return "%d（键盘）" % int(kb["value"]) if kb["found"] else "未提供（键盘模式）"
@@ -1111,20 +1253,17 @@ func _trim_number(v: float) -> String:
 
 func _track_config_text() -> String:
 	var raw := _track_raw(TRACK_CONFIG_KEYS)
-	var init_raw := _track_raw(TRACK_INIT_KEYS)
-	var initialized := false
-	if init_raw["found"]:
-		var init_text := _fmt_bool_value(init_raw["value"])
-		initialized = init_text == "开启"
 	if not raw["found"]:
-		if init_raw["found"] and not initialized:
-			return "未初始化（默认全部启用）"
+		if _replay_stats_state == "loading":
+			return "加载中…"
+		if _replay_stats_state == "unavailable":
+			return "无法从回放解析音轨配置"
 		return NOT_PROVIDED
 	var value = raw["value"]
 	if value is Dictionary:
-		if value.is_empty():
-			return "空（未启用轨道）" if initialized else "未初始化（默认全部启用）"
 		var dict: Dictionary = value
+		if dict.is_empty():
+			return "空（未启用轨道）"
 		var keys: Array = dict.keys()
 		keys.sort_custom(func(a: Variant, b: Variant) -> bool:
 			return str(a).to_int() < str(b).to_int())
@@ -1134,24 +1273,16 @@ func _track_config_text() -> String:
 			if channels is Array:
 				var channel_texts: Array[String] = []
 				for ch in channels:
-					channel_texts.append(str(ch))
+					var channel_value := _to_float(ch)
+					if is_nan(channel_value):
+						channel_texts.append(str(ch))
+					else:
+						channel_texts.append(str(int(round(channel_value))))
 				parts.append("轨 %s: 通道 %s" % [str(key), ",".join(channel_texts)])
 			else:
 				parts.append("轨 %s: %s" % [str(key), str(channels)])
 		return "；".join(parts)
-	if value is Array or value is PackedInt32Array:
-		var items: Array[String] = []
-		for item in value:
-			items.append(str(item))
-		return "启用索引 " + ", ".join(items)
 	return str(value)
-
-
-func _track_init_text() -> String:
-	var raw := _track_raw(TRACK_INIT_KEYS)
-	if not raw["found"]:
-		return NOT_PROVIDED
-	return _fmt_bool_value(raw["value"])
 
 
 func _fmt_bool_value(value: Variant) -> String:
@@ -1179,16 +1310,12 @@ func _build_extra_pane() -> void:
 		[_time_caption(), "", _time_text()],
 		["游玩耗时", "", _format_play_duration()],
 		["成绩 ID", "", _pick_str(["id", "scoreId", "score_id"], NOT_PROVIDED)],
-		["玩家 UID", "", _pick_str(["uid", "userId", "user_id", "playerId", "player_id"], NOT_PROVIDED)],
 		["MIDI 哈希", "", _midi_hash_text()],
 	], false)
 	var replay_row := _make_info_row("回放数据", "", _replay_text())
 	_replay_row_value = replay_row.get_child(replay_row.get_child_count() - 1) as Label
 	_replay_row_value.tooltip_text = _replay_meta_hint
 	body.add_child(replay_row)
-	var bio := _pick_str(["bio", "signature"], "")
-	if not bio.is_empty():
-		body.add_child(_make_info_row("玩家简介", "", bio))
 	_rebuild_replay_meta_extra_section()
 
 

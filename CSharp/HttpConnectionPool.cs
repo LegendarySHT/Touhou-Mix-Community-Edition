@@ -75,9 +75,67 @@ public partial class HttpConnectionPool : Node
 		}
 	}
 
+	private sealed class UploadProgress
+	{
+		public long Sent;
+		public readonly long Total;
+
+		public UploadProgress(long total)
+		{
+			Total = total;
+		}
+	}
+
+	/// <summary>
+	/// 按块写出请求体并原子累计已发送字节，供主线程轮询上传进度。
+	/// 只操作托管内存与流，不触碰任何 Godot 对象。
+	/// </summary>
+	private sealed class ProgressHttpContent : HttpContent
+	{
+		private const int ChunkSize = 32 * 1024;
+		private readonly byte[] _payload;
+		private readonly UploadProgress _progress;
+
+		public ProgressHttpContent(byte[] payload, UploadProgress progress)
+		{
+			_payload = payload;
+			_progress = progress;
+		}
+
+		protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+		{
+			return WriteChunksAsync(stream, CancellationToken.None);
+		}
+
+		protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context,
+			CancellationToken cancellationToken)
+		{
+			return WriteChunksAsync(stream, cancellationToken);
+		}
+
+		protected override bool TryComputeLength(out long length)
+		{
+			length = _payload.Length;
+			return true;
+		}
+
+		private async Task WriteChunksAsync(Stream stream, CancellationToken cancellationToken)
+		{
+			int offset = 0;
+			while (offset < _payload.Length)
+			{
+				int count = Math.Min(ChunkSize, _payload.Length - offset);
+				await stream.WriteAsync(_payload.AsMemory(offset, count), cancellationToken).ConfigureAwait(false);
+				Interlocked.Add(ref _progress.Sent, count);
+				offset += count;
+			}
+		}
+	}
+
 	private readonly object _clientLock = new();
 	private readonly ConcurrentDictionary<int, RequestState> _pending = new();
 	private readonly ConcurrentDictionary<int, PoolResult> _completed = new();
+	private readonly ConcurrentDictionary<int, UploadProgress> _uploads = new();
 	private HttpClient? _client;
 	private int _nextId;
 	private volatile bool _shutdown;
@@ -110,10 +168,11 @@ public partial class HttpConnectionPool : Node
 			return id;
 		}
 
+		var progress = new UploadProgress(payload.Length);
 		HttpRequestMessage request;
 		try
 		{
-			request = BuildRequest(verb, uri, headers, payload);
+			request = BuildRequest(verb, uri, headers, payload, progress);
 		}
 		catch (Exception ex)
 		{
@@ -133,8 +192,31 @@ public partial class HttpConnectionPool : Node
 		var state = new RequestState();
 		state.Cts.CancelAfter(timeoutMs);
 		_pending[id] = state;
+		if (request.Content != null)
+		{
+			_uploads[id] = progress;
+		}
 		_ = RunAsync(client, id, request, state, startedAt);
 		return id;
+	}
+
+	/// <summary>
+	/// 读取指定请求的请求体发送进度（0..1）；没有请求体或请求已结束返回 -1。
+	/// 只在 Godot 主线程调用；进度值由后台线程原子写入。
+	/// </summary>
+	public double get_upload_progress(int id)
+	{
+		if (!_uploads.TryGetValue(id, out UploadProgress? progress))
+		{
+			return -1.0;
+		}
+		if (progress.Total <= 0)
+		{
+			return 1.0;
+		}
+		long sent = Interlocked.Read(ref progress.Sent);
+		double ratio = (double)sent / progress.Total;
+		return Math.Clamp(ratio, 0.0, 1.0);
 	}
 
 	/// <summary>
@@ -246,14 +328,15 @@ public partial class HttpConnectionPool : Node
 		}
 	}
 
-	private static HttpRequestMessage BuildRequest(string verb, Uri uri, string[]? headers, byte[] payload)
+	private static HttpRequestMessage BuildRequest(string verb, Uri uri, string[]? headers, byte[] payload,
+		UploadProgress progress)
 	{
 		var request = new HttpRequestMessage(new HttpMethod(verb), uri);
 		bool methodHasBody = verb == "POST" || verb == "PUT" || verb == "PATCH";
 		HttpContent? content = null;
 		if (payload.Length > 0 || methodHasBody)
 		{
-			content = new ByteArrayContent(payload);
+			content = new ProgressHttpContent(payload, progress);
 			request.Content = content;
 		}
 		if (headers == null)
@@ -343,6 +426,7 @@ public partial class HttpConnectionPool : Node
 		finally
 		{
 			_pending.TryRemove(id, out _);
+			_uploads.TryRemove(id, out _);
 			state.Cts.Dispose();
 			if (!state.CancelledByUser && !_shutdown)
 			{

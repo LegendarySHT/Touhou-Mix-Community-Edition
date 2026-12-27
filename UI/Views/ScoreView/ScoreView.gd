@@ -763,7 +763,10 @@ func _do_upload_score() -> void:
 		_hide_rank_info()
 		return
 	_show_upload_slide()
-	_set_upload_state("正在上传成绩...", "accent")
+	if _upload_replay.is_empty():
+		_set_upload_state("正在上传成绩...", "accent")
+	else:
+		_set_upload_state("正在上传成绩与回放...", "accent")
 	%RetryBtn.visible = false
 	var gen := _upload_generation
 	var result = await ServiceHub.score.upload_score(midi, _upload_snapshot, _upload_replay)
@@ -785,7 +788,7 @@ func _do_upload_score() -> void:
 		EvtBus.score_uploaded.emit(midi.file_hash)
 		_fetch_score_rank(midi, _upload_snapshot, gen)
 		_show_level_panel_on_upload_success()
-		var replay_err := str(result.get("error", "上传异常"))
+		var replay_err := replay_failure_text(str(result.get("error", "")))
 		_set_upload_state("成绩已上传，回放上传失败：%s" % replay_err, "error")
 		%RetryBtn.visible = true
 	elif outcome == "skipped":
@@ -813,9 +816,29 @@ func _do_upload_score() -> void:
 			_set_upload_state("成绩上传失败：%s" % err, "error")
 		%RetryBtn.visible = true
 
+## 回放上传失败错误码转可读中文提示；未知错误码保留原文本
+static func replay_failure_text(code: String) -> String:
+	if code.is_empty():
+		return "上传异常"
+	match code:
+		"replay_too_large":
+			return "回放文件过大"
+		"replay_invalid":
+			return "回放数据无效"
+		"replay_claim_mismatch":
+			return "回放与成绩不匹配"
+		"replay_already_uploaded":
+			return "该成绩已上传过其他回放"
+		"replay_not_found", "score_not_found":
+			return "成绩记录已失效"
+		"empty_replay_body":
+			return "回放数据无效"
+		_:
+			return code
+
 ## 把 upload_score 的返回字典归类为结算页可处理的结果。
-## 新流程中回放已在 ScoreManager 后台续传，正常只会返回 success/failed/skipped；
-## replay_failed 保留用于兼容旧会话结果，仍按「成绩已入库」处理。
+## upload_score 会等待回放上传结束：两步成功返回 success，成绩已入库但回放失败返回
+## replay_failed，仍按「成绩已入库」处理并保留重试按钮。
 static func classify_upload_result(result: Dictionary) -> String:
 	if result.get("ok", false):
 		return "success"

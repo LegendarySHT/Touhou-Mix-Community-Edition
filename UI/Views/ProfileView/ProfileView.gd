@@ -56,6 +56,8 @@ const LIST_MOST := 2
 
 # 记录列表项场景（preload 避免每次加载）
 const RECORD_ITEM_SCENE := preload("res://UI/Views/ProfileView/recordListItem.tscn")
+## 默认头像：公开玩家未设置头像或无法加载时使用
+const DEFAULT_AVATAR := preload("res://Resources/icon/NoAvatar.jpg")
 # 单页记录数
 const RECORD_PAGE_LIMIT := 20
 ## 排名卡片「-」：未上榜 / 未登录 / 离线 / 接口失败
@@ -132,6 +134,27 @@ var _ranks_from_cache: bool = false
 
 const _CACHE_NS := "users"
 
+## 懒加载视图尚未创建时的待处理展示入口
+const PENDING_MODE_NONE := 0
+const PENDING_MODE_SELF := 1
+const PENDING_MODE_PUBLIC := 2
+static var _pending_mode: int = PENDING_MODE_NONE
+static var _pending_username: String = ""
+static var _pending_seed: Dictionary = {}
+
+## 当前是否在查看他人公开资料
+var _viewing_other: bool = false
+## 他人模式目标用户名（保留调用方传入的原始大小写）
+var _target_username: String = ""
+## 他人模式资料 / 统计原始响应（含 seed 与缓存补齐）
+var _public_profile_data: Dictionary = {}
+var _public_stats_data: Dictionary = {}
+## 本人资料与头像快照：他人模式下只更新快照，切回本人时恢复显示
+var _self_data: Dictionary = {}
+var _self_avatar_texture: Texture2D = null
+## 目标切换代次：丢弃切换目标或离开后过期的异步结果
+var _public_gen: int = 0
+
 ## 最近一次收到的评级 / 判定分布：换主题时按当前数据重画环图与条带
 var _grades: Dictionary = {}
 var _judgments: Dictionary = {}
@@ -178,6 +201,7 @@ func _on_view_ready() -> void:
 	%PasswordEdit.secret = true
 	%NewPasswordEdit.secret = true
 	_reset_avatar_adjust()
+	_apply_pending_request()
 	_render_drafts()
 	# 草稿列表：进入本页就按登录态拉一次（关闭页面/切换 tab 不重复打接口）
 	_load_drafts()
@@ -229,10 +253,15 @@ func _setup_focus_tabs() -> void:
 	var bar := FocusTabBar.new()
 	bar.root = %ProfileBtn.get_parent()
 	bar.page_root = self
-	bar.buttons_fn = func() -> Array: return [%ProfileBtn, %HistoryBtn, %EditBtn]
+	bar.buttons_fn = func() -> Array:
+		var buttons: Array = [%ProfileBtn, %HistoryBtn]
+		if %EditBtn.visible:
+			buttons.append(%EditBtn)
+		return buttons
 	bar.current_fn = func() -> int: return %PageContent.current_tab
 	bar.select_fn = func(i: int) -> void:
-		%PageContent.current_tab = clampi(i, TAB_PROFILE, TAB_EDIT)
+		var max_tab := TAB_EDIT if %EditBtn.visible else TAB_HISTORY
+		%PageContent.current_tab = clampi(i, TAB_PROFILE, max_tab)
 		_sync_navi_selection(%PageContent.current_tab)
 	FocusMGR.register_tab_bar(bar)
 
@@ -287,6 +316,7 @@ func _play_exit() -> Tween:
 
 ## 入场：整页（含主题背景）自下而上滑入，内容区淡入
 func _play_enter() -> Tween:
+	_apply_pending_request()
 	# 每次进入详情页强制刷一次年度名次：别人的成绩也会改变我的名次，不能只靠本机 pp 变化判断
 	_refresh_yearly_ranks(true)
 	# 上次离开时停在历史页的玩家，再次进来应当直接看到成绩（列表可能在期间被
@@ -650,6 +680,8 @@ func _on_navi_history_pressed() -> void:
 	%PageContent.current_tab = TAB_HISTORY
 
 func _on_navi_edit_pressed() -> void:
+	if _is_public_mode():
+		return
 	%PageContent.current_tab = TAB_EDIT
 
 func _sync_navi_selection(tab_idx: int) -> void:
@@ -725,10 +757,331 @@ func _sync_topbtn_z_index(active_btn: Button) -> void:
 	%BestPlayBtn.z_index = 1 if %BestPlayBtn == active_btn else 0
 	%MostPlayBtn.z_index = 1 if %MostPlayBtn == active_btn else 0
 
+# ========== 公开玩家资料查看 ==========
+
+## 请求查看指定公开玩家资料（可在视图尚未懒加载时调用）
+static func request_public_view(username: String, seed_data: Dictionary = {}) -> void:
+	var target := username.strip_edges()
+	if target.is_empty():
+		GLogger.warning("ProfileView.request_public_view: 用户名为空", "ProfileView")
+		return
+	var view := _get_ready_view()
+	if view != null:
+		_clear_pending_request()
+		view.show_public_user(target, seed_data)
+		return
+	_pending_mode = PENDING_MODE_PUBLIC
+	_pending_username = target
+	_pending_seed = seed_data.duplicate(true)
+
+## 请求查看本人资料（可在视图尚未懒加载时调用）
+static func request_self_view() -> void:
+	var view := _get_ready_view()
+	if view != null:
+		_clear_pending_request()
+		view.show_self_user()
+		return
+	_pending_mode = PENDING_MODE_SELF
+	_pending_username = ""
+	_pending_seed = {}
+
+## 取已创建且就绪的 ProfileView 实例，未就绪返回 null
+static func _get_ready_view() -> ProfileView:
+	var view = GlobalNodes.profile_view
+	if view == null or not is_instance_valid(view) or not view.is_node_ready():
+		return null
+	return view as ProfileView
+
+static func _clear_pending_request() -> void:
+	_pending_mode = PENDING_MODE_NONE
+	_pending_username = ""
+	_pending_seed = {}
+
+## 消费待处理入口：视图首次创建或入场时应用
+func _apply_pending_request() -> void:
+	var mode := _pending_mode
+	if mode == PENDING_MODE_NONE:
+		return
+	var username := _pending_username
+	var seed_data := _pending_seed
+	_clear_pending_request()
+	if mode == PENDING_MODE_PUBLIC:
+		show_public_user(username, seed_data)
+	elif mode == PENDING_MODE_SELF:
+		show_self_user()
+	else:
+		GLogger.warning("ProfileView: 未知的待处理展示模式 %d" % mode, "ProfileView")
+
+## 当前是否处于他人资料模式
+func _is_public_mode() -> bool:
+	return _viewing_other
+
+## 进入指定公开玩家的资料页：立即展示 seed 与本地缓存，再在线刷新
+func show_public_user(username: String, seed_data: Dictionary = {}) -> void:
+	var target := username.strip_edges()
+	if target.is_empty():
+		GLogger.warning("ProfileView.show_public_user: 用户名为空", "ProfileView")
+		return
+	_viewing_other = true
+	_target_username = target
+	_public_gen += 1
+	var gen := _public_gen
+	%EditBtn.visible = false
+	if %PageContent.current_tab == TAB_EDIT:
+		%PageContent.current_tab = TAB_PROFILE
+	%PageContent.set_tab_hidden(TAB_EDIT, true)
+	%RankPast.visible = false
+	%RankPast2.visible = false
+	var normalized_seed := _normalize_public_seed(seed_data)
+	var cached_profile: Dictionary = AuthManager.peek_cached_public_profile(target)
+	var cached_stats: Dictionary = AuthManager.peek_cached_public_profile_stats(target)
+	_public_profile_data = _merge_public_profile(cached_profile, normalized_seed)
+	if not cached_stats.is_empty():
+		_public_stats_data = cached_stats.duplicate(true)
+	else:
+		_public_stats_data = {}
+	_sync_navi_selection(%PageContent.current_tab)
+	_reset_history_lists()
+	_render_public_display()
+	_apply_public_avatar(str(_public_profile_data.get("avatarUrl", "")), gen)
+	_ensure_history_loaded()
+	if ServiceHub.net != null and ServiceHub.net.is_online:
+		_fetch_public_profile(target, gen)
+		_fetch_public_profile_stats(target, gen)
+	else:
+		GLogger.debug("ProfileView: 离线，仅展示公开玩家缓存 (%s)" % target, "ProfileView")
+
+## 切回本人资料页：恢复本人数据、头像与编辑入口，并刷新历史列表
+func show_self_user() -> void:
+	_viewing_other = false
+	_target_username = ""
+	_public_gen += 1
+	_public_profile_data = {}
+	_public_stats_data = {}
+	%EditBtn.visible = true
+	%PageContent.set_tab_hidden(TAB_EDIT, false)
+	%RankPast.visible = true
+	%RankPast2.visible = true
+	if not _self_data.is_empty():
+		_apply_display_data(_self_data)
+		_refresh_yearly_ranks(true)
+	if _self_avatar_texture != null:
+		_apply_avatar_texture(_self_avatar_texture)
+	else:
+		_apply_avatar_texture(DEFAULT_AVATAR)
+	_sync_navi_selection(%PageContent.current_tab)
+	_reset_history_lists()
+	_ensure_history_loaded()
+	_load_drafts()
+
+## 统一 seed 字段名（兼容驼峰与下划线），过滤空值与占位符
+func _normalize_public_seed(seed_data: Dictionary) -> Dictionary:
+	var out := {}
+	var display_raw: Variant = seed_data.get("displayName", null)
+	if display_raw == null:
+		display_raw = seed_data.get("display_name", null)
+	if display_raw != null:
+		var display_name := str(display_raw).strip_edges()
+		if not display_name.is_empty() and display_name != "<null>":
+			out["displayName"] = display_name
+	var avatar_raw: Variant = seed_data.get("avatarUrl", null)
+	if avatar_raw == null:
+		avatar_raw = seed_data.get("avatar_url", null)
+	if avatar_raw != null:
+		var avatar_url := str(avatar_raw).strip_edges()
+		if not avatar_url.is_empty() and avatar_url != "<null>":
+			out["avatarUrl"] = avatar_url
+	if seed_data.has("bio") and seed_data["bio"] != null:
+		var bio := str(seed_data["bio"])
+		out["bio"] = "" if bio == "<null>" else bio
+	return out
+
+## 缓存资料与 seed 合并：seed 的非空字段优先，缺失字段保留缓存值
+func _merge_public_profile(cached: Dictionary, seed_data: Dictionary) -> Dictionary:
+	var merged := cached.duplicate(true)
+	for key in ["displayName", "avatarUrl", "bio"]:
+		var raw: Variant = seed_data.get(key, null)
+		if raw == null:
+			continue
+		var text := str(raw)
+		if text.is_empty() or text == "<null>":
+			continue
+		merged[key] = text
+	return merged
+
+## 拉取公开玩家资料并回写缓存
+func _fetch_public_profile(username: String, gen: int) -> void:
+	if ServiceHub.auth == null:
+		GLogger.warning("ProfileView: AuthManager 不可用，无法获取公开玩家资料", "ProfileView")
+		return
+	var result: Dictionary = await ServiceHub.auth.get_public_profile(username)
+	if not is_instance_valid(self):
+		return
+	if gen != _public_gen or not _is_public_mode() or username != _target_username:
+		return
+	if not result.get("ok", false) or not result.data is Dictionary:
+		GLogger.warning("Failed to load public profile (%s): %s" % [username, str(result.get("error", ""))], "ProfileView")
+		return
+	var data: Dictionary = result.data
+	AuthManager.write_cached_public_profile(username, data)
+	_public_profile_data = data.duplicate(true)
+	_render_public_display()
+	_apply_public_avatar(str(_public_profile_data.get("avatarUrl", "")), gen)
+
+## 拉取公开玩家统计并回写缓存
+func _fetch_public_profile_stats(username: String, gen: int) -> void:
+	if ServiceHub.auth == null:
+		GLogger.warning("ProfileView: AuthManager 不可用，无法获取公开玩家统计", "ProfileView")
+		return
+	var result: Dictionary = await ServiceHub.auth.get_public_profile_stats(username)
+	if not is_instance_valid(self):
+		return
+	if gen != _public_gen or not _is_public_mode() or username != _target_username:
+		return
+	if not result.get("ok", false) or not result.data is Dictionary:
+		GLogger.warning("Failed to load public profile stats (%s): %s" % [username, str(result.get("error", ""))], "ProfileView")
+		return
+	var data: Dictionary = result.data
+	AuthManager.write_cached_public_profile_stats(username, data)
+	_public_stats_data = data.duplicate(true)
+	_render_public_display()
+
+## 将当前公开资料 / 统计映射为展示页数据结构并刷新
+func _render_public_display() -> void:
+	_apply_display_data(_build_public_display_data(_public_profile_data, _public_stats_data, _target_username))
+
+## 公开接口字段 → ProfileView 现有展示字段
+func _build_public_display_data(profile: Dictionary, stats: Dictionary, username: String) -> Dictionary:
+	var display_name := ""
+	var display_raw: Variant = profile.get("displayName", null)
+	if display_raw != null:
+		display_name = str(display_raw).strip_edges()
+	if display_name.is_empty() or display_name == "<null>":
+		display_name = username
+	var bio := ""
+	var bio_raw: Variant = profile.get("bio", null)
+	if bio_raw != null:
+		bio = str(bio_raw)
+		if bio == "<null>":
+			bio = ""
+	var avatar_url := ""
+	var avatar_raw: Variant = profile.get("avatarUrl", null)
+	if avatar_raw != null:
+		avatar_url = str(avatar_raw)
+	var global_rank: Variant = stats.get("globalRank", null)
+	var rank := 0
+	if global_rank != null and int(global_rank) > 0:
+		rank = int(global_rank)
+	return {
+		"name": username,
+		"display_name": display_name,
+		"bio": bio,
+		"avatar_url": avatar_url,
+		"pp": float(stats.get("totalPp", 0.0)),
+		"rank": rank,
+		"ranked_players": int(stats.get("rankedPlayers", 0)),
+		"total_plays": int(stats.get("totalPlays", 0)),
+		"unique_charts": int(stats.get("uniqueCharts", 0)),
+		"accuracy": float(stats.get("avgAccuracy", 0.0)) * 100.0,
+		"avg_score": float(stats.get("avgScore", 0.0)),
+		"avg_pp": float(stats.get("avgPp", 0.0)),
+		"best_pp": float(stats.get("bestPp", 0.0)),
+		"max_combo": int(stats.get("maxCombo", 0)),
+		"play_duration_ms": int(stats.get("playDurationMs", 0)),
+		"grades": _group_grades(stats.get("gradeDistribution", {})),
+		"judgments": _parse_judgments(stats.get("judgmentDistribution", {})),
+	}
+
+## 公开头像：先读本地图片缓存，再在线刷新；背景/目标切换后丢弃旧回调
+func _apply_public_avatar(avatar_url: String, gen: int) -> void:
+	var trimmed := avatar_url.strip_edges()
+	if trimmed.is_empty():
+		_apply_avatar_texture(DEFAULT_AVATAR)
+		return
+	if ServiceHub.net == null:
+		GLogger.warning("ProfileView: NetManager 不可用，无法加载公开玩家头像", "ProfileView")
+		_apply_avatar_texture(DEFAULT_AVATAR)
+		return
+	var url := trimmed
+	if not url.begins_with("http://") and not url.begins_with("https://"):
+		url = "%s%s" % [ServiceHub.net.server_url, url]
+	_apply_avatar_texture(DEFAULT_AVATAR)
+	HttpImageLoader.load_cached(url, self, func(tex: Texture2D) -> void:
+		if not is_instance_valid(self) or gen != _public_gen or not _is_public_mode():
+			return
+		if tex != null:
+			_apply_avatar_texture(tex)
+	)
+	if not ServiceHub.net.is_online:
+		return
+	HttpImageLoader.load(url, self, func(tex: Texture2D) -> void:
+		if not is_instance_valid(self) or gen != _public_gen or not _is_public_mode():
+			return
+		if tex != null:
+			_apply_avatar_texture(tex)
+	)
+
+## 原始评级分布按字母前缀分组为 S/A/B/C/D/F
+func _group_grades(raw_dist: Variant) -> Dictionary:
+	var grouped := {"S": 0, "A": 0, "B": 0, "C": 0, "D": 0, "F": 0}
+	if not raw_dist is Dictionary:
+		return grouped
+	var dist := raw_dist as Dictionary
+	for rank_key in dist:
+		var count := int(dist[rank_key])
+		var rank_str := str(rank_key).to_upper()
+		if rank_str == "Ω" or rank_str.begins_with("S"):
+			grouped["S"] += count
+		elif rank_str.begins_with("A"):
+			grouped["A"] += count
+		elif rank_str.begins_with("B"):
+			grouped["B"] += count
+		elif rank_str.begins_with("C"):
+			grouped["C"] += count
+		elif rank_str.begins_with("D"):
+			grouped["D"] += count
+		elif rank_str.begins_with("F"):
+			grouped["F"] += count
+	return grouped
+
+## 原始判定分布：服务端键名大小写不敏感，只取界面需要的五项
+func _parse_judgments(raw_dist: Variant) -> Dictionary:
+	var parsed := {"perfect": 0, "great": 0, "good": 0, "bad": 0, "miss": 0}
+	if not raw_dist is Dictionary:
+		return parsed
+	var dist := raw_dist as Dictionary
+	for key in dist:
+		var k := str(key).to_lower()
+		if parsed.has(k):
+			parsed[k] = int(dist[key])
+	return parsed
+
+## 清空三个历史列表并重置已加载 / 加载中标记
+func _reset_history_lists() -> void:
+	for container in [%RecentPlayList, %BestPlayList, %MostPlayList]:
+		_clear_children(container)
+	_recent_loaded = false
+	_best_loaded = false
+	_most_loaded = false
+	_recent_loading = false
+	_best_loading = false
+	_most_loading = false
+
+## 公开玩家成绩缓存 key（按目标用户名小写隔离）
+func _public_records_cache_key(username: String, kind: String) -> String:
+	return "public_records|%s|%s" % [username.strip_edges().to_lower(), kind]
+
 # ========== 资料显示（由 PlayerInfoContent 调用） ==========
 
-## 从 PlayerInfoContent 传入玩家数据，更新 Profile 页显示
+## 从 PlayerInfoContent 传入本人玩家数据：始终保存快照，他人模式只存不应用
 func update_display(data: Dictionary) -> void:
+	_self_data = data.duplicate(true)
+	if _viewing_other:
+		return
+	_apply_display_data(data)
+
+## 把一套玩家展示数据渲染到 Profile 页
+func _apply_display_data(data: Dictionary) -> void:
 	var display_name_raw = data.get("display_name", "")
 	var display_name := str(display_name_raw) if display_name_raw != null else ""
 	if display_name.is_empty() or display_name == "<null>":
@@ -755,12 +1108,13 @@ func update_display(data: Dictionary) -> void:
 	_render_grade_mix()
 	_judgments = _dict_field(data, "judgments")
 	_render_judgment_mix()
-	# 同步 Edit 页输入框为当前值。
+	# 同步 Edit 页输入框为当前值（他人模式不触碰本人编辑草稿）。
 	# 简介正在编辑时跳过：资料刷新带的是服务端旧值（刚保存完那次也不例外），
 	# 直接写回会把用户没保存的草稿冲掉。
-	%NicknameEdit.text = display_name
-	if not _desc_dirty:
-		_write_multiline(%DescEdit, bio)
+	if not _viewing_other:
+		%NicknameEdit.text = display_name
+		if not _desc_dirty:
+			_write_multiline(%DescEdit, bio)
 	_update_level(data)
 	_update_total_rank(data)
 	_last_pp = float(data.get("pp", 0.0))
@@ -845,6 +1199,8 @@ func _on_rank_online_changed(online: bool, _message: String) -> void:
 
 ## 拉取当前用户最近两年的年度名次。force 用于每次进入详情页时绕过缓存取新值。
 func _refresh_yearly_ranks(force: bool = false) -> void:
+	if _is_public_mode():
+		return
 	if _ranks_busy:
 		return
 	_ranks_from_cache = false
@@ -1088,6 +1444,8 @@ func _dict_field(data: Dictionary, key: String) -> Dictionary:
 ## 拉取当前账号的草稿列表并重渲染。登录态/联网状态都满足才发请求。
 ## 失败时保留上一次的渲染结果（不把列表刷成"暂无草稿"，那会让玩家以为草稿丢了）。
 func _load_drafts(force: bool = false) -> void:
+	if _is_public_mode():
+		return
 	if _drafts_loading:
 		return
 	if ServiceHub.drafts == null:
@@ -1272,6 +1630,8 @@ func _draft_is_on_disk(hash_str: String) -> bool:
 
 ## 行点击：本地已有 → 跳 MidiView（需求 R7）；本地没有 → 下载（需求 R6）
 func _on_draft_open_pressed(index: int) -> void:
+	if _is_public_mode():
+		return
 	if index < 0 or index >= _drafts.size():
 		return
 	var draft: Dictionary = _drafts[index]
@@ -1285,6 +1645,8 @@ func _on_draft_open_pressed(index: int) -> void:
 
 ## 操作按钮：本地已有 → 撤销草稿；本地没有 → 下载
 func _on_draft_action_pressed(index: int) -> void:
+	if _is_public_mode():
+		return
 	if index < 0 or index >= _drafts.size() or not _draft_busy_hash.is_empty():
 		return
 	var draft: Dictionary = _drafts[index]
@@ -1365,7 +1727,17 @@ func _open_draft_in_midi_view(hash_str: String) -> void:
 
 ## 头像上屏：Profile 页大图 + Edit 页预览。
 ## 头像由 PlayerInfoContent 统一加载（MiniInfo/Summary 也要用），这里只负责显示。
+## 他人模式下只保存本人头像快照，不覆盖当前展示。
 func set_avatar_texture(tex: Texture2D) -> void:
+	if tex == null:
+		return
+	_self_avatar_texture = tex
+	if _viewing_other:
+		return
+	_apply_avatar_texture(tex)
+
+## 直接应用头像纹理到展示页
+func _apply_avatar_texture(tex: Texture2D) -> void:
 	if tex == null:
 		return
 	%ProfileAvatar.texture = tex
@@ -1375,6 +1747,8 @@ func set_avatar_texture(tex: Texture2D) -> void:
 
 ## 保存昵称
 func _on_save_nickname_btn_pressed() -> void:
+	if _is_public_mode():
+		return
 	if _busy:
 		return
 	if ServiceHub.auth == null or not ServiceHub.auth.is_logged_in:
@@ -1395,6 +1769,8 @@ func _on_save_nickname_btn_pressed() -> void:
 
 ## 保存简介
 func _on_save_desc_btn_pressed() -> void:
+	if _is_public_mode():
+		return
 	if _busy:
 		return
 	if ServiceHub.auth == null or not ServiceHub.auth.is_logged_in:
@@ -1453,6 +1829,8 @@ func _write_multiline(node: Control, text: String) -> void:
 
 ## 修改密码
 func _on_save_pwd_btn_pressed() -> void:
+	if _is_public_mode():
+		return
 	if _busy:
 		return
 	if ServiceHub.auth == null or not ServiceHub.auth.is_logged_in:
@@ -1479,6 +1857,8 @@ func _on_save_pwd_btn_pressed() -> void:
 
 ## 上传头像：弹出 FileDialog 选择图片
 func _on_upload_avatar_btn_pressed() -> void:
+	if _is_public_mode():
+		return
 	if _busy:
 		return
 	if ServiceHub.auth == null or not ServiceHub.auth.is_logged_in:
@@ -1500,6 +1880,8 @@ func _on_upload_avatar_btn_pressed() -> void:
 
 ## 保存头像：裁剪预览方形区域 → PNG 编码 → 上传
 func _on_save_avatar_btn_pressed() -> void:
+	if _is_public_mode():
+		return
 	if _busy:
 		return
 	if _pending_avatar == null:
@@ -1594,6 +1976,8 @@ func _avatar_upload_error_text(result: Dictionary) -> String:
 
 ## FileDialog 选择图片后：解码载入预览（保存时再裁剪上传）
 func _on_avatar_file_selected(path: String) -> void:
+	if _is_public_mode():
+		return
 	if not FileAccess.file_exists(path):
 		EvtBus.notify("找不到所选图片文件")
 		return
@@ -1663,13 +2047,21 @@ func _reset_avatar_adjust() -> void:
 ## 先渲染缓存的历史记录（SWR 的 stale 部分）。账号相关内容按 username 隔离，
 ## 状态标记放在列表容器 tooltip，不新增场景节点。
 func _render_cached_records(kind: String, vbox: VBoxContainer, mode: int) -> bool:
-	if not OnlineCache.is_enabled():
-		return false
-	var offline_mode := ServiceHub.net != null \
-		and ServiceHub.net.connect_state == NetManager.ConnectState.OFFLINE_MODE
-	if offline_mode and not OnlineCache.show_when_offline():
-		return false
-	var entry := OnlineCache.read(_CACHE_NS, "records|" + kind, true)
+	var key := "records|" + kind
+	var account_scoped := true
+	if _is_public_mode():
+		if not OnlineCache.is_read_allowed():
+			return false
+		key = _public_records_cache_key(_target_username, kind)
+		account_scoped = false
+	else:
+		if not OnlineCache.is_enabled():
+			return false
+		var offline_mode := ServiceHub.net != null \
+			and ServiceHub.net.connect_state == NetManager.ConnectState.OFFLINE_MODE
+		if offline_mode and not OnlineCache.show_when_offline():
+			return false
+	var entry := OnlineCache.read(_CACHE_NS, key, account_scoped)
 	if entry.is_empty():
 		return false
 	var payload: Variant = OnlineCache.payload_of(entry, null)
@@ -1685,15 +2077,41 @@ func _load_recent_scores() -> void:
 	if _recent_loading:
 		return
 	_render_cached_records("recent", %RecentPlayList, RecordListItem.RecordMode.RECENT)
+	if _is_public_mode():
+		if ServiceHub.auth == null:
+			GLogger.warning("ProfileView: AuthManager 不可用，无法加载公开玩家最近游玩记录", "ProfileView")
+			return
+		if ServiceHub.net == null or not ServiceHub.net.is_online:
+			return
+		_recent_loading = true
+		var pub_gen := _public_gen
+		var pub_target := _target_username
+		var pub_result: Dictionary = await ServiceHub.auth.get_public_profile_scores(pub_target, "recent", RECORD_PAGE_LIMIT, 0)
+		if not is_instance_valid(self):
+			return
+		if pub_gen != _public_gen or not _is_public_mode() or pub_target != _target_username:
+			return
+		_recent_loading = false
+		if not pub_result.get("ok", false) or not pub_result.data is Dictionary:
+			GLogger.warning("Failed to load public recent scores: %s" % str(pub_result.get("error", "")), "ProfileView")
+			return
+		var pub_records: Array = pub_result.data.get("records", [])
+		OnlineCache.write(_CACHE_NS, _public_records_cache_key(pub_target, "recent"), pub_records, false)
+		_populate_records(%RecentPlayList, pub_records, RecordListItem.RecordMode.RECENT)
+		_recent_loaded = true
+		return
 	if ServiceHub.auth == null or not ServiceHub.auth.is_logged_in:
 		return
 	if ServiceHub.net == null or not ServiceHub.net.is_online:
 		return
 	_recent_loading = true
+	var gen := _public_gen
 	var result: Dictionary = await ServiceHub.auth.get_recent_scores(RECORD_PAGE_LIMIT, 0)
-	_recent_loading = false
 	if not is_instance_valid(self):
 		return
+	if gen != _public_gen or _is_public_mode():
+		return
+	_recent_loading = false
 	if not result.get("ok", false) or not result.data is Dictionary:
 		GLogger.warning("Failed to load recent scores: %s" % str(result.get("error", "")), "ProfileView")
 		return
@@ -1707,15 +2125,41 @@ func _load_best_scores() -> void:
 	if _best_loading:
 		return
 	_render_cached_records("best", %BestPlayList, RecordListItem.RecordMode.BEST)
+	if _is_public_mode():
+		if ServiceHub.auth == null:
+			GLogger.warning("ProfileView: AuthManager 不可用，无法加载公开玩家最佳记录", "ProfileView")
+			return
+		if ServiceHub.net == null or not ServiceHub.net.is_online:
+			return
+		_best_loading = true
+		var pub_gen := _public_gen
+		var pub_target := _target_username
+		var pub_result: Dictionary = await ServiceHub.auth.get_public_profile_scores(pub_target, "best", RECORD_PAGE_LIMIT, 0)
+		if not is_instance_valid(self):
+			return
+		if pub_gen != _public_gen or not _is_public_mode() or pub_target != _target_username:
+			return
+		_best_loading = false
+		if not pub_result.get("ok", false) or not pub_result.data is Dictionary:
+			GLogger.warning("Failed to load public best scores: %s" % str(pub_result.get("error", "")), "ProfileView")
+			return
+		var pub_records: Array = pub_result.data.get("records", [])
+		OnlineCache.write(_CACHE_NS, _public_records_cache_key(pub_target, "best"), pub_records, false)
+		_populate_records(%BestPlayList, pub_records, RecordListItem.RecordMode.BEST)
+		_best_loaded = true
+		return
 	if ServiceHub.auth == null or not ServiceHub.auth.is_logged_in:
 		return
 	if ServiceHub.net == null or not ServiceHub.net.is_online:
 		return
 	_best_loading = true
+	var gen := _public_gen
 	var result: Dictionary = await ServiceHub.auth.get_best_scores(RECORD_PAGE_LIMIT, 0)
-	_best_loading = false
 	if not is_instance_valid(self):
 		return
+	if gen != _public_gen or _is_public_mode():
+		return
+	_best_loading = false
 	if not result.get("ok", false) or not result.data is Dictionary:
 		GLogger.warning("Failed to load best scores: %s" % str(result.get("error", "")), "ProfileView")
 		return
@@ -1729,15 +2173,41 @@ func _load_most_played() -> void:
 	if _most_loading:
 		return
 	_render_cached_records("most", %MostPlayList, RecordListItem.RecordMode.MOST)
+	if _is_public_mode():
+		if ServiceHub.auth == null:
+			GLogger.warning("ProfileView: AuthManager 不可用，无法加载公开玩家最多游玩记录", "ProfileView")
+			return
+		if ServiceHub.net == null or not ServiceHub.net.is_online:
+			return
+		_most_loading = true
+		var pub_gen := _public_gen
+		var pub_target := _target_username
+		var pub_result: Dictionary = await ServiceHub.auth.get_public_profile_scores(pub_target, "most", RECORD_PAGE_LIMIT, 0)
+		if not is_instance_valid(self):
+			return
+		if pub_gen != _public_gen or not _is_public_mode() or pub_target != _target_username:
+			return
+		_most_loading = false
+		if not pub_result.get("ok", false) or not pub_result.data is Dictionary:
+			GLogger.warning("Failed to load public most played: %s" % str(pub_result.get("error", "")), "ProfileView")
+			return
+		var pub_records: Array = pub_result.data.get("records", [])
+		OnlineCache.write(_CACHE_NS, _public_records_cache_key(pub_target, "most"), pub_records, false)
+		_populate_records(%MostPlayList, pub_records, RecordListItem.RecordMode.MOST)
+		_most_loaded = true
+		return
 	if ServiceHub.auth == null or not ServiceHub.auth.is_logged_in:
 		return
 	if ServiceHub.net == null or not ServiceHub.net.is_online:
 		return
 	_most_loading = true
+	var gen := _public_gen
 	var result: Dictionary = await ServiceHub.auth.get_most_played(RECORD_PAGE_LIMIT, 0)
-	_most_loading = false
 	if not is_instance_valid(self):
 		return
+	if gen != _public_gen or _is_public_mode():
+		return
+	_most_loading = false
 	if not result.get("ok", false) or not result.data is Dictionary:
 		GLogger.warning("Failed to load most played: %s" % str(result.get("error", "")), "ProfileView")
 		return
@@ -1766,18 +2236,27 @@ func _on_record_detail_requested(record: Dictionary, source_rect: Rect2, _source
 	if record.is_empty():
 		GLogger.warning("成绩记录为空，无法打开成绩详情", "ProfileView")
 		return
-	# 游玩记录接口不带玩家资料字段，用当前登录用户的名称补齐成绩详情展示
+	# 游玩记录接口不带玩家资料字段，按当前查看模式补齐成绩详情展示
 	var detail_record := record.duplicate(true)
-	if str(detail_record.get("displayName", "")).strip_edges().is_empty():
-		var profile_name: String = str(%ProfileNameText.text).strip_edges()
-		if not profile_name.is_empty() and profile_name != "Anonymous Player":
-			detail_record["displayName"] = profile_name
-	if str(detail_record.get("username", "")).strip_edges().is_empty():
-		var user: Variant = ServiceHub.auth.current_user if ServiceHub.auth != null else null
-		if user is Dictionary:
-			detail_record["username"] = str((user as Dictionary).get("username", ""))
-		else:
-			GLogger.warning("ProfileView: 当前用户信息不可用，成绩详情缺少用户名", "ProfileView")
+	if _is_public_mode():
+		if str(detail_record.get("displayName", "")).strip_edges().is_empty():
+			var public_name: String = str(%ProfileNameText.text).strip_edges()
+			if public_name.is_empty() or public_name == "Anonymous Player":
+				public_name = _target_username
+			detail_record["displayName"] = public_name
+		if str(detail_record.get("username", "")).strip_edges().is_empty():
+			detail_record["username"] = _target_username
+	else:
+		if str(detail_record.get("displayName", "")).strip_edges().is_empty():
+			var profile_name: String = str(%ProfileNameText.text).strip_edges()
+			if not profile_name.is_empty() and profile_name != "Anonymous Player":
+				detail_record["displayName"] = profile_name
+		if str(detail_record.get("username", "")).strip_edges().is_empty():
+			var user: Variant = ServiceHub.auth.current_user if ServiceHub.auth != null else null
+			if user is Dictionary:
+				detail_record["username"] = str((user as Dictionary).get("username", ""))
+			else:
+				GLogger.warning("ProfileView: 当前用户信息不可用，成绩详情缺少用户名", "ProfileView")
 	PopupWindow.instance.show_score_detail(detail_record, source_rect)
 
 
@@ -1796,6 +2275,8 @@ func handle_back_request() -> bool:
 
 ## 刷新所有历史列表（成绩上传后调用）：清空已加载标记并重新加载当前 Tab
 func refresh_history_lists() -> void:
+	if _is_public_mode():
+		return
 	_recent_loaded = false
 	_best_loaded = false
 	_most_loaded = false
@@ -1810,12 +2291,4 @@ func refresh_history_lists() -> void:
 
 ## 清空所有历史列表（退出登录时调用）
 func clear_history_lists() -> void:
-	for child in %RecentPlayList.get_children():
-		child.queue_free()
-	for child in %BestPlayList.get_children():
-		child.queue_free()
-	for child in %MostPlayList.get_children():
-		child.queue_free()
-	_recent_loaded = false
-	_best_loaded = false
-	_most_loaded = false
+	_reset_history_lists()

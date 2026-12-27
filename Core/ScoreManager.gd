@@ -18,6 +18,8 @@ const CHART_NOT_FOUND_ERROR: String = "chart_not_found"
 ## 草稿谱面：按需求「草稿游玩成绩不上传」，与「服务端未收录」区分开供 UI 分别提示
 const DRAFT_CHART_ERROR: String = "draft_chart"
 
+const OnlineCache := preload("res://Core/OnlineContentCache.gd")
+
 ## 当前设备标识（首次启动时生成，持久化存储）
 var _device_id: String = ""
 
@@ -30,10 +32,6 @@ var _uploading_hashes: Dictionary = {}
 ## 相同成绩 + 相同回放的重试只补传回放，不重复 POST 成绩。
 ## { midi_hash, payload_key, score_id, replay_blob }
 var _replay_session: Dictionary = {}
-
-## 后台回放上传去重：score_id → true。成绩上传完成后回放在此独立继续，
-## 不阻塞结算页，也不计入 is_upload_in_flight()。
-var _background_replay_uploads: Dictionary = {}
 
 func _ready() -> void:
 	if instance == null:
@@ -162,7 +160,7 @@ func get_device_id() -> String:
 	return _device_id
 
 
-## 该谱面是否有成绩上传尚未结束（并行上传会计数，全部结束才回落 false）
+## 该谱面是否有成绩上传尚未结束（并行上传会计数，含回放步骤，全部结束才回落 false）
 func is_upload_in_flight(midi_hash: String) -> bool:
 	return not midi_hash.is_empty() and _uploading_hashes.has(midi_hash)
 
@@ -248,9 +246,8 @@ static func replay_error_code(result: Dictionary) -> String:
 	return str(result.get("error", "replay_upload_failed"))
 
 
-## 上传成绩（对外入口）：只等待第一步成绩入库，成功后由内层启动后台回放上传
-## 并立即返回。这样结算页/经验面板不必等回放 POST；成绩上传的「在途」标记
-## 也在回放开始时已经注销，不会被慢回放拖住。
+## 上传成绩（对外入口）：传入回放时等待成绩 POST 与回放 POST 两步都结束才返回；
+## 回放失败会返回 stage="replay" 的结果供结算页提示并重试。在途标记覆盖整个两步流程。
 func upload_score(midi: MidiData, snapshot: Dictionary,
 		replay_blob: PackedByteArray = PackedByteArray()) -> Dictionary:
 	if midi.file_hash.is_empty():
@@ -268,10 +265,10 @@ func upload_score(midi: MidiData, snapshot: Dictionary,
 	return result
 
 
-## 上传成绩的实际流程（只 await 成绩 POST；回放作为后台任务继续）
+## 上传成绩的实际流程：先 POST 成绩，再 POST 回放，两步完成后才返回成功
 ## midi: MidiData 对象（需要 file_hash 非空）
 ## snapshot: ScoreCalculator.get_snapshot() 返回的字典
-## replay_blob: 后台第 2 步上传的 gzip 回放字节（空 = 只传成绩）
+## replay_blob: 第 2 步上传的 gzip 回放字节（空 = 只传成绩）
 ## 返回 { ok, status, data, error, skipped? }
 ## 去重逻辑由服务端处理：同设备/同用户 + 同 MIDI 只保留最高分
 func _upload_score_inner(midi: MidiData, snapshot: Dictionary,
@@ -297,9 +294,8 @@ func _upload_score_inner(midi: MidiData, snapshot: Dictionary,
 			"result_code": 0,
 			"error": "",
 		}
-		_start_background_replay_upload(
+		return await _upload_replay_step(
 			retry_score_id, replay_blob, str(retry_auth.get("token", "")), retry_result)
-		return retry_result
 
 	# 服务端谱面表是在线成绩的权威来源。本地存在但服务端不存在时静默跳过，
 	# 不进入鉴权和成绩 POST；服务端仍会在 POST 内重复校验以覆盖并发删除。
@@ -333,29 +329,7 @@ func _upload_score_inner(midi: MidiData, snapshot: Dictionary,
 			"Replay upload skipped: score id missing from score response", "ScoreMGR")
 		return result
 	_replay_session = build_replay_session(midi_hash, payload_key, score_id, replay_blob)
-	_start_background_replay_upload(score_id, replay_blob, token, result)
-	return result
-
-
-## 成绩已经入库后，在 ScoreManager 节点上启动独立回放上传协程。
-## 不 await：即使调用方（结算页）已经离开，回放仍会继续发送。
-func _start_background_replay_upload(score_id: int, replay_blob: PackedByteArray,
-		token: String, score_result: Dictionary) -> void:
-	if score_id <= 0 or replay_blob.is_empty():
-		return
-	if _background_replay_uploads.has(score_id):
-		return
-	_background_replay_uploads[score_id] = true
-	_run_background_replay_upload(score_id, replay_blob, token, score_result)
-
-
-func _run_background_replay_upload(score_id: int, replay_blob: PackedByteArray,
-		token: String, score_result: Dictionary) -> void:
-	var replay_result: Dictionary = await _upload_replay_step(
-		score_id, replay_blob, token, score_result)
-	_background_replay_uploads.erase(score_id)
-	if replay_result.get("ok", false):
-		GLogger.info("Replay uploaded in background: score=%d" % score_id, "ScoreMGR")
+	return await _upload_replay_step(score_id, replay_blob, token, result)
 
 
 ## 已登录：确保 access token 有效（过期则自动 refresh）；否则保持匿名上传。
@@ -378,13 +352,24 @@ func _auth_error_result(error: String) -> Dictionary:
 	return { "ok": false, "status": 0, "data": null, "error": error }
 
 
+## 回放体积达到该阈值时在顶部显示上传进度条（小回放请求很快，不打扰界面）
+const REPLAY_PROGRESS_MIN_BYTES: int = 64 * 1024
+
 ## 第 2 步：回放字节 POST 到成绩对应的回放端点（服务端按 SHA-256 幂等）。
+## 大回放在上传期间复用顶部细进度条展示 0..100 进度，结束（无论成败）隐藏。
 func _upload_replay_step(score_id: int, replay_blob: PackedByteArray, token: String,
 		score_result: Dictionary) -> Dictionary:
 	var url := replay_upload_url(ServiceHub.net.server_url, score_id)
 	var headers := replay_upload_headers(_device_id)
+	var show_progress := replay_blob.size() >= REPLAY_PROGRESS_MIN_BYTES
+	var on_progress := Callable()
+	if show_progress:
+		_replay_progress_begin()
+		on_progress = _replay_progress_set
 	var replay_result: Dictionary = await ServiceHub.net._request_binary(
-		"POST", url, replay_blob, headers, token, NetManager.UPLOAD_REQUEST_TIMEOUT)
+		"POST", url, replay_blob, headers, token, NetManager.REPLAY_UPLOAD_TIMEOUT, on_progress)
+	if show_progress:
+		_replay_progress_end()
 	if replay_result.get("ok", false):
 		if int(_replay_session.get("score_id", 0)) == score_id:
 			_replay_session = {}
@@ -400,6 +385,32 @@ func _upload_replay_step(score_id: int, replay_blob: PackedByteArray, token: Str
 	GLogger.warning("Replay upload failed: score=%d error=%s status=%s" % [
 		score_id, error_code, str(failure.get("status", 0))], "ScoreMGR")
 	return failure
+
+
+func _replay_progress_begin() -> void:
+	var bar := GlobalNodes.task_progress
+	if bar == null:
+		return
+	bar.min_value = 0
+	bar.max_value = 100
+	bar.value = 0
+	bar.visible = true
+
+
+## 回调参数为 0..1 的上传进度，映射到顶部进度条的 0..100
+func _replay_progress_set(progress: float) -> void:
+	var bar := GlobalNodes.task_progress
+	if bar == null:
+		return
+	bar.value = clampf(progress, 0.0, 1.0) * 100.0
+
+
+func _replay_progress_end() -> void:
+	var bar := GlobalNodes.task_progress
+	if bar == null:
+		return
+	bar.value = bar.max_value
+	bar.visible = false
 
 
 func _replay_failure_result(score_id: int, replay_result: Dictionary,
@@ -449,14 +460,66 @@ func _draft_chart_result() -> Dictionary:
 
 ## 回放元数据内存缓存条数上限（回放内容封存后不变，按成绩 ID 复用）
 const REPLAY_META_CACHE_LIMIT := 32
+const REPLAY_DATA_CACHE_LIMIT := 4
 static var _replay_meta_cache: Dictionary = {}
-static var _replay_meta_cache_order: Array[int] = []
+static var _replay_meta_cache_order: Array[String] = []
+static var _replay_data_cache: Dictionary = {}
+static var _replay_data_cache_order: Array[String] = []
 
-## 读取已缓存的回放元数据副本；未缓存返回空字典
+## 内存缓存按服务器地址隔离，切换服务器后不会串用旧服务器的回放数据
+static func _replay_cache_server_key() -> String:
+	var server := ""
+	if ServiceHub.net != null:
+		server = str(ServiceHub.net.server_url)
+	if server.is_empty() and ServiceHub.config != null:
+		server = str(ServiceHub.config.get_string("server_address", ""))
+	return server.strip_edges()
+
+static func _replay_memory_key(kind: String, score_id: int) -> String:
+	return "%s|%s|%d" % [_replay_cache_server_key(), kind, score_id]
+
+static func _replay_meta_disk_key(score_id: int) -> String:
+	return "meta|%d" % score_id
+
+static func _replay_data_disk_key(score_id: int) -> String:
+	return "data|%d" % score_id
+
+static func _store_replay_meta_memory(score_id: int, data: Dictionary) -> void:
+	if score_id <= 0 or data.is_empty():
+		return
+	var key := _replay_memory_key("meta", score_id)
+	if _replay_meta_cache_order.has(key):
+		_replay_meta_cache_order.erase(key)
+	_replay_meta_cache_order.append(key)
+	_replay_meta_cache[key] = data.duplicate(true)
+	while _replay_meta_cache_order.size() > REPLAY_META_CACHE_LIMIT:
+		var oldest: String = _replay_meta_cache_order.pop_front()
+		_replay_meta_cache.erase(oldest)
+
+static func _load_replay_meta_from_disk(score_id: int) -> void:
+	if not OnlineCache.is_read_allowed():
+		return
+	var entry := OnlineCache.read(OnlineCache.DIR_REPLAYS, _replay_meta_disk_key(score_id))
+	if entry.is_empty():
+		return
+	var payload: Variant = OnlineCache.payload_of(entry, null)
+	if not (payload is Dictionary):
+		return
+	var data: Dictionary = payload
+	if data.is_empty():
+		return
+	_store_replay_meta_memory(score_id, data)
+
+## 读取已缓存的回放元数据副本；内存未命中时尝试读磁盘缓存，都未命中返回空字典
 static func peek_replay_meta(score_id: int) -> Dictionary:
-	if score_id <= 0 or not _replay_meta_cache.has(score_id):
+	if score_id <= 0:
 		return {}
-	var cached: Variant = _replay_meta_cache[score_id]
+	var key := _replay_memory_key("meta", score_id)
+	if not _replay_meta_cache.has(key):
+		_load_replay_meta_from_disk(score_id)
+	if not _replay_meta_cache.has(key):
+		return {}
+	var cached: Variant = _replay_meta_cache[key]
 	if not (cached is Dictionary):
 		return {}
 	return (cached as Dictionary).duplicate(true)
@@ -464,13 +527,50 @@ static func peek_replay_meta(score_id: int) -> Dictionary:
 static func _cache_replay_meta(score_id: int, data: Dictionary) -> void:
 	if score_id <= 0 or data.is_empty():
 		return
-	if _replay_meta_cache_order.has(score_id):
-		_replay_meta_cache_order.erase(score_id)
-	_replay_meta_cache_order.append(score_id)
-	_replay_meta_cache[score_id] = data.duplicate(true)
-	while _replay_meta_cache_order.size() > REPLAY_META_CACHE_LIMIT:
-		var oldest: int = _replay_meta_cache_order.pop_front()
-		_replay_meta_cache.erase(oldest)
+	_store_replay_meta_memory(score_id, data)
+	OnlineCache.write(OnlineCache.DIR_REPLAYS, _replay_meta_disk_key(score_id), data)
+
+static func _store_replay_data_memory(score_id: int, data: PackedByteArray) -> void:
+	if score_id <= 0 or data.is_empty():
+		return
+	var key := _replay_memory_key("data", score_id)
+	if _replay_data_cache_order.has(key):
+		_replay_data_cache_order.erase(key)
+	_replay_data_cache_order.append(key)
+	_replay_data_cache[key] = data.duplicate()
+	while _replay_data_cache_order.size() > REPLAY_DATA_CACHE_LIMIT:
+		var oldest: String = _replay_data_cache_order.pop_front()
+		_replay_data_cache.erase(oldest)
+
+static func _cache_replay_data(score_id: int, data: PackedByteArray) -> void:
+	if score_id <= 0 or data.is_empty():
+		return
+	_store_replay_data_memory(score_id, data)
+	OnlineCache.write(OnlineCache.DIR_REPLAYS, _replay_data_disk_key(score_id),
+		Marshalls.raw_to_base64(data))
+
+## 先查内存 LRU，再查磁盘缓存（base64 文本）；未命中返回空字节
+static func _peek_cached_replay_data(score_id: int) -> PackedByteArray:
+	var key := _replay_memory_key("data", score_id)
+	if _replay_data_cache.has(key):
+		var cached: Variant = _replay_data_cache[key]
+		if cached is PackedByteArray:
+			return (cached as PackedByteArray).duplicate()
+		_replay_data_cache.erase(key)
+		_replay_data_cache_order.erase(key)
+	if not OnlineCache.is_read_allowed():
+		return PackedByteArray()
+	var entry := OnlineCache.read(OnlineCache.DIR_REPLAYS, _replay_data_disk_key(score_id))
+	if entry.is_empty():
+		return PackedByteArray()
+	var payload: Variant = OnlineCache.payload_of(entry, null)
+	if not (payload is String):
+		return PackedByteArray()
+	var bytes := Marshalls.base64_to_raw(str(payload))
+	if bytes.is_empty():
+		return PackedByteArray()
+	_store_replay_data_memory(score_id, bytes)
+	return bytes.duplicate()
 
 ## 读取某条成绩的回放元数据（供回放页展示与下载前确认）。
 func fetch_replay_meta(score_id: int) -> Dictionary:
@@ -493,10 +593,20 @@ func fetch_replay_meta(score_id: int) -> Dictionary:
 
 
 ## 下载某条成绩的回放二进制数据；body 为 gzip 压缩的回放字节。
+## 内存 LRU 或磁盘缓存命中直接返回，网络成功后写入两处缓存。
 func download_replay(score_id: int) -> Dictionary:
 	if score_id <= 0:
 		return { "ok": false, "status": 0, "body": PackedByteArray(),
 			"result_code": -1, "error": "invalid_score_id" }
+	var cached_body := _peek_cached_replay_data(score_id)
+	if not cached_body.is_empty():
+		return {
+			"ok": true,
+			"status": 200,
+			"body": cached_body,
+			"result_code": 0,
+			"error": "",
+		}
 	if ServiceHub.net == null:
 		return { "ok": false, "status": 0, "body": PackedByteArray(),
 			"result_code": -1, "error": "network_not_ready" }
@@ -519,6 +629,8 @@ func download_replay(score_id: int) -> Dictionary:
 		if body.is_empty():
 			result["ok"] = false
 			result["error"] = "empty_replay_body"
+		else:
+			_cache_replay_data(score_id, body)
 	return result
 
 

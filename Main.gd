@@ -562,6 +562,8 @@ func _connect_signals() -> void:
 	if PopupWindow.instance != null:
 		if not PopupWindow.instance.score_replay_requested.is_connected(_on_score_replay_requested):
 			PopupWindow.instance.score_replay_requested.connect(_on_score_replay_requested)
+		if not PopupWindow.instance.score_profile_requested.is_connected(_on_score_profile_requested):
+			PopupWindow.instance.score_profile_requested.connect(_on_score_profile_requested)
 		if not PopupWindow.instance.about_to_popup.is_connected(_on_popup_about_to_popup):
 			PopupWindow.instance.about_to_popup.connect(_on_popup_about_to_popup)
 	else:
@@ -601,6 +603,49 @@ func _on_score_replay_requested(record: Dictionary) -> void:
 	if UiStatMGR.current_state != UIStateManager.UIState.PLAY_VIEW:
 		UiStatMGR.change_state(UIStateManager.UIState.PLAY_VIEW)
 	EvtBus.start_replay_with.emit.call_deferred(payload)
+
+
+## 成绩详情点击「查看个人信息」：切到 ProfileView 展示对应玩家资料
+func _on_score_profile_requested(record: Dictionary) -> void:
+	var username := ""
+	for key in ["username", "userName"]:
+		if not record.has(key) or record[key] == null:
+			continue
+		var text := str(record[key]).strip_edges()
+		if not text.is_empty() and text != "<null>":
+			username = text
+			break
+	if username.is_empty():
+		EvtBus.notify("该成绩未关联账号信息，无法查看个人信息")
+		return
+	if PopupWindow.instance != null:
+		PopupWindow.instance.close_score_detail()
+	else:
+		GLogger.warning("PopupWindow 实例不可用，无法关闭成绩详情", "Main")
+	var seed_data := {}
+	var display_raw: Variant = record.get("displayName", null)
+	if display_raw == null:
+		display_raw = record.get("display_name", null)
+	if display_raw != null:
+		var display_name := str(display_raw).strip_edges()
+		if not display_name.is_empty() and display_name != "<null>":
+			seed_data["displayName"] = display_name
+	var avatar_raw: Variant = record.get("avatarUrl", null)
+	if avatar_raw == null:
+		avatar_raw = record.get("avatar_url", null)
+	if avatar_raw != null:
+		var avatar_url := str(avatar_raw).strip_edges()
+		if not avatar_url.is_empty() and avatar_url != "<null>":
+			seed_data["avatarUrl"] = avatar_url
+	if record.has("bio") and record["bio"] != null:
+		var bio := str(record["bio"])
+		seed_data["bio"] = "" if bio == "<null>" else bio
+	if AuthManager.is_self_username(username):
+		ProfileView.request_self_view()
+	else:
+		ProfileView.request_public_view(username, seed_data)
+	if UiStatMGR.current_state != UIStateManager.UIState.PROFILE_VIEW:
+		UiStatMGR.change_state(UIStateManager.UIState.PROFILE_VIEW, true)
 
 
 ## C# 播放器请求导航到播放器页（外部媒体命令"上下首"的入口语义：切歌由播放器负责，

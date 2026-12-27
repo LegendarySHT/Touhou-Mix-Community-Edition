@@ -29,12 +29,14 @@ static func is_available() -> bool:
 ##   headers      "Name: value" 形式的请求头数组（可空）
 ##   body         已编码的请求体字节（可空；JSON 由调用方自行 stringify 后转 UTF-8）
 ##   timeout_sec  本次请求的超时秒数（<= 0 时由 C# 侧按 10 秒处理）
+##   on_progress  可选上传进度回调：参数为 0..1 的 float，变化与完成时触发
 ## 返回原始结果字典（主线程）：
 ##   { result_code: int, status: int, body: PackedByteArray, error: String,
 ##     final_url: String, elapsed_ms: int }
 ## result_code 数值与 Godot HTTPRequest.Result 一致；HTTP 非 2xx 仍是 result_code = 0。
 static func request(method: String, url: String, headers: PackedStringArray = PackedStringArray(),
-		body: PackedByteArray = PackedByteArray(), timeout_sec: float = 10.0) -> Dictionary:
+		body: PackedByteArray = PackedByteArray(), timeout_sec: float = 10.0,
+		on_progress: Callable = Callable()) -> Dictionary:
 	var tree := _get_tree()
 	var pool := _get_pool()
 	if tree == null or pool == null:
@@ -44,6 +46,8 @@ static func request(method: String, url: String, headers: PackedStringArray = Pa
 	if request_id <= 0:
 		return _error_result("pool_rejected")
 	var first_poll := true
+	var last_progress := -1.0
+	var progress_tracking := on_progress.is_valid()
 	while is_instance_valid(pool):
 		var result: Variant = pool.call("take_result", request_id)
 		if result is Dictionary:
@@ -51,7 +55,14 @@ static func request(method: String, url: String, headers: PackedStringArray = Pa
 				# 保证任何请求都至少让出一帧：同步失败（如非法 URL）返回时，
 				# 调用方在 await 之后同步链式发下一条（图片加载放行队列）不会层层递归
 				await tree.process_frame
+			if progress_tracking and last_progress < 1.0:
+				on_progress.call(1.0)
 			return result
+		if progress_tracking:
+			var progress := float(pool.call("get_upload_progress", request_id))
+			if progress >= 0.0 and not is_equal_approx(progress, last_progress):
+				last_progress = progress
+				on_progress.call(progress)
 		first_poll = false
 		await tree.process_frame
 	return _error_result("pool_freed")

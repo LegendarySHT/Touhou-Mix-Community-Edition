@@ -58,23 +58,39 @@ func _snapshot() -> Dictionary:
 	}
 
 
-func test_成绩先返回而回放在后台完成() -> void:
+## 以协程方式发起上传并把结果写入 holder，供测试在放行前后检查是否已返回
+func _start_upload(manager: ScoreManager, midi: MidiData, holder: Dictionary,
+		replay_blob: PackedByteArray) -> void:
+	holder["result"] = await manager.upload_score(midi, _snapshot(), replay_blob)
+
+
+func test_上传等待成绩与回放两步都完成() -> void:
 	var manager: ScoreManager = ScoreManagerScript.new()
 	add_child_autofree(manager)
 	var midi := MidiData.new()
 	midi.file_hash = "hash-upload-order"
 	var fake := _fake_net as FakeNetScript
+	fake.replay_progress_steps.append(0.5)
+	var holder: Dictionary = {}
+	# 达到进度条阈值（64KB）才会传入进度回调
+	var replay_blob := PackedByteArray()
+	replay_blob.resize(64 * 1024)
 
-	var result: Dictionary = await manager.upload_score(
-		midi, _snapshot(), PackedByteArray([1, 2, 3]))
-
-	assert_true(result.get("ok", false), "成绩请求成功应立即返回")
+	_start_upload(manager, midi, holder, replay_blob)
+	for _index in range(5):
+		await get_tree().process_frame
 	assert_eq(fake.chart_checks, 1)
 	assert_eq(fake.score_posts, 1)
-	assert_true(fake.replay_started, "成绩成功后应已启动回放上传")
-	assert_false(fake.replay_finished, "upload_score 返回时不能等回放上传完成")
+	assert_true(fake.replay_started, "成绩成功后应继续发起回放上传")
+	assert_false(fake.replay_finished, "回放未放行时应保持挂起")
+	assert_true(holder.is_empty(), "回放未完成时 upload_score 不应返回")
 
 	fake.release_replay = true
 	for _index in range(5):
 		await get_tree().process_frame
-	assert_true(fake.replay_finished, "放行后回放后台协程应完成")
+	assert_true(fake.replay_finished, "放行后回放请求应完成")
+	assert_false(holder.is_empty(), "回放完成后 upload_score 应返回")
+	var result: Dictionary = holder.get("result", {})
+	assert_true(result.get("ok", false), "两步都完成才返回成功")
+	assert_true(result.get("replay_uploaded", false), "成功结果应标记回放已上传")
+	assert_eq(fake.replay_progress_events, [0.5, 1.0], "进度回调应包含中间进度与完成 1.0")

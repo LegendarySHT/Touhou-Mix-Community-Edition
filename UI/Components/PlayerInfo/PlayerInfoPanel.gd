@@ -452,6 +452,7 @@ func _open_profile_view() -> void:
 	if UiStatMGR.current_state == UIStateManager.UIState.PROFILE_VIEW:
 		return
 	_animate_to_state(State.LOGGED_IN, true)
+	ProfileView.request_self_view()
 	UiStatMGR.change_state(UIStateManager.UIState.PROFILE_VIEW, true)
 
 ## ProfileView 展开详情按钮（由 PlayerInfoContent.expand_toggled 触发）

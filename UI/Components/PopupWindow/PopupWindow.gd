@@ -6,6 +6,7 @@ static var instance: PopupWindow
 
 const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 const ReplayLauncherLib := preload("res://Game/ReplayLauncher.gd")
+const ScoreReportDialogScene := preload("res://UI/Components/PopupWindow/ScoreReportDialog.tscn")
 
 ## 弹窗样式盒缓存：同主题下所有控件共享，降低打开弹窗时的分配与内存占用
 var _style_cache: Dictionary = {}
@@ -16,7 +17,7 @@ signal window_close
 signal chart_download_requested(item: Dictionary)
 ## 详情页的在线赞踩计数变化（宿主据此刷新商店卡片）
 signal chart_reaction_changed(midi_hash: String, like_count: int, dislike_count: int)
-## 成绩详情页举报请求（宿主接入服务端举报接口）
+## 成绩详情页举报请求（确认填写原因后发出；record 附带 _report_reason；宿主接入服务端举报接口）
 signal score_report_requested(record: Dictionary)
 ## 成绩详情页查看回放请求（宿主接入回放数据 / 播放器）
 signal score_replay_requested(record: Dictionary)
@@ -29,6 +30,10 @@ signal score_chart_requested(record: Dictionary)
 var _score_detail_meta_gen: int = 0
 ## 成绩详情回放统计加载器（与回放播放共用统计缓存）
 var _replay_stats_launcher = null
+## 举报确认弹窗（第二层弹窗，挂载在 Window 下覆盖内容）
+var _report_dialog: Control = null
+## 等待举报确认的成绩记录
+var _report_record: Dictionary = {}
 
 var _confirm: bool = false
 ## 窗口内遮罩（场景里的 %WindowDim）：面板外的暗化与点击都由它承担
@@ -172,6 +177,7 @@ var _closing := false
 func _request_close() -> void:
 	if not visible or _closing:
 		return
+	_close_report_dialog()
 	_score_detail_meta_gen += 1
 	_closing = true
 	var tween := _window_popup_animate(false)
@@ -206,6 +212,9 @@ func _focus_current_page(force: bool = false) -> void:
 ## 页内还没有控件持有焦点时，第一次按方向键 / Tab 就把焦点放进当前页
 func _input(event: InputEvent) -> void:
 	if not visible:
+		return
+	# 举报确认弹窗打开时 Esc 只关闭该弹窗，不关闭整个成绩详情弹窗
+	if _report_dialog != null and is_instance_valid(_report_dialog) and _report_dialog.is_open():
 		return
 	# 页内控件（如按键录入）先消费的话不抢
 	if get_viewport().is_input_handled():
@@ -272,6 +281,7 @@ func _ready() -> void:
 		%KBModeAdjust._cancel_recording()
 		%FallingAdjust.stop_preview()
 		_score_detail_meta_gen += 1
+		_close_report_dialog()
 		# 退场动画已在 _request_close 播过；这里只收尾并通知调用方
 		_closing = false
 		_dim.visible = false
@@ -954,8 +964,9 @@ func show_score_detail(record: Dictionary, from_rect: Rect2 = Rect2()) -> void:
 	_score_detail_meta_gen += 1
 	%ScoreDetailPage.setup(record)
 	_score_detail_meta_gen = %ScoreDetailPage.get_meta_request_gen()
-	# 已缓存的回放元数据与统计同步回填，重复打开同一成绩不再重新请求/模拟
+	# 已缓存的回放元数据、统计与公开玩家资料同步回填，重复打开同一成绩不再重新请求/模拟
 	if not %ScoreDetailPage.is_local_best_record():
+		_apply_cached_score_player_profile(record)
 		var score_id := _score_detail_score_id(record)
 		if score_id > 0 and ServiceHub.score != null:
 			var cached_meta: Dictionary = ScoreManager.peek_replay_meta(score_id)
@@ -967,6 +978,7 @@ func show_score_detail(record: Dictionary, from_rect: Rect2 = Rect2()) -> void:
 						%ScoreDetailPage.apply_replay_stats(cached_stats)
 	_pop_up_window(11, "成绩详情", true, from_rect)
 	if not %ScoreDetailPage.is_local_best_record():
+		_fetch_score_detail_player_profile(record, _score_detail_meta_gen)
 		if not %ScoreDetailPage.has_replay_meta():
 			_fetch_score_detail_replay_meta(record, _score_detail_meta_gen)
 		elif %ScoreDetailPage.needs_replay_stats():
@@ -976,6 +988,73 @@ func show_score_detail(record: Dictionary, from_rect: Rect2 = Rect2()) -> void:
 
 func _score_detail_score_id(record: Dictionary) -> int:
 	return int(record.get("id", record.get("scoreId", record.get("score_id", 0))))
+
+
+## 成绩记录关联的登录用户名（匿名成绩返回空串）
+func _score_detail_username(record: Dictionary) -> String:
+	for key in ["username", "userName"]:
+		if not record.has(key) or record[key] == null:
+			continue
+		var text := str(record[key]).strip_edges()
+		if not text.is_empty() and text != "<null>":
+			return text
+	return ""
+
+
+## 先用本地缓存的公开玩家资料/统计填充顶部玩家卡片
+func _apply_cached_score_player_profile(record: Dictionary) -> void:
+	var username := _score_detail_username(record)
+	if username.is_empty():
+		return
+	var cached_profile: Dictionary = AuthManager.peek_cached_public_profile(username)
+	var cached_stats: Dictionary = AuthManager.peek_cached_public_profile_stats(username)
+	if cached_profile.is_empty() and cached_stats.is_empty():
+		return
+	%ScoreDetailPage.apply_player_profile(cached_profile, cached_stats)
+
+
+## 异步拉取公开玩家资料与统计（总 PP/等级/头像/简介），结果写回本地缓存
+func _fetch_score_detail_player_profile(record: Dictionary, gen: int) -> void:
+	var username := _score_detail_username(record)
+	if username.is_empty():
+		return
+	if ServiceHub.auth == null:
+		GLogger.warning("PopupWindow._fetch_score_detail_player_profile: AuthManager 不可用", "PopupWindow")
+		return
+	if ServiceHub.net == null or not ServiceHub.net.is_online:
+		return
+	var page := %ScoreDetailPage
+	await get_tree().process_frame
+	if not _score_detail_meta_still_current(gen, page):
+		return
+	var profile_res: Dictionary = await ServiceHub.auth.get_public_profile(username)
+	if not _score_detail_meta_still_current(gen, page):
+		return
+	if bool(profile_res.get("ok", false)):
+		var profile_data: Variant = profile_res.get("data")
+		if profile_data is Dictionary:
+			AuthManager.write_cached_public_profile(username, profile_data as Dictionary)
+			page.apply_player_profile(profile_data as Dictionary, {})
+		else:
+			GLogger.warning("PopupWindow: 公开玩家资料格式异常 (%s)" % username, "PopupWindow")
+	else:
+		GLogger.warning("PopupWindow: 获取公开玩家资料失败 (%s): %s" % [
+			username, str(profile_res.get("error", ""))], "PopupWindow")
+	if not _score_detail_meta_still_current(gen, page):
+		return
+	var stats_res: Dictionary = await ServiceHub.auth.get_public_profile_stats(username)
+	if not _score_detail_meta_still_current(gen, page):
+		return
+	if bool(stats_res.get("ok", false)):
+		var stats_data: Variant = stats_res.get("data")
+		if stats_data is Dictionary:
+			AuthManager.write_cached_public_profile_stats(username, stats_data as Dictionary)
+			page.apply_player_profile({}, stats_data as Dictionary)
+		else:
+			GLogger.warning("PopupWindow: 公开玩家统计格式异常 (%s)" % username, "PopupWindow")
+	else:
+		GLogger.warning("PopupWindow: 获取公开玩家统计失败 (%s): %s" % [
+			username, str(stats_res.get("error", ""))], "PopupWindow")
 
 ## 当前是否停在成绩详情页
 func is_score_detail_open() -> bool:
@@ -1071,10 +1150,73 @@ func _score_detail_meta_still_current(gen: int, page: ScoreDetailPage) -> bool:
 
 
 func _on_score_report_requested(record: Dictionary) -> void:
+	if record.is_empty():
+		GLogger.warning("PopupWindow._on_score_report_requested: 成绩记录为空", "PopupWindow")
+		%ScoreDetailPage.show_hint("成绩记录为空，无法举报")
+		return
+	_report_record = record.duplicate(true)
+	var dialog := _ensure_report_dialog()
+	if dialog == null:
+		GLogger.warning("PopupWindow: 举报确认弹窗创建失败", "PopupWindow")
+		%ScoreDetailPage.show_hint("无法打开举报确认弹窗")
+		return
+	var player_name := str(record.get("displayName", record.get("display_name", ""))).strip_edges()
+	if player_name.is_empty() or player_name == "<null>":
+		player_name = str(record.get("username", "")).strip_edges()
+	var message := "请填写举报原因，确认后将提交举报"
+	if not player_name.is_empty() and player_name != "<null>":
+		message = "举报玩家「%s」的这条成绩。请填写举报原因，确认后将提交举报" % player_name
+	dialog.call("open", "举报成绩", message, "请输入举报原因", 200)
+
+
+## 惰性创建举报确认弹窗并连接信号
+func _ensure_report_dialog() -> Control:
+	if _report_dialog != null and is_instance_valid(_report_dialog):
+		return _report_dialog
+	var host := get_node_or_null("%Window") as Control
+	if host == null:
+		return null
+	var dialog: Control = ScoreReportDialogScene.instantiate()
+	dialog.name = "ScoreReportDialog"
+	host.add_child(dialog)
+	if dialog.has_signal("submitted"):
+		dialog.connect("submitted", _on_report_reason_submitted)
+	else:
+		GLogger.warning("PopupWindow: 举报确认弹窗缺少 submitted 信号", "PopupWindow")
+	if dialog.has_signal("cancelled"):
+		dialog.connect("cancelled", _on_report_reason_cancelled)
+	else:
+		GLogger.warning("PopupWindow: 举报确认弹窗缺少 cancelled 信号", "PopupWindow")
+	_report_dialog = dialog
+	return dialog
+
+
+## 关闭举报确认弹窗（不触发外部信号）
+func _close_report_dialog() -> void:
+	_report_record = {}
+	if _report_dialog == null or not is_instance_valid(_report_dialog):
+		return
+	if _report_dialog.has_method("close"):
+		_report_dialog.call("close")
+
+
+## 举报确认提交：把原因随成绩记录转发给宿主，未接入时在详情页提示
+func _on_report_reason_submitted(reason: String) -> void:
+	var record := _report_record
+	_report_record = {}
+	if record.is_empty():
+		GLogger.warning("PopupWindow: 举报确认对应成绩记录为空", "PopupWindow")
+		return
+	var payload := record.duplicate(true)
+	payload["_report_reason"] = reason
 	if _has_signal_listener(&"score_report_requested"):
-		score_report_requested.emit(record)
+		score_report_requested.emit(payload)
 	else:
 		%ScoreDetailPage.show_hint("举报功能暂未接入服务端接口")
+
+
+func _on_report_reason_cancelled() -> void:
+	_report_record = {}
 
 func _on_score_replay_requested(record: Dictionary) -> void:
 	if _has_signal_listener(&"score_replay_requested"):

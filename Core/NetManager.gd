@@ -65,6 +65,9 @@ const REQUEST_TIMEOUT: float = 10.0
 ## 上传类请求超时（秒）：请求体是 base64 图片，服务端还要解码缩放，
 ## 按普通接口的超时容易在慢网络上白等一次失败
 const UPLOAD_REQUEST_TIMEOUT: float = 60.0
+## 回放上传超时（秒）：压缩后数百 KB、10 分钟曲目在慢速上行网络下耗时较长，
+## 独立于普通上传超时给更长的单次预算
+const REPLAY_UPLOAD_TIMEOUT: float = 180.0
 
 ## 谱面草稿上传超时（秒）：要传 MIDI（≤50MB）+ 人声（≤20MB）+ 封面（≤5MB），
 ## 走 CF 边缘 + 家庭宽带上行时 60s 必然掐断（实测 6.6MB 回源 24~36s）。
@@ -857,9 +860,10 @@ func _request(method: String, url: String, body: Variant, headers: PackedStringA
 
 ## 二进制请求体（回放上传用 application/octet-stream）
 ## 与 _request 同构：body 原样发送，不追加 Content-Type；调用方在 headers 中指定。
+## on_progress: 可选上传进度回调（0..1 的 float）；HTTPRequest 兜底路径不报告中间进度。
 func _request_binary(method: String, url: String, body: PackedByteArray,
 		headers: PackedStringArray = PackedStringArray(), auth_token: String = "",
-		timeout: float = 0.0) -> Dictionary:
+		timeout: float = 0.0, on_progress: Callable = Callable()) -> Dictionary:
 	var all_headers = headers.duplicate()
 	if not auth_token.is_empty():
 		all_headers.append("Authorization: Bearer %s" % auth_token)
@@ -868,7 +872,7 @@ func _request_binary(method: String, url: String, body: PackedByteArray,
 
 	var raw: Dictionary
 	if NetPool.is_available():
-		raw = await NetPool.request(method, url, all_headers, body, effective_timeout)
+		raw = await NetPool.request(method, url, all_headers, body, effective_timeout, on_progress)
 	else:
 		raw = await _request_via_http_request_raw(method, url, all_headers, body, effective_timeout)
 

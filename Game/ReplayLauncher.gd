@@ -4,31 +4,74 @@ extends RefCounted
 ## 另提供成绩详情用的回放统计加载（准度曲线与时间偏移），结果按成绩 ID 缓存。
 ## 只负责数据准备，不切换 UI 状态。
 
+## 在线内容缓存（回放统计持久化）
+const OnlineCache := preload("res://Core/OnlineContentCache.gd")
 ## 下载谱面后等待曲库重载完成的最长时间（毫秒）
 const MAX_CHART_WAIT_MS := 8000
 ## 回放统计内存缓存条数上限
 const STATS_CACHE_LIMIT := 32
+## 回放统计持久化缓存命名空间
+const STATS_CACHE_NAMESPACE := "replays"
 
 ## 所有实例共享回放播放互斥与统计缓存，避免重复加载同一回放
 static var _playback_busy: bool = false
 ## 进行中的统计加载数量，仅用于状态查询
 static var _stats_active: int = 0
 static var _stats_cache: Dictionary = {}
-static var _stats_cache_order: Array[int] = []
+static var _stats_cache_order: Array[String] = []
 
 
 func is_busy() -> bool:
 	return _playback_busy or _stats_active > 0
 
 
-## 读取已缓存的成绩统计副本；未缓存返回空字典
+## 当前服务器地址；用于内存统计缓存按服务器隔离
+static func _current_server_url() -> String:
+	if ServiceHub.net != null:
+		var url := str(ServiceHub.net.server_url).strip_edges()
+		if not url.is_empty():
+			return url
+	if ServiceHub.config == null:
+		GLogger.warning("ReplayLauncher: ConfigManager 不可用，无法读取服务器地址", "Replay")
+		return ""
+	return str(ServiceHub.config.get_string("server_address", "")).strip_edges()
+
+
+## 内存统计缓存键：成绩 ID 加当前服务器地址，切换服务器后互不串用
+static func _stats_memory_key(score_id: int) -> String:
+	return "%d@%s" % [score_id, _current_server_url()]
+
+
+## 持久化统计缓存键（v2 起包含由 enabledIndices 还原的启用音轨配置）
+static func _stats_disk_key(score_id: int) -> String:
+	return "stats2|%d" % score_id
+
+
+## 读取已缓存的成绩统计副本：先查内存缓存，未命中再读持久化缓存；未缓存返回空字典
 static func get_cached_stats(score_id: int) -> Dictionary:
-	if score_id <= 0 or not _stats_cache.has(score_id):
+	if score_id <= 0:
 		return {}
-	var cached: Variant = _stats_cache[score_id]
-	if not (cached is Dictionary):
+	var memory_key := _stats_memory_key(score_id)
+	if _stats_cache.has(memory_key):
+		var cached: Variant = _stats_cache[memory_key]
+		if cached is Dictionary:
+			_touch_stats_memory(memory_key)
+			return (cached as Dictionary).duplicate(true)
+		GLogger.warning("ReplayLauncher: 内存统计缓存格式异常 (score=%d)" % score_id, "Replay")
+		_stats_cache.erase(memory_key)
+		_stats_cache_order.erase(memory_key)
+	if not OnlineCache.is_read_allowed():
 		return {}
-	return (cached as Dictionary).duplicate(true)
+	var entry: Dictionary = OnlineCache.read(STATS_CACHE_NAMESPACE, _stats_disk_key(score_id))
+	if entry.is_empty():
+		return {}
+	var payload: Variant = OnlineCache.payload_of(entry, null)
+	if not (payload is Dictionary):
+		GLogger.warning("ReplayLauncher: 磁盘统计缓存格式异常 (score=%d)" % score_id, "Replay")
+		return {}
+	var stats: Dictionary = payload
+	_store_stats_memory(score_id, stats)
+	return stats.duplicate(true)
 
 
 ## 读取并模拟一条成绩的回放。
@@ -50,9 +93,9 @@ func load_replay_stats(record: Dictionary, cancel_check: Callable = Callable()) 
 	var score_id := _score_id_of(record)
 	if score_id <= 0:
 		return _fail("该成绩缺少回放标识")
-	if _stats_cache.has(score_id):
-		var cached: Dictionary = _stats_cache[score_id]
-		return { "ok": true, "payload": {}, "stats": cached.duplicate(true), "error_text": "" }
+	var cached: Dictionary = get_cached_stats(score_id)
+	if not cached.is_empty():
+		return { "ok": true, "payload": {}, "stats": cached, "error_text": "" }
 	if _is_cancelled(cancel_check):
 		return _fail("已取消")
 	_stats_active += 1
@@ -149,7 +192,8 @@ func _load_inner(record: Dictionary, stats_only: bool, cancel_check: Callable = 
 		chart = viewer.GetChartArrays()
 		if chart.is_empty():
 			return _fail("回放谱面数据缺失")
-	if not viewer.Simulate():
+	var simulated: bool = viewer.SimulateForStats() if stats_only else viewer.Simulate()
+	if not simulated:
 		GLogger.warning("ReplayLauncher: 回放模拟失败: %s" % viewer.GetLastError(), "Replay")
 		return _fail("回放模拟失败：%s" % viewer.GetLastError())
 	var claim: Dictionary = viewer.GetResultClaim()
@@ -157,10 +201,15 @@ func _load_inner(record: Dictionary, stats_only: bool, cancel_check: Callable = 
 		GLogger.warning("ReplayLauncher: 回放结果缺失", "Replay")
 		return _fail("回放结果缺失")
 	var stats: Dictionary = viewer.GetReplayStats()
+	if stats_only and stats.is_empty():
+		GLogger.warning("ReplayLauncher: 回放统计缺失: %s" % viewer.GetLastError(), "Replay")
+		return _fail("回放统计计算失败")
+	if not stats.is_empty():
+		_merge_header_stats(stats, header)
+		_merge_track_configs(stats, midi, header)
+	elif not stats_only:
+		GLogger.warning("ReplayLauncher: 回放统计缺失: %s" % viewer.GetLastError(), "Replay")
 	if stats_only:
-		if stats.is_empty():
-			GLogger.warning("ReplayLauncher: 回放统计缺失: %s" % viewer.GetLastError(), "Replay")
-			return _fail("回放统计计算失败")
 		return { "ok": true, "payload": {}, "stats": stats, "error_text": "" }
 	var lane_count: int = viewer.GetLaneCount()
 	if lane_count <= 0:
@@ -199,13 +248,150 @@ func _load_inner(record: Dictionary, stats_only: bool, cancel_check: Callable = 
 func _cache_stats(score_id: int, stats: Dictionary) -> void:
 	if stats.is_empty():
 		return
-	if _stats_cache_order.has(score_id):
-		_stats_cache_order.erase(score_id)
-	_stats_cache_order.append(score_id)
-	_stats_cache[score_id] = stats.duplicate(true)
+	var plain := _plain_stats(stats)
+	_store_stats_memory(score_id, plain)
+	OnlineCache.write(STATS_CACHE_NAMESPACE, _stats_disk_key(score_id), plain)
+
+
+## 统计中的直方图/分档计数统一转成普通 Array，保证写入 JSON 缓存后语义不变
+static func _plain_stats(stats: Dictionary) -> Dictionary:
+	var out: Dictionary = stats.duplicate(true)
+	for key in ["timingHistogram", "perfectTimingCounts"]:
+		if not out.has(key):
+			continue
+		var raw: Variant = out[key]
+		if raw is PackedInt32Array or raw is PackedFloat32Array or raw is Array:
+			var items: Array = []
+			for item in raw:
+				items.append(int(item))
+			out[key] = items
+	return out
+
+
+## 写入内存统计缓存并维护 LRU 顺序
+static func _store_stats_memory(score_id: int, stats: Dictionary) -> void:
+	if stats.is_empty():
+		return
+	var memory_key := _stats_memory_key(score_id)
+	_stats_cache[memory_key] = _plain_stats(stats)
+	_touch_stats_memory(memory_key)
 	while _stats_cache_order.size() > STATS_CACHE_LIMIT:
-		var oldest: int = _stats_cache_order.pop_front()
+		var oldest: String = _stats_cache_order.pop_front()
 		_stats_cache.erase(oldest)
+
+
+## 把内存缓存键移到 LRU 队尾
+static func _touch_stats_memory(memory_key: String) -> void:
+	if _stats_cache_order.has(memory_key):
+		_stats_cache_order.erase(memory_key)
+	_stats_cache_order.append(memory_key)
+
+
+## 把回放头中后端未暴露但弹窗需要的字段补充进统计结果；已有字段与空值不覆盖
+func _merge_header_stats(stats: Dictionary, header: Dictionary) -> void:
+	var judge: Variant = header.get("judge", null)
+	if judge is Dictionary:
+		var judge_dict: Dictionary = judge
+		if judge_dict.has("keyboardMode") and judge_dict["keyboardMode"] != null:
+			if judge_dict["keyboardMode"] is bool:
+				if not stats.has("keyboardMode"):
+					stats["keyboardMode"] = judge_dict["keyboardMode"]
+			else:
+				GLogger.warning("ReplayLauncher: 回放头部 keyboardMode 类型异常", "Replay")
+		if judge_dict.has("laneCount") and judge_dict["laneCount"] != null:
+			if (judge_dict["laneCount"] is int) or (judge_dict["laneCount"] is float):
+				if not stats.has("effectiveLaneCount"):
+					stats["effectiveLaneCount"] = int(judge_dict["laneCount"])
+			else:
+				GLogger.warning("ReplayLauncher: 回放头部 laneCount 类型异常", "Replay")
+	else:
+		GLogger.warning("ReplayLauncher: 回放头部缺少判定配置", "Replay")
+	var claim: Variant = header.get("claim", null)
+	if claim is Dictionary:
+		var claim_dict: Dictionary = claim
+		if claim_dict.has("playDurationMs") and claim_dict["playDurationMs"] != null:
+			if (claim_dict["playDurationMs"] is int) or (claim_dict["playDurationMs"] is float):
+				if not stats.has("playDurationMs"):
+					stats["playDurationMs"] = float(claim_dict["playDurationMs"])
+			else:
+				GLogger.warning("ReplayLauncher: 回放头部 playDurationMs 类型异常", "Replay")
+	else:
+		GLogger.warning("ReplayLauncher: 回放头部缺少成绩声明", "Replay")
+	var platform: Variant = header.get("platform", null)
+	if platform is Dictionary:
+		var platform_dict: Dictionary = platform
+		if platform_dict.has("os") and platform_dict["os"] != null:
+			var os_text := str(platform_dict["os"]).strip_edges()
+			if not os_text.is_empty():
+				if not stats.has("platform"):
+					stats["platform"] = os_text
+			else:
+				GLogger.warning("ReplayLauncher: 回放头部平台系统为空", "Replay")
+	else:
+		GLogger.warning("ReplayLauncher: 回放头部缺少平台信息", "Replay")
+
+
+## 从回放头的 enabledIndices 与解析后的 MIDI 音符轨道/通道还原本局启用的 (track, channel) 配置。
+## 回放 v1 头部只保存启用音符索引，不直接保存音轨配置；按索引映射回音符的轨道/通道即可还原。
+func _merge_track_configs(stats: Dictionary, midi: MidiData, header: Dictionary) -> void:
+	if stats.has("selected_track_configs"):
+		return
+	if midi == null or midi.notes_soa == null or midi.notes_soa.size() <= 0:
+		GLogger.warning("ReplayLauncher: 谱面音符未解析，无法还原启用音轨配置", "Replay")
+		return
+	var indices := _extract_enabled_indices(header)
+	if indices.is_empty():
+		GLogger.warning("ReplayLauncher: 回放头缺少 enabledIndices，无法还原启用音轨配置", "Replay")
+		return
+	var soa := midi.notes_soa
+	var note_count := soa.size()
+	var pairs: Dictionary = {}
+	for raw_index in indices:
+		var index := int(raw_index)
+		if index < 0 or index >= note_count:
+			continue
+		var track := soa.track(index)
+		var channel := soa.channel(index)
+		if not pairs.has(track):
+			pairs[track] = {}
+		(pairs[track] as Dictionary)[channel] = true
+	if pairs.is_empty():
+		GLogger.warning("ReplayLauncher: 启用音符索引无法映射到任何音轨", "Replay")
+		return
+	var result: Dictionary = {}
+	var tracks: Array = pairs.keys()
+	tracks.sort()
+	for track in tracks:
+		var channels: Array = (pairs[track] as Dictionary).keys()
+		channels.sort()
+		var channel_list: Array = []
+		for channel in channels:
+			channel_list.append(int(channel))
+		result[str(int(track))] = channel_list
+	stats["selected_track_configs"] = result
+
+
+## 从回放头 generation 中取出启用的音符索引数组；缺失或类型异常返回空数组
+func _extract_enabled_indices(header: Dictionary) -> Array:
+	var generation: Variant = header.get("generation", null)
+	if not (generation is Dictionary):
+		GLogger.warning("ReplayLauncher: 回放头部缺少生成配置", "Replay")
+		return []
+	var generation_dict: Dictionary = generation
+	for key in ["enabledIndices", "enabled_indices"]:
+		if not generation_dict.has(key) or generation_dict[key] == null:
+			continue
+		var raw: Variant = generation_dict[key]
+		if raw is Array:
+			return raw
+		if raw is PackedInt32Array:
+			var indices: Array = []
+			for value in raw:
+				indices.append(int(value))
+			return indices
+		GLogger.warning("ReplayLauncher: 回放头部 enabledIndices 类型异常", "Replay")
+		return []
+	return []
 
 
 ## 查找本地谱面；缺失时尝试联网下载并等待曲库重载

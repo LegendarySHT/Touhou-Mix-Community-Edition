@@ -31,7 +31,9 @@ const DIR_USERS := "users"
 ## 与具体服务器无关的元信息快照（版本清单等）。这类内容由调用方用 scope 参数
 ## 指定隔离键，不受 server_address 影响（更新清单是官方固定地址，不跟随自建服务器漂移）。
 const DIR_META := "meta"
-const NAMESPACES := [DIR_CHARTS, DIR_STORE, DIR_USERS, DIR_META]
+## 回放相关：封存后的回放元数据、统计结果与压缩字节（公开数据，按服务器隔离）
+const DIR_REPLAYS := "replays"
+const NAMESPACES := [DIR_CHARTS, DIR_STORE, DIR_USERS, DIR_META, DIR_REPLAYS]
 
 static var _housekeeping_done: bool = false
 static var _write_counter: int = 0
@@ -48,6 +50,17 @@ static func is_enabled() -> bool:
 ## 开启只显示本地缓存，绝不发起联网请求。
 static func show_when_offline() -> bool:
 	return is_enabled() and ServiceHub.config.get_int("cache_show_when_offline", 0) == 1
+
+
+## 当前是否允许读取本地缓存（总开关开启，且不在关闭在线模式或禁止离线展示时）。
+## 供 SWR 读缓存路径统一判断，避免各调用方重复拼同样条件。
+static func is_read_allowed() -> bool:
+	if not is_enabled():
+		return false
+	if ServiceHub.net == null:
+		return true
+	var offline_mode := ServiceHub.net.connect_state == NetManager.ConnectState.OFFLINE_MODE
+	return not offline_mode or show_when_offline()
 
 
 # ============ 读 / 写 ============

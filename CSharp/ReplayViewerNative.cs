@@ -76,6 +76,9 @@ public partial class ReplayViewerNative : RefCounted
     private ReplayClaim? _resultClaim;
     private readonly List<JudgmentTimelineEntry> _judgments = new();
     private readonly List<ScoreUpdateEntry> _scoreUpdates = new();
+    // 统计模式下的准度样本：时间与准度平行存储，避免构建播放用的完整快照列表
+    private readonly List<double> _statAccuracyTimes = new();
+    private readonly List<double> _statAccuracyValues = new();
     private readonly List<TouchEventEntry> _touchEvents = new();
     private readonly List<KeyEventEntry> _keyEvents = new();
     private readonly List<string> _fingerprintDiffs = new();
@@ -433,36 +436,7 @@ public partial class ReplayViewerNative : RefCounted
                 }
             }
 
-            var rank = score.GetRank();
-            _resultClaim = new ReplayClaim
-            {
-                TotalScore = score.GetTotalScoreInt(),
-                MaxCombo = score.MaxCombo,
-                Accuracy = score.GetAccuracy(),
-                Pp = score.GetPp(),
-                Rank = rank,
-                Perfect = score.JudgeCounts[(int)Judgment.Perfect],
-                Great = score.JudgeCounts[(int)Judgment.Great],
-                Good = score.JudgeCounts[(int)Judgment.Good],
-                Bad = score.JudgeCounts[(int)Judgment.Bad],
-                Miss = score.JudgeCounts[(int)Judgment.Miss],
-                Early = score.EarlyCount,
-                Late = score.LateCount,
-                TotalNotes = chart.JudgmentCount,
-                Cleared = rank != "F" && rank != "W",
-                PlayDurationMs = header.Claim.PlayDurationMs,
-            };
-            var claimDiffs = ReplaySimulator.CompareClaim(header.Claim, _resultClaim);
-            _timingMeanMs = score.GetTimingMeanMs();
-            _timingStddevMs = score.GetTimingStddevMs();
-            _timingOffsetCount = score.TimingOffsetCount;
-            _timingHistogram = (int[])score.TimingHistogram.Clone();
-            _perfectTimingCounts = (int[])score.PerfectTimingCounts.Clone();
-            _hasReplayStats = true;
-            _verifyDiffs.Clear();
-            _verifyDiffs.AddRange(_fingerprintDiffs);
-            _verifyDiffs.AddRange(claimDiffs);
-            _hasSimulated = true;
+            FinalizeSimulation(score, header, chart);
             return true;
         }
         catch (Exception exception)
@@ -471,6 +445,126 @@ public partial class ReplayViewerNative : RefCounted
             ResetSimulationState();
             return false;
         }
+    }
+
+    /// <summary>
+    /// 只计算成绩统计与结果声明：与 <see cref="Simulate"/> 使用同一套判定和计分，
+    /// 但不构建判定时间线、分数快照、触摸与按键列表，也不逐事件比对 11 项计分状态。
+    /// </summary>
+    public bool SimulateForStats()
+    {
+        _lastError = string.Empty;
+        ResetSimulationState();
+        try
+        {
+            if (_header == null)
+            {
+                throw new InvalidOperationException("replay has not been loaded");
+            }
+            if (_chart == null)
+            {
+                throw new InvalidOperationException("chart has not been generated");
+            }
+            var header = _header;
+            var chart = _chart;
+
+            var judge = new JudgeCore();
+            judge.Configure(header.Judge);
+            judge.LoadSequences(
+                chart.StartsMs,
+                chart.DurationsMs,
+                chart.Lanes,
+                chart.Pitches,
+                chart.Types);
+            var score = new ScoreCore();
+
+            var currentClockMs = 0.0;
+            foreach (var replayEvent in _events)
+            {
+                bool hadJudgment;
+                switch (replayEvent.Kind)
+                {
+                    case ReplayEventKind.Tick:
+                        currentClockMs = replayEvent.TimeMs;
+                        hadJudgment = ProcessOutputsForStats(judge.Tick(replayEvent.TimeMs), score);
+                        break;
+                    case ReplayEventKind.Key:
+                        hadJudgment = ProcessOutputsForStats(
+                            judge.Key(replayEvent.TokenId, replayEvent.Lane, replayEvent.Down),
+                            score);
+                        break;
+                    case ReplayEventKind.Touch:
+                        hadJudgment = ProcessOutputsForStats(
+                            judge.Touch(
+                                replayEvent.TouchId,
+                                replayEvent.X,
+                                replayEvent.Y,
+                                replayEvent.TouchPhase),
+                            score);
+                        break;
+                    case ReplayEventKind.State:
+                        judge.ApplyState(ReplayStateCodec.Deserialize(replayEvent.StateJson));
+                        hadJudgment = false;
+                        break;
+                    case ReplayEventKind.End:
+                        hadJudgment = false;
+                        break;
+                    default:
+                        throw new InvalidDataException(
+                            $"unsupported replay event kind: {replayEvent.Kind}");
+                }
+
+                if (hadJudgment)
+                {
+                    _statAccuracyTimes.Add(currentClockMs);
+                    _statAccuracyValues.Add(score.GetAccuracy());
+                }
+            }
+
+            FinalizeSimulation(score, header, chart);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            _lastError = DescribeError(exception);
+            ResetSimulationState();
+            return false;
+        }
+    }
+
+    /// <summary>汇总模拟结果并保存统计字段（完整模拟与仅统计模式共用）。</summary>
+    private void FinalizeSimulation(ScoreCore score, ReplayHeader header, ReplayChart chart)
+    {
+        var rank = score.GetRank();
+        _resultClaim = new ReplayClaim
+        {
+            TotalScore = score.GetTotalScoreInt(),
+            MaxCombo = score.MaxCombo,
+            Accuracy = score.GetAccuracy(),
+            Pp = score.GetPp(),
+            Rank = rank,
+            Perfect = score.JudgeCounts[(int)Judgment.Perfect],
+            Great = score.JudgeCounts[(int)Judgment.Great],
+            Good = score.JudgeCounts[(int)Judgment.Good],
+            Bad = score.JudgeCounts[(int)Judgment.Bad],
+            Miss = score.JudgeCounts[(int)Judgment.Miss],
+            Early = score.EarlyCount,
+            Late = score.LateCount,
+            TotalNotes = chart.JudgmentCount,
+            Cleared = rank != "F" && rank != "W",
+            PlayDurationMs = header.Claim.PlayDurationMs,
+        };
+        var claimDiffs = ReplaySimulator.CompareClaim(header.Claim, _resultClaim);
+        _timingMeanMs = score.GetTimingMeanMs();
+        _timingStddevMs = score.GetTimingStddevMs();
+        _timingOffsetCount = score.TimingOffsetCount;
+        _timingHistogram = (int[])score.TimingHistogram.Clone();
+        _perfectTimingCounts = (int[])score.PerfectTimingCounts.Clone();
+        _hasReplayStats = true;
+        _verifyDiffs.Clear();
+        _verifyDiffs.AddRange(_fingerprintDiffs);
+        _verifyDiffs.AddRange(claimDiffs);
+        _hasSimulated = true;
     }
 
     public Godot.Collections.Array GetJudgments()
@@ -626,6 +720,10 @@ public partial class ReplayViewerNative : RefCounted
     private Godot.Collections.Array BuildAccuracyHistory()
     {
         const int maxPoints = 240;
+        if (_statAccuracyTimes.Count > 0)
+        {
+            return BuildAccuracyHistoryFromStatSamples(maxPoints);
+        }
         var changed = new List<ScoreUpdateEntry>();
         var lastAccuracy = double.NaN;
         foreach (var entry in _scoreUpdates)
@@ -662,6 +760,52 @@ public partial class ReplayViewerNative : RefCounted
             {
                 { "timeMs", entry.TimeMs },
                 { "accuracy", entry.Accuracy },
+            });
+        }
+        return result;
+    }
+
+    /// <summary>由统计模式的紧凑样本生成准度曲线，过滤与采样规则与完整快照路径一致。</summary>
+    private Godot.Collections.Array BuildAccuracyHistoryFromStatSamples(int maxPoints)
+    {
+        var changedTimes = new List<double>();
+        var changedAccuracies = new List<double>();
+        var lastAccuracy = double.NaN;
+        for (var i = 0; i < _statAccuracyTimes.Count; i++)
+        {
+            var accuracy = _statAccuracyValues[i];
+            if (!double.IsNaN(lastAccuracy) && Math.Abs(accuracy - lastAccuracy) < 1e-12)
+            {
+                continue;
+            }
+            changedTimes.Add(_statAccuracyTimes[i]);
+            changedAccuracies.Add(accuracy);
+            lastAccuracy = accuracy;
+        }
+        var result = new Godot.Collections.Array();
+        if (changedTimes.Count == 0)
+        {
+            return result;
+        }
+        if (changedTimes.Count <= maxPoints)
+        {
+            for (var i = 0; i < changedTimes.Count; i++)
+            {
+                result.Add(new Godot.Collections.Dictionary
+                {
+                    { "timeMs", changedTimes[i] },
+                    { "accuracy", changedAccuracies[i] },
+                });
+            }
+            return result;
+        }
+        for (var i = 0; i < maxPoints; i++)
+        {
+            var index = (int)Math.Round(i * (changedTimes.Count - 1) / (double)(maxPoints - 1));
+            result.Add(new Godot.Collections.Dictionary
+            {
+                { "timeMs", changedTimes[index] },
+                { "accuracy", changedAccuracies[index] },
             });
         }
         return result;
@@ -731,6 +875,39 @@ public partial class ReplayViewerNative : RefCounted
                         $"unsupported judge output kind: {output.Kind}");
             }
         }
+    }
+
+    /// <summary>处理判定输出并返回本次事件是否产生了至少一次判定。</summary>
+    private static bool ProcessOutputsForStats(JudgeOutput[] outputs, ScoreCore score)
+    {
+        var hadJudgment = false;
+        foreach (var output in outputs)
+        {
+            switch (output.Kind)
+            {
+                case JudgeOutputKind.Judgment:
+                    score.RecordJudgment(
+                        (Judgment)output.Result,
+                        (BlockType)output.BlockType,
+                        output.TimingSeconds,
+                        output.SignedOffsetSeconds,
+                        output.LongInstanceId,
+                        output.LongDurationSeconds);
+                    hadJudgment = true;
+                    break;
+                case JudgeOutputKind.LongHoldProgress:
+                    score.RecordLongHoldProgress(output.LongInstanceId, output.Progress);
+                    break;
+                case JudgeOutputKind.LimitFailed:
+                case JudgeOutputKind.ManualNoteOn:
+                case JudgeOutputKind.ManualNoteOff:
+                    break;
+                default:
+                    throw new InvalidOperationException(
+                        $"unsupported judge output kind: {output.Kind}");
+            }
+        }
+        return hadJudgment;
     }
 
     private void AppendJudgment(JudgeOutput output, double currentClockMs, ReplayChart chart)
@@ -906,6 +1083,8 @@ public partial class ReplayViewerNative : RefCounted
         _resultClaim = null;
         _judgments.Clear();
         _scoreUpdates.Clear();
+        _statAccuracyTimes.Clear();
+        _statAccuracyValues.Clear();
         _touchEvents.Clear();
         _keyEvents.Clear();
         _hasReplayStats = false;

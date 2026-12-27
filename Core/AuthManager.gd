@@ -5,6 +5,8 @@ class_name AuthManager
 const SERVICE_ID := "AuthManager"
 const SERVICE_DEPS := ["NetManager"]
 
+const OnlineCache := preload("res://Core/OnlineContentCache.gd")
+
 ## 认证管理器：登录态、token 持久化、带认证的请求
 ## 通过 Main.gd 手动 add_child，使用 ServiceHub.auth 访问
 
@@ -288,3 +290,93 @@ func get_best_scores(limit: int = 20, offset: int = 0) -> Dictionary:
 ## 获取最多游玩：GET /api/users/me/scores/most?limit=&offset=
 func get_most_played(limit: int = 20, offset: int = 0) -> Dictionary:
 	return await authed_request("GET", "/api/users/me/scores/most?limit=%d&offset=%d" % [limit, offset])
+
+# ========== 公开玩家资料 ==========
+
+## 获取公开玩家资料：GET /api/users/profile?username=...
+## 匿名可读，不附带 token
+func get_public_profile(username: String) -> Dictionary:
+	if ServiceHub.net == null:
+		return { "ok": false, "status": 0, "data": null, "error": "net_unavailable" }
+	var url := "%s/api/users/profile?username=%s" % [
+		ServiceHub.net.server_url, username.strip_edges().uri_encode()
+	]
+	return await ServiceHub.net._request("GET", url, null)
+
+## 获取公开玩家统计：GET /api/users/profile/stats?username=...
+func get_public_profile_stats(username: String) -> Dictionary:
+	if ServiceHub.net == null:
+		return { "ok": false, "status": 0, "data": null, "error": "net_unavailable" }
+	var url := "%s/api/users/profile/stats?username=%s" % [
+		ServiceHub.net.server_url, username.strip_edges().uri_encode()
+	]
+	return await ServiceHub.net._request("GET", url, null)
+
+## 获取公开玩家成绩列表：GET /api/users/profile/scores?username=&tab=&limit=&offset=
+## tab 取 recent / best / most
+func get_public_profile_scores(username: String, tab: String = "recent", limit: int = 20, offset: int = 0) -> Dictionary:
+	if ServiceHub.net == null:
+		return { "ok": false, "status": 0, "data": null, "error": "net_unavailable" }
+	var url := "%s/api/users/profile/scores?username=%s&tab=%s&limit=%d&offset=%d" % [
+		ServiceHub.net.server_url,
+		username.strip_edges().uri_encode(),
+		tab.strip_edges().uri_encode(),
+		limit,
+		offset,
+	]
+	return await ServiceHub.net._request("GET", url, null)
+
+## 判断给定用户名是否为当前登录账号（忽略大小写与首尾空白）
+static func is_self_username(username: String) -> bool:
+	var target := username.strip_edges()
+	if target.is_empty():
+		return false
+	var auth := instance
+	if auth == null or not is_instance_valid(auth) or not auth.is_logged_in:
+		return false
+	var current = auth.current_user
+	if not current is Dictionary:
+		return false
+	var current_name := str((current as Dictionary).get("username", "")).strip_edges()
+	return not current_name.is_empty() and current_name.to_lower() == target.to_lower()
+
+## 读取公开玩家资料缓存（当前不允许读缓存时返回空字典）
+static func peek_cached_public_profile(username: String) -> Dictionary:
+	return _peek_public_cache(_public_cache_key("public_profile", username))
+
+## 读取公开玩家统计缓存（当前不允许读缓存时返回空字典）
+static func peek_cached_public_profile_stats(username: String) -> Dictionary:
+	return _peek_public_cache(_public_cache_key("public_stats", username))
+
+## 写入公开玩家资料缓存
+static func write_cached_public_profile(username: String, data: Dictionary) -> void:
+	var key := _public_cache_key("public_profile", username)
+	if key.is_empty():
+		GLogger.warning("公开玩家资料缓存 key 为空，忽略写入", "AuthMGR")
+		return
+	OnlineCache.write("users", key, data, false)
+
+## 写入公开玩家统计缓存
+static func write_cached_public_profile_stats(username: String, data: Dictionary) -> void:
+	var key := _public_cache_key("public_stats", username)
+	if key.is_empty():
+		GLogger.warning("公开玩家统计缓存 key 为空，忽略写入", "AuthMGR")
+		return
+	OnlineCache.write("users", key, data, false)
+
+static func _public_cache_key(prefix: String, username: String) -> String:
+	var user := username.strip_edges().to_lower()
+	if user.is_empty():
+		return ""
+	return "%s|%s" % [prefix, user]
+
+static func _peek_public_cache(key: String) -> Dictionary:
+	if key.is_empty() or not OnlineCache.is_read_allowed():
+		return {}
+	var entry := OnlineCache.read("users", key, false)
+	if entry.is_empty():
+		return {}
+	var payload: Variant = OnlineCache.payload_of(entry, null)
+	if not payload is Dictionary:
+		return {}
+	return (payload as Dictionary).duplicate(true)

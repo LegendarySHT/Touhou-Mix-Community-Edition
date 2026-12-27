@@ -39,6 +39,13 @@ func test_成绩上传失败仍是普通失败() -> void:
 		"failed")
 
 
+func test_回放失败错误码转为可读中文() -> void:
+	assert_eq(ScoreViewScript.replay_failure_text("replay_too_large"), "回放文件过大")
+	assert_eq(ScoreViewScript.replay_failure_text("replay_invalid"), "回放数据无效")
+	assert_eq(ScoreViewScript.replay_failure_text("HTTP 500 (result=0)"), "HTTP 500 (result=0)")
+	assert_eq(ScoreViewScript.replay_failure_text(""), "上传异常")
+
+
 func test_跳过上传保持原归类() -> void:
 	assert_eq(
 		ScoreViewScript.classify_upload_result({
