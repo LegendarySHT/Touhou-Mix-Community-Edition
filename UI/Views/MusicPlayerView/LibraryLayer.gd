@@ -122,7 +122,8 @@ func apply_theme() -> void:
 	for b in [%FilterStatusBtn, %FilterDataBtn, %SortOrderBtn, %BatchAddBtn, %BatchFavBtn]:
 		_style_glass_button(b as Button)
 	%LibraryEmpty.add_theme_color_override("font_color", GlassStyle.text_secondary())
-	if _vlist != null:
+	# 间距未变时无需重建卡片池（apply_theme 在主题切换时会被再次调用）
+	if _vlist != null and (_vlist.row_gap != LIBRARY_ROW_GAP or _vlist.col_gap != LIBRARY_COL_GAP):
 		_vlist.row_gap = LIBRARY_ROW_GAP
 		_vlist.col_gap = LIBRARY_COL_GAP
 		_vlist.remeasure()

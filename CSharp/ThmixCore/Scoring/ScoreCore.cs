@@ -67,7 +67,11 @@ public sealed class ScoreCore
 
     private readonly Dictionary<int, double> _longHeads = new();
     private readonly Dictionary<int, double> _longHoldProgress = new();
+    // 长条按住倍率只取决于长条时长，在头判定登记时预先算好，避免按住期间每帧重复计算
+    private readonly Dictionary<int, double> _longHoldMultipliers = new();
     private double _slideCurrentMultiplier = SlideInitialMultiplier;
+    private bool _comboMultiplierDirty = true;
+    private double _comboMultiplier = 1.0;
 
     public double TotalScore { get; private set; }
     public int Combo { get; private set; }
@@ -113,6 +117,8 @@ public sealed class ScoreCore
         int longInstanceId = -1,
         double longDurationSeconds = 0.0)
     {
+        // 判定可能改变连击，失效连击倍率缓存
+        _comboMultiplierDirty = true;
         JudgeCounts[(int)judgment]++;
         if (judgment == Judgment.Perfect)
         {
@@ -232,6 +238,8 @@ public sealed class ScoreCore
         _slideCurrentMultiplier = SlideInitialMultiplier;
         _longHeads.Clear();
         _longHoldProgress.Clear();
+        _longHoldMultipliers.Clear();
+        _comboMultiplierDirty = true;
     }
 
     public bool RecordLongHoldProgress(int longInstanceId, double progress)
@@ -247,14 +255,7 @@ public sealed class ScoreCore
             return false;
         }
         _longHoldProgress[longInstanceId] = clampedProgress;
-        var durationSeconds = Math.Max(_longHeads[longInstanceId], 0.0);
-        var beats = durationSeconds * LongTailBeatsPerSecond;
-        var maxTotalMultiplier = LongTailMaxMultiplier
-            - (LongTailMaxMultiplier - LongTailMinMultiplier)
-            * Math.Pow(LongTailDecayFactor, beats);
-        var holdMultiplier = Math.Max(
-            maxTotalMultiplier - LongTailMinMultiplier,
-            0.0) * LongHoldScoreScale;
+        var holdMultiplier = _longHoldMultipliers.GetValueOrDefault(longInstanceId);
         if (holdMultiplier <= 0.0)
         {
             return false;
@@ -270,6 +271,7 @@ public sealed class ScoreCore
     {
         _longHeads.Remove(longInstanceId);
         _longHoldProgress.Remove(longInstanceId);
+        _longHoldMultipliers.Remove(longInstanceId);
     }
 
     private double CalculateNoteScore(
@@ -315,11 +317,13 @@ public sealed class ScoreCore
             {
                 _longHeads[longInstanceId] = longDurationSeconds;
                 _longHoldProgress[longInstanceId] = 0.0;
+                _longHoldMultipliers[longInstanceId] = CalculateLongHoldMultiplier(longDurationSeconds);
             }
             return LongFirstMultiplier;
         }
         _longHeads.Remove(longInstanceId);
         _longHoldProgress.Remove(longInstanceId);
+        _longHoldMultipliers.Remove(longInstanceId);
         return LongTailMinMultiplier;
     }
 
@@ -344,6 +348,27 @@ public sealed class ScoreCore
     private static double GetTimingMultiplier(double timingSeconds)
         => 1.06 * Math.Exp(-7.16 * timingSeconds);
 
+    // 长条按住奖励倍率只取决于长条时长
+    private static double CalculateLongHoldMultiplier(double durationSeconds)
+    {
+        var beats = Math.Max(durationSeconds, 0.0) * LongTailBeatsPerSecond;
+        var maxTotalMultiplier = LongTailMaxMultiplier
+            - (LongTailMaxMultiplier - LongTailMinMultiplier)
+            * Math.Pow(LongTailDecayFactor, beats);
+        return Math.Max(maxTotalMultiplier - LongTailMinMultiplier, 0.0) * LongHoldScoreScale;
+    }
+
     private double GetComboMultiplier()
-        => Combo <= 1 ? 1.0 : 0.0809 + 0.199 * Math.Log(Combo);
+    {
+        if (Combo <= 1)
+        {
+            return 1.0;
+        }
+        if (_comboMultiplierDirty)
+        {
+            _comboMultiplier = 0.0809 + 0.199 * Math.Log(Combo);
+            _comboMultiplierDirty = false;
+        }
+        return _comboMultiplier;
+    }
 }

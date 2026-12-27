@@ -328,11 +328,14 @@ func _initialize_core_systems() -> void:
 	fs_def.ready_by = func(inst: Node) -> bool: return (inst as FileSystemManager).resources_scanned
 	fs_def.on_started = func(_inst: Node) -> void:
 		# 目录/复制/导入/扫描管线在 ImportManager 也启动后再统一触发（见 import_def.on_started），
-		# 保证 process_startup_files 在扫描前已可用。这里只做就绪配置。
+		# 保证 process_startup_files 在扫描前已可用。这里做就绪配置并提前打开 ChartDB。
 		ServiceHub.fs.force_full_rescan = bool(_storage_resolve.get("needs_full_rescan", false))
 		if ServiceHub.fs.force_full_rescan:
 			ServiceHub.fs.resources_ready.connect(
 				ServiceHub.storage.mark_rescan_done, CONNECT_ONE_SHOT)
+		# 存储根此时已由 StorageManager 解析完成，先按最终根打开 ChartDB；
+		# 扫描管线由 ImportManager.on_started 触发，开库必须早于其读取 charts 缓存
+		_chartdb_open()
 		GLogger.info("FileSystemManager initialized", "Main")
 	hub.register(fs_def)
 
@@ -400,10 +403,6 @@ func _initialize_core_systems() -> void:
 	if log_console != null:
 		log_console.set_enabled(_log_console_enabled())
 
-	# 存储根此刻已由 storage 服务解析/迁移确定；必须在文件系统扫描前按最终根打开 ChartDB。
-	# 扫描由 import_def.on_started 触发，其首个扫描点在 await 之后，故此处同步开库早于扫描。
-	_chartdb_open()
-
 	# 让出帧：让引擎先渲染一帧再继续，避免单帧卡顿
 	await get_tree().process_frame
 
@@ -453,11 +452,15 @@ func _initialize_core_systems() -> void:
 func _chartdb_open() -> void:
 	var files_dir := ProjectSettings.globalize_path(PathHelper.get_storage_root())
 	DirAccess.make_dir_recursive_absolute(files_dir)
-	if ChartDB:
-		var db_path := files_dir.path_join("charts.ldb")
-		var old_cache_path := ProjectSettings.globalize_path(PathHelper.get_base_dir()).path_join(".charts_scan_cache.json")
-		ChartDB.OpenDb(db_path, old_cache_path)
-		GLogger.info("ChartDB opened (db: %s)" % db_path, "Main")
+	if ChartDB == null:
+		push_error("ChartDB autoload 不存在，无法打开谱面数据库")
+		return
+	var db_path := files_dir.path_join("charts.ldb")
+	var old_cache_path := ProjectSettings.globalize_path(PathHelper.get_base_dir()).path_join(".charts_scan_cache.json")
+	if not ChartDB.OpenDb(db_path, old_cache_path):
+		push_error("ChartDB 打开失败: %s" % db_path)
+		return
+	GLogger.info("ChartDB opened (db: %s)" % db_path, "Main")
 
 
 func _init_ui() -> void:

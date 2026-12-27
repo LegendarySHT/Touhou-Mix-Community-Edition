@@ -64,8 +64,32 @@ var _judge_ui_snap: Dictionary = {}
 var _judge_seq: int = 0
 
 # ---- 进度条分段 ----
-var _current_rect: ColorRect = null
-var _last_rect: ColorRect = null
+## 进度条色段绘制层：单节点自绘全部色段，避免每个判定新增一个 ColorRect 节点
+class ProgressSegmentLayer extends Control:
+	## 色段列表：[{ "from": float, "to": float, "color": Color }]，位置为 0~1 归一化
+	var segments: Array = []
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		set_anchors_preset(Control.PRESET_FULL_RECT)
+
+	func apply_segments(p_segments: Array) -> void:
+		segments = p_segments
+		queue_redraw()
+
+	func _draw() -> void:
+		var w := size.x
+		if w <= 0.0:
+			return
+		var h := size.y
+		for seg in segments:
+			var x0: float = float(seg["from"]) * w
+			var x1: float = float(seg["to"]) * w
+			if x1 > x0:
+				draw_rect(Rect2(x0, 0.0, x1 - x0, h), seg["color"])
+
+var _segment_layer: ProgressSegmentLayer = null
+var _segments: Array = []
 const _PROGRESS_THROTTLE_MS := 10.0
 var _last_progress_shown: float = 0.0
 
@@ -275,12 +299,12 @@ func init_display() -> void:
 	_state["late_text"] = ""
 	_refresh_all()
 
-	_current_rect = null
-	_last_rect = null
 	_last_progress_shown = 0.0
 	progress_bar.value = 0
 	for i in progress_bar.get_children():
 		i.queue_free()
+	_segment_layer = null
+	_segments.clear()
 
 
 ## 歌曲信息（专辑/歌名/MIDI 名/难度）推给信息类组件
@@ -430,35 +454,64 @@ func apply_theme() -> void:
 		if c != null:
 			c.on_theme_changed()
 
+func _ensure_segment_layer() -> void:
+	if _segment_layer == null or not is_instance_valid(_segment_layer):
+		_segment_layer = ProgressSegmentLayer.new()
+		progress_bar.add_child(_segment_layer)
+	_segment_layer.apply_segments(_segments)
+
+func _progress_ratio(value: float) -> float:
+	return value / progress_bar.max_value if progress_bar.max_value > 0.0 else 0.0
+
 func _on_progress_bar_value_changed(value: float) -> void:
 	if get_parent().is_pause:
 		return
-
-	var anchor_l = 0.0 if not _last_rect else _last_rect.anchor_right
-	if not _current_rect:
-		_current_rect = ColorRect.new()
-
-		_current_rect.anchor_left = anchor_l if anchor_l < 0.002 else anchor_l - 0.001
-		_current_rect.color = _progress_idle_color() if not _last_rect else _last_rect.color
-		_current_rect.size.y = progress_bar.size.y
-
-		_last_rect = _current_rect
-		progress_bar.add_child(_current_rect)
-
-	_current_rect.anchor_right = value / progress_bar.max_value
+	_ensure_segment_layer()
+	if _segments.is_empty():
+		_segments.append({
+			"from": 0.0,
+			"to": 0.0,
+			"color": _progress_idle_color(),
+		})
+	_segments[_segments.size() - 1]["to"] = _progress_ratio(value)
+	if _segment_layer != null and is_instance_valid(_segment_layer):
+		_segment_layer.apply_segments(_segments)
 
 	if value >= progress_bar.max_value:
 		game_finished_requested.emit()
 
 
 func _set_progress_bar_color(cl: Color) -> void:
-	if not _current_rect or (_current_rect.size.x > 15 and cl != _current_rect.color):
-		_current_rect = null
+	if _segments.is_empty():
 		_on_progress_bar_value_changed(progress_bar.value)
-		if _current_rect:
-			_current_rect.color = cl
+		if _segments.is_empty() or _segment_layer == null or not is_instance_valid(_segment_layer):
+			return
+		_segments[_segments.size() - 1]["color"] = cl
+		_segment_layer.apply_segments(_segments)
 		return
-	_current_rect.color = cl
+	var cur: Dictionary = _segments[_segments.size() - 1]
+	if get_parent().is_pause:
+		cur["color"] = cl
+		if _segment_layer != null and is_instance_valid(_segment_layer):
+			_segment_layer.apply_segments(_segments)
+		return
+	var cur_width: float = (float(cur["to"]) - float(cur["from"])) * progress_bar.size.x
+	if cur_width > 15.0 and cl != cur["color"]:
+		var anchor_l: float = float(cur["to"])
+		_segments.append({
+			"from": 0.0 if anchor_l < 0.002 else anchor_l - 0.001,
+			"to": anchor_l,
+			"color": cur["color"],
+		})
+		_on_progress_bar_value_changed(progress_bar.value)
+		# 重入保护：满值触发结算时可能已切换到新一局并清空色段
+		if _segments.is_empty() or _segment_layer == null or not is_instance_valid(_segment_layer):
+			return
+		cur = _segments[_segments.size() - 1]
+	cur["color"] = cl
+	if _segment_layer == null or not is_instance_valid(_segment_layer):
+		return
+	_segment_layer.apply_segments(_segments)
 
 
 # ==================== 编辑 / 预览模式 ====================

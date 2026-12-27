@@ -64,6 +64,7 @@ func _ready() -> void:
 		return
 	add_to_group("singleton")
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_is_android = OS.get_name() == "Android"
 	# C# 传输层换曲 → 重建显示
 	if MeltySynth != null and MeltySynth.has_signal("current_song_changed"):
 		MeltySynth.current_song_changed.connect(_on_current_song_changed)
@@ -782,14 +783,26 @@ func get_realtime_position_ms() -> float:
 	return MeltySynth.get_visual_position_ms() if MeltySynth != null else 0.0
 func get_raw_position_ms() -> float:
 	return MeltySynth.get_raw_position_ms() if MeltySynth != null else 0.0
+# 每帧热路径方法是否存在：首次查询后缓存，避免每帧 has_method 反射
+var _has_healthy_method: int = -1
+var _has_failed_method: int = -1
+
 ## 音频输出设备是否健康（设备已启动且未发生起播失败）
 func get_audio_output_healthy() -> bool:
-	if MeltySynth == null or not MeltySynth.has_method("get_audio_output_healthy"):
+	if MeltySynth == null:
+		return true
+	if _has_healthy_method < 0:
+		_has_healthy_method = 1 if MeltySynth.has_method("get_audio_output_healthy") else 0
+	if _has_healthy_method == 0:
 		return true
 	return MeltySynth.get_audio_output_healthy()
 
 func is_audio_output_failed() -> bool:
-	if MeltySynth == null or not MeltySynth.has_method("is_audio_output_failed"):
+	if MeltySynth == null:
+		return false
+	if _has_failed_method < 0:
+		_has_failed_method = 1 if MeltySynth.has_method("is_audio_output_failed") else 0
+	if _has_failed_method == 0:
 		return false
 	return MeltySynth.is_audio_output_failed()
 
@@ -940,13 +953,15 @@ var _vol_save_timer: float = 0.0
 ## （靠焦点回归刷新）。
 const BT_POLL_INTERVAL_SEC := 5.0
 var _bt_poll_accum: float = 0.0
+## 平台判定缓存（_ready 时 OS.get_name() 一次，避免每帧调用引擎接口）
+var _is_android: bool = false
 
 func _process(delta: float) -> void:
 	_tick_bluetooth_fallback(delta)
 	_tick_volume_save(delta)
 
 func _tick_bluetooth_fallback(delta: float) -> void:
-	if not is_playing or OS.get_name() != "Android":
+	if not is_playing or not _is_android:
 		return
 	if ServiceHub.audioBt.has_output_listener():
 		return

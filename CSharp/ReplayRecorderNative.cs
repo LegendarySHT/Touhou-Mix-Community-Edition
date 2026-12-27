@@ -57,15 +57,61 @@ public partial class ReplayRecorderNative : RefCounted
         }
     }
 
-    public bool Tick(double timeMs) => Append(() => _recorder.Tick(timeMs));
+    public bool Tick(double timeMs)
+    {
+        try
+        {
+            _recorder.Tick(timeMs);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            _lastError = exception.GetType().Name + ": " + exception.Message;
+            return false;
+        }
+    }
 
     public bool Key(int tokenId, int lane, bool down)
-        => Append(() => _recorder.Key(tokenId, checked((short)lane), down));
+    {
+        try
+        {
+            _recorder.Key(tokenId, checked((short)lane), down);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            _lastError = exception.GetType().Name + ": " + exception.Message;
+            return false;
+        }
+    }
 
     public bool Touch(int touchId, float x, float y, int phase)
-        => Append(() => _recorder.Touch(touchId, x, y, (ReplayTouchPhase)phase));
+    {
+        try
+        {
+            _recorder.Touch(touchId, x, y, (ReplayTouchPhase)phase);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            _lastError = exception.GetType().Name + ": " + exception.Message;
+            return false;
+        }
+    }
 
-    public bool State(string stateJson) => Append(() => _recorder.State(stateJson));
+    public bool State(string stateJson)
+    {
+        try
+        {
+            _recorder.State(stateJson);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            _lastError = exception.GetType().Name + ": " + exception.Message;
+            return false;
+        }
+    }
 
     public void Abort() => _recorder.Abort();
 
@@ -117,20 +163,6 @@ public partial class ReplayRecorderNative : RefCounted
             result["error"] = _lastError;
             result["diffs"] = ToGodotArray(new[] { _lastError });
             return result;
-        }
-    }
-
-    private bool Append(Action action)
-    {
-        try
-        {
-            action();
-            return true;
-        }
-        catch (Exception exception)
-        {
-            _lastError = exception.GetType().Name + ": " + exception.Message;
-            return false;
         }
     }
 

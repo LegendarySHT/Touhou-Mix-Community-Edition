@@ -137,9 +137,30 @@ func record_judgment(judgment: Judgment, block_type: int, timing_sec: float,
 		long_instance_id, long_duration_sec
 	)
 	_sync_from_core()
-	var snap := get_snapshot()
+	var snap := _build_snapshot()
 	snap["last_score_add"] = score_add
 	return snap
+
+## 打歌热路径的判定记录：只回传 HUD 当帧需要的字段，跳过整份快照的数组拷贝与格式化。
+## 结算读取 get_snapshot() 时会再从核心同步一次全部字段。
+func record_judgment_live(judgment: Judgment, block_type: int, timing_sec: float,
+		signed_offset_sec: float = 0.0, long_instance_id: int = -1,
+		long_duration_sec: float = 0.0) -> Dictionary:
+	var core := _ensure_core()
+	var score_add := core.RecordJudgment(
+		int(judgment), block_type, timing_sec, signed_offset_sec,
+		long_instance_id, long_duration_sec
+	)
+	total_score = core.TotalScore
+	combo = core.Combo
+	max_combo = core.MaxCombo
+	return {
+		"total_score": int(total_score),
+		"combo": combo,
+		"accuracy": core.Accuracy,
+		"pp": core.Pp,
+		"last_score_add": score_add,
+	}
 
 func record_miss() -> Dictionary:
 	return record_judgment(Judgment.MISS, BlockType.Block, 1.0)
@@ -170,14 +191,20 @@ func get_formatted_score() -> String:
 	return _score_regex.sub(score_text, "$1,", true)
 
 func get_snapshot() -> Dictionary:
+	_sync_from_core()
+	return _build_snapshot()
+
+func _build_snapshot() -> Dictionary:
+	var accuracy := get_accuracy()
+	var pp := get_pp()
 	return {
 		"total_score": int(total_score),
 		"combo": combo,
 		"max_combo": max_combo,
-		"accuracy": get_accuracy(),
-		"accuracy_text": "%0.2f%%" % (get_accuracy() * 100),
-		"pp": get_pp(),
-		"pp_text": "%0.2fpp" % get_pp(),
+		"accuracy": accuracy,
+		"accuracy_text": "%0.2f%%" % (accuracy * 100),
+		"pp": pp,
+		"pp_text": "%0.2fpp" % pp,
 		"rank": get_rank(),
 		"formatted_score": get_formatted_score(),
 		"judge_counts": judge_counts.duplicate(),
@@ -201,7 +228,8 @@ func reset() -> void:
 func record_long_hold_progress(long_instance_id: int, progress: float) -> bool:
 	var changed := _ensure_core().RecordLongHoldProgress(long_instance_id, progress)
 	if changed:
-		_sync_from_core()
+		# 按住奖励只增加总分，其余判定统计与分档不变
+		total_score = _ensure_core().TotalScore
 	return changed
 
 func clear_long_instance(long_instance_id: int) -> void:

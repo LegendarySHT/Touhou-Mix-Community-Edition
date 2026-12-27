@@ -35,6 +35,8 @@ var _press_pos := Vector2.INF
 ## 已写入各滚动标签的最终文本。TextScrollHelper.set_scroll_text 会把跑马灯偏移归零，
 ## 同一页「缓存 → 在线」刷新时重复写入会让标题从左边重新滚一遍，所以文本没变就不重设
 var _applied_text: Dictionary = {}
+## 下载按钮按状态变体缓存的样式盒（主题切换时清空重建），避免每次刷新下载态都新建 StyleBoxFlat
+var _download_btn_styles: Dictionary = {}
 
 func _ready() -> void:
 	_has_ready = true
@@ -310,41 +312,53 @@ func _apply_card_style() -> void:
 	add_theme_stylebox_override("focus", _focus_box(accent))
 
 func _style_download_button(variant: StringName) -> void:
-	var key := "violet"
-	if variant == &"ButtonDownloadDone":
-		key = "cyan"
-	elif variant == &"ButtonDownloadError":
-		key = "pink"
-	var accent := GlassStyle.accent_fill(key)
-	var light := GlassStyle.is_light()
-	var fill_a := 0.22 if light else 0.20
-	var hover_a := 0.34 if light else 0.32
-	var border := Color(accent.r, accent.g, accent.b, 0.62)
-	var hover_border := Color(accent.r, accent.g, accent.b, 0.9)
-	var normal := _glass_box(Color(accent.r, accent.g, accent.b, fill_a), border, false)
-	var hover := _glass_box(Color(accent.r, accent.g, accent.b, hover_a), hover_border, false)
-	var pressed_style := _glass_box(Color(accent.r, accent.g, accent.b, 0.44), hover_border, false)
-	for sb in [normal, hover, pressed_style]:
-		sb.content_margin_left = 14.0
-		sb.content_margin_right = 14.0
-		sb.content_margin_top = 14.0
-		sb.content_margin_bottom = 14.0
 	var btn := %DownloadBtn
-	btn.add_theme_stylebox_override("normal", normal)
-	btn.add_theme_stylebox_override("hover", hover)
-	btn.add_theme_stylebox_override("pressed", pressed_style)
-	btn.add_theme_stylebox_override("hover_pressed", pressed_style)
-	btn.add_theme_stylebox_override("focus", _focus_box(accent))
-	var icon_col := GlassStyle.accent_text(key)
+	var styles: Dictionary = _download_btn_styles.get(variant, {})
+	if styles.is_empty():
+		var key := "violet"
+		if variant == &"ButtonDownloadDone":
+			key = "cyan"
+		elif variant == &"ButtonDownloadError":
+			key = "pink"
+		var accent := GlassStyle.accent_fill(key)
+		var light := GlassStyle.is_light()
+		var fill_a := 0.22 if light else 0.20
+		var hover_a := 0.34 if light else 0.32
+		var border := Color(accent.r, accent.g, accent.b, 0.62)
+		var hover_border := Color(accent.r, accent.g, accent.b, 0.9)
+		var normal := _glass_box(Color(accent.r, accent.g, accent.b, fill_a), border, false)
+		var hover := _glass_box(Color(accent.r, accent.g, accent.b, hover_a), hover_border, false)
+		var pressed_style := _glass_box(Color(accent.r, accent.g, accent.b, 0.44), hover_border, false)
+		for sb in [normal, hover, pressed_style]:
+			sb.content_margin_left = 14.0
+			sb.content_margin_right = 14.0
+			sb.content_margin_top = 14.0
+			sb.content_margin_bottom = 14.0
+		styles = {
+			"normal": normal,
+			"hover": hover,
+			"pressed": pressed_style,
+			"focus": _focus_box(accent),
+			"icon_col": GlassStyle.accent_text(key),
+			"disabled_col": GlassStyle.text_dim(),
+		}
+		_download_btn_styles[variant] = styles
+	btn.add_theme_stylebox_override("normal", styles["normal"])
+	btn.add_theme_stylebox_override("hover", styles["hover"])
+	btn.add_theme_stylebox_override("pressed", styles["pressed"])
+	btn.add_theme_stylebox_override("hover_pressed", styles["pressed"])
+	btn.add_theme_stylebox_override("focus", styles["focus"])
+	var icon_col: Color = styles["icon_col"]
 	btn.add_theme_color_override("icon_normal_color", icon_col)
 	btn.add_theme_color_override("icon_hover_color", icon_col)
 	btn.add_theme_color_override("icon_pressed_color", icon_col)
 	btn.add_theme_color_override("icon_focus_color", icon_col)
-	btn.add_theme_color_override("icon_disabled_color", GlassStyle.text_dim())
+	btn.add_theme_color_override("icon_disabled_color", styles["disabled_col"])
 
 func apply_theme() -> void:
 	if not _has_ready:
 		return
+	_download_btn_styles.clear()
 	_apply_card_style()
 	var light := GlassStyle.is_light()
 	var primary := GlassStyle.text_primary()

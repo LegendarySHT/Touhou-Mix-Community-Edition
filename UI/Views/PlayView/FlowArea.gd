@@ -974,62 +974,82 @@ func _build_curve_lut(trans: int, ease_: int) -> PackedFloat32Array:
 
 const _JUDGE_RESULT_NAMES: Array[String] = ["Perfect", "Great", "Good", "Bad", "Miss"]
 
+# 判定输出扁平数组的每条步长与字段下标（与 C# FlowAreaCore.JUDGE_OUT_STRIDE / OUT_* 保持一致）
+const _JUDGE_OUT_STRIDE := 14
+const OUT_KIND := 0
+const OUT_NOTE_INDEX := 1
+const OUT_RESULT := 2
+const OUT_BLOCK_TYPE := 3
+const OUT_TIMING_SECONDS := 4
+const OUT_SIGNED_OFFSET_SECONDS := 5
+const OUT_LONG_INSTANCE_ID := 6
+const OUT_LONG_DURATION_SECONDS := 7
+const OUT_PROGRESS := 8
+const OUT_NOTE_TYPE := 9
+const OUT_TRIGGER_VIBRATION := 10
+const OUT_IS_TAIL_JUDGMENT := 11
+const OUT_LIGHT_LANE := 12
+const OUT_PLAY_TAIL_EFFECT := 13
+
 ## 消费共享判定状态机的有序输出。这里只做信号、震动、粒子和重绘，不再包含判定决策。
-func _handle_judge_outputs(outputs: Array) -> void:
-	for output in outputs:
-		var kind := int(output.get("kind", 0))
+func _handle_judge_outputs(outputs: PackedFloat64Array) -> void:
+	var count := outputs.size()
+	var offset := 0
+	while offset < count:
+		var kind := int(outputs[offset + OUT_KIND])
 		match kind:
 			JUDGE_OUT_JUDGMENT:
-				_apply_judgment_output(output)
+				_apply_judgment_output(outputs, offset)
 			JUDGE_OUT_LONG_PROGRESS:
 				long_hold_progress.emit(
-					int(output.get("longInstanceId", -1)),
-					float(output.get("progress", 0.0))
+					int(outputs[offset + OUT_LONG_INSTANCE_ID]),
+					outputs[offset + OUT_PROGRESS]
 				)
 			JUDGE_OUT_LIMIT_FAILED:
-				_begin_limit_fail(int(output.get("noteIndex", -1)))
+				_begin_limit_fail(int(outputs[offset + OUT_NOTE_INDEX]))
 			JUDGE_OUT_MANUAL_NOTE_ON:
 				if parent_node.play_mode:
 					_manual_off_scheduler.trigger_from_sequence(
-						ServiceHub.keys, int(output.get("noteIndex", -1)))
+						ServiceHub.keys, int(outputs[offset + OUT_NOTE_INDEX]))
 			JUDGE_OUT_MANUAL_NOTE_OFF:
 				if parent_node.play_mode:
-					_manual_off_scheduler.trigger_off_now(int(output.get("noteIndex", -1)))
+					_manual_off_scheduler.trigger_off_now(int(outputs[offset + OUT_NOTE_INDEX]))
 			_:
 				GLogger.error("Unknown JudgeCore output kind: %d" % kind, "FlowArea")
+		offset += _JUDGE_OUT_STRIDE
 
-func _apply_judgment_output(output: Dictionary) -> void:
+func _apply_judgment_output(outputs: PackedFloat64Array, base: int) -> void:
 	var core := _get_flow_core()
-	var note_index := int(output.get("noteIndex", -1))
-	var result_id := clampi(int(output.get("result", 4)), 0, _JUDGE_RESULT_NAMES.size() - 1)
+	var note_index := int(outputs[base + OUT_NOTE_INDEX])
+	var result_id := clampi(int(outputs[base + OUT_RESULT]), 0, _JUDGE_RESULT_NAMES.size() - 1)
 	var result := _JUDGE_RESULT_NAMES[result_id]
-	var block_type := int(output.get("blockType", 0))
-	var note_type := int(output.get("noteType", block_type))
-	var timing_sec := float(output.get("timingSeconds", 0.0))
-	var signed_offset_sec := float(output.get("signedOffsetSeconds", 0.0))
-	var long_id := int(output.get("longInstanceId", -1))
-	var long_duration_sec := float(output.get("longDurationSeconds", 0.0))
-	var is_tail := bool(output.get("isTailJudgment", false))
+	var block_type := int(outputs[base + OUT_BLOCK_TYPE])
+	var note_type := int(outputs[base + OUT_NOTE_TYPE])
+	var timing_sec := outputs[base + OUT_TIMING_SECONDS]
+	var signed_offset_sec := outputs[base + OUT_SIGNED_OFFSET_SECONDS]
+	var long_id := int(outputs[base + OUT_LONG_INSTANCE_ID])
+	var long_duration_sec := outputs[base + OUT_LONG_DURATION_SECONDS]
+	var is_tail := outputs[base + OUT_IS_TAIL_JUDGMENT] != 0.0
 
-	var offset := ""
+	var offset_text := ""
 	if result == "Miss":
-		offset = ""
+		offset_text = ""
 	elif is_tail:
 		if result != "Miss" and signed_offset_sec != 0.0:
-			offset = "%s%.1f ms" % [
+			offset_text = "%s%.1f ms" % [
 				"+" if signed_offset_sec > 0.0 else "",
 				signed_offset_sec * 1000.0
 			]
 	else:
 		var time_diff_ms := signed_offset_sec * 1000.0
-		offset = "%s%.1f ms" % ["+" if time_diff_ms >= 0.0 else "", time_diff_ms]
+		offset_text = "%s%.1f ms" % ["+" if time_diff_ms >= 0.0 else "", time_diff_ms]
 
-	note_judged.emit(result, offset, block_type, timing_sec, signed_offset_sec,
+	note_judged.emit(result, offset_text, block_type, timing_sec, signed_offset_sec,
 		long_id, long_duration_sec)
-	if bool(output.get("triggerVibration", false)):
+	if outputs[base + OUT_TRIGGER_VIBRATION] != 0.0:
 		_trigger_touch_vibration()
 
-	if bool(output.get("lightLane", not is_tail)):
+	if outputs[base + OUT_LIGHT_LANE] != 0.0:
 		%LaneEffect.light_lane(core.GetLane(note_index), core.GetColor(note_index))
 	if note_type != FlowNote.NoteType.Long:
 		_snapshot_dirty = true
@@ -1042,7 +1062,7 @@ func _apply_judgment_output(output: Dictionary) -> void:
 	elif is_tail:
 		_snapshot_dirty = true
 		_note_drawer.request_redraw()
-		if result == "Perfect" and bool(output.get("playTailEffect", false)):
+		if result == "Perfect" and outputs[base + OUT_PLAY_TAIL_EFFECT] != 0.0:
 			var tail_pos := Vector2(core.GetCenterX(note_index), core.GetTailCenterY(note_index))
 			if not spark_presets.get("Perfect", "").is_empty() \
 					or not spark_emitters.get("Perfect", "").is_empty():
@@ -1252,13 +1272,15 @@ func _press_lane(token: int, lane: int) -> void:
 		GLogger.warning("Failed to record replay key down: %s" % _replay_recorder.GetLastError(), "Replay")
 		_replay_recorder = null
 	pressed_keys[token] = lane
-	var outputs: Array = _get_flow_core().KeyJudge(token, lane, true)
+	var outputs: PackedFloat64Array = _get_flow_core().KeyJudge(token, lane, true)
 	_handle_judge_outputs(outputs)
 	var judged := false
-	for output in outputs:
-		if int(output.get("kind", 0)) == JUDGE_OUT_JUDGMENT:
+	var offset := 0
+	while offset < outputs.size():
+		if int(outputs[offset + OUT_KIND]) == JUDGE_OUT_JUDGMENT:
 			judged = true
 			break
+		offset += _JUDGE_OUT_STRIDE
 	if not judged:
 		%LaneEffect.light_lane(lane)
 

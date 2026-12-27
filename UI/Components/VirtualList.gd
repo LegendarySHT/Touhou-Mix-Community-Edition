@@ -93,6 +93,16 @@ var _grow_scheduled: bool = false
 ## 已销毁：在途的续建直接放弃（避免释放后又被建回一堆节点）
 var _disposed: bool = false
 
+## 最近一次 sync 的窗口输入指纹：滚动/尺寸/池大小均未变时跳过增量比对的遍历
+var _sync_vtop: float = -1.0
+var _sync_view_h: float = -1.0
+var _sync_total: int = -1
+var _sync_cols: int = -1
+var _sync_lo: int = -1
+var _sync_hi: int = -1
+var _sync_pool_size: int = -1
+var _sync_occupied_size: int = -1
+
 ## 焦点组：整个虚拟列表对方向键 / Tab 表现为一个整体
 var focus_group: FocusGroup = null
 ## 组内选中时的宿主回调（如 SortedMidiView 要同步选中态与吸附）；
@@ -132,6 +142,7 @@ func remeasure() -> void:
 	if _disposed or scroll == null or list == null or row_scene == null:
 		return
 	var keep_total := total
+	_reset_sync_cache()
 	row_height = 0.0
 	row_stride = 0.0
 	_grow_pending = false
@@ -221,6 +232,12 @@ func sync(force: bool = false) -> void:
 	var lo := first_row * cols
 	var hi := mini(lo + vis_rows * cols - 1, total - 1)
 
+	# 增量模式下窗口与池状态都没变（静止帧）：已绑定集合必然与上次一致，直接返回
+	if not force and vtop == _sync_vtop and view_h == _sync_view_h and total == _sync_total \
+			and cols == _sync_cols and lo == _sync_lo and hi == _sync_hi \
+			and pool.size() == _sync_pool_size and occupied.size() == _sync_occupied_size:
+		return
+
 	if force:
 		_release_all()
 		for idx in range(lo, hi + 1):
@@ -229,26 +246,35 @@ func sync(force: bool = false) -> void:
 			var slot: int = free_slots.pop_back()
 			occupied[slot] = idx
 			_bind(slot, idx)
-		return
+	else:
+		# 增量：移出窗口的槽归还，窗口内未绑定的索引补空槽。
+		# 已绑定的绝不能再绑一次——同一索引落到两项上会位置重合、互相遮挡
+		var bound := {}
+		for slot in occupied.keys():
+			var idx: int = occupied[slot]
+			if idx < lo or idx > hi:
+				occupied.erase(slot)
+				pool[slot].visible = false
+				pool[slot].remove_meta("row_index")
+				free_slots.append(slot)
+			else:
+				bound[idx] = true
+		for idx in range(lo, hi + 1):
+			if bound.has(idx) or free_slots.is_empty():
+				continue
+			var slot: int = free_slots.pop_back()
+			occupied[slot] = idx
+			_bind(slot, idx)
 
-	# 增量：移出窗口的槽归还，窗口内未绑定的索引补空槽。
-	# 已绑定的绝不能再绑一次——同一索引落到两项上会位置重合、互相遮挡
-	var bound := {}
-	for slot in occupied.keys():
-		var idx: int = occupied[slot]
-		if idx < lo or idx > hi:
-			occupied.erase(slot)
-			pool[slot].visible = false
-			pool[slot].remove_meta("row_index")
-			free_slots.append(slot)
-		else:
-			bound[idx] = true
-	for idx in range(lo, hi + 1):
-		if bound.has(idx) or free_slots.is_empty():
-			continue
-		var slot: int = free_slots.pop_back()
-		occupied[slot] = idx
-		_bind(slot, idx)
+	# 绑定与释放全部结束后再记录实际状态（force 分支的占用数在重建后稳定）
+	_sync_vtop = vtop
+	_sync_view_h = view_h
+	_sync_total = total
+	_sync_cols = cols
+	_sync_lo = lo
+	_sync_hi = hi
+	_sync_pool_size = pool.size()
+	_sync_occupied_size = occupied.size()
 
 
 ## 数据整体刷新但行数没变
@@ -276,6 +302,7 @@ func bound_nodes() -> Array:
 func clear() -> void:
 	total = 0
 	_release_all()
+	_reset_sync_cache()
 	if list != null:
 		list.custom_minimum_size.y = 0.0
 
@@ -284,6 +311,7 @@ func clear() -> void:
 func release() -> void:
 	_disposed = true
 	_grow_pending = false
+	_reset_sync_cache()
 	if EvtBus and EvtBus.config_changed.is_connected(_on_ui_scale_config_changed):
 		EvtBus.config_changed.disconnect(_on_ui_scale_config_changed)
 	FocusMGR.unregister_group(focus_group)
@@ -437,6 +465,7 @@ func _place(node: Control, idx: int) -> void:
 ## 已绑定项重新摆位。改了 columns / col_gap / row_gap / top_padding 之后（或想重排列）调一次即可；
 ## 单纯改窗口尺寸不用调 —— 横向锚点由引擎随 list 尺寸自己算，纵向位置与尺寸无关
 func relayout() -> void:
+	_reset_sync_cache()
 	for slot in occupied.keys():
 		_place(pool[int(slot)], int(occupied[slot]))
 	if focus_group != null:
@@ -523,6 +552,18 @@ func scroll_to_index(index: int) -> void:
 	elif bottom > view_top + scroll.size.y:
 		scroll.scroll_vertical = int(bottom - scroll.size.y)
 	sync(true)
+
+
+## 清空静止帧同步缓存的指纹（池/行高被外部重置后、下次 sync 必须重新比对）
+func _reset_sync_cache() -> void:
+	_sync_vtop = -1.0
+	_sync_view_h = -1.0
+	_sync_total = -1
+	_sync_cols = -1
+	_sync_lo = -1
+	_sync_hi = -1
+	_sync_pool_size = -1
+	_sync_occupied_size = -1
 
 
 func _release_all() -> void:

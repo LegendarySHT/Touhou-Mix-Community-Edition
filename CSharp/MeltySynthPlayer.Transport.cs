@@ -110,10 +110,16 @@ public partial class MeltySynthPlayer
 	/// <summary>平台判定（主线程 _Ready 时取一次）。【跨线程】后台换曲线程据此决定是否写
 	/// media_state.json —— 陈旧 false 会让熄屏切歌后的通知栏/封面永不更新，故 volatile。</summary>
 	private volatile bool _isAndroid = false;
+	/// <summary>OS.GetName() 结果缓存（_Ready → InitTransport 主线程写入），避免每帧引擎调用。</summary>
+	private string _osName = "";
+	/// <summary>当前平台是否支持媒体会话推送（Android / Windows / Linux）；随 _osName 一并在 InitTransport 写入。</summary>
+	private bool _mediaStateSupported = false;
 
 	private void InitTransport()
 	{
-		_isAndroid = OS.GetName() == "Android";
+		_osName = OS.GetName();
+		_isAndroid = _osName == "Android";
+		_mediaStateSupported = _isAndroid || _osName == "Windows" || _osName == "Linux";
 		_currentKey = "";
 		ConnectUiStatePolicy();
 		InitMediaBackend();
@@ -1067,7 +1073,7 @@ public partial class MeltySynthPlayer
 	/// </summary>
 	private void EnsureMediaBackend()
 	{
-		string os = OS.GetName();
+		string os = _osName;
 		if (os == "Android")
 		{
 			var backend = AndroidBackend();
@@ -1403,8 +1409,7 @@ public partial class MeltySynthPlayer
 	/// <summary>向系统推送播放状态与元数据。force=true 无视节流。</summary>
 	private void PushMediaState(bool force)
 	{
-		string os = OS.GetName();
-		if (os != "Android" && os != "Windows" && os != "Linux")
+		if (!_mediaStateSupported)
 		{
 			return;
 		}
@@ -1422,7 +1427,7 @@ public partial class MeltySynthPlayer
 		// 【Android 不再周期推送位置】系统按 PlaybackState(position, speed, updated) 自行外推，
 		// 周期性推送纯属 JNI / 系统服务开销。事件点（play/pause/seek/换歌/恢复）走 force=true；
 		// 非 force 的调用只在"播放态发生变化"时才真推。
-		if (os == "Android" && !force && playing == _lastPushedPlaying)
+		if (_isAndroid && !force && playing == _lastPushedPlaying)
 		{
 			return;
 		}
@@ -1434,7 +1439,7 @@ public partial class MeltySynthPlayer
 		}
 		_lastMediaPushTicks = now;
 		_lastPushedPlaying = playing;
-		if (os == "Android" && AndroidBackend() == null)
+		if (_isAndroid && AndroidBackend() == null)
 		{
 			return;
 		}
@@ -1453,7 +1458,7 @@ public partial class MeltySynthPlayer
 		double durationMs = get_duration_ms();
 		double positionMs = Math.Max(0.0, get_position_ms());
 
-		if (os == "Android")
+		if (_isAndroid)
 		{
 			AndroidBackend()?.Call("update_state", playing, positionMs, durationMs,
 				_mediaMetaTitle, _mediaMetaAlbum, _mediaMetaCover);

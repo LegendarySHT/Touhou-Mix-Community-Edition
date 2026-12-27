@@ -133,10 +133,6 @@ func _load_sorted_midis(refectch: bool = true) -> void:
 		and sm.current_state == UIStateManager.UIState.SORTED_VIEW
 	_ensure_pool_ready()
 
-	# 内容层高度 = 完整内容高度（模块写进 custom_minimum_size.y），滚动范围由此而来
-	if _vlist != null:
-		_vlist.set_total(current_items.size())
-
 	# 重置选中与滚动状态
 	selected_item = -1
 	need_snap = false
@@ -144,9 +140,15 @@ func _load_sorted_midis(refectch: bool = true) -> void:
 	scroll_vertical = 0
 	_drag_scrolling = false
 
-	# 切筛选进顶：让进入首屏的复用项/补位项播放入场动画（滚动复用则不播）
+	# 内容层高度 = 完整内容高度（模块写进 custom_minimum_size.y），滚动范围由此而来；
+	# set_total 内部已全量重绑，绑定期望播放入场动画
 	_slot_animate_next = true
-	_update_virtual_layout(true)
+	_bind_animate = true
+	if _vlist != null:
+		_vlist.set_total(current_items.size())
+	_bind_animate = false
+	_slot_animate_next = false
+	_update_virtual_layout(false)
 
 ## 依据滚动位置实时排布对象池项
 ## force=true：全量重绑（数据刷新/跳顶时，增量对齐会残留旧数据）

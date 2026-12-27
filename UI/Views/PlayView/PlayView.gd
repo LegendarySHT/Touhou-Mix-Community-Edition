@@ -1753,7 +1753,7 @@ func _on_note_judged(result: String, offset: String, block_type: int, timing_sec
 		"Bad":     judgment = ScoreCalculator.Judgment.BAD
 		"Miss":    judgment = ScoreCalculator.Judgment.MISS
 
-	var snap = score_calc.record_judgment(judgment, block_type, timing_sec, signed_offset_sec,
+	var snap = score_calc.record_judgment_live(judgment, block_type, timing_sec, signed_offset_sec,
 		long_instance_id, long_duration_sec)
 	%Hud.on_note_judged(result, offset, snap)
 

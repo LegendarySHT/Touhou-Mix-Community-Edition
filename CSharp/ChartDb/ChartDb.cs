@@ -371,6 +371,13 @@ public partial class ChartDb : Node
             // 覆盖写 / 孤儿归组 / 大批量（全量扫描）仍然整表重建
             var added = new List<BsonDocument>();
             var overwritten = 0;
+            // 批量写入前取一次 chart_runtime 现有主键集合，避免事务内逐条 Exists 做 N+1 查询
+            var runtimeKeys = new HashSet<string>();
+            foreach (var rtDoc in _runtime.Find(Query.All("_id")))
+            {
+                if (rtDoc.TryGetValue("_id", out var idVal) && idVal.IsString)
+                    runtimeKeys.Add(idVal.AsString);
+            }
             _db.BeginTrans();
             try
             {
@@ -385,13 +392,14 @@ public partial class ChartDb : Node
 
                     // 播种 chart_runtime（仅当该 chart 从未有配置；键 = folder_name）
                     var chartKey = ComputeChartKey(doc);
-                    if (!string.IsNullOrEmpty(chartKey) && !_runtime.Exists(Query.EQ("_id", chartKey)))
+                    if (!string.IsNullOrEmpty(chartKey) && !runtimeKeys.Contains(chartKey))
                     {
                         if (doc.TryGetValue("_seed_runtime", out var rtV) && rtV.IsDocument)
                         {
                             var rt = rtV.AsDocument;
                             rt["_id"] = chartKey;
                             _runtime.Upsert(rt);
+                            runtimeKeys.Add(chartKey);
                             _runtimeRevision++;
                         }
                     }
@@ -1910,11 +1918,14 @@ public partial class ChartDb : Node
 
     private BsonDocument FindDoc(string key)
     {
-        if (!IsOpen()) return null;
+        if (!IsOpen() || string.IsNullOrEmpty(key)) return null;
         // 后台换曲线程：只等 50ms，等不到就退化成"没找到"（标题/封面取不到，但绝不陪冻
         // 被系统挂起的主线程 —— 真机熄屏深后台实测过 192 秒级停摆）。
         lock (_lock)
         {
+            // 常见路径是直接传规范主键（folder_name）：一次主键查询即可命中，省去别名漏斗
+            var direct = _charts.FindById(key);
+            if (direct != null) return direct;
             var folderName = LookupChartKey(key);
             return string.IsNullOrEmpty(folderName) ? null : _charts.FindById(folderName);
         }
@@ -2019,12 +2030,21 @@ public partial class ChartDb : Node
     {
         lock (_lock)
         {
+            var runtimeDocs = _runtime.FindAll().ToList();
+            if (runtimeDocs.Count == 0) return;
+            // 一次取全主键集合，集合内判断 O(1)，避免每条 runtime 文档一次索引查询
+            var chartKeys = new HashSet<string>();
+            foreach (var chartDoc in _charts.Find(Query.All("_id")))
+            {
+                if (chartDoc.TryGetValue("_id", out var chartIdVal) && chartIdVal.IsString)
+                    chartKeys.Add(chartIdVal.AsString);
+            }
             var toFix = new List<(string oldKey, string newKey)>();
-            foreach (var rt in _runtime.FindAll().ToList())
+            foreach (var rt in runtimeDocs)
             {
                 var id = rt.TryGetValue("_id", out var idV) && idV.IsString ? idV.AsString : "";
                 if (string.IsNullOrEmpty(id)) continue;
-                if (_charts.Exists(Query.EQ("_id", id))) continue; // 已是 folder_name
+                if (chartKeys.Contains(id)) continue; // 已是 folder_name
                 var folderName = LookupChartKey(id);
                 if (!string.IsNullOrEmpty(folderName) && folderName != id)
                     toFix.Add((id, folderName));

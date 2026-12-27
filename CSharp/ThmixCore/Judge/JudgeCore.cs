@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using Thmix.Core.Replay;
 using Thmix.Core.Scoring;
 
@@ -23,22 +24,29 @@ public enum JudgeOutputKind
     ManualNoteOff = 5,
 }
 
-public sealed class JudgeOutput
+public struct JudgeOutput
 {
     public JudgeOutputKind Kind;
-    public int NoteIndex = -1;
+    public int NoteIndex;
     public JudgeResult Result;
     public int BlockType;
     public double TimingSeconds;
     public double SignedOffsetSeconds;
-    public int LongInstanceId = -1;
+    public int LongInstanceId;
     public double LongDurationSeconds;
     public double Progress;
-    public int NoteType = -1;
+    public int NoteType;
     public bool TriggerVibration;
     public bool IsTailJudgment;
     public bool LightLane;
     public bool PlayTailEffect;
+
+    public JudgeOutput()
+    {
+        NoteIndex = -1;
+        LongInstanceId = -1;
+        NoteType = -1;
+    }
 }
 
 /// <summary>
@@ -64,8 +72,11 @@ public sealed class JudgeCore
     private readonly Dictionary<int, int> _pressedKeys = new();
     private readonly Dictionary<int, Vector2Value> _touchPositions = new();
     private readonly Dictionary<int, Gesture> _gestures = new();
+    // 触摸位置命中轨道缓冲：复用列表避免每次移动/抬指分配数组
+    private readonly List<int> _fingerLaneBuf = new();
     private readonly Dictionary<int, int> _activeHolds = new();
     private readonly List<int> _activeHoldOrder = new();
+    private int[] _holdOrderBuffer = Array.Empty<int>();
 
     private ReplayJudgeConfig _config = new();
     private double _clockMs;
@@ -131,7 +142,7 @@ public sealed class JudgeCore
             return FinishOutput();
         }
 
-        var events = _state.UpdateFrame(
+        var eventCount = _state.UpdateFrameInto(
             (float)timeMs,
             _config.LeadTimeMs,
             _config.AutoMode,
@@ -143,7 +154,8 @@ public sealed class JudgeCore
             _config.ViewportHeight,
             _config.LongConnectCenter,
             (float)_config.InvalidWindowMs);
-        for (var index = 0; index + 1 < events.Length; index += 2)
+        var events = _state.EventBuffer;
+        for (var index = 0; index + 1 < eventCount; index += 2)
         {
             var kind = events[index];
             var noteIndex = events[index + 1];
@@ -171,9 +183,16 @@ public sealed class JudgeCore
             return FinishOutput();
         }
 
-        var holdTokens = _activeHoldOrder.ToArray();
-        foreach (var tokenId in holdTokens)
+        // 复用成员缓冲拷贝一份遍历，避免每帧 ToArray 分配，同时保持插入顺序语义
+        var holdCount = _activeHoldOrder.Count;
+        if (_holdOrderBuffer.Length < holdCount)
         {
+            _holdOrderBuffer = new int[holdCount];
+        }
+        _activeHoldOrder.CopyTo(_holdOrderBuffer, 0);
+        for (var i = 0; i < holdCount; i++)
+        {
+            var tokenId = _holdOrderBuffer[i];
             if (!_activeHolds.TryGetValue(tokenId, out var noteIndex))
             {
                 continue;
@@ -362,7 +381,7 @@ public sealed class JudgeCore
             return;
         }
 
-        var lanes = FingerLanes(position.X);
+        FillFingerLanes(position.X, _fingerLaneBuf);
         _gestures[touchId] = new Gesture
         {
             PressX = position.X,
@@ -371,7 +390,7 @@ public sealed class JudgeCore
             LastX = position.X,
             LastY = position.Y,
             LastTimeMs = judgeTimeMs,
-            Lanes = lanes,
+            Lanes = _fingerLaneBuf.ToArray(),
         };
 
         var halfJudge = _config.NoteJudgeWidth * 0.5f;
@@ -430,7 +449,7 @@ public sealed class JudgeCore
         }
         if (!_config.OnlyPerfectSlides)
         {
-            foreach (var lane in lanes)
+            foreach (var lane in _fingerLaneBuf)
             {
                 JudgeSlidesEnteringLane(lane, position, judgeTimeMs);
             }
@@ -527,12 +546,12 @@ public sealed class JudgeCore
         gesture.LastY = position.Y;
         gesture.LastTimeMs = judgeTimeMs;
 
-        var newLanes = FingerLanes(position.X);
-        if (newLanes.AsSpan().SequenceEqual(gesture.Lanes))
+        FillFingerLanes(position.X, _fingerLaneBuf);
+        if (CollectionsMarshal.AsSpan(_fingerLaneBuf).SequenceEqual(gesture.Lanes))
         {
             return;
         }
-        foreach (var lane in newLanes)
+        foreach (var lane in _fingerLaneBuf)
         {
             if (Array.IndexOf(gesture.Lanes, lane) < 0)
             {
@@ -541,12 +560,12 @@ public sealed class JudgeCore
         }
         foreach (var lane in gesture.Lanes)
         {
-            if (Array.IndexOf(newLanes, lane) < 0)
+            if (!_fingerLaneBuf.Contains(lane))
             {
                 JudgeSlidesExitingLane(lane, previousPosition, judgeTimeMs);
             }
         }
-        gesture.Lanes = newLanes;
+        gesture.Lanes = _fingerLaneBuf.ToArray();
     }
 
     private void JudgeSlidesEnteringLane(int lane, Vector2Value position, double judgeTimeMs)
@@ -588,7 +607,8 @@ public sealed class JudgeCore
             return;
         }
         var position = new Vector2Value(gesture.LastX, gesture.LastY);
-        foreach (var lane in FingerLanes(position.X))
+        FillFingerLanes(position.X, _fingerLaneBuf);
+        foreach (var lane in _fingerLaneBuf)
         {
             JudgeSlidesExitingLane(lane, position, judgeTimeMs);
         }
@@ -637,7 +657,8 @@ public sealed class JudgeCore
                 continue;
             }
             var packet = _touchPositions[touchId];
-            if (Array.IndexOf(FingerLanes(packet.X), lane) < 0)
+            FillFingerLanes(packet.X, _fingerLaneBuf);
+            if (!_fingerLaneBuf.Contains(lane))
             {
                 continue;
             }
@@ -893,24 +914,25 @@ public sealed class JudgeCore
         return lane;
     }
 
-    private int[] FingerLanes(float x)
+    /// <summary>把横坐标 x 落点命中的轨道写入 dest（清空后填充）。</summary>
+    private void FillFingerLanes(float x, List<int> dest)
     {
+        dest.Clear();
         var laneCount = Math.Max(1, _config.LaneCount);
         if (laneCount <= 1 || _config.LaneCenters.Length == 0)
         {
-            return new[] { 0 };
+            dest.Add(0);
+            return;
         }
         var halfJudge = _config.NoteJudgeWidth * 0.5f;
-        var lanes = new List<int>();
         var count = Math.Min(laneCount, _config.LaneCenters.Length);
         for (var lane = 0; lane < count; lane++)
         {
             if (MathF.Abs(_config.LaneCenters[lane] - x) <= halfJudge)
             {
-                lanes.Add(lane);
+                dest.Add(lane);
             }
         }
-        return lanes.ToArray();
     }
 
     private void RemoveActiveHold(int tokenId)

@@ -88,8 +88,12 @@ public sealed class JudgeStateCore
         new List<int>(), new List<int>(), new List<int>(),
     };
     private List<int>[] _laneNotes = { new List<int>() };
-    private readonly List<int> _events = new List<int>();
+    // 帧事件缓冲：复用数组，避免每帧 ToArray 分配；有效长度由 _eventCount 给出
+    private int[] _eventBuf = Array.Empty<int>();
+    private int _eventCount;
     private float[] _snapshotBuf = Array.Empty<float>();
+    // 快照单趟收集缓冲：分别记录各类型可见记录的起始下标与连接边起点，避免多次遍历 _activeByType
+    private int[] _snapEdgeIdx = Array.Empty<int>();
 
     // ===== 生成配置（由 GDScript 在布局/皮肤/颜色变化时下发） =====
     private const int MAX_LANE_COUNT = 24;
@@ -453,11 +457,27 @@ public sealed class JudgeStateCore
         float fallPreMs, float fallSpeed, float afterSpeedInv, float judgeLineY,
         float fallDistance, float viewportH, bool longConnectCenter, float invalidWindowMs)
     {
-        SweepRemoved();
-        _events.Clear();
-        if (_count == 0)
+        UpdateFrameInto(currentTimeMs, leadTimeMs, autoMode, fallPreMs, fallSpeed, afterSpeedInv,
+            judgeLineY, fallDistance, viewportH, longConnectCenter, invalidWindowMs);
+        if (_eventCount == 0)
         {
             return Array.Empty<int>();
+        }
+        var result = new int[_eventCount];
+        Array.Copy(_eventBuf, result, _eventCount);
+        return result;
+    }
+
+    /// <summary>同 UpdateFrame，但把事件写入内部复用缓冲并返回事件个数（热路径零分配）。</summary>
+    internal int UpdateFrameInto(float currentTimeMs, float leadTimeMs, bool autoMode,
+        float fallPreMs, float fallSpeed, float afterSpeedInv, float judgeLineY,
+        float fallDistance, float viewportH, bool longConnectCenter, float invalidWindowMs)
+    {
+        SweepRemoved();
+        _eventCount = 0;
+        if (_count == 0)
+        {
+            return 0;
         }
         if (fallPreMs <= 0f)
         {
@@ -487,14 +507,12 @@ public sealed class JudgeStateCore
                 if ((_flags[idx] & F_PASSED) == 0 && currentTimeMs >= _start[idx])
                 {
                     _flags[idx] |= F_PASSED;
-                    _events.Add(EV_PASS);
-                    _events.Add(idx);
+                    AppendEvent(EV_PASS, idx);
                 }
                 if ((_flags[idx] & (F_JUDGED | F_REMOVED)) == 0 && centerY >= viewportH
                     && (invalidWindowMs < 0f || currentTimeMs - _start[idx] > invalidWindowMs))
                 {
-                    _events.Add(EV_MISS_BLOCK);
-                    _events.Add(idx);
+                    AppendEvent(EV_MISS_BLOCK, idx);
                 }
             }
         }
@@ -512,8 +530,7 @@ public sealed class JudgeStateCore
             bool autoNow = autoMode && !held && currentTimeMs + 5f >= _start[idx];
             if (autoNow)
             {
-                _events.Add(EV_AUTO_LONG);
-                _events.Add(idx);
+                AppendEvent(EV_AUTO_LONG, idx);
             }
             float headCenter = (held || autoNow)
                 ? judgeLineY
@@ -554,12 +571,24 @@ public sealed class JudgeStateCore
                 && tailCenter >= viewportH
                 && (invalidWindowMs < 0f || currentTimeMs - _start[idx] > invalidWindowMs))
             {
-                _events.Add(EV_LONG_TAIL_MISS);
-                _events.Add(idx);
+                AppendEvent(EV_LONG_TAIL_MISS, idx);
             }
         }
         _needsSweep = true;
-        return _events.Count > 0 ? _events.ToArray() : Array.Empty<int>();
+        return _eventCount;
+    }
+
+    internal int[] EventBuffer => _eventBuf;
+    internal int EventCount => _eventCount;
+
+    private void AppendEvent(int kind, int idx)
+    {
+        if (_eventCount + 2 > _eventBuf.Length)
+        {
+            Array.Resize(ref _eventBuf, Math.Max(8, _eventBuf.Length * 2));
+        }
+        _eventBuf[_eventCount++] = kind;
+        _eventBuf[_eventCount++] = idx;
     }
 
     /// <summary>游玩限制失败演出：只按模拟时间推进位置，不做生成/判定/漏击。</summary>
@@ -1027,40 +1056,28 @@ public sealed class JudgeStateCore
     /// </summary>
     public float[] GetDrawSnapshot()
     {
-        int blockCount = 0;
-        int slideCount = 0;
-        int longCount = 0;
+        bool connect = _connectLinesEnabled && _connectNext.Length > 0;
+        int recCount = 0;
+        int edgeCount = 0;
         for (int type = 0; type < 3; type++)
         {
-            int c = 0;
             foreach (int idx in _activeByType[type])
             {
-                if ((_flags[idx] & F_REMOVED) == 0)
+                if ((_flags[idx] & F_REMOVED) != 0)
                 {
-                    c++;
+                    continue;
                 }
-            }
-            if (type == 0) blockCount = c;
-            else if (type == 1) slideCount = c;
-            else longCount = c;
-        }
-        int recCount = blockCount + slideCount + longCount;
-
-        int edgeCount = 0;
-        if (_connectLinesEnabled && _connectNext.Length > 0)
-        {
-            for (int type = 0; type < 3; type++)
-            {
-                foreach (int idx in _activeByType[type])
+                recCount++;
+                if (connect)
                 {
-                    if ((_flags[idx] & F_REMOVED) != 0)
-                    {
-                        continue;
-                    }
                     int b = _connectNext[idx];
                     if (b >= 0 && b < _noteIdx && b < _count && (_flags[b] & F_REMOVED) == 0)
                     {
-                        edgeCount++;
+                        if (edgeCount >= _snapEdgeIdx.Length)
+                        {
+                            Array.Resize(ref _snapEdgeIdx, _snapEdgeIdx.Length == 0 ? 32 : _snapEdgeIdx.Length * 2);
+                        }
+                        _snapEdgeIdx[edgeCount++] = idx;
                     }
                 }
             }
@@ -1073,13 +1090,11 @@ public sealed class JudgeStateCore
         }
         float[] snap = _snapshotBuf;
         snap[0] = recCount;
-        snap[1] = blockCount;
-        snap[2] = slideCount;
-        snap[3] = longCount;
         snap[4] = edgeCount;
         int p = SNAP_HEADER;
         for (int type = 0; type < 3; type++)
         {
+            int c = 0;
             foreach (int idx in _activeByType[type])
             {
                 if ((_flags[idx] & F_REMOVED) != 0)
@@ -1106,39 +1121,31 @@ public sealed class JudgeStateCore
                 snap[p + REC_BODY_REF_LEN] = _bodyRefLen[idx];
                 snap[p + REC_START] = _start[idx];
                 p += REC_STRIDE;
+                c++;
             }
+            snap[type + 1] = c;
         }
         if (edgeCount > 0)
         {
-            for (int type = 0; type < 3; type++)
+            for (int e = 0; e < edgeCount; e++)
             {
-                foreach (int a in _activeByType[type])
-                {
-                    if ((_flags[a] & F_REMOVED) != 0)
-                    {
-                        continue;
-                    }
-                    int b = _connectNext[a];
-                    if (b < 0 || b >= _noteIdx || b >= _count || (_flags[b] & F_REMOVED) != 0)
-                    {
-                        continue;
-                    }
-                    int ao = a * 4;
-                    int bo = b * 4;
-                    snap[p] = _cx[a];
-                    snap[p + 1] = _cy[a];
-                    snap[p + 2] = _col[ao];
-                    snap[p + 3] = _col[ao + 1];
-                    snap[p + 4] = _col[ao + 2];
-                    snap[p + 5] = _col[ao + 3];
-                    snap[p + 6] = _cx[b];
-                    snap[p + 7] = _cy[b];
-                    snap[p + 8] = _col[bo];
-                    snap[p + 9] = _col[bo + 1];
-                    snap[p + 10] = _col[bo + 2];
-                    snap[p + 11] = _col[bo + 3];
-                    p += EDGE_STRIDE;
-                }
+                int a = _snapEdgeIdx[e];
+                int b = _connectNext[a];
+                int ao = a * 4;
+                int bo = b * 4;
+                snap[p] = _cx[a];
+                snap[p + 1] = _cy[a];
+                snap[p + 2] = _col[ao];
+                snap[p + 3] = _col[ao + 1];
+                snap[p + 4] = _col[ao + 2];
+                snap[p + 5] = _col[ao + 3];
+                snap[p + 6] = _cx[b];
+                snap[p + 7] = _cy[b];
+                snap[p + 8] = _col[bo];
+                snap[p + 9] = _col[bo + 1];
+                snap[p + 10] = _col[bo + 2];
+                snap[p + 11] = _col[bo + 3];
+                p += EDGE_STRIDE;
             }
         }
         return snap;

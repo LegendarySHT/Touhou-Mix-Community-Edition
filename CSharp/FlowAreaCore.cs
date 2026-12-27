@@ -54,15 +54,30 @@ public partial class FlowAreaCore : RefCounted
 
     public void SetJudgeClock(double timeMs) => _judge.SetClock(timeMs);
 
-    public Godot.Collections.Array<Godot.Collections.Dictionary> TickJudge(double timeMs)
+    // 判定输出以扁平数值数组跨桥：每条输出占 JUDGE_OUT_STRIDE 个 double，空输出返回空数组
+    public const int JUDGE_OUT_STRIDE = 14;
+    public const int OUT_KIND = 0;
+    public const int OUT_NOTE_INDEX = 1;
+    public const int OUT_RESULT = 2;
+    public const int OUT_BLOCK_TYPE = 3;
+    public const int OUT_TIMING_SECONDS = 4;
+    public const int OUT_SIGNED_OFFSET_SECONDS = 5;
+    public const int OUT_LONG_INSTANCE_ID = 6;
+    public const int OUT_LONG_DURATION_SECONDS = 7;
+    public const int OUT_PROGRESS = 8;
+    public const int OUT_NOTE_TYPE = 9;
+    public const int OUT_TRIGGER_VIBRATION = 10;
+    public const int OUT_IS_TAIL_JUDGMENT = 11;
+    public const int OUT_LIGHT_LANE = 12;
+    public const int OUT_PLAY_TAIL_EFFECT = 13;
+
+    public double[] TickJudge(double timeMs)
         => ConvertOutputs(_judge.Tick(timeMs));
 
-    public Godot.Collections.Array<Godot.Collections.Dictionary> KeyJudge(
-        int tokenId, int lane, bool down)
+    public double[] KeyJudge(int tokenId, int lane, bool down)
         => ConvertOutputs(_judge.Key(tokenId, checked((short)lane), down));
 
-    public Godot.Collections.Array<Godot.Collections.Dictionary> TouchJudge(
-        int touchId, float x, float y, int phase)
+    public double[] TouchJudge(int touchId, float x, float y, int phase)
         => ConvertOutputs(_judge.Touch(touchId, x, y, (ReplayTouchPhase)phase));
 
     public string GetJudgeStateJson()
@@ -137,31 +152,33 @@ public partial class FlowAreaCore : RefCounted
 
     public float[] GetDrawSnapshot() => _core.GetDrawSnapshot();
 
-    private static Godot.Collections.Array<Godot.Collections.Dictionary> ConvertOutputs(
-        JudgeOutput[] outputs)
+    private static double[] ConvertOutputs(JudgeOutput[] outputs)
     {
-        var result = new Godot.Collections.Array<Godot.Collections.Dictionary>();
-        foreach (var output in outputs)
+        if (outputs.Length == 0)
         {
-            result.Add(new Godot.Collections.Dictionary
-            {
-                { "kind", (int)output.Kind },
-                { "noteIndex", output.NoteIndex },
-                { "result", (int)output.Result },
-                { "blockType", output.BlockType },
-                { "timingSeconds", output.TimingSeconds },
-                { "signedOffsetSeconds", output.SignedOffsetSeconds },
-                { "longInstanceId", output.LongInstanceId },
-                { "longDurationSeconds", output.LongDurationSeconds },
-                { "progress", output.Progress },
-                { "noteType", output.NoteType },
-                { "triggerVibration", output.TriggerVibration },
-                { "isTailJudgment", output.IsTailJudgment },
-                { "lightLane", output.LightLane },
-                { "playTailEffect", output.PlayTailEffect },
-            });
+            return Array.Empty<double>();
         }
-        return result;
+        var flat = new double[outputs.Length * JUDGE_OUT_STRIDE];
+        for (var i = 0; i < outputs.Length; i++)
+        {
+            var output = outputs[i];
+            var b = i * JUDGE_OUT_STRIDE;
+            flat[b + OUT_KIND] = (int)output.Kind;
+            flat[b + OUT_NOTE_INDEX] = output.NoteIndex;
+            flat[b + OUT_RESULT] = (int)output.Result;
+            flat[b + OUT_BLOCK_TYPE] = output.BlockType;
+            flat[b + OUT_TIMING_SECONDS] = output.TimingSeconds;
+            flat[b + OUT_SIGNED_OFFSET_SECONDS] = output.SignedOffsetSeconds;
+            flat[b + OUT_LONG_INSTANCE_ID] = output.LongInstanceId;
+            flat[b + OUT_LONG_DURATION_SECONDS] = output.LongDurationSeconds;
+            flat[b + OUT_PROGRESS] = output.Progress;
+            flat[b + OUT_NOTE_TYPE] = output.NoteType;
+            flat[b + OUT_TRIGGER_VIBRATION] = output.TriggerVibration ? 1.0 : 0.0;
+            flat[b + OUT_IS_TAIL_JUDGMENT] = output.IsTailJudgment ? 1.0 : 0.0;
+            flat[b + OUT_LIGHT_LANE] = output.LightLane ? 1.0 : 0.0;
+            flat[b + OUT_PLAY_TAIL_EFFECT] = output.PlayTailEffect ? 1.0 : 0.0;
+        }
+        return flat;
     }
 
     private static ReplayJudgeConfig ReadJudgeConfig(Godot.Collections.Dictionary source)

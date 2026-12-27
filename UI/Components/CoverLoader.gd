@@ -60,6 +60,8 @@ var _queued_paths: Dictionary = {}
 ## path → Array[ {item_id,version} ]：等待该路径结果的项（主线程访问）
 ## 任务完成时主线程只创建一份纹理并广播给这里的所有等待者
 var _path_requests: Dictionary = {}
+## item_id → 当前等待中的 path（主线程访问），让换绑/取消时 O(1) 定位旧路径
+var _item_path: Dictionary = {}
 
 
 func _ready() -> void:
@@ -98,10 +100,19 @@ func request_load(item_id: String, path: String, callback: Callable) -> void:
 		_deliver_callback.call_deferred(item_id, version, path, res_tex)
 		return
 
+	# 已缓存的封面直接异步投递，避免整条后台解码后再丢弃
+	var fs_mgr := ServiceHub.fs
+	if fs_mgr:
+		var cached := fs_mgr.get_cached_cover_texture(path)
+		if cached:
+			_deliver_callback.call_deferred(item_id, version, path, cached)
+			return
+
 	# 登记为该路径等待者（主线程访问）
 	if not _path_requests.has(path):
 		_path_requests[path] = []
 	_path_requests[path].append({"item_id": item_id, "version": version})
+	_item_path[item_id] = path
 
 	# 仅当该路径无在途后台任务时才入队新任务；否则共享已有的，不再重复解码/上传
 	var need_task := false
@@ -152,16 +163,19 @@ func cancel(item_id: String) -> void:
 ## 卡片池复用会让同一张卡频繁换绑不同封面，旧封面解出来也没人要，
 ## 留着只会占住两条后台线程，让新一页的封面排在后面
 func _drop_waiters_of(item_id: String) -> void:
-	for path in _path_requests.keys():
-		var reqs: Array = _path_requests[path]
-		var i := reqs.size() - 1
-		while i >= 0:
-			if reqs[i]["item_id"] == item_id:
-				reqs.remove_at(i)
-			i -= 1
-		if reqs.is_empty():
-			_path_requests.erase(path)
-			_drop_queued_task(path)
+	var path: String = _item_path.get(item_id, "")
+	if path.is_empty():
+		return
+	_item_path.erase(item_id)
+	var reqs: Array = _path_requests.get(path, [])
+	var i := reqs.size() - 1
+	while i >= 0:
+		if reqs[i]["item_id"] == item_id:
+			reqs.remove_at(i)
+		i -= 1
+	if reqs.is_empty():
+		_path_requests.erase(path)
+		_drop_queued_task(path)
 
 
 ## 从排队队列里摘掉某路径的解码任务（只在该路径确实还在排队时动手，
@@ -232,6 +246,7 @@ func _deliver_callback(item_id: String, version: int, path: String, tex: Texture
 	var cb: Variant = _pending_callbacks.get(item_id, null)
 	_pending_callbacks.erase(item_id)
 	_item_versions.erase(item_id)
+	_item_path.erase(item_id)
 	if cb == null or not (cb is Callable):
 		return
 	var callback: Callable = cb
@@ -338,6 +353,7 @@ func shutdown() -> void:
 	_pending_callbacks.clear()
 	_item_versions.clear()
 	_path_requests.clear()
+	_item_path.clear()
 
 
 ## _exit_tree 兜底：Main 未捕获的退出场景(编辑器停止运行、Android 强杀等)

@@ -465,9 +465,10 @@ func _create_tween(tween_id: String = "") -> Tween:
 	var tween = create_tween()
 	active_tweens[tween_id] = tween
 	
-	# 连接Tween完成信号以清理
+	# 连接Tween完成信号以清理：同 ID 已被新 Tween 替换时不能误删新条目
 	tween.finished.connect(func() -> void:
-		active_tweens.erase(tween_id)
+		if active_tweens.get(tween_id) == tween:
+			active_tweens.erase(tween_id)
 	)
 	
 	return tween

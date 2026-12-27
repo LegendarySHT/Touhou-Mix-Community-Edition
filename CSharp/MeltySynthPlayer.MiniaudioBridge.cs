@@ -96,6 +96,9 @@ public partial class MeltySynthPlayer
 			private uint _actualPeriodCount = 0;  // 设备实际 period 数量
 			private uint _actualSampleRate = 0;   // 设备实际采样率 (TryCreateDevice 后填充)
 			private bool _nativeGetLatencyAvailable = true;  // 旧 DLL 无此导出时设为 false
+			// 设备延迟在桥重建前不变化，首次查询后缓存，避免每帧 P/Invoke
+			private float _cachedDeviceLatencyMs = 0f;
+			private bool _deviceLatencyCached = false;
 
 			/// <summary>设备实际 period (帧数), 供外部诊断用</summary>
 			internal uint ActualPeriod => _actualPeriod;
@@ -870,12 +873,18 @@ public void ResetEndOfSequence()
 					GD.PushWarning($"[MeltySynthPlayer][miniaudio] Failed to query actual sample rate ({qSr}); synthesizer may not match device");
 				}
 
+				// 采样率已更新为设备真实率，设备延迟缓存随之失效
+				_cachedDeviceLatencyMs = 0f;
+				_deviceLatencyCached = false;
+
 				// 查询实际参数 (驱动可能调整请求值); 此时 _sampleRate 已更新为设备真实率
 				var qResult = MiniaudioNative.ma_bridge_get_period_size(_bridgeHandle, out uint actualPeriod, out uint actualCount);
 				if (qResult == MiniaudioNative.Result.Ok)
 				{
 					_actualPeriod = actualPeriod;
 					_actualPeriodCount = actualCount;
+					_cachedDeviceLatencyMs = 0f;
+					_deviceLatencyCached = false;
 					ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] Actual period: {actualPeriod}×{actualCount} " +
 						$"(≈{actualPeriod * actualCount / (double)_sampleRate * 1000:F1}ms total, " +
 						$"≈{actualPeriod * (actualCount - 0.5) / _sampleRate * 1000:F1}ms avg latency)");
@@ -1470,6 +1479,8 @@ public void ResetEndOfSequence()
 			// ====================================================================
 			private void DisposeNative()
 			{
+				_cachedDeviceLatencyMs = 0f;
+				_deviceLatencyCached = false;
 				if (_bridgeHandle != IntPtr.Zero)
 				{
 					MiniaudioNative.ma_bridge_uninit(_bridgeHandle);
@@ -1504,9 +1515,24 @@ public void ResetEndOfSequence()
 			/// </summary>
 			public (float deviceMs, float ringMs) GetLatencyBreakdown()
 			{
-				float deviceLatencyMs = 0f;
+				// 1. 设备延迟: 桥重建前不变，首次查询后缓存；
+				// 仅在桥创建/销毁(主线程)时失效，查询也在主线程进行
+				if (!_deviceLatencyCached)
+				{
+					_cachedDeviceLatencyMs = QueryDeviceLatencyMs();
+					_deviceLatencyCached = true;
+				}
 
-				// 1. 尝试获取 native 设备延迟 (真实值)
+				// 2. RingBuffer 延迟 (应用层缓冲, 尚未进入设备)
+				// RingBuffer 已删除, 直接渲染模式下无应用层缓冲延迟
+				float ringLatencyMs = 0f;
+
+				return (_cachedDeviceLatencyMs, ringLatencyMs);
+			}
+
+			/// <summary>查询设备内部延迟 (毫秒)：优先 native 真实值，失败时用 period 估算</summary>
+			private float QueryDeviceLatencyMs()
+			{
 				if (_nativeGetLatencyAvailable && _bridgeHandle != IntPtr.Zero)
 				{
 					try
@@ -1514,32 +1540,20 @@ public void ResetEndOfSequence()
 						var r = MiniaudioNative.ma_bridge_get_latency(_bridgeHandle, out uint latencyFrames);
 						if (r == MiniaudioNative.Result.Ok)
 						{
-							deviceLatencyMs = latencyFrames * 1000.0f / _sampleRate;
+							return latencyFrames * 1000.0f / _sampleRate;
 						}
-						else
-						{
-							// 后端不支持 ma_device_get_latency, 用 period 估算
-							deviceLatencyMs = EstimateDeviceLatencyMs();
-						}
+						// 后端不支持 ma_device_get_latency, 用 period 估算
+						return EstimateDeviceLatencyMs();
 					}
 					catch (EntryPointNotFoundException)
 					{
 						// 旧版 DLL 无此导出, 不再尝试
 						_nativeGetLatencyAvailable = false;
 						ThreadSafeLog.Print("[MeltySynthPlayer][miniaudio] ma_bridge_get_latency not found in DLL, using estimate");
-						deviceLatencyMs = EstimateDeviceLatencyMs();
+						return EstimateDeviceLatencyMs();
 					}
 				}
-				else
-				{
-					deviceLatencyMs = EstimateDeviceLatencyMs();
-				}
-
-				// 2. RingBuffer 延迟 (应用层缓冲, 尚未进入设备)
-			// RingBuffer 已删除, 直接渲染模式下无应用层缓冲延迟
-			float ringLatencyMs = 0f;
-
-			return (deviceLatencyMs, ringLatencyMs);
+				return EstimateDeviceLatencyMs();
 			}
 
 			/// <summary>

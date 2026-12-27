@@ -107,6 +107,7 @@ static func load_cached(url: String, target: Node, on_loaded: Callable) -> void:
 	if not has_cache_file(url):
 		on_loaded.call(null)
 		return
+	# 磁盘命中走 CoverLoader（其内部先查共享纹理缓存，命中不重复解码）
 	CoverLoader.request_load(url, _data_file(url), func(_path: String, tex: Texture2D, _version: int) -> void:
 		if not is_instance_valid(target):
 			return
@@ -346,8 +347,15 @@ static func _texture_from_body(body: PackedByteArray, url: String) -> Texture2D:
 	return tex
 
 static func _remember(url: String, tex: Texture2D) -> void:
+	if _texture_cache.has(url):
+		_texture_cache[url] = tex
+		return
+	# 满员时按最早写入顺序批量淘汰，避免整表清空导致紧接着的请求全部重新读盘
 	if _texture_cache.size() >= MAX_CACHE_SIZE:
-		_texture_cache.clear()
+		var keys := _texture_cache.keys()
+		var evict_count := maxi(1, keys.size() / 4)
+		for i in evict_count:
+			_texture_cache.erase(keys[i])
 	_texture_cache[url] = tex
 
 static func _finish_pending(url: String, tex: Texture2D) -> void:

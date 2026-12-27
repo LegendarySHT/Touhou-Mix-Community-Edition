@@ -27,6 +27,10 @@ func _ready() -> void:
 	UiStatMGR.state_changed.connect(_on_state_change)
 	ThemeMGR.register_theme_applier(self)
 	apply_theme()
+	_focus_viewport = get_viewport()
+	_focus_viewport.gui_focus_changed.connect(_on_gui_focus_changed)
+	_update_focus_shortcut_block(_focus_viewport.gui_get_focus_owner())
+	call_deferred("_sync_rb_shortcut")
 
 	# 右下角按钮点击事件
 	EvtBus.page_right.connect(switch_display.bind(ShowStat.TO_DELVIEW))
@@ -38,6 +42,13 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	ThemeMGR.unregister_theme_applier(self)
+	if _watched_focus != null and is_instance_valid(_watched_focus) \
+			and _watched_focus.focus_exited.is_connected(_on_watched_focus_exited):
+		_watched_focus.focus_exited.disconnect(_on_watched_focus_exited)
+	_watched_focus = null
+	if _focus_viewport != null and _focus_viewport.gui_focus_changed.is_connected(_on_gui_focus_changed):
+		_focus_viewport.gui_focus_changed.disconnect(_on_gui_focus_changed)
+	_focus_viewport = null
 
 
 ## 主题刷新：底座与图标使用设计基准几何
@@ -152,18 +163,40 @@ func set_modal_hidden(need_hidden: bool) -> void:
 # 文本输入时禁用快捷键，避免字母键触发跳转
 var _saved_shortcut: Shortcut = null
 var _shortcuts_blocked: bool = false
+var _watched_focus: Control = null
+var _focus_viewport: Viewport = null
 
 ## 根据焦点控件状态，禁用/恢复 LeftTopBtn 与 RightBottomBtn 的快捷键
 ## 当 LineEdit/TextEdit 获得焦点时禁用，避免输入字符时触发快捷按钮跳转
-func _process(_delta: float) -> void:
-	var focus_owner := get_viewport().gui_get_focus_owner()
+func _update_focus_shortcut_block(focus_owner: Control) -> void:
+	if _watched_focus != focus_owner:
+		if _watched_focus != null and is_instance_valid(_watched_focus) \
+				and _watched_focus.focus_exited.is_connected(_on_watched_focus_exited):
+			_watched_focus.focus_exited.disconnect(_on_watched_focus_exited)
+		_watched_focus = focus_owner
+		if focus_owner != null and focus_owner.focus_exited.is_connected(_on_watched_focus_exited) == false:
+			focus_owner.focus_exited.connect(_on_watched_focus_exited)
 	var should_block := focus_owner is LineEdit or focus_owner is TextEdit
 	if should_block == _shortcuts_blocked:
 		return
 	_shortcuts_blocked = should_block
 	_set_shortcut_enabled(not should_block)
+	_sync_rb_shortcut()
+
+## 同步右下按钮的快捷键禁用状态（其节点可能晚于本节点就绪）
+func _sync_rb_shortcut() -> void:
 	if RB_Btn.instance:
-		RB_Btn.instance._set_shortcut_enabled(not should_block)
+		RB_Btn.instance._set_shortcut_enabled(not _shortcuts_blocked)
+
+func _on_gui_focus_changed(control: Control) -> void:
+	_update_focus_shortcut_block(control)
+
+func _on_watched_focus_exited() -> void:
+	var vp := get_viewport()
+	if vp == null:
+		_update_focus_shortcut_block(null)
+		return
+	_update_focus_shortcut_block(vp.gui_get_focus_owner())
 
 ## 禁用/恢复自身快捷键（禁用时移除 shortcut，恢复时还原）
 func _set_shortcut_enabled(enabled: bool) -> void:
