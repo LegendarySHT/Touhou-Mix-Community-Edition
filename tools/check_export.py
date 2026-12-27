@@ -230,6 +230,18 @@ def check_ios(path: Path, version: str, errors: list[str]) -> list[str]:
             # IPA 里；只能查主程序是否带 bridge 的符号名/日志字符串，缺失说明导出插件没把 .a 挂进工程
             elif b"ma_bridge_init" not in blob and b"[miniaudio_bridge]" not in blob:
                 errors.append("ios: 主程序缺少 miniaudio bridge（未链接 libminiaudio_bridge.a，MIDI 会静音）")
+                # 诊断：bridge 标记到底落在哪个条目里（内嵌 framework dylib 里是未定义符号名）
+                hits = []
+                for entry in names:
+                    if entry == binary_name or entry.endswith("/"):
+                        continue
+                    try:
+                        data = archive.read(entry)
+                    except Exception:  # noqa: BLE001 - 诊断信息尽力而为
+                        continue
+                    if b"ma_bridge_" in data:
+                        hits.append(entry)
+                print(f"[DEBUG] ios: 主程序 {len(blob)} 字节；含 ma_bridge_ 标记的其它条目: {hits or '无'}", file=sys.stderr)
 
         pcks = [n for n in names if n.startswith(prefix) and n.endswith(".pck") and "/" not in n[len(prefix):]]
         if len(pcks) != 1:

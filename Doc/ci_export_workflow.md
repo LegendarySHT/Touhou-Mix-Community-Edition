@@ -240,9 +240,11 @@ Godot 自带的 iOS 导出会跑 `xcodebuild archive -allowProvisioningUpdates` 
 - miniaudio 的 iOS 静态库**不入库**，由 `addons/miniaudio/native/build_unix.sh ios` 在 CI 现编
   （必须 `-x objective-c` + `-DMA_NO_RUNTIME_LINKING`），再由 `MiniaudioIOSExportPlugin`（`_export_begin`
   里判 `EditorExportPlatformIOS`）把 `.a` 与 `-framework AVFoundation/AudioToolbox/CoreAudio/CoreFoundation`
-  挂进 Xcode 工程，并用 `-Wl,-force_load,<导出目录>/libminiaudio_bridge.a` 强制整库链进主程序
-  （C# 打成内嵌的 AOT framework dylib、运行时才动态查 bridge 符号，主程序自身无引用；不 force_load
-  的话归档成员不会被拉入、`-dead_strip` 后主程序里没有任何 `ma_bridge_*` 符号）。本机 Windows 无法编，macOS 上可手动跑。
+  挂进 Xcode 工程，并追加 `-Wl,-force_load,<导出目录>/libminiaudio_bridge.a` 与 `-Wl,-export_dynamic`：
+  C# 打成内嵌的 AOT framework dylib（`-undefined dynamic_lookup`），运行时才从主程序导出表查 bridge 符号，
+  主程序自身对 `ma_bridge_*` 无引用。缺 `-force_load` 归档成员不会被拉入；缺 `-export_dynamic` 则
+  Release 的 `-dead_strip` 仍会把它们当未引用代码剥掉（ld64 对主可执行文件仅在 `-export_dynamic` /
+  `-exported_symbols_list` / `-u` 时才把全局符号当 dead-strip 根）。本机 Windows 无法编，macOS 上可手动跑。
 - `application/short_version` 留空 ⇒ `CFBundleShortVersionString` 取 `project.godot` 的 `config/version`
   （四段如 `1.0.0.645`，与 `sync_version.py` 自动同步；将来上 App Store 需改成三段）。
 

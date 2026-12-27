@@ -32,9 +32,14 @@ func _export_begin(_features: PackedStringArray, _is_debug: bool, export_path: S
 		push_error("[miniaudio] 找不到 iOS 静态库 %s：请先在 macOS 上运行 addons/miniaudio/native/build_unix.sh ios（CI 会自动编译）" % STATIC_LIB_PATH)
 		return
 	add_apple_embedded_platform_project_static_lib(STATIC_LIB_PATH)
-	# 必须 -force_load：C# 程序集打成内嵌的 .NET AOT framework（dylib），bridge 符号只由它在运行时
-	# 动态查找；主程序自身对 ma_bridge_* 没有任何引用，光靠 Godot 加的 `-lminiaudio_bridge` 归档成员
-	# 不会被拉进主程序（Release 还有 -dead_strip），最终主程序里没有 bridge 符号、运行时解析失败。
+	# 链接参数缺一不可（C# 打成内嵌的 .NET AOT framework dylib，bridge 符号只由它运行时动态查找）：
+	# 1) `-force_load`：静态归档只在有未定义符号引用时才拉成员；主程序自身不引用 ma_bridge_*，
+	#    光靠 Godot 加的 `-lminiaudio_bridge` 整个 .a 都不会进主程序。
+	# 2) `-export_dynamic`：Xcode Release 默认带 `-dead_strip`，而 ld64 对主可执行文件只有在
+	#    -export_dynamic（或 -exported_symbols_list / -u）时才会把全局符号当作 dead-strip 根
+	#    （ld64 Options::allGlobalsAreDeadStripRoots：kDynamicExecutable 返回 fExportDynamic），
+	#    否则 force_load 进来的 bridge 函数仍会被当未引用代码剥掉；同时 AOT framework 是
+	#    `-undefined dynamic_lookup`，运行时要从主程序导出表里查 _ma_bridge_* 符号。
 	# Godot 把 .a 复制到导出目录（与 .xcodeproj 同级），用导出路径的目录拼绝对路径最稳。
 	var copied_lib := export_path.get_base_dir().path_join(STATIC_LIB_FILE)
-	add_apple_embedded_platform_linker_flags("%s -Wl,-force_load,%s" % [LINKER_FLAGS, copied_lib])
+	add_apple_embedded_platform_linker_flags("%s -Wl,-force_load,%s -Wl,-export_dynamic" % [LINKER_FLAGS, copied_lib])
