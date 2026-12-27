@@ -874,6 +874,67 @@ func _request_binary(method: String, url: String, body: PackedByteArray,
 
 	return _finalize_raw_response(url, raw)
 
+## 原始字节 GET 请求（回放二进制下载用），不解析 JSON；调用方按需指定 Accept 等请求头。
+func _request_bytes(method: String, url: String, headers: PackedStringArray = PackedStringArray(), timeout: float = 0.0) -> Dictionary:
+	var all_headers = headers.duplicate()
+	var effective_timeout := timeout if timeout > 0.0 else REQUEST_TIMEOUT
+	_emit_request_started(url)
+
+	var raw: Dictionary
+	if NetPool.is_available():
+		raw = await NetPool.request(method, url, all_headers, PackedByteArray(), effective_timeout)
+	else:
+		raw = await _request_via_http_request_raw(method, url, all_headers, PackedByteArray(), effective_timeout)
+
+	return _finalize_raw_bytes(url, raw)
+
+## 归一化原始字节响应并发出 online_request_finished；_request_bytes 使用。
+func _finalize_raw_bytes(url: String, raw: Dictionary) -> Dictionary:
+	if int(raw.get("result_code", -1)) == -1:
+		# 仅 HTTPRequest 兜底路径会出现：没能发起请求，归一化为与连接池失败相同的结构
+		_emit_request_finished(url, false)
+		return {
+			"ok": false,
+			"status": 0,
+			"body": PackedByteArray(),
+			"result_code": -1,
+			"error": str(raw.get("error", "")),
+		}
+
+	var result_code := int(raw.get("result_code", -1))
+	var response_code := int(raw.get("status", 0))
+	var response_body: Variant = raw.get("body", PackedByteArray())
+	var body_bytes: PackedByteArray = PackedByteArray()
+	var body_type_valid := response_body is PackedByteArray
+	if body_type_valid:
+		body_bytes = response_body
+	else:
+		body_bytes = PackedByteArray()
+		if GLogger:
+			GLogger.warning("Unexpected non-binary response body type (status=%d)" % response_code, "NetMGR")
+		else:
+			push_warning("NetManager: unexpected non-binary response body type (status=%d)" % response_code)
+
+	var ok: bool = body_type_valid 			and result_code == HTTPRequest.RESULT_SUCCESS 			and response_code >= 200 and response_code < 300
+	var error_text := ""
+	if not ok:
+		# 连接池失败会带具体原因（pool_unavailable 等），优先沿用
+		var raw_error := str(raw.get("error", ""))
+		if not raw_error.is_empty():
+			error_text = raw_error
+		elif not body_type_valid:
+			error_text = "invalid_binary_response"
+		else:
+			error_text = "HTTP %d (result=%d)" % [response_code, result_code]
+	_emit_request_finished(url, ok)
+	return {
+		"ok": ok,
+		"status": response_code,
+		"body": body_bytes,
+		"result_code": result_code,
+		"error": error_text,
+	}
+
 ## 统一解析原始响应并发出 online_request_finished；_request/_request_binary 共用。
 func _finalize_raw_response(url: String, raw: Dictionary) -> Dictionary:
 	if int(raw.get("result_code", -1)) == -1:

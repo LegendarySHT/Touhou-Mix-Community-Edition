@@ -56,8 +56,6 @@ const LIST_MOST := 2
 
 # 记录列表项场景（preload 避免每次加载）
 const RECORD_ITEM_SCENE := preload("res://UI/Views/ProfileView/recordListItem.tscn")
-## 详情弹窗是通用组件，这里用 LIBRARY 模式（不下载，只提供本地谱面跳转）
-const ChartDetailPageLib := preload("res://UI/Components/PopupWindow/ChartDetailPage.gd")
 # 单页记录数
 const RECORD_PAGE_LIMIT := 20
 ## 排名卡片「-」：未上榜 / 未登录 / 离线 / 接口失败
@@ -272,6 +270,9 @@ func _on_card_border_gui_input(event: InputEvent) -> void:
 func _play_exit() -> Tween:
 	if PopupWindow.instance != null:
 		PopupWindow.instance.close_chart_detail()
+		PopupWindow.instance.close_score_detail()
+	else:
+		GLogger.warning("PopupWindow 实例不可用，无法清理详情弹窗", "ProfileView")
 	_reset_avatar_adjust()
 	var screen_h := get_viewport_rect().size.y
 	offset_transform_enabled = true
@@ -1759,57 +1760,35 @@ func _populate_records(vbox: VBoxContainer, records: Array, mode: int) -> void:
 # ========== 记录详情 ==========
 
 func _on_record_detail_requested(record: Dictionary, source_rect: Rect2, _source: Control) -> void:
-	var hash_str := str(record.get("midiHash", ""))
-	if hash_str.is_empty():
+	if PopupWindow.instance == null:
+		GLogger.warning("PopupWindow 实例不可用，无法打开成绩详情", "ProfileView")
 		return
-	PopupWindow.instance.show_chart_detail(_item_for_record(record, hash_str),
-		ChartDetailPageLib.Mode.LIBRARY, source_rect)
-
-
-## 记录 DTO + 本地 MidiData 拼成详情条目（字段口径与商店归一化一致）
-func _item_for_record(record: Dictionary, hash_str: String) -> Dictionary:
-	var midi: MidiData = DataMGR.get_midi_by_id(hash_str)
-	var server := ServiceHub.net.server_url if ServiceHub.net else ""
-	var has_cover := bool(record.get("hasCover", false))
-	return {
-		"kind": "song",
-		"hash": hash_str,
-		"title": _first_non_empty([
-			midi.name if midi else "", record.get("midiName", ""),
-		], "未命名谱面"),
-		"author": _first_non_empty([
-			midi.author_name if midi else "",
-			midi.artist_name if midi else "",
-			record.get("midiAuthor", ""),
-		], ""),
-		"album": midi.album_name if midi else "",
-		"song": midi.song_name if midi else "",
-		"desc": midi.description if midi else "",
-		"uploaded_at": midi.uploaded_date if midi else "",
-		"downloads": midi.download_count if midi else -1,
-		"plays": midi.trial_count if midi else -1,
-		"likes": midi.up_count if midi else -1,
-		"dislikes": midi.down_count if midi else -1,
-		# 成绩记录的封面 URL：服务端成绩接口透出 coverUrl（内容寻址），
-		# 与商店列表同一套构造；缺失时 CoverUrl 会回退裸旧端点。
-		"cover_url": CoverUrl.from_chart(server, hash_str, record) if has_cover else "",
-		"coverUrl": str(record.get("coverUrl", "")),
-	}
-
-
-func _first_non_empty(values: Array, fallback: String) -> String:
-	for v in values:
-		if v == null:
-			continue
-		var s := str(v).strip_edges()
-		if not s.is_empty() and s != "<null>":
-			return s
-	return fallback
+	if record.is_empty():
+		GLogger.warning("成绩记录为空，无法打开成绩详情", "ProfileView")
+		return
+	# 游玩记录接口不带玩家资料字段，用当前登录用户的名称补齐成绩详情展示
+	var detail_record := record.duplicate(true)
+	if str(detail_record.get("displayName", "")).strip_edges().is_empty():
+		var profile_name: String = str(%ProfileNameText.text).strip_edges()
+		if not profile_name.is_empty() and profile_name != "Anonymous Player":
+			detail_record["displayName"] = profile_name
+	if str(detail_record.get("username", "")).strip_edges().is_empty():
+		var user: Variant = ServiceHub.auth.current_user if ServiceHub.auth != null else null
+		if user is Dictionary:
+			detail_record["username"] = str((user as Dictionary).get("username", ""))
+		else:
+			GLogger.warning("ProfileView: 当前用户信息不可用，成绩详情缺少用户名", "ProfileView")
+	PopupWindow.instance.show_score_detail(detail_record, source_rect)
 
 
 ## Main 的全局返回键调用：详情打开时先关详情
 func handle_back_request() -> bool:
-	if PopupWindow.instance != null and PopupWindow.instance.is_chart_detail_open():
+	if PopupWindow.instance == null:
+		return false
+	if PopupWindow.instance.is_score_detail_open():
+		PopupWindow.instance.close_score_detail()
+		return true
+	if PopupWindow.instance.is_chart_detail_open():
 		PopupWindow.instance.close_chart_detail()
 		return true
 	return false

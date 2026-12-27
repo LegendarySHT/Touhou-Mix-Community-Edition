@@ -2,6 +2,8 @@ extends Control
 
 class_name FlowArea
 
+const ReplayTouchOverlayScript := preload("res://UI/Views/PlayView/ReplayTouchOverlay.gd")
+
 @onready var _particle_drawer: ParticleBatchDrawer = %ParticleBatchDrawer
 
 ########## 配置参数 #############
@@ -233,18 +235,30 @@ var active_holds: Dictionary = {}     # 存储正在按住长条音符的触摸�
 # rule 5 抬手门控：位移 ≥ 一个音符宽度即视为滑出轨道。
 var _gestures: Dictionary = {}
 
-# 输入去重：防止桌面环境下鼠标与触摸事件双触发导致一次点击判定多个音符
-const _PRESS_DEDUP_MS: float = 5.0
-const _PRESS_DEDUP_DISTANCE: float = 6.0
-var _last_press_time_ms: float = -1000000.0
-var _last_press_pos: Vector2 = Vector2(-1000000.0, -1000000.0)
-var _last_press_was_mouse: bool = false
-
 var pressed_keys: Dictionary = {}
 # 摇杆轴方向键位的当前状态（token → 是否已越过阈值），用于边沿检测
 var _axis_pressed: Dictionary = {}
 # Replay v1 录制器由 PlayView 按局挂载；所有记录都发生在判定核心调用之前。
 var _replay_recorder: ReplayRecorderNative = null
+
+# ========== 回放查看模式 ==========
+## 回放查看模式：只渲染模拟核心的音符与历史判定，不响应玩家输入、不推进判定逻辑
+var _replay_mode: bool = false
+## 回放是否冻结（暂停/曲终）
+var _replay_paused: bool = false
+# 回放谱面的静态序列（seek 重建时复用）
+var _replay_starts: PackedFloat32Array = PackedFloat32Array()
+var _replay_durs: PackedFloat32Array = PackedFloat32Array()
+var _replay_lanes: PackedInt32Array = PackedInt32Array()
+var _replay_pitches: PackedInt32Array = PackedInt32Array()
+var _replay_types: PackedInt32Array = PackedInt32Array()
+var _replay_lane_count: int = 0
+## 回放显示参数覆盖（来自回放 header.judge：下落窗口/速度/缓动/线后速度/长条连接方式）
+var _replay_judge_override: Dictionary = {}
+## 回放触摸/按键位置叠加层（按需创建）
+var _replay_touch_overlay: Control = null
+## 回放是否显示触摸点（由控制条开关控制）
+var _replay_touch_points_visible: bool = true
 
 func init_flow_area():
 	clear_flow_area()
@@ -710,6 +724,18 @@ func clear_flow_area():
 	# 清空核心序列与运行态（缓动 LUT/生成配置保留）
 	_get_flow_core().ClearSequences()
 	_flow_core_ready = false
+	_replay_mode = false
+	_replay_paused = false
+	_replay_starts = PackedFloat32Array()
+	_replay_durs = PackedFloat32Array()
+	_replay_lanes = PackedInt32Array()
+	_replay_pitches = PackedInt32Array()
+	_replay_types = PackedInt32Array()
+	_replay_lane_count = 0
+	_replay_judge_override = {}
+	if _replay_touch_overlay != null and is_instance_valid(_replay_touch_overlay):
+		_replay_touch_overlay.clear_events()
+		_replay_touch_overlay.set_enabled(false)
 	_draw_snapshot = PackedFloat32Array()
 	_snapshot_dirty = true
 
@@ -849,6 +875,7 @@ func _build_judge_state() -> Dictionary:
 	for lane in range(lc):
 		lane_centers[lane] = _note_center_x_for_lane(lane)
 	var viewport_size := get_viewport().get_visible_rect().size
+	var disp := _get_replay_display_params()
 	var keyboard_mode: bool = parent_node != null and bool(parent_node.get("keyboard_mode"))
 	var finishing: bool = parent_node != null and parent_node.has_method("is_finishing_game") \
 		and parent_node.is_finishing_game()
@@ -879,15 +906,15 @@ func _build_judge_state() -> Dictionary:
 		"slideHalfHeight": _note_drawer.get_half_height(FlowNote.NoteType.Slide),
 		"longHeadHalfHeight": _note_drawer.get_long_head_half_height(),
 		"longTailHalfHeight": _note_drawer.get_long_tail_half_height(),
-		"leadTimeMs": note_generation_lead_time,
-		"fallPreMs": _note_fall_pre_ms,
-		"fallSpeed": _note_fall_speed,
-		"afterSpeedInv": _after_speed_px_per_ms_inv,
-		"fallDistance": _note_fall_distance,
-		"longConnectCenter": _long_connect_center,
+		"leadTimeMs": float(disp["leadTimeMs"]),
+		"fallPreMs": float(disp["fallPreMs"]),
+		"fallSpeed": float(disp["fallSpeed"]),
+		"afterSpeedInv": float(disp["afterSpeedInv"]),
+		"fallDistance": float(disp["fallDistance"]),
+		"longConnectCenter": bool(disp["longConnectCenter"]),
 		"laneCenters": lane_centers,
-		"beforeCurveLut": _curve_lut_before,
-		"afterCurveLut": _curve_lut_after,
+		"beforeCurveLut": disp["beforeCurveLut"],
+		"afterCurveLut": disp["afterCurveLut"],
 	}
 
 func get_judge_state_json() -> String:
@@ -908,6 +935,252 @@ func set_replay_recorder(recorder: ReplayRecorderNative) -> void:
 			GLogger.warning("Failed to record initial replay state: %s"
 				% recorder.GetLastError(), "Replay")
 			_replay_recorder = null
+
+## 启用/关闭回放查看模式：关闭时释放回放序列缓存。
+func set_replay_mode(enabled: bool) -> void:
+	if _replay_mode == enabled:
+		return
+	_replay_mode = enabled
+	_replay_paused = false
+	_clear_replay_input_state()
+	if not enabled:
+		_replay_starts = PackedFloat32Array()
+		_replay_durs = PackedFloat32Array()
+		_replay_lanes = PackedInt32Array()
+		_replay_pitches = PackedInt32Array()
+		_replay_types = PackedInt32Array()
+		_replay_lane_count = 0
+		_replay_judge_override = {}
+		if _replay_touch_overlay != null and is_instance_valid(_replay_touch_overlay):
+			_replay_touch_overlay.clear_events()
+			_replay_touch_overlay.set_enabled(false)
+
+
+## 写入回放头部判定快照：回放显示使用其下落时长/缓动/线后速度/长条连接方式等参数；
+## 轨道坐标、判定线位置与音符尺寸仍跟随当前界面布局，保证与 LaneEffect/皮肤对齐。
+func set_replay_display_config(judge_cfg: Dictionary) -> void:
+	_replay_judge_override = judge_cfg.duplicate(true) if not judge_cfg.is_empty() else {}
+
+## 写入回放输入事件（触摸/按键）与录制时视口尺寸，供触摸点叠加层按时间回放
+func set_replay_input_events(touch_events: Dictionary, key_events: Dictionary, src_viewport: Vector2) -> void:
+	var overlay := _ensure_replay_touch_overlay()
+	overlay.set_layout(_judge_line_y, _build_replay_lane_centers())
+	overlay.set_events(touch_events, key_events, src_viewport)
+	overlay.set_enabled(_replay_touch_points_visible)
+	overlay.reset_to_time(_game_clock_ms)
+
+
+## 显示/隐藏回放触摸点
+func set_replay_touch_points_visible(enabled: bool) -> void:
+	_replay_touch_points_visible = enabled
+	if _replay_touch_overlay != null and is_instance_valid(_replay_touch_overlay):
+		_replay_touch_overlay.set_enabled(enabled)
+
+
+func _ensure_replay_touch_overlay() -> Control:
+	if _replay_touch_overlay != null and is_instance_valid(_replay_touch_overlay):
+		return _replay_touch_overlay
+	var overlay: Control = ReplayTouchOverlayScript.new()
+	overlay.name = "ReplayTouchOverlay"
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(overlay)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_replay_touch_overlay = overlay
+	return overlay
+
+
+func _build_replay_lane_centers() -> PackedFloat32Array:
+	var lc: int = _replay_lane_count if _replay_lane_count > 0 \
+		else maxi(1, parent_node.get_lane_count() if parent_node != null else 1)
+	var centers := PackedFloat32Array()
+	centers.resize(lc)
+	for lane in range(lc):
+		centers[lane] = _note_center_x_for_lane(lane)
+	return centers
+
+
+func _clear_replay_input_state() -> void:
+	pressed_keys.clear()
+	_axis_pressed.clear()
+	_gestures.clear()
+	touch_positions.clear()
+	active_holds.clear()
+
+## 写入回放谱面的静态序列并重置运行态（进入回放或 seek 重建时调用）。
+func build_replay_sequences(arrays: Dictionary, lane_count: int) -> void:
+	if lane_count <= 0:
+		GLogger.warning("FlowArea.build_replay_sequences: 无效轨道数 %d" % lane_count, "FlowArea")
+		return
+	_replay_lane_count = lane_count
+	_replay_starts = arrays.get("starts", PackedFloat32Array())
+	_replay_durs = arrays.get("durations", PackedFloat32Array())
+	_replay_lanes = arrays.get("lanes", PackedInt32Array())
+	_replay_pitches = arrays.get("pitches", PackedInt32Array())
+	_replay_types = arrays.get("types", PackedInt32Array())
+	var core := _get_flow_core()
+	core.ClearSequences()
+	core.BuildSequences(_replay_starts, _replay_durs, _replay_lanes, _replay_pitches,
+		_replay_types, _replay_lane_count, _connect_lines_enabled)
+	_flow_core_ready = core.GetSequenceCount() > 0
+	_snapshot_dirty = true
+	_sync_spawn_config_to_core()
+	_sync_luts_to_core()
+	_sync_judge_state_to_core(true)
+	_game_clock_ms = 0.0
+	_replay_update_frame(0.0)
+	_note_drawer.request_redraw()
+
+## 回放时钟：由 PlayView 每帧写入，FlowArea 在 _process 中据此更新音符位置。
+func set_replay_clock(time_ms: float) -> void:
+	_game_clock_ms = time_ms
+
+## 回放冻结开关（暂停/曲终时停止更新）。
+func set_replay_paused(paused: bool) -> void:
+	_replay_paused = paused
+
+## 回放 seek 后重建显示：清空运行态，按目标时间重新生成音符并回放此前判定（无特效）。
+func replay_rebuild(target_ms: float, judgments: Array) -> void:
+	if not _replay_mode or _replay_lane_count <= 0:
+		return
+	_clear_replay_input_state()
+	_note_drawer.clear()
+	_particle_drawer.clear()
+	%LaneEffect.clear_beam()
+	var core := _get_flow_core()
+	core.ClearSequences()
+	core.BuildSequences(_replay_starts, _replay_durs, _replay_lanes, _replay_pitches,
+		_replay_types, _replay_lane_count, _connect_lines_enabled)
+	_flow_core_ready = core.GetSequenceCount() > 0
+	_snapshot_dirty = true
+	_sync_spawn_config_to_core()
+	_sync_luts_to_core()
+	_sync_judge_state_to_core(true)
+	_game_clock_ms = target_ms
+	_replay_update_frame(target_ms)
+	for entry in judgments:
+		if not (entry is Dictionary):
+			continue
+		if float((entry as Dictionary).get("timeMs", 0.0)) > target_ms + 0.001:
+			break
+		apply_replay_judgment(entry as Dictionary, false)
+	_replay_update_frame(target_ms)
+	_note_drawer.request_redraw()
+
+## 应用一条回放判定记录：只修改显示状态与核心标志，不触发判定逻辑。
+func apply_replay_judgment(entry: Dictionary, with_effects: bool) -> void:
+	if _flow_core == null or not _flow_core_ready:
+		return
+	var core := _flow_core
+	var idx := int(entry.get("noteIndex", -1))
+	if idx < 0 or idx >= core.GetSequenceCount():
+		GLogger.warning("FlowArea.apply_replay_judgment: 音符索引越界 %d" % idx, "FlowArea")
+		return
+	var result := str(entry.get("resultName", ""))
+	if result.is_empty():
+		var result_id := clampi(int(entry.get("result", 0)), 0, _JUDGE_RESULT_NAMES.size() - 1)
+		result = _JUDGE_RESULT_NAMES[result_id]
+	var note_type := int(entry.get("noteType", core.GetType(idx)))
+	var is_tail := bool(entry.get("isTail", false))
+	var lane := core.GetLane(idx)
+	if with_effects:
+		if bool(entry.get("lightLane", false)):
+			%LaneEffect.light_lane(lane, core.GetColor(idx))
+		if note_type != FlowNote.NoteType.Long:
+			var hit_pos := Vector2(core.GetCenterX(idx), core.GetCenterY(idx))
+			if not spark_presets.get(result, "").is_empty() \
+					or not spark_emitters.get(result, "").is_empty():
+				if hit_pos != Vector2.ZERO:
+					_generate_particle(result, hit_pos)
+		elif is_tail and result == "Perfect" and bool(entry.get("playTailEffect", false)):
+			var tail_pos := Vector2(core.GetCenterX(idx), core.GetTailCenterY(idx))
+			if not spark_presets.get("Perfect", "").is_empty() \
+					or not spark_emitters.get("Perfect", "").is_empty():
+				_generate_particle("Perfect", tail_pos)
+	if note_type == FlowNote.NoteType.Long:
+		if is_tail:
+			core.ClearHeld(idx)
+			core.MarkTailJudged(idx)
+			core.RemoveNote(idx)
+		elif result == "Miss":
+			core.MarkJudged(idx)
+			core.RemoveNote(idx)
+		else:
+			core.HoldLong(idx, idx + 1, NAN)
+	else:
+		if result != "Miss":
+			core.MarkJudged(idx)
+		core.RemoveNote(idx)
+	_snapshot_dirty = true
+	_note_drawer.request_redraw()
+
+## 回放生成提前量下限：保证判定时刻已提前生成的音符覆盖最大判定窗口（500ms）内的早晚判定
+const _REPLAY_MIN_LEAD_TIME_MS := 1000.0
+
+func _to_packed_float_lut(value: Variant, fallback: PackedFloat32Array) -> PackedFloat32Array:
+	if value is PackedFloat32Array and (value as PackedFloat32Array).size() >= 2:
+		return value as PackedFloat32Array
+	if value is Array and (value as Array).size() >= 2:
+		var src := value as Array
+		var out := PackedFloat32Array()
+		out.resize(src.size())
+		for i in src.size():
+			out[i] = float(src[i])
+		return out
+	return fallback
+
+## 当前帧生效的显示参数：正常对局用本地设置；回放优先采用 header.judge 的下落/缓动/长条连接参数，
+## 并按当前/记录视口高度比例换算 Y 向距离与速度，保持跨分辨率下落观感一致。
+func _get_replay_display_params() -> Dictionary:
+	var params := {
+		"leadTimeMs": note_generation_lead_time,
+		"fallPreMs": _note_fall_pre_ms,
+		"fallSpeed": _note_fall_speed,
+		"afterSpeedInv": _after_speed_px_per_ms_inv,
+		"fallDistance": _note_fall_distance,
+		"longConnectCenter": _long_connect_center,
+		"beforeCurveLut": _curve_lut_before,
+		"afterCurveLut": _curve_lut_after,
+	}
+	if not _replay_mode or _replay_judge_override.is_empty():
+		return params
+	var vp_h := get_viewport().get_visible_rect().size.y if is_inside_tree() else _cached_viewport_height
+	if vp_h <= 0.0:
+		vp_h = _cached_viewport_height
+	var hdr_vp_h := float(_replay_judge_override.get("viewportHeight", vp_h))
+	var height_scale := 1.0
+	if hdr_vp_h > 1.0 and vp_h > 1.0:
+		height_scale = vp_h / hdr_vp_h
+	var fall_pre := maxf(1.0, float(_replay_judge_override.get("fallPreMs", _note_fall_pre_ms)))
+	var fall_distance := float(_replay_judge_override.get("fallDistance", _note_fall_distance)) * height_scale
+	var fall_speed := float(_replay_judge_override.get("fallSpeed", _note_fall_speed)) * height_scale
+	var after_inv := float(_replay_judge_override.get("afterSpeedInv", _after_speed_px_per_ms_inv)) / maxf(0.0001, height_scale)
+	var header_lead := float(_replay_judge_override.get("leadTimeMs", note_generation_lead_time))
+	params["leadTimeMs"] = maxf(maxf(header_lead, fall_pre), _REPLAY_MIN_LEAD_TIME_MS)
+	params["fallPreMs"] = fall_pre
+	params["fallSpeed"] = maxf(1.0e-6, fall_speed)
+	params["afterSpeedInv"] = maxf(1.0e-6, after_inv)
+	params["fallDistance"] = maxf(1.0, fall_distance)
+	params["longConnectCenter"] = bool(_replay_judge_override.get("longConnectCenter", _long_connect_center))
+	params["beforeCurveLut"] = _to_packed_float_lut(
+		_replay_judge_override.get("beforeCurveLut", null), _curve_lut_before)
+	params["afterCurveLut"] = _to_packed_float_lut(
+		_replay_judge_override.get("afterCurveLut", null), _curve_lut_after)
+	return params
+
+func _replay_update_frame(time_ms: float) -> void:
+	if _replay_touch_overlay != null and is_instance_valid(_replay_touch_overlay):
+		_replay_touch_overlay.set_layout(_judge_line_y, _build_replay_lane_centers())
+		_replay_touch_overlay.update_time(time_ms)
+	if _flow_core == null or not _flow_core_ready:
+		return
+	var disp := _get_replay_display_params()
+	_flow_core.UpdateFrame(time_ms, float(disp["leadTimeMs"]), false,
+		float(disp["fallPreMs"]), float(disp["fallSpeed"]), float(disp["afterSpeedInv"]),
+		_judge_line_y, float(disp["fallDistance"]), _cached_viewport_height,
+		bool(disp["longConnectCenter"]), _invalid_window_ms)
+	_snapshot_dirty = true
+	if has_active_notes():
+		_note_drawer.request_redraw()
 
 ## 同步生成配置到 C# 核心：轨道中心、音符尺寸与当前颜色
 func _sync_spawn_config_to_core() -> void:
@@ -1159,6 +1432,9 @@ func _estimate_lane_from_x(x: float) -> int:
 	return lane
 
 func _gui_input(event: InputEvent) -> void:
+	if _replay_mode:
+		accept_event()
+		return
 	if parent_node.is_pause or _limit_fail_active:
 		accept_event()
 		return
@@ -1183,6 +1459,8 @@ func _gui_input(event: InputEvent) -> void:
 		_touch_judge(event.index, event.position, 1)
 
 func _touch_judge(touch_id: int, pos: Vector2, phase: int) -> void:
+	if _replay_mode:
+		return
 	if _replay_recorder != null and not _replay_recorder.Touch(touch_id, pos.x, pos.y, phase):
 		GLogger.warning("Failed to record replay touch: %s" % _replay_recorder.GetLastError(), "Replay")
 		_replay_recorder = null
@@ -1190,6 +1468,30 @@ func _touch_judge(touch_id: int, pos: Vector2, phase: int) -> void:
 
 func _input(event: InputEvent) -> void:
 	if UiStatMGR.current_state != UiStatMGR.UIState.PLAY_VIEW:
+		return
+	# 回放模式：屏蔽音符输入（仅吞掉绑定了轨道的输入，保留 Esc 与界面操作）
+	if _replay_mode:
+		if event is InputEventKey:
+			var replay_key := event as InputEventKey
+			if replay_key.pressed and not replay_key.is_echo() and replay_key.keycode == KEY_ESCAPE:
+				accept_event()
+				parent_node.show_or_hide_menu()
+				return
+		if event is InputEventJoypadMotion:
+			return
+		# 有控件持有键盘焦点时不抢按键，让界面能正常操作
+		if get_viewport().gui_get_focus_owner() != null:
+			return
+		# 鼠标悬停在可交互控件上时让给界面（如回放控制条）
+		if event is InputEventMouseButton:
+			var hovered := get_viewport().gui_get_hovered_control()
+			if hovered != null and hovered.mouse_filter == Control.MOUSE_FILTER_STOP:
+				return
+		if event is InputEventKey or event is InputEventMIDI \
+				or event is InputEventMouseButton or event is InputEventJoypadButton:
+			var replay_token := ConfigParser.binding_token_from_event(event)
+			if replay_token != ConfigParser.BINDING_NONE and parent_node.lane_by_token.has(replay_token):
+				accept_event()
 		return
 	# 摇杆轴是持续量：先按阈值化成「按下/抬起」两个状态，再走与按键相同的判定
 	if event is InputEventJoypadMotion:
@@ -1239,6 +1541,8 @@ func _input(event: InputEvent) -> void:
 ## 摇杆轴转成键位：正负两个方向各算一个键位，越过阈值算按下、回落到阈值内算抬起
 ## 只有绑定了对应方向的轴才会被处理，其它轴直接忽略
 func _handle_joy_axis(event: InputEventJoypadMotion) -> void:
+	if _replay_mode:
+		return
 	if get_viewport().gui_get_focus_owner() != null:
 		return
 	var token_pos := ConfigParser.make_joy_axis_token(event.axis, true)
@@ -1251,6 +1555,8 @@ func _handle_joy_axis(event: InputEventJoypadMotion) -> void:
 
 ## 轴方向的边沿检测：只有真正跨过阈值才产生一次按下/抬起，避免逐帧重复判定
 func _sync_axis_state(token: int, pressed_now: bool) -> void:
+	if _replay_mode:
+		return
 	if bool(_axis_pressed.get(token, false)) == pressed_now:
 		return
 	_axis_pressed[token] = pressed_now
@@ -1268,6 +1574,8 @@ func _sync_axis_state(token: int, pressed_now: bool) -> void:
 ## 按下某个轨道（键盘 / MIDI / 鼠标 / 手柄共用）
 ## token 只作为按下身份（长条按住、释放配对），与输入来源无关
 func _press_lane(token: int, lane: int) -> void:
+	if _replay_mode:
+		return
 	if _replay_recorder != null and not _replay_recorder.Key(token, lane, true):
 		GLogger.warning("Failed to record replay key down: %s" % _replay_recorder.GetLastError(), "Replay")
 		_replay_recorder = null
@@ -1286,6 +1594,8 @@ func _press_lane(token: int, lane: int) -> void:
 
 ## 抬起某个轨道（键盘 / MIDI / 鼠标 / 手柄共用）
 func _release_lane(token: int, lane: int) -> void:
+	if _replay_mode:
+		return
 	if _replay_recorder != null and not _replay_recorder.Key(token, lane, false):
 		GLogger.warning("Failed to record replay key up: %s" % _replay_recorder.GetLastError(), "Replay")
 		_replay_recorder = null
@@ -1295,13 +1605,15 @@ func _release_lane(token: int, lane: int) -> void:
 # ========== 触摸/键盘判定 ==========
 
 ## 处理触摸按下
-func _handle_press(touch_id: int, pos: Vector2, input_time_ms: float = NAN) -> void:
+func _handle_press(touch_id: int, pos: Vector2, _input_time_ms: float = NAN) -> void:
+	if _replay_mode:
+		return
 	if not _limit_fail_active:
 		_touch_judge(touch_id, pos, 0)
 
 ## 处理触摸松开 释放长条音符
-func _handle_release(touch_id: int, input_time_ms: float = NAN, released_lane: int = -1) -> void:
-	if _limit_fail_active:
+func _handle_release(touch_id: int, _input_time_ms: float = NAN, released_lane: int = -1) -> void:
+	if _replay_mode or _limit_fail_active:
 		return
 	if released_lane < 0:
 		touch_positions.erase(touch_id)
@@ -1309,6 +1621,8 @@ func _handle_release(touch_id: int, input_time_ms: float = NAN, released_lane: i
 
 # 处理触摸拖动
 func _handle_touch_drag(touch_id: int, pos: Vector2) -> void:
+	if _replay_mode:
+		return
 	if not _limit_fail_active:
 		_touch_judge(touch_id, pos, 1)
 
@@ -1477,6 +1791,13 @@ func _resolve_judge_time_ms(input_time_ms: float = NAN) -> float:
 
 func _process(delta: float) -> void:
 	if not parent_node:
+		return
+
+	# 回放查看：只按回放时钟更新显示，不走判定与输入
+	if _replay_mode:
+		if _replay_paused:
+			return
+		_replay_update_frame(_game_clock_ms)
 		return
 
 	# 暂停处理（音符下落由 _process 时间驱动，暂停时下方提前 return 即冻结）

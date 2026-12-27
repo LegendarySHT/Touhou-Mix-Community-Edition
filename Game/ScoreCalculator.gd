@@ -80,6 +80,8 @@ var timing_offset_sq_sum: float = 0.0
 var timing_offset_count: int = 0
 var timing_histogram: PackedInt32Array = PackedInt32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 var total_notes: int = 0
+## 准度随时间变化序列（交错存储 timeMs, accuracy），供本地成绩详情页绘制曲线
+var accuracy_history: PackedFloat32Array = PackedFloat32Array()
 
 var _core: ScoreCoreNative = null
 
@@ -131,12 +133,14 @@ func _sync_from_core() -> void:
 
 func record_judgment(judgment: Judgment, block_type: int, timing_sec: float,
 		signed_offset_sec: float = 0.0, long_instance_id: int = -1,
-		long_duration_sec: float = 0.0) -> Dictionary:
+		long_duration_sec: float = 0.0, time_ms: float = -1.0) -> Dictionary:
 	var score_add := _ensure_core().RecordJudgment(
 		int(judgment), block_type, timing_sec, signed_offset_sec,
 		long_instance_id, long_duration_sec
 	)
 	_sync_from_core()
+	if time_ms >= 0.0:
+		_append_accuracy_history(time_ms, get_accuracy())
 	var snap := _build_snapshot()
 	snap["last_score_add"] = score_add
 	return snap
@@ -145,7 +149,7 @@ func record_judgment(judgment: Judgment, block_type: int, timing_sec: float,
 ## 结算读取 get_snapshot() 时会再从核心同步一次全部字段。
 func record_judgment_live(judgment: Judgment, block_type: int, timing_sec: float,
 		signed_offset_sec: float = 0.0, long_instance_id: int = -1,
-		long_duration_sec: float = 0.0) -> Dictionary:
+		long_duration_sec: float = 0.0, time_ms: float = -1.0) -> Dictionary:
 	var core := _ensure_core()
 	var score_add := core.RecordJudgment(
 		int(judgment), block_type, timing_sec, signed_offset_sec,
@@ -154,6 +158,8 @@ func record_judgment_live(judgment: Judgment, block_type: int, timing_sec: float
 	total_score = core.TotalScore
 	combo = core.Combo
 	max_combo = core.MaxCombo
+	if time_ms >= 0.0:
+		_append_accuracy_history(time_ms, core.Accuracy)
 	return {
 		"total_score": int(total_score),
 		"combo": combo,
@@ -161,6 +167,11 @@ func record_judgment_live(judgment: Judgment, block_type: int, timing_sec: float
 		"pp": core.Pp,
 		"last_score_add": score_add,
 	}
+
+
+func _append_accuracy_history(time_ms: float, accuracy: float) -> void:
+	accuracy_history.append(time_ms)
+	accuracy_history.append(accuracy)
 
 func record_miss() -> Dictionary:
 	return record_judgment(Judgment.MISS, BlockType.Block, 1.0)
@@ -217,12 +228,37 @@ func _build_snapshot() -> Dictionary:
 		"timing_offset_count": timing_offset_count,
 		"timing_histogram": timing_histogram.duplicate(),
 		"total_notes": total_notes,
+		"accuracy_history": _build_accuracy_history_points(),
 		"last_score_add": 0,
 	}
+
+
+## 准度历史降采样（最多 180 点），保持首尾点
+func _build_accuracy_history_points() -> Array:
+	@warning_ignore("integer_division")
+	var count := accuracy_history.size() / 2
+	var result: Array = []
+	if count <= 0:
+		return result
+	var max_points := 180
+	var step := maxi(1, int(ceil(float(count) / float(max_points))))
+	for i in range(0, count, step):
+		result.append({
+			"timeMs": accuracy_history[i * 2],
+			"accuracy": accuracy_history[i * 2 + 1],
+		})
+	if count > 1 and (count - 1) % step != 0:
+		var last := count - 1
+		result.append({
+			"timeMs": accuracy_history[last * 2],
+			"accuracy": accuracy_history[last * 2 + 1],
+		})
+	return result
 
 func reset() -> void:
 	_ensure_core().Reset()
 	total_notes = 0
+	accuracy_history = PackedFloat32Array()
 	_sync_from_core()
 
 func record_long_hold_progress(long_instance_id: int, progress: float) -> bool:

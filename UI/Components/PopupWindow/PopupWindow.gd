@@ -5,6 +5,7 @@ class_name PopupWindow
 static var instance: PopupWindow
 
 const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+const ReplayLauncherLib := preload("res://Game/ReplayLauncher.gd")
 
 ## 弹窗样式盒缓存：同主题下所有控件共享，降低打开弹窗时的分配与内存占用
 var _style_cache: Dictionary = {}
@@ -21,6 +22,13 @@ signal score_report_requested(record: Dictionary)
 signal score_replay_requested(record: Dictionary)
 ## 成绩详情页查看个人信息请求（宿主跳转到玩家资料页）
 signal score_profile_requested(record: Dictionary)
+## 成绩详情页查看谱面请求（宿主打开对应谱面详情）
+signal score_chart_requested(record: Dictionary)
+
+## 成绩详情页回放元数据请求代次：每次打开/关闭详情递增，丢弃过期异步结果
+var _score_detail_meta_gen: int = 0
+## 成绩详情回放统计加载器（与回放播放共用统计缓存）
+var _replay_stats_launcher = null
 
 var _confirm: bool = false
 ## 窗口内遮罩（场景里的 %WindowDim）：面板外的暗化与点击都由它承担
@@ -164,6 +172,7 @@ var _closing := false
 func _request_close() -> void:
 	if not visible or _closing:
 		return
+	_score_detail_meta_gen += 1
 	_closing = true
 	var tween := _window_popup_animate(false)
 	if tween == null:
@@ -248,6 +257,9 @@ func _ready() -> void:
 	%ScoreDetailPage.report_requested.connect(_on_score_report_requested)
 	%ScoreDetailPage.replay_requested.connect(_on_score_replay_requested)
 	%ScoreDetailPage.profile_requested.connect(_on_score_profile_requested)
+	%ScoreDetailPage.chart_requested.connect(_on_score_chart_requested)
+	# 谱面详情页从成绩切换回来时发起的请求
+	%ChartDetailPage.score_requested.connect(_on_chart_score_requested)
 
 	# 监听内置 popup 生命周期信号
 	about_to_popup.connect(func() -> void: _window_popup_animate(true))
@@ -259,6 +271,7 @@ func _ready() -> void:
 		%ParticleAdjust.stop_preview()
 		%KBModeAdjust._cancel_recording()
 		%FallingAdjust.stop_preview()
+		_score_detail_meta_gen += 1
 		# 退场动画已在 _request_close 播过；这里只收尾并通知调用方
 		_closing = false
 		_dim.visible = false
@@ -910,8 +923,10 @@ func _on_favor_item_clicked(fav_id: String) -> void:
 
 # 弹出谱面详情页
 ## from_rect：卡片在屏幕上的矩形，给了就从卡片位置展开
-func show_chart_detail(item: Dictionary, origin_mode: int = 0, from_rect: Rect2 = Rect2()) -> void:
-	%ChartDetailPage.setup(item, origin_mode)
+## from_score_record：从成绩详情跳转时传入的成绩记录，谱面详情页据此显示「查看成绩」切换按钮
+func show_chart_detail(item: Dictionary, origin_mode: int = 0, from_rect: Rect2 = Rect2(),
+		from_score_record: Dictionary = {}) -> void:
+	%ChartDetailPage.setup(item, origin_mode, from_score_record)
 	var window_title := str(item.get("title", "")).strip_edges()
 	_pop_up_window(10, window_title if not window_title.is_empty() else "谱面详情", true, from_rect)
 	await window_close
@@ -936,18 +951,123 @@ func show_score_detail(record: Dictionary, from_rect: Rect2 = Rect2()) -> void:
 	if record.is_empty():
 		GLogger.warning("PopupWindow.show_score_detail: 成绩记录为空")
 		return
+	_score_detail_meta_gen += 1
 	%ScoreDetailPage.setup(record)
+	_score_detail_meta_gen = %ScoreDetailPage.get_meta_request_gen()
+	# 已缓存的回放元数据与统计同步回填，重复打开同一成绩不再重新请求/模拟
+	if not %ScoreDetailPage.is_local_best_record():
+		var score_id := _score_detail_score_id(record)
+		if score_id > 0 and ServiceHub.score != null:
+			var cached_meta: Dictionary = ScoreManager.peek_replay_meta(score_id)
+			if not cached_meta.is_empty():
+				%ScoreDetailPage.set_replay_meta(cached_meta)
+				if %ScoreDetailPage.needs_replay_stats():
+					var cached_stats: Dictionary = ReplayLauncherLib.get_cached_stats(score_id)
+					if not cached_stats.is_empty():
+						%ScoreDetailPage.apply_replay_stats(cached_stats)
 	_pop_up_window(11, "成绩详情", true, from_rect)
+	if not %ScoreDetailPage.is_local_best_record():
+		if not %ScoreDetailPage.has_replay_meta():
+			_fetch_score_detail_replay_meta(record, _score_detail_meta_gen)
+		elif %ScoreDetailPage.needs_replay_stats():
+			_fetch_score_detail_replay_stats(record, _score_detail_meta_gen)
 	await window_close
+
+
+func _score_detail_score_id(record: Dictionary) -> int:
+	return int(record.get("id", record.get("scoreId", record.get("score_id", 0))))
 
 ## 当前是否停在成绩详情页
 func is_score_detail_open() -> bool:
-	return visible and %Tabs.current_tab == 11
+	return visible and not _closing and %Tabs.current_tab == 11
 
 ## 收起成绩详情页
 func close_score_detail() -> void:
+	_score_detail_meta_gen += 1
 	if is_score_detail_open():
 		_request_close()
+
+## 异步拉取成绩回放元数据并回填详情页；代次过期或详情已关闭时丢弃结果
+func _fetch_score_detail_replay_meta(record: Dictionary, gen: int) -> void:
+	var page := %ScoreDetailPage
+	# 等一帧让 _pop_up_window 完成 popup，详情页进入可见状态
+	await get_tree().process_frame
+	if not _score_detail_meta_still_current(gen, page):
+		return
+	if ServiceHub.net == null or not ServiceHub.net.is_online:
+		page.set_replay_meta_state("idle")
+		return
+	var score_id := _score_detail_score_id(record)
+	if score_id <= 0:
+		page.set_replay_meta_state("not_found")
+		return
+	if ServiceHub.score == null:
+		page.set_replay_meta_state("error", "回放信息获取失败")
+		GLogger.warning("PopupWindow._fetch_score_detail_replay_meta: ScoreManager 不可用", "PopupWindow")
+		return
+	page.set_replay_meta_state("loading")
+	var res: Dictionary = await ServiceHub.score.fetch_replay_meta(score_id)
+	if not _score_detail_meta_still_current(gen, page):
+		return
+	if bool(res.get("ok", false)):
+		var data: Variant = res.get("data")
+		if data is Dictionary:
+			page.set_replay_meta(data as Dictionary)
+			if page.needs_replay_stats():
+				_fetch_score_detail_replay_stats(record, gen)
+		else:
+			page.set_replay_meta_state("error", "回放信息获取失败")
+			GLogger.warning("PopupWindow._fetch_score_detail_replay_meta: 回放元数据格式异常", "PopupWindow")
+		return
+	var error_code := str(res.get("error", ""))
+	if error_code == "replay_not_found" or int(res.get("status", 0)) == 404:
+		page.set_replay_meta_state("not_found")
+		return
+	page.set_replay_meta_state("error", "回放信息获取失败")
+	GLogger.warning("PopupWindow._fetch_score_detail_replay_meta: 获取失败 (%s)" % error_code, "PopupWindow")
+
+
+## 异步从回放计算成绩统计（准度曲线、时间偏移）并回填成绩详情页；
+## 代次过期或详情已关闭时丢弃结果，失败时标记为不可用。
+func _fetch_score_detail_replay_stats(record: Dictionary, gen: int) -> void:
+	var page := %ScoreDetailPage
+	var cached_stats: Dictionary = ReplayLauncherLib.get_cached_stats(_score_detail_score_id(record))
+	if not cached_stats.is_empty():
+		if page.needs_replay_stats():
+			page.apply_replay_stats(cached_stats)
+		return
+	await get_tree().process_frame
+	if not _score_detail_meta_still_current(gen, page):
+		return
+	if not page.needs_replay_stats():
+		return
+	if _replay_stats_launcher == null:
+		_replay_stats_launcher = ReplayLauncherLib.new()
+	page.set_replay_stats_state("loading")
+	var cancel_check := func() -> bool:
+		return not _score_detail_meta_still_current(gen, page)
+	var res: Dictionary = await _replay_stats_launcher.load_replay_stats(record, cancel_check)
+	if not _score_detail_meta_still_current(gen, page):
+		return
+	if bool(res.get("ok", false)):
+		var stats_variant: Variant = res.get("stats", {})
+		if stats_variant is Dictionary and not (stats_variant as Dictionary).is_empty():
+			page.apply_replay_stats(stats_variant as Dictionary)
+		else:
+			page.set_replay_stats_state("unavailable")
+			GLogger.warning("PopupWindow: 回放统计结果为空", "PopupWindow")
+	else:
+		page.set_replay_stats_state("unavailable")
+		GLogger.warning("PopupWindow._fetch_score_detail_replay_stats: 加载失败 (%s)"
+			% str(res.get("error_text", "")), "PopupWindow")
+
+
+func _score_detail_meta_still_current(gen: int, page: ScoreDetailPage) -> bool:
+	if gen != _score_detail_meta_gen or not is_score_detail_open():
+		return false
+	if not is_instance_valid(page) or %ScoreDetailPage != page:
+		return false
+	return page.get_meta_request_gen() == gen
 
 
 func _on_score_report_requested(record: Dictionary) -> void:
@@ -967,6 +1087,86 @@ func _on_score_profile_requested(record: Dictionary) -> void:
 		score_profile_requested.emit(record)
 	else:
 		%ScoreDetailPage.show_hint("查看个人信息功能暂未接入")
+
+func _on_score_chart_requested(record: Dictionary) -> void:
+	if _has_signal_listener(&"score_chart_requested"):
+		score_chart_requested.emit(record)
+		return
+	_open_chart_detail_from_score(record)
+
+
+## 从成绩详情切换到对应谱面详情（曲库模式），保留成绩记录供「查看成绩」切回
+func _open_chart_detail_from_score(record: Dictionary) -> void:
+	if record.is_empty():
+		GLogger.warning("PopupWindow._open_chart_detail_from_score: 成绩记录为空", "PopupWindow")
+		%ScoreDetailPage.show_hint("成绩记录为空，无法查看谱面")
+		return
+	var hash_str := _score_record_midi_hash(record)
+	if hash_str.is_empty():
+		GLogger.warning("PopupWindow._open_chart_detail_from_score: 成绩记录缺少 MIDI 哈希", "PopupWindow")
+		%ScoreDetailPage.show_hint("该成绩缺少谱面信息，无法查看谱面")
+		return
+	show_chart_detail(_chart_item_from_score_record(record, hash_str),
+		ChartDetailPage.Mode.LIBRARY, Rect2(), record)
+
+
+## 取成绩记录中的 MIDI 哈希（兼容服务端 camelCase 与本地记录的 _midi_hash 字段）
+func _score_record_midi_hash(record: Dictionary) -> String:
+	for key in ["midiHash", "_midi_hash", "midi_hash"]:
+		var raw: Variant = record.get(key, null)
+		if raw == null:
+			continue
+		var text := str(raw).strip_edges()
+		if not text.is_empty() and text != "<null>":
+			return text
+	return ""
+
+
+## 成绩记录 + 本地谱面数据拼成 ChartDetailPage 条目
+func _chart_item_from_score_record(record: Dictionary, hash_str: String) -> Dictionary:
+	var midi: MidiData = DataMGR.get_midi_by_id(hash_str)
+	var server := ServiceHub.net.server_url if ServiceHub.net else ""
+	# 排行榜记录不带 hasCover：缺省按有封面尝试远程地址，记录显式标记 false 时不请求
+	var has_cover := bool(record.get("hasCover", true))
+	return {
+		"kind": "song",
+		"hash": hash_str,
+		"title": _score_first_non_empty([
+			midi.name if midi else "", str(record.get("midiName", "")),
+		], "未命名谱面"),
+		"author": _score_first_non_empty([
+			midi.author_name if midi else "",
+			midi.artist_name if midi else "",
+			str(record.get("midiAuthor", "")),
+		], ""),
+		"album": midi.album_name if midi else "",
+		"song": midi.song_name if midi else "",
+		"desc": midi.description if midi else "",
+		"uploaded_at": midi.uploaded_date if midi else "",
+		"downloads": midi.download_count if midi else -1,
+		"plays": midi.trial_count if midi else -1,
+		"likes": midi.up_count if midi else -1,
+		"dislikes": midi.down_count if midi else -1,
+		"cover_url": CoverUrl.from_chart(server, hash_str, record) if has_cover else "",
+		"coverUrl": str(record.get("coverUrl", "")),
+	}
+
+
+func _score_first_non_empty(values: Array, fallback: String) -> String:
+	for v in values:
+		if v == null:
+			continue
+		var text := str(v).strip_edges()
+		if not text.is_empty() and text != "<null>":
+			return text
+	return fallback
+
+## 谱面详情页点「查看成绩」：用打开该谱面详情的成绩记录切回成绩详情页
+func _on_chart_score_requested(record: Dictionary) -> void:
+	if record.is_empty():
+		GLogger.warning("PopupWindow._on_chart_score_requested: 成绩记录为空", "PopupWindow")
+		return
+	show_score_detail(record, Rect2())
 
 
 func _has_signal_listener(signal_name: StringName) -> bool:

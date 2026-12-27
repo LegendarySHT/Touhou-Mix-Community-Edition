@@ -326,6 +326,47 @@ func on_long_hold_score(total_score: int) -> void:
 	_score_set_target(total_score, true)
 
 
+## 回放状态同步：直接覆盖展示值，不触发分数补间与判定动画。
+## stats 键：total_score / combo / accuracy / pp / perfect / great / good / bad / miss
+func sync_state(stats: Dictionary) -> void:
+	var total := int(stats.get("total_score", 0))
+	_score_shown = total
+	_score_target = total
+	_score_start = total
+	_score_t = 0.0
+	_state["score_shown"] = total
+	_state["score_raw"] = total
+	_state["score_add"] = 0
+	_state["pending"] = 0
+	_state["combo"] = int(stats.get("combo", 0))
+	_state["accuracy"] = float(stats.get("accuracy", 1.0))
+	_state["pp"] = float(stats.get("pp", 0.0))
+	_state["judge_text"] = ""
+	_state["early_text"] = ""
+	_state["late_text"] = ""
+	_judge_seq += 1
+	_state["judge_seq"] = _judge_seq
+	_judge_ui_dirty = false
+	_refresh_all()
+
+
+## 仅同步连续变化的统计值（回放长条按住/同刻多条判定）：不触发判定文字动画
+func on_live_stats(stats: Dictionary) -> void:
+	_state["combo"] = int(stats.get("combo", 0))
+	_state["accuracy"] = float(stats.get("accuracy", 1.0))
+	_state["pp"] = float(stats.get("pp", 0.0))
+	_score_set_target(int(stats.get("total_score", 0)), true)
+	_refresh(["combo", "accuracy", "pp", "score", "score_pending"])
+
+
+## 清空进度条色段：回放拖动进度后按新位置重新着色
+func reset_progress_segments() -> void:
+	_segments.clear()
+	_last_progress_shown = -1.0e9
+	if _segment_layer != null and is_instance_valid(_segment_layer):
+		_segment_layer.apply_segments(_segments)
+
+
 func set_progress_max(v: float) -> void:
 	progress_bar.max_value = v
 

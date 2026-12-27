@@ -69,6 +69,8 @@ func on_state(state: Dictionary) -> void:
 		return
 	_last_seq = seq
 	if add == 0:
+		_kill_tweens()
+		_num.modulate.a = 0.0
 		return
 	_num.modulate.a = 1.0
 	_num.pivot_offset = _num.size * 0.5

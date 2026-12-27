@@ -9,6 +9,8 @@ const PlaySessionLib := preload("res://UI/Views/PlayView/PlaySession.gd")
 ## 准备信息面板与暂停菜单表现控制
 const PlayPauseMenuLib := preload("res://UI/Views/PlayView/PlayPauseMenu.gd")
 const ReplayDiagnosticsLib := preload("res://Game/ReplayDiagnostics.gd")
+## 回放控制条脚本（纯代码构建，1920x1080 设计基准）
+const ReplayControlBarLib := preload("res://UI/Views/PlayView/ReplayControlBar.gd")
 
 ## 结算界面返回演奏并重开一局时触发（LT_Btn 在 SCORE_VIEW 点击触发）
 signal retry_pressed
@@ -72,6 +74,28 @@ var _is_auto_mode_play: bool = false
 var _replay_recorder: ReplayRecorderNative = null
 var _pending_replay_blob: PackedByteArray = PackedByteArray()
 var _pending_replay_self_check: Dictionary = {}
+
+# ---- 回放查看模式（从成绩详情进入，独立于正常游玩流程） ----
+var _replay_active: bool = false
+var _replay_paused: bool = false
+var _replay_ended: bool = false
+var _replay_speed: float = 1.0
+var _replay_touch_points_visible: bool = true
+var _replay_lane_count_override: int = 0
+var _replay_judgments: Array = []
+var _replay_score_updates: Array = []
+var _replay_claim: Dictionary = {}
+var _replay_verify_diffs: Array = []
+var _replay_verify_ok: bool = true
+var _replay_total_ms: float = 0.0
+var _replay_clock_ms: float = 0.0
+var _replay_judgment_idx: int = 0
+var _replay_score_update_idx: int = 0
+var _replay_prev_total: int = 0
+var _replay_stats: Dictionary = {}
+## 本帧内已应用但尚未对应分数更新的判定（回放 HUD 展示用）
+var _replay_bar: Control = null
+var _replay_bar_root: Control = null
 
 ## 游玩限制（Full Combo / All Perfect）失败后的重试流程：
 ## 判定出现会导致重试的结果时，FlowArea 播放减速/闪烁演出，本页停止歌曲并在此倒计时，
@@ -182,6 +206,8 @@ func _on_view_ready() -> void:
 		get_window().focus_exited.connect(_on_window_focus_exited)
 
 	EvtBus.start_game_with.connect(_prepare_game)
+	if not EvtBus.start_replay_with.is_connected(_on_start_replay_with):
+		EvtBus.start_replay_with.connect(_on_start_replay_with)
 	EvtBus.import_started.connect(_on_import_started)
 	UiStatMGR.state_changed.connect(_on_state_changed)
 	_on_state_changed(UiStatMGR.UIState.NONE, UiStatMGR.current_state)
@@ -193,9 +219,9 @@ func _on_view_ready() -> void:
 	flow_area.parent_node = self
 
 	# HUD 展示层回调（结算检测 / 背景闪光请求 / 暂停按钮）
-	%Hud.game_finished_requested.connect(_on_game_finished)
+	%Hud.game_finished_requested.connect(_on_hud_progress_finished)
 	%Hud.flash_requested.connect(bg.flash)
-	%Hud.pause_requested.connect(show_or_hide_menu)
+	%Hud.pause_requested.connect(_on_hud_pause_requested)
 	%Retry.pressed.connect(func ():
 		_prepare_game()
 	)
@@ -262,6 +288,8 @@ func _apply_overlay_design_scale() -> void:
 	hud.offset_transform_scale = Vector2(k_raw, k_raw)
 	var overlay: Control = %CenterBackground.get_node("VBox") as Control
 	ThemeMGR.apply_design_canvas(overlay, vp, 1.0)
+	if _replay_bar_root != null and is_instance_valid(_replay_bar_root):
+		ThemeMGR.apply_design_canvas(_replay_bar_root, vp)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
@@ -297,6 +325,10 @@ var _accumulated_input_override_active: bool = false
 func _process(delta: float) -> void:
 	# 自定义 HUD 编辑：不推进任何游玩逻辑（不读播放位置、不刷进度条）
 	if _hud_edit_mode:
+		return
+	# 回放查看：独立时钟与时间线，不走正常游玩/预卷流程
+	if _replay_active:
+		_process_replay()
 		return
 	# 游玩限制失败：歌曲已停，等待演出结束后自动重开
 	if _limit_retry_active:
@@ -440,6 +472,8 @@ func _apply_input_low_latency(enable: bool) -> void:
 		GLogger.info("Input accumulation restored to %s" % _saved_accumulated_input, "PlayView")
 
 func get_lane_count() -> int:
+	if _replay_lane_count_override > 0:
+		return _replay_lane_count_override
 	return lane_count if not keyboard_mode else lane_tokens.size()
 
 ## 获取轨道交替颜色（仅键盘模式 + 交替轨道颜色开启时返回，否则返回 null）
@@ -506,6 +540,8 @@ func _on_state_changed(_oldState: UIStateManager.UIState, state: UIStateManager.
 
 	# 离开播放视图时统一清理所有资源（无论从哪条路径退出都走这里）
 	if _oldState == UIStateManager.UIState.PLAY_VIEW and state != UIStateManager.UIState.PLAY_VIEW:
+		if _replay_active:
+			_exit_replay_state()
 		if _hud_edit_mode:
 			exit_hud_edit_mode()
 		if playback_mgr:
@@ -577,6 +613,8 @@ func _on_config_changed(key: String, value: Variant) -> void:
 		return
 
 	if key == "auto_mode":
+		if _replay_active:
+			return
 		var auto_enabled = int(value) == 1
 		flow_area.auto_mode = auto_enabled
 		%AutoLabel.visible = auto_enabled
@@ -584,6 +622,8 @@ func _on_config_changed(key: String, value: Variant) -> void:
 		return
 
 	if key == "performing_mode":
+		if _replay_active:
+			return
 		var new_mode = int(value) == 1
 
 		# 只在值实际改变时处理
@@ -684,6 +724,10 @@ var is_pause: bool = false:
 			_game_clock_needs_anchor = true
 
 func show_or_hide_menu() -> void:
+	# 回放模式：返回键/退出键直接离开回放
+	if _replay_active:
+		_request_exit_replay()
+		return
 	# 限制失败演出期间不响应暂停菜单，等重试自动开始
 	if _limit_retry_active:
 		return
@@ -812,6 +856,13 @@ func _auto_pause_on_background(reason: String) -> bool:
 	if UiStatMGR.current_state != UIStateManager.UIState.PLAY_VIEW \
 			or _limit_retry_active or _play_menu.is_open():
 		return false
+	# 回放模式：切后台只暂停回放，不弹暂停菜单
+	if _replay_active:
+		if _replay_ended or _replay_paused:
+			return false
+		_set_replay_paused(true)
+		GLogger.info("Replay auto paused by background event: %s" % reason, "PlayView")
+		return true
 	# 准备阶段自动暂停同样只打开菜单，准备完成后由就绪检查等待继续
 	if _phase == GamePhase.PREPARING:
 		_show_pause_menu()
@@ -828,6 +879,17 @@ func _auto_pause_on_background(reason: String) -> bool:
 ## 音频输出设备失效：强制暂停并压住结算，等待设备恢复后继续。
 func _on_audio_output_lost(reason: int) -> void:
 	if UiStatMGR.current_state != UIStateManager.UIState.PLAY_VIEW:
+		return
+	if _replay_active:
+		if _replay_ended:
+			return
+		if not _replay_paused:
+			_set_replay_paused(true)
+			_interrupted_pause = true
+			GLogger.warning("Replay audio output lost (reason=%d), paused until recovery" % reason, "PlayView")
+		# 暂停态下由 C# 修复输出设备，恢复后经 audio_device_recovered 自动续播
+		if playback_mgr != null:
+			playback_mgr.evaluate_audio_device_health("output_lost")
 		return
 	if _limit_retry_active or _is_finishing_game:
 		return
@@ -849,6 +911,11 @@ func _on_audio_output_lost(reason: int) -> void:
 ## 音频输出设备已恢复：由 C# 完成就地重启或整桥重建，恢复游玩。
 func _on_audio_output_recovered(_rebuilt: bool) -> void:
 	if UiStatMGR.current_state != UIStateManager.UIState.PLAY_VIEW:
+		return
+	if _replay_active:
+		if _interrupted_pause and _replay_paused and not _replay_ended:
+			_interrupted_pause = false
+			_set_replay_paused(false)
 		return
 	if not _interrupted_pause or not _play_session.is_active() or not is_pause:
 		return
@@ -877,6 +944,11 @@ func _on_audio_focus_changed(state: int) -> void:
 		return
 	if state == 0:
 		# 焦点归还
+		if _replay_active:
+			if _interrupted_pause and _replay_paused and not _replay_ended:
+				_interrupted_pause = false
+				_set_replay_paused(false)
+			return
 		if not _interrupted_pause:
 			return
 		if not _play_session.is_active():
@@ -1041,6 +1113,8 @@ func _finalize_replay_recording(snapshot: Dictionary) -> void:
 			str(result.get("diffs", []))], "Replay")
 
 func _prepare_game(midi:MidiData = current_midi) -> void:
+	if _replay_active:
+		_exit_replay_state()
 	_game_generation += 1
 	_discard_replay_recording()
 	# 本轮的代次：本方法有多个 await（序列生成 / 准备动画 / 人声预加载），
@@ -1474,6 +1548,9 @@ func _on_lane_config_changed(key: String, value: Variant) -> void:
 			%LaneEffect.set_beam_alpha(beam_alpha)
 
 	if should_reinit:
+		# 回放中轨道布局由回放数据决定，忽略会清空回放序列的重初始化
+		if _replay_active:
+			return
 		# 仅在游戏未开始或者允许的情况下重新初始化轨道
 		if not (playback_mgr and playback_mgr.is_playing):
 			_reinit_lane_display()
@@ -1512,8 +1589,8 @@ func _reinit_lane_display() -> void:
 	%LaneEffect.init_beam(get_lane_count(), self)
 	%LaneEffect.set_beam_alpha(beam_alpha)
 	
-	# 如果启用了键盘模式，显示键位提示
-	if keyboard_mode and lane_tokens.size() > 0:
+	# 如果启用了键盘模式，显示键位提示（回放轨道数可能少于当前键位数量）
+	if keyboard_mode and lane_tokens.size() > 0 and lane_tokens.size() <= get_lane_count():
 		%LaneEffect.init_key_display(lane_tokens, key_display_names)
 	
 	GLogger.info("PlayView lane display reinitialized", "PlayView")
@@ -1536,6 +1613,10 @@ func _on_game_finished() -> void:
 	# 限制失败演出期间后端若仍排到曲终信号：忽略，本局会由重试流程直接重开
 	if _limit_retry_active:
 		GLogger.info("Game finished ignored: limit retry animation active", "PlayView")
+		return
+	# 回放模式曲终：停在回放末尾，不进入结算与上传
+	if _replay_active:
+		_on_replay_finished()
 		return
 	if _is_finishing_game:
 		return
@@ -1650,6 +1731,9 @@ func _on_import_started() -> void:
 func _on_quit_pressed() -> void:
 	if _is_quitting:
 		return
+	if _replay_active:
+		_request_exit_replay()
+		return
 	_is_quitting = true
 	_discard_replay_recording()
 	# 不等待上传：上传要经过「查谱面 + 鉴权续期 + 提交成绩」多次网络往返，
@@ -1737,13 +1821,610 @@ func _init_lane_display():
 	flow_area._recalculate_note_dimensions()
 	%LaneEffect.init_beam(get_lane_count(), self)
 	%LaneEffect.set_beam_alpha(beam_alpha)
-	if keyboard_mode:
+	if keyboard_mode and lane_tokens.size() <= get_lane_count():
 		%LaneEffect.init_key_display(lane_tokens, key_display_names)
 	flow_area.notify_lane_layout_changed()
+
+# ========== 回放查看模式 ==========
+
+func _on_hud_pause_requested() -> void:
+	if _replay_active:
+		_on_replay_play_pause_requested()
+		return
+	show_or_hide_menu()
+
+
+## HUD 进度条满值：正常对局触发结算；回放由播放位置/曲终信号判定结束
+func _on_hud_progress_finished() -> void:
+	if _replay_active:
+		return
+	_on_game_finished()
+
+
+func _empty_replay_stats() -> Dictionary:
+	return {
+		"total_score": 0,
+		"combo": 0,
+		"accuracy": 1.0,
+		"pp": 0.0,
+		"perfect": 0,
+		"great": 0,
+		"good": 0,
+		"bad": 0,
+		"miss": 0,
+	}
+
+
+func _on_start_replay_with(payload: Dictionary) -> void:
+	if UiStatMGR.current_state != UIStateManager.UIState.PLAY_VIEW:
+		GLogger.warning("PlayView: 非打歌页状态下收到回放数据，已忽略", "PlayView")
+		return
+	if payload.is_empty():
+		GLogger.warning("PlayView: 收到空回放数据", "PlayView")
+		return
+	_start_replay(payload)
+
+
+## 进入回放查看：装配谱面、显示核心、音频走带与控制条。
+func _start_replay(payload: Dictionary) -> void:
+	if _replay_active:
+		_exit_replay_state()
+	if _hud_edit_mode:
+		exit_hud_edit_mode()
+	_game_generation += 1
+	_discard_replay_recording()
+
+	var midi_variant: Variant = payload.get("midi")
+	if not (midi_variant is MidiData):
+		GLogger.warning("PlayView: 回放数据缺少谱面", "PlayView")
+		return
+	var midi: MidiData = midi_variant
+	var replay_lane_count := int(payload.get("lane_count", 0))
+	if replay_lane_count <= 0:
+		GLogger.warning("PlayView: 回放轨道数无效: %d" % replay_lane_count, "PlayView")
+		return
+	var chart_variant: Variant = payload.get("chart", {})
+	if not (chart_variant is Dictionary):
+		GLogger.warning("PlayView: 回放谱面数据无效", "PlayView")
+		return
+
+	var header_variant: Variant = payload.get("header", {})
+	var replay_header: Dictionary = header_variant if header_variant is Dictionary else {}
+	var judgments_variant: Variant = payload.get("judgments", [])
+	_replay_judgments = judgments_variant if judgments_variant is Array else []
+	var updates_variant: Variant = payload.get("score_updates", [])
+	_replay_score_updates = updates_variant if updates_variant is Array else []
+	var claim_variant: Variant = payload.get("claim", {})
+	_replay_claim = claim_variant if claim_variant is Dictionary else {}
+	var diffs_variant: Variant = payload.get("verify_diffs", [])
+	_replay_verify_diffs = diffs_variant if diffs_variant is Array else []
+	var self_check_ok := true
+	var self_check: Variant = replay_header.get("clientSelfCheck", {})
+	if self_check is Dictionary:
+		self_check_ok = bool((self_check as Dictionary).get("ok", true))
+	_replay_verify_ok = _replay_verify_diffs.is_empty() and self_check_ok
+
+	_replay_lane_count_override = replay_lane_count
+	_replay_active = true
+	_replay_paused = false
+	_replay_ended = false
+	_replay_speed = 1.0
+	_replay_clock_ms = 0.0
+	_replay_judgment_idx = 0
+	_replay_score_update_idx = 0
+	_replay_prev_total = 0
+	_replay_stats = _empty_replay_stats()
+
+	current_midi = midi
+	current_time = 0.0
+	_game_clock_ms = 0.0
+	play_result = ScoreView.ScoreData.new()
+	_is_finishing_game = false
+	_limit_retry_active = false
+	_limit_retry_elapsed = 0.0
+	_audio_recovery_wait_sec = -1.0
+	_interrupted_pause = false
+	_is_auto_mode_play = true
+	_last_playback_position = -1.0
+	_position_stall_frames = 0
+	_phase = GamePhase.IDLE
+	_play_session.reset()
+
+	# 显示初始化（不走准备动画），隐藏准备面板，只保留 HUD/音符/控制条
+	_init_display(false, false)
+	%CenterBackground.visible = false
+	%PauseMenu.visible = false
+	%SongInfo.visible = false
+	%AutoLabel.visible = false
+	_play_menu.set_input_blocked(false)
+
+	# 皮肤/颜色与正常开局同口径
+	_regenerate_random_note_colors()
+	_regenerate_global_random_colors()
+	_do_load_note_skin()
+	playback_mgr.ensure_audio_focus()
+	flow_area.init_flow_area()
+	flow_area.auto_mode = false
+	flow_area.limit_mode = FlowArea.LIMIT_NONE
+	play_mode = false
+	%AutoLabel.visible = false
+
+	if not playback_mgr.ensure_parsed(midi):
+		GLogger.warning("PlayView: 回放谱面解析失败", "PlayView")
+		_exit_replay_state()
+		_show_replay_load_failed()
+		return
+	if not playback_mgr.play_song(playback_mgr.chart_key_of(midi),
+			PlaybackTypesLib.SongMode.PERFORMANCE):
+		GLogger.warning("PlayView: 回放加载音频失败", "PlayView")
+		_exit_replay_state()
+		_show_replay_load_failed()
+		return
+	playback_mgr.claim_session(self)
+
+	var backend_total := playback_mgr.get_backend_duration_ms()
+	_replay_total_ms = backend_total if backend_total > 0.0 else float(midi.duration_ms)
+	if _replay_total_ms <= 0.0:
+		GLogger.warning("PlayView: 回放总时长无效", "PlayView")
+		_exit_replay_state()
+		_show_replay_load_failed()
+		return
+
+	var src_viewport := Vector2(1920.0, 1080.0)
+	var judge_cfg_variant: Variant = replay_header.get("judge", {})
+	if judge_cfg_variant is Dictionary and not (judge_cfg_variant as Dictionary).is_empty():
+		flow_area.set_replay_display_config(judge_cfg_variant as Dictionary)
+		var judge_cfg: Dictionary = judge_cfg_variant
+		var vp_w := float(judge_cfg.get("viewportWidth", 0.0))
+		var vp_h := float(judge_cfg.get("viewportHeight", 0.0))
+		if vp_w > 0.0 and vp_h > 0.0:
+			src_viewport = Vector2(vp_w, vp_h)
+	else:
+		GLogger.warning("PlayView: 回放缺少判定配置快照，使用本地显示设置", "PlayView")
+	flow_area.set_replay_mode(true)
+	var touch_events_variant: Variant = payload.get("touch_events", {})
+	var key_events_variant: Variant = payload.get("key_events", {})
+	var touch_events: Dictionary = {}
+	if touch_events_variant is Dictionary:
+		touch_events = touch_events_variant
+	else:
+		GLogger.warning("PlayView: 回放触摸事件数据无效，触摸点将不显示", "PlayView")
+	var key_events: Dictionary = {}
+	if key_events_variant is Dictionary:
+		key_events = key_events_variant
+	else:
+		GLogger.warning("PlayView: 回放按键事件数据无效，按键点将不显示", "PlayView")
+	flow_area.set_replay_input_events(touch_events, key_events, src_viewport)
+	flow_area.set_replay_touch_points_visible(_replay_touch_points_visible)
+	flow_area.build_replay_sequences(chart_variant as Dictionary, replay_lane_count)
+	flow_area.set_replay_paused(false)
+	flow_area.set_replay_clock(0.0)
+	# 后台预热判定粒子资源，避免首个判定时同步读盘解码造成卡顿
+	flow_area.prewarm_spark_packs_async()
+
+	%Hud.set_progress_max(_replay_total_ms)
+	%Hud.sync_state(_replay_stats)
+	%Hud.reset_progress_segments()
+	%Hud.set_progress(0.0)
+
+	_ensure_replay_bar()
+	var title := midi.song_name if not midi.song_name.is_empty() else midi.name
+	var player_name := str(payload.get("player_name", "")).strip_edges()
+	var subtitle_parts: Array[String] = []
+	if not midi.name.is_empty():
+		subtitle_parts.append(midi.name)
+	var claim_rank := str(_replay_claim.get("rank", ""))
+	if not claim_rank.is_empty():
+		subtitle_parts.append("评级 %s" % claim_rank)
+	if not player_name.is_empty():
+		subtitle_parts.append(player_name)
+	var verify_text := "回放一致" if _replay_verify_ok else (
+		"校验差异 %d 项" % _replay_verify_diffs.size()
+		if not _replay_verify_diffs.is_empty() else "回放自检异常")
+	_replay_bar.setup({
+		"title": title,
+		"subtitle": " · ".join(subtitle_parts),
+		"total_ms": _replay_total_ms,
+		"speed": _replay_speed,
+		"playing": true,
+		"verify_text": verify_text,
+		"verify_ok": _replay_verify_ok,
+		"score_claim": _replay_claim,
+		"touch_points": _replay_touch_points_visible,
+	})
+	_replay_bar.set_stats(_replay_stats)
+	_replay_bar.set_time(0.0, _replay_total_ms)
+	if _replay_bar_root != null and is_instance_valid(_replay_bar_root):
+		_replay_bar_root.visible = true
+	_replay_bar.set_interactive(true)
+	_replay_bar.set_playing(true)
+
+	# PERFORMANCE 模式只装配不起播：resume() 会启动 sequencer、拉起设备并标记已进入时间轴
+	is_pause = false
+	playback_mgr.resume()
+	playback_mgr.set_playback_speed(_replay_speed)
+	GLogger.info("Replay started: score=%s total=%.0fms judgments=%d updates=%d" % [
+		str(payload.get("score_id", 0)), _replay_total_ms,
+		_replay_judgments.size(), _replay_score_updates.size()], "PlayView")
+
+
+func _show_replay_load_failed() -> void:
+	EvtBus.notify("回放加载失败，请稍后重试")
+	if UiStatMGR.current_state == UIStateManager.UIState.PLAY_VIEW:
+		if not UiStatMGR.go_back():
+			GLogger.warning("Replay load failed and no history to go back", "PlayView")
+
+
+## 创建回放控制条（全屏设计画布容器，贴底显示），只创建一次。
+func _ensure_replay_bar() -> void:
+	if _replay_bar != null and is_instance_valid(_replay_bar):
+		return
+	if _replay_bar_root == null or not is_instance_valid(_replay_bar_root):
+		_replay_bar_root = Control.new()
+		_replay_bar_root.name = "ReplayBarRoot"
+		_replay_bar_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_replay_bar_root)
+		move_child(_replay_bar_root, get_child_count() - 1)
+	_replay_bar = ReplayControlBarLib.new()
+	_replay_bar.name = "ReplayControlBar"
+	_replay_bar_root.add_child(_replay_bar)
+	_replay_bar.seek_requested.connect(_on_replay_seek_requested)
+	_replay_bar.seek_preview.connect(_on_replay_seek_preview)
+	_replay_bar.play_pause_requested.connect(_on_replay_play_pause_requested)
+	_replay_bar.speed_changed.connect(_on_replay_speed_changed)
+	_replay_bar.touch_points_toggled.connect(_on_replay_touch_points_toggled)
+	_replay_bar.exit_requested.connect(_request_exit_replay)
+	_apply_overlay_design_scale()
+
+
+func _request_exit_replay() -> void:
+	if not _replay_active or _is_quitting:
+		return
+	_is_quitting = true
+	_exit_replay_state()
+	if UiStatMGR.current_state != UIStateManager.UIState.PLAY_VIEW:
+		_is_quitting = false
+		return
+	if not UiStatMGR.go_back():
+		GLogger.warning("Replay exit failed: no history to go back", "PlayView")
+		_is_quitting = false
+		if playback_mgr != null:
+			playback_mgr.stop()
+		_show_pause_menu()
+
+
+func _exit_replay_state() -> void:
+	var was_active := _replay_active
+	_replay_active = false
+	_replay_paused = false
+	_replay_ended = false
+	_interrupted_pause = false
+	_replay_speed = 1.0
+	_replay_lane_count_override = 0
+	_replay_judgments = []
+	_replay_score_updates = []
+	_replay_claim = {}
+	_replay_verify_diffs = []
+	_replay_verify_ok = true
+	_replay_total_ms = 0.0
+	_replay_clock_ms = 0.0
+	_replay_judgment_idx = 0
+	_replay_score_update_idx = 0
+	_replay_prev_total = 0
+	_replay_stats = {}
+	_is_auto_mode_play = false
+	if playback_mgr != null:
+		playback_mgr.set_playback_speed(1.0)
+	if flow_area != null:
+		flow_area.set_replay_mode(false)
+		flow_area.clear_flow_area()
+		if ServiceHub.config != null:
+			flow_area.auto_mode = ServiceHub.config.get_int("auto_mode") == 1
+			flow_area.limit_mode = ServiceHub.config.get_int("limit_mode", FlowArea.LIMIT_NONE)
+	if ServiceHub.config != null:
+		play_mode = ServiceHub.config.get_int("performing_mode") == 1
+	if _replay_bar != null and is_instance_valid(_replay_bar):
+		_replay_bar.set_interactive(false)
+	if _replay_bar_root != null and is_instance_valid(_replay_bar_root):
+		_replay_bar_root.visible = false
+	if was_active:
+		GLogger.info("Replay exited", "PlayView")
+
+
+func _process_replay() -> void:
+	if not _replay_active or _replay_ended or _replay_paused:
+		return
+	if current_midi == null or playback_mgr == null:
+		return
+	var pos: float = playback_mgr.get_position_ms()
+	if not is_finite(pos):
+		return
+	var t := clampf(pos, 0.0, _replay_total_ms)
+	_replay_clock_ms = t
+	current_time = t
+	_game_clock_ms = t
+	flow_area.set_replay_clock(t)
+	_process_replay_timeline(t, true)
+	%Hud.set_progress(t)
+	if _replay_bar != null and is_instance_valid(_replay_bar):
+		_replay_bar.set_time(t, _replay_total_ms)
+	# 曲终兜底：midi_finished 丢失时按播放停止且到达末尾结束
+	if not playback_mgr.is_playing:
+		if t >= _replay_total_ms - 100.0:
+			_on_replay_finished()
+		else:
+			# 音频意外停止（设备失效等）：暂停并尝试修复设备，恢复后自动续播
+			GLogger.warning("Replay playback stopped unexpectedly at %.1fms" % t, "PlayView")
+			_set_replay_paused(true)
+			_interrupted_pause = true
+			if playback_mgr != null:
+				playback_mgr.evaluate_audio_device_health("replay_stall")
+
+
+func _process_replay_timeline(t: float, with_effects: bool) -> void:
+	while _replay_judgment_idx < _replay_judgments.size():
+		var entry_variant: Variant = _replay_judgments[_replay_judgment_idx]
+		if not (entry_variant is Dictionary):
+			_replay_judgment_idx += 1
+			continue
+		var entry := entry_variant as Dictionary
+		if float(entry.get("timeMs", 0.0)) > t:
+			break
+		_replay_judgment_idx += 1
+		flow_area.apply_replay_judgment(entry, with_effects)
+	while _replay_score_update_idx < _replay_score_updates.size():
+		var upd_variant: Variant = _replay_score_updates[_replay_score_update_idx]
+		if not (upd_variant is Dictionary):
+			_replay_score_update_idx += 1
+			continue
+		var upd := upd_variant as Dictionary
+		if float(upd.get("timeMs", 0.0)) > t:
+			break
+		_replay_score_update_idx += 1
+		_apply_replay_score_update(upd, with_effects)
+
+
+func _apply_replay_score_update(upd: Dictionary, with_effects: bool) -> void:
+	# C# 在每条分数更新上记录所属事件的判定区间，直接取该区间最后一条判定用于 HUD 展示
+	var judge_entry: Dictionary = {}
+	var judge_start := int(upd.get("judgmentStart", -1))
+	var judge_end := int(upd.get("judgmentEnd", -1))
+	if judge_start >= 0 and judge_end > judge_start and judge_end <= _replay_judgments.size():
+		var last_variant: Variant = _replay_judgments[judge_end - 1]
+		if last_variant is Dictionary:
+			judge_entry = last_variant as Dictionary
+	var total := int(upd.get("totalScore", 0))
+	var combo := int(upd.get("combo", 0))
+	var accuracy := float(upd.get("accuracy", 1.0))
+	var pp := float(upd.get("pp", 0.0))
+	_replay_stats = {
+		"total_score": total,
+		"combo": combo,
+		"accuracy": accuracy,
+		"pp": pp,
+		"perfect": int(upd.get("perfect", 0)),
+		"great": int(upd.get("great", 0)),
+		"good": int(upd.get("good", 0)),
+		"bad": int(upd.get("bad", 0)),
+		"miss": int(upd.get("miss", 0)),
+	}
+	var last_add := total - _replay_prev_total
+	_replay_prev_total = total
+	if with_effects:
+		if not judge_entry.is_empty():
+			var result := str(judge_entry.get("resultName", ""))
+			var is_tail := bool(judge_entry.get("isTail", false))
+			var offset := _replay_offset_text(result,
+				float(judge_entry.get("signedOffsetSeconds", 0.0)), is_tail)
+			var snap := {
+				"total_score": total,
+				"combo": combo,
+				"accuracy": accuracy,
+				"pp": pp,
+				"last_score_add": last_add,
+			}
+			%Hud.on_note_judged(result, offset, snap)
+		else:
+			%Hud.on_live_stats(_replay_stats)
+	if _replay_bar != null and is_instance_valid(_replay_bar):
+		_replay_bar.set_stats(_replay_stats)
+
+
+func _replay_offset_text(result: String, signed_offset_sec: float, is_tail: bool) -> String:
+	if result == "Miss":
+		return ""
+	if is_tail:
+		if signed_offset_sec != 0.0:
+			return "%s%.1f ms" % [
+				"+" if signed_offset_sec > 0.0 else "", signed_offset_sec * 1000.0]
+		return ""
+	var time_diff_ms := signed_offset_sec * 1000.0
+	return "%s%.1f ms" % ["+" if time_diff_ms >= 0.0 else "", time_diff_ms]
+
+
+func _replay_upper_bound(entries: Array, target: float) -> int:
+	var lo := 0
+	var hi := entries.size()
+	while lo < hi:
+		var mid := (lo + hi) >> 1
+		var v: Variant = entries[mid]
+		var tm := float((v as Dictionary).get("timeMs", 0.0)) if v is Dictionary else 0.0
+		if tm <= target + 0.001:
+			lo = mid + 1
+		else:
+			hi = mid
+	return lo
+
+
+func _on_replay_seek_preview(_time_ms: float) -> void:
+	# 拖动过程中控制条自行刷新当前时间文案，松手后的 seek_requested 再统一重建
+	pass
+
+
+func _on_replay_seek_requested(time_ms: float) -> void:
+	if not _replay_active:
+		return
+	_replay_seek_to(clampf(time_ms, 0.0, _replay_total_ms))
+
+
+func _replay_seek_to(target: float) -> void:
+	var was_ended := _replay_ended
+	# 负视觉校准延迟时视觉位置的物理下限为 -audio_delay_ms，目标同样钳到该下限
+	if playback_mgr != null:
+		target = maxf(target, maxf(0.0, -playback_mgr.audio_delay_ms))
+	_replay_clock_ms = target
+	current_time = target
+	_game_clock_ms = target
+	if playback_mgr != null:
+		playback_mgr.seek_visual(target)
+	flow_area.set_replay_clock(target)
+	flow_area.replay_rebuild(target, _replay_judgments)
+	_replay_judgment_idx = _replay_upper_bound(_replay_judgments, target)
+	_replay_score_update_idx = _replay_upper_bound(_replay_score_updates, target)
+
+	var stats := _empty_replay_stats()
+	var last_update: Dictionary = {}
+	for i in range(_replay_score_update_idx - 1, -1, -1):
+		var v: Variant = _replay_score_updates[i]
+		if v is Dictionary:
+			last_update = v
+			break
+	if not last_update.is_empty():
+		stats = {
+			"total_score": int(last_update.get("totalScore", 0)),
+			"combo": int(last_update.get("combo", 0)),
+			"accuracy": float(last_update.get("accuracy", 1.0)),
+			"pp": float(last_update.get("pp", 0.0)),
+			"perfect": int(last_update.get("perfect", 0)),
+			"great": int(last_update.get("great", 0)),
+			"good": int(last_update.get("good", 0)),
+			"bad": int(last_update.get("bad", 0)),
+			"miss": int(last_update.get("miss", 0)),
+		}
+	_replay_stats = stats
+	_replay_prev_total = int(stats["total_score"])
+	%Hud.reset_progress_segments()
+	%Hud.sync_state(stats)
+	%Hud.set_progress(target)
+	if _replay_bar != null and is_instance_valid(_replay_bar):
+		_replay_bar.set_stats(stats)
+		_replay_bar.set_time(target, _replay_total_ms)
+	# 曲终后的 seek 保持停止态，用户再点播放时从新位置起播
+	if was_ended:
+		_replay_ended = true
+		_replay_paused = true
+		if _replay_bar != null and is_instance_valid(_replay_bar):
+			_replay_bar.set_playing(false)
+			_replay_bar.wake()
+
+
+func _on_replay_play_pause_requested() -> void:
+	if not _replay_active:
+		return
+	if _replay_ended:
+		var start_ms := _replay_clock_ms
+		if start_ms >= _replay_total_ms - 1.0:
+			# 曲终后直接点播放：从头重播
+			start_ms = 0.0
+			_replay_seek_to(0.0)
+		_replay_start_playback_from(start_ms)
+		return
+	_interrupted_pause = false
+	_set_replay_paused(not _replay_paused)
+
+
+func _set_replay_paused(paused: bool) -> void:
+	if not _replay_active or _replay_ended or _replay_paused == paused:
+		return
+	_replay_paused = paused
+	if playback_mgr != null:
+		if paused:
+			playback_mgr.pause()
+		else:
+			playback_mgr.resume()
+			playback_mgr.set_playback_speed(_replay_speed)
+	flow_area.set_replay_paused(paused)
+	if _replay_bar != null and is_instance_valid(_replay_bar):
+		_replay_bar.set_playing(not paused)
+
+
+## 曲终后重新起播：后端曲终时已复位速度与 sequencer，需要从指定位置重新装配播放状态。
+func _replay_start_playback_from(start_ms: float) -> void:
+	if not _replay_active or playback_mgr == null:
+		return
+	_replay_ended = false
+	_replay_paused = false
+	# 先设置倍速并在停止态写入目标位置，play() 会直接按该位置起播，避免从曲首渲染
+	_interrupted_pause = false
+	playback_mgr.set_playback_speed(_replay_speed)
+	playback_mgr.seek_visual(start_ms)
+	playback_mgr.play()
+	flow_area.set_replay_paused(false)
+	if _replay_bar != null and is_instance_valid(_replay_bar):
+		_replay_bar.set_playing(true)
+
+
+func _on_replay_speed_changed(multiplier: float) -> void:
+	_replay_speed = clampf(multiplier, 0.25, 4.0)
+	if not _replay_active:
+		return
+	if playback_mgr != null:
+		playback_mgr.set_playback_speed(_replay_speed)
+
+
+func _on_replay_touch_points_toggled(enabled: bool) -> void:
+	_replay_touch_points_visible = enabled
+	if flow_area != null:
+		flow_area.set_replay_touch_points_visible(enabled)
+
+
+func _on_replay_finished() -> void:
+	if not _replay_active or _replay_ended:
+		return
+	if playback_mgr != null and playback_mgr.is_playing:
+		playback_mgr.pause()
+	_replay_ended = true
+	_replay_paused = true
+	var total := _replay_total_ms
+	_replay_clock_ms = total
+	current_time = total
+	_game_clock_ms = total
+	flow_area.set_replay_clock(total)
+	flow_area.set_replay_paused(true)
+	_process_replay_timeline(total, true)
+	_apply_replay_claim_stats()
+	%Hud.set_progress(total)
+	if _replay_bar != null and is_instance_valid(_replay_bar):
+		_replay_bar.set_stats(_replay_stats)
+		_replay_bar.set_playing(false)
+		_replay_bar.set_time(total, total)
+		_replay_bar.wake()
+	GLogger.info("Replay finished: score=%d" % int(_replay_stats.get("total_score", 0)), "PlayView")
+
+
+func _apply_replay_claim_stats() -> void:
+	if _replay_claim.is_empty():
+		return
+	_replay_stats = {
+		"total_score": int(_replay_claim.get("totalScore", _replay_stats.get("total_score", 0))),
+		"combo": int(_replay_claim.get("maxCombo", _replay_stats.get("combo", 0))),
+		"accuracy": float(_replay_claim.get("accuracy", _replay_stats.get("accuracy", 1.0))),
+		"pp": float(_replay_claim.get("pp", _replay_stats.get("pp", 0.0))),
+		"perfect": int(_replay_claim.get("perfect", _replay_stats.get("perfect", 0))),
+		"great": int(_replay_claim.get("great", _replay_stats.get("great", 0))),
+		"good": int(_replay_claim.get("good", _replay_stats.get("good", 0))),
+		"bad": int(_replay_claim.get("bad", _replay_stats.get("bad", 0))),
+		"miss": int(_replay_claim.get("miss", _replay_stats.get("miss", 0))),
+	}
+	_replay_prev_total = int(_replay_stats["total_score"])
+	%Hud.sync_state(_replay_stats)
+
 
 # ---- 判定回调（计分数据源留在 PlayView，展示委托 HUD） ----
 
 func _on_note_judged(result: String, offset: String, block_type: int, timing_sec: float, signed_offset_sec: float, long_instance_id: int = -1, long_duration_sec: float = 0.0):
+	if _replay_active:
+		return
 	# 委托 ScoreCalculator 计算（数据源，逐判定实时）
 	var judgment = ScoreCalculator.Judgment.MISS
 	match result:
@@ -1754,11 +2435,13 @@ func _on_note_judged(result: String, offset: String, block_type: int, timing_sec
 		"Miss":    judgment = ScoreCalculator.Judgment.MISS
 
 	var snap = score_calc.record_judgment_live(judgment, block_type, timing_sec, signed_offset_sec,
-		long_instance_id, long_duration_sec)
+		long_instance_id, long_duration_sec, _game_clock_ms)
 	%Hud.on_note_judged(result, offset, snap)
 
 ## 长条按住进度回调：按住奖励只更新分数显示，不触发判定 UI 与判定统计
 func _on_long_hold_progress(long_instance_id: int, progress: float) -> void:
+	if _replay_active:
+		return
 	if score_calc.record_long_hold_progress(long_instance_id, progress):
 		%Hud.on_long_hold_score(int(score_calc.total_score))
 
@@ -1768,6 +2451,8 @@ func _on_long_hold_progress(long_instance_id: int, progress: float) -> void:
 ## 注意：这里刻意不置 is_pause（FlowArea 的演出要继续跑），只停音频，
 ## 期间的暂停菜单/自动暂停已在对应入口屏蔽。
 func _on_limit_failed() -> void:
+	if _replay_active:
+		return
 	if _limit_retry_active:
 		return
 	_limit_retry_active = true

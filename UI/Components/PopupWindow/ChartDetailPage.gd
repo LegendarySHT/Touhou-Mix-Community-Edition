@@ -22,11 +22,15 @@ signal download_requested(item: Dictionary)
 signal open_requested(item: Dictionary)
 ## 在线计数变化（宿主可据此刷新商店卡片，避免返回列表时还是旧数字）
 signal reaction_changed(midi_hash: String, like_count: int, dislike_count: int)
+## 从成绩详情跳转而来时，用户点击「查看成绩」切回成绩详情
+signal score_requested(record: Dictionary)
 
 enum Mode { STORE, LIBRARY }
 
 var _item: Dictionary = {}
 var _mode: int = Mode.STORE
+## 打开本页时携带的成绩记录（空表示非成绩详情入口）
+var _from_score_record: Dictionary = {}
 var _cover_version := 0
 var _req_version := 0
 
@@ -43,6 +47,7 @@ var _reaction_was_online := false
 
 func _ready() -> void:
 	%DownloadBtn.pressed.connect(_on_download_pressed)
+	%ScoreBtn.pressed.connect(_on_score_pressed)
 	%LikeBtn.pressed.connect(_on_like_pressed)
 	%DislikeBtn.pressed.connect(_on_dislike_pressed)
 	# 赞踩是「我的评价」状态按钮，需要持久的按下态；toggle_mode 在场景里也要同步设上
@@ -61,10 +66,12 @@ func _exit_tree() -> void:
 		ThemeMGR.unregister_theme_applier(self)
 
 ## 换一份数据重填（每次打开详情页调用）
-func setup(item: Dictionary, mode: int = Mode.STORE) -> void:
+## from_score_record：从成绩详情跳转时传入的成绩记录，非空时显示「查看成绩」按钮
+func setup(item: Dictionary, mode: int = Mode.STORE, from_score_record: Dictionary = {}) -> void:
 	_req_version += 1
 	_item = item
 	_mode = mode
+	_from_score_record = from_score_record.duplicate(true) if not from_score_record.is_empty() else {}
 	_can_react = false
 	_my_reaction = ""
 	_reaction_busy = false
@@ -131,6 +138,7 @@ func _fill_content() -> void:
 		%SizeLabel.text += "  ·  " + "  ·  ".join(extra)
 
 	_apply_download_state()
+	%ScoreBtn.visible = not _from_score_record.is_empty()
 
 func _kind_text() -> String:
 	match str(_item.get("kind", "")):
@@ -630,6 +638,12 @@ func _apply_library_action() -> void:
 	%DownloadBtn.tooltip_text = "在曲库中打开该谱面" if available else "该谱面不在本地曲库中"
 	if available:
 		%DownloadBtn.theme_type_variation = &"ButtonDownloadDone"
+
+func _on_score_pressed() -> void:
+	if _from_score_record.is_empty():
+		GLogger.warning("ChartDetailPage.score_requested: 当前详情未携带成绩记录", "ChartDetailPage")
+		return
+	score_requested.emit(_from_score_record.duplicate(true))
 
 func _on_download_pressed() -> void:
 	if str(_item.get("kind", "")) != "song":

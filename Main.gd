@@ -11,6 +11,12 @@ var log_console: Control = null
 ## 引擎级错误桥接（见 _install_engine_log_bridge）。持有引用，避免被 GC 回收。
 const ENGINE_LOG_BRIDGE := preload("res://Utilities/EngineLogBridge.gd")
 var engine_log_bridge = null
+## 回放加载器与加载中标记：避免连点「查看回放」并发下载
+const ReplayLauncherLib := preload("res://Game/ReplayLauncher.gd")
+var _replay_launcher = null
+var _replay_launch_busy: bool = false
+## 回放加载请求代次：页面切换或新请求使旧加载失效
+var _replay_launch_gen: int = 0
 var _is_reloading_settings: bool = false
 ## 存储根恢复/解析的返回值，供随后 FS 全量重扫与配置提交使用（跨 on_started 闭包共享）
 var _storage_resolve: Dictionary = {}
@@ -136,6 +142,14 @@ func _handle_back_request() -> void:
 	if log_console and log_console.visible:
 		log_console.hide_console()
 		return
+	# 成绩/谱面详情弹窗覆盖全屏层：任意页面按返回都先关闭弹窗（含 MidiView 排行榜入口）
+	if PopupWindow.instance != null:
+		if PopupWindow.instance.is_score_detail_open():
+			PopupWindow.instance.close_score_detail()
+			return
+		if PopupWindow.instance.is_chart_detail_open():
+			PopupWindow.instance.close_chart_detail()
+			return
 	# 主界面 → 显示退出确认
 	if UiStatMGR.current_state == UIStateManager.UIState.ALBUM_VIEW:
 		if await PopupWindow.instance.show_message("确定要退出游戏吗？", true):
@@ -544,6 +558,51 @@ func _connect_signals() -> void:
 	else:
 		GLogger.warning("MeltySynth is null, cannot connect navigate_to_player_requested signal", "Main")
 
+	# 成绩详情页「查看回放」请求：加载回放并切到打歌页进入回放模式
+	if PopupWindow.instance != null:
+		if not PopupWindow.instance.score_replay_requested.is_connected(_on_score_replay_requested):
+			PopupWindow.instance.score_replay_requested.connect(_on_score_replay_requested)
+		if not PopupWindow.instance.about_to_popup.is_connected(_on_popup_about_to_popup):
+			PopupWindow.instance.about_to_popup.connect(_on_popup_about_to_popup)
+	else:
+		GLogger.warning("PopupWindow instance unavailable, cannot connect score_replay_requested", "Main")
+
+## 成绩详情点击「查看回放」：加载并模拟回放，成功后进入打歌页回放模式。
+func _on_score_replay_requested(record: Dictionary) -> void:
+	if _replay_launch_busy:
+		EvtBus.notify("正在加载回放，请稍候")
+		return
+	_replay_launch_busy = true
+	_replay_launch_gen += 1
+	var gen := _replay_launch_gen
+	var origin_state := UiStatMGR.current_state
+	if _replay_launcher == null:
+		_replay_launcher = ReplayLauncherLib.new()
+	var cancel_check := func() -> bool:
+		return _replay_launch_gen != gen or UiStatMGR.current_state != origin_state
+	var result: Dictionary = await _replay_launcher.load_replay(record, cancel_check)
+	_replay_launch_busy = false
+	if _replay_launch_gen != gen or UiStatMGR.current_state != origin_state:
+		GLogger.info("Replay launch cancelled: request superseded or view changed", "Main")
+		return
+	if not bool(result.get("ok", false)):
+		var error_text := str(result.get("error_text", "回放加载失败"))
+		GLogger.warning("Replay launch failed: %s" % error_text, "Main")
+		EvtBus.notify(error_text)
+		return
+	var payload: Dictionary = result.get("payload", {})
+	if payload.is_empty():
+		GLogger.warning("Replay launch failed: empty payload", "Main")
+		EvtBus.notify("回放加载失败")
+		return
+	if UiStatMGR.current_state != origin_state:
+		GLogger.info("Replay launch cancelled: view changed during loading", "Main")
+		return
+	if UiStatMGR.current_state != UIStateManager.UIState.PLAY_VIEW:
+		UiStatMGR.change_state(UIStateManager.UIState.PLAY_VIEW)
+	EvtBus.start_replay_with.emit.call_deferred(payload)
+
+
 ## C# 播放器请求导航到播放器页（外部媒体命令"上下首"的入口语义：切歌由播放器负责，
 ## 页面切换只发信号通知 UI）。延迟一帧执行：与命令处理解耦。
 func _on_navigate_to_player_requested() -> void:
@@ -663,7 +722,15 @@ func _on_startup_update_finished(result: Dictionary) -> void:
 		str(result.get("has_update", false)), str(result.get("reason", ""))], "Main")
 
 ## UI状态改变回调
+## 弹窗重新打开时若仍有回放加载在途，说明用户已转向其他操作，使旧加载失效
+func _on_popup_about_to_popup() -> void:
+	if _replay_launch_busy:
+		_replay_launch_gen += 1
+
+
 func _on_state_changed(old_state: int, new_state: int) -> void:
+	if _replay_launch_busy:
+		_replay_launch_gen += 1
 	var old_name = UiStatMGR.get_state_name(old_state)
 	var new_name = UiStatMGR.get_state_name(new_state)
 	GLogger.debug("UI State changed: %s -> %s" % [old_name, new_name], "Main")

@@ -99,8 +99,28 @@ func save_local_score(midi: MidiData, snapshot: Dictionary) -> void:
 		return  # 已有更高或相同 pp，不覆盖
 	var record: Dictionary = _extract_payload(midi, snapshot)
 	record["timestamp"] = Time.get_unix_time_from_system()
+	# 本地成绩附带统计字段，供成绩详情页展示准度曲线与时间偏移分布（上传载荷不包含）
+	if snapshot.has("accuracy_history"):
+		var history: Variant = snapshot["accuracy_history"]
+		if history is Array and not (history as Array).is_empty():
+			record["accuracyHistory"] = history
+	if snapshot.has("timing_mean_ms"):
+		record["timingMeanMs"] = float(snapshot.get("timing_mean_ms", 0.0))
+		record["timingStddevMs"] = float(snapshot.get("timing_stddev_ms", 0.0))
+		record["timingOffsetCount"] = int(snapshot.get("timing_offset_count", 0))
+		record["timingHistogram"] = _plain_int_array(snapshot.get("timing_histogram", []))
+		record["perfectTimingCounts"] = _plain_int_array(snapshot.get("perfect_timing_counts", []))
 	ChartDB.SaveLocalScore(midi_hash, record)
 	GLogger.info("Local score saved: midi=%s pp=%s" % [midi_hash, str(record.get("pp", 0))], "ScoreMGR")
+
+
+## Packed/普通整数数组统一转成普通 Array，便于 JSON 式存储
+static func _plain_int_array(value: Variant) -> Array:
+	var result: Array = []
+	if value is PackedInt32Array or value is Array:
+		for item in value:
+			result.append(int(item))
+	return result
 
 
 ## 读取某 MIDI 的本地最佳成绩（无记录返回空字典）
@@ -199,6 +219,14 @@ static func is_replay_session_reusable(session: Dictionary, midi_hash: String,
 
 static func replay_upload_url(server_url: String, score_id: int) -> String:
 	return "%s/api/scores/%d/replay" % [server_url, score_id]
+
+
+static func replay_download_url(server_url: String, score_id: int) -> String:
+	return "%s/api/scores/%d/replay" % [server_url, score_id]
+
+
+static func replay_meta_url(server_url: String, score_id: int) -> String:
+	return "%s/api/scores/%d/replay/meta" % [server_url, score_id]
 
 
 static func replay_upload_headers(device_id: String) -> PackedStringArray:
@@ -417,6 +445,96 @@ func _draft_chart_result() -> Dictionary:
 		"error": DRAFT_CHART_ERROR,
 		"skipped": true,
 	}
+
+
+## 回放元数据内存缓存条数上限（回放内容封存后不变，按成绩 ID 复用）
+const REPLAY_META_CACHE_LIMIT := 32
+static var _replay_meta_cache: Dictionary = {}
+static var _replay_meta_cache_order: Array[int] = []
+
+## 读取已缓存的回放元数据副本；未缓存返回空字典
+static func peek_replay_meta(score_id: int) -> Dictionary:
+	if score_id <= 0 or not _replay_meta_cache.has(score_id):
+		return {}
+	var cached: Variant = _replay_meta_cache[score_id]
+	if not (cached is Dictionary):
+		return {}
+	return (cached as Dictionary).duplicate(true)
+
+static func _cache_replay_meta(score_id: int, data: Dictionary) -> void:
+	if score_id <= 0 or data.is_empty():
+		return
+	if _replay_meta_cache_order.has(score_id):
+		_replay_meta_cache_order.erase(score_id)
+	_replay_meta_cache_order.append(score_id)
+	_replay_meta_cache[score_id] = data.duplicate(true)
+	while _replay_meta_cache_order.size() > REPLAY_META_CACHE_LIMIT:
+		var oldest: int = _replay_meta_cache_order.pop_front()
+		_replay_meta_cache.erase(oldest)
+
+## 读取某条成绩的回放元数据（供回放页展示与下载前确认）。
+func fetch_replay_meta(score_id: int) -> Dictionary:
+	if score_id <= 0:
+		return { "ok": false, "status": 0, "data": null, "result_code": -1, "error": "invalid_score_id" }
+	var cached := peek_replay_meta(score_id)
+	if not cached.is_empty():
+		return { "ok": true, "status": 200, "data": cached, "result_code": 0, "error": "" }
+	if ServiceHub.net == null:
+		return { "ok": false, "status": 0, "data": null, "result_code": -1, "error": "network_not_ready" }
+	var result: Dictionary = await ServiceHub.net._request(
+		"GET", replay_meta_url(ServiceHub.net.server_url, score_id),
+		{}, PackedStringArray(), "", NetManager.REQUEST_TIMEOUT)
+	var normalized := _normalize_replay_http_error(result)
+	if bool(normalized.get("ok", false)):
+		var data: Variant = normalized.get("data", null)
+		if data is Dictionary:
+			_cache_replay_meta(score_id, data as Dictionary)
+	return normalized
+
+
+## 下载某条成绩的回放二进制数据；body 为 gzip 压缩的回放字节。
+func download_replay(score_id: int) -> Dictionary:
+	if score_id <= 0:
+		return { "ok": false, "status": 0, "body": PackedByteArray(),
+			"result_code": -1, "error": "invalid_score_id" }
+	if ServiceHub.net == null:
+		return { "ok": false, "status": 0, "body": PackedByteArray(),
+			"result_code": -1, "error": "network_not_ready" }
+	var result: Dictionary = await ServiceHub.net._request_bytes(
+		"GET", replay_download_url(ServiceHub.net.server_url, score_id),
+		PackedStringArray(["Accept: application/octet-stream"]),
+		NetManager.UPLOAD_REQUEST_TIMEOUT)
+	var raw_body: Variant = result.get("body", PackedByteArray())
+	if raw_body is PackedByteArray:
+		result["body"] = raw_body
+	else:
+		result["body"] = PackedByteArray()
+		if GLogger:
+			GLogger.warning("download_replay: unexpected response body type", "ScoreMGR")
+		else:
+			push_warning("ScoreManager: download_replay unexpected response body type")
+	_normalize_replay_http_error(result)
+	if result.get("ok", false):
+		var body: PackedByteArray = result["body"]
+		if body.is_empty():
+			result["ok"] = false
+			result["error"] = "empty_replay_body"
+	return result
+
+
+## 404 统一映射为 replay_not_found；其余失败优先沿用服务端业务错误码，否则保留原传输错误。
+func _normalize_replay_http_error(result: Dictionary) -> Dictionary:
+	if result.get("ok", false):
+		return result
+	if int(result.get("status", 0)) == 404:
+		result["error"] = "replay_not_found"
+		return result
+	var data: Variant = result.get("data", null)
+	if data is Dictionary:
+		var business_code := str((data as Dictionary).get("error", ""))
+		if not business_code.is_empty():
+			result["error"] = business_code
+	return result
 
 
 ## 获取排行榜

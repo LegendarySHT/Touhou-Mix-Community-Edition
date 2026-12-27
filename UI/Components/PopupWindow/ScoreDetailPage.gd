@@ -18,7 +18,7 @@ extends Control
 ##         也支持 [[timeSec, accuracy], ...] 简写，至少 2 个点）
 ##   配置：configSnapshot | config | chartConfig | playConfig（字典，键同 config.ini，
 ##         也支持直接平铺在成绩记录顶层）
-##   回放：hasReplay | replayUrl
+##   回放：hasReplay | replayUrl；后端回放元数据经 set_replay_meta 注入后展示
 ## 举报 / 查看回放 / 查看个人信息 通过 PopupWindow 的 score_*_requested 信号接入。
 
 const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
@@ -31,6 +31,8 @@ const AccuracyHistoryChartScript := preload("res://UI/Views/ScoreView/AccuracyHi
 signal report_requested(record: Dictionary)
 signal replay_requested(record: Dictionary)
 signal profile_requested(record: Dictionary)
+## 查看该成绩对应的谱面（由宿主切换到谱面详情）
+signal chart_requested(record: Dictionary)
 
 const DEFAULT_AVATAR := preload("res://Resources/icon/NoAvatar.jpg")
 const DIFFICULTY_NAMES: Array[String] = ["Easy", "Normal", "Hard", "Lunatic", "Custom"]
@@ -46,6 +48,53 @@ const JUDGE_COLORS: Array[Color] = [
 const NOT_PROVIDED := "未提供"
 const TIMING_HISTOGRAM_BINS := 12
 const PERFECT_BIN_COUNT := 5
+
+## 回放校验状态中文映射（未知值原样显示）
+const VERIFY_STATUS_NAMES: Dictionary = {
+	"verified": "已校验",
+	"pending": "待校验",
+	"mismatch": "校验不一致",
+	"unsupported": "不支持校验",
+	"error": "校验出错",
+}
+
+## 配置键中文标签：配置页与回放生成配置共用
+const CONFIG_KEY_LABELS: Dictionary = {
+	"keyboard_mode": "输入模式",
+	"difficulty": "难度",
+	"lane_count": "触屏轨道数",
+	"keyboard_lane_count": "键盘轨道数",
+	"keyboard_mode_keys": "键盘键位",
+	"block_size": "音符方块大小",
+	"long_block_length_scaling": "长条长度缩放",
+	"long_block_max_time": "长条时间上限",
+	"max_block_coalesce_time": "音符生成密度上限",
+	"max_simultaneous_blocks": "最大并排下落音符",
+	"min_block_spacing": "最小横向音符间距",
+	"instant_block_max_time": "生成滑块最大时间",
+	"short_block_max_time": "生成短块最大时间",
+	"min_tap_interval": "连点最小时间间隔",
+	"min_touch_cooldown_time": "最小点击冷却时间",
+	"max_touch_move_speed": "手指最大移动速度",
+	"generate_short_connect": "连接并排点块",
+	"generate_instant_connect": "连接上下相邻滑块",
+	"instant_connect_max_time": "被连接音符最大时间差",
+	"hand_model_enabled": "触屏手势模型",
+	"screen_width": "基准屏幕宽度",
+	# 回放生成配置中的别名键
+	"density_cap_per_sec": "音符生成密度上限",
+	"instant_block_threshold": "生成滑块最大时间",
+	"short_block_threshold": "生成短块最大时间",
+	"cooldown_seconds": "最小点击冷却时间",
+	"max_touch_move_velocity": "手指最大移动速度",
+	"max_touch_count": "最大并排下落音符",
+	"max_instant_connect_seconds": "被连接音符最大时间差",
+	"key_width": "音符方块大小",
+	"long_max_time": "长条时间上限",
+	"long_length_scaling": "长条长度缩放",
+	"enabled_indices": "启用音符索引",
+	"enabledIndices": "启用音符索引",
+}
 
 ## 配置项别名：兼容 config.ini 键、KeySequenceManager 运行时字段与 camelCase
 const CONFIG_ALIASES: Dictionary = {
@@ -94,6 +143,25 @@ var _cards: Array[PanelContainer] = []
 var _tone_labels: Array[Dictionary] = []
 ## 判定色动态标签：{ label, color }
 var _judge_color_labels: Array[Dictionary] = []
+## 后端回放元数据（空字典表示无回放元数据）
+var _replay_meta: Dictionary = {}
+## 回放元数据状态：idle / loading / available / not_found / error
+var _replay_meta_state: String = ""
+## 回放元数据状态附带的提示文本（失败原因等）
+var _replay_meta_hint: String = ""
+## 回放元数据请求代次：异步返回时用于丢弃过期结果
+var _meta_request_gen: int = 0
+## 「回放数据」行的值标签（只更新文本，不重建页面）
+var _replay_row_value: Label = null
+## 回放元数据动态追加的卡片（更新时只替换这两张）
+var _replay_meta_config_card: PanelContainer = null
+var _replay_meta_extra_card: PanelContainer = null
+## 由回放模拟计算的成绩统计（准度曲线与时间偏移），并入读数容器
+var _replay_stats: Dictionary = {}
+## 回放统计状态：空字符串（未请求或已就绪）/ loading / unavailable
+var _replay_stats_state: String = ""
+## 配置页当前是否使用回放 generation 作为配置来源
+var _config_uses_generation: bool = false
 
 
 func _ready() -> void:
@@ -104,6 +172,7 @@ func _ready() -> void:
 		btn.button_group = _tab_group
 		btn.toggled.connect(_on_tab_toggled.bind(i))
 	%StatsTab.button_pressed = true
+	%ChartBtn.pressed.connect(_on_chart_pressed)
 	%ProfileBtn.pressed.connect(_on_profile_pressed)
 	%ReplayBtn.pressed.connect(_on_replay_pressed)
 	%ReportBtn.pressed.connect(_on_report_pressed)
@@ -149,9 +218,13 @@ func setup(record: Dictionary) -> void:
 	_record = record.duplicate(true)
 	_avatar_version += 1
 	_config = _extract_config(_record)
+	_replay_stats = {}
+	_replay_stats_state = ""
+	_config_uses_generation = false
 	_cards = [%PlayerCard]
 	_tone_labels.clear()
 	_judge_color_labels.clear()
+	_reset_replay_meta()
 	_fill_player_card()
 	_build_stats_pane()
 	_build_config_pane()
@@ -159,6 +232,95 @@ func setup(record: Dictionary) -> void:
 	_update_action_hint()
 	_select_tab(0)
 	apply_theme()
+
+
+## 重置回放元数据状态；成绩记录自身带 replayMeta 时直接采用
+func _reset_replay_meta() -> void:
+	_meta_request_gen += 1
+	_replay_meta = {}
+	_replay_meta_hint = ""
+	_replay_meta_state = ""
+	_replay_row_value = null
+	_replay_meta_config_card = null
+	_replay_meta_extra_card = null
+	if _is_local_best():
+		return
+	var embedded_raw := _record_value(["replayMeta", "replay_meta"])
+	if embedded_raw["found"] and embedded_raw["value"] is Dictionary:
+		var embedded: Dictionary = embedded_raw["value"]
+		if not embedded.is_empty():
+			_replay_meta = embedded.duplicate(true)
+			_replay_meta_state = "available"
+
+
+## 注入后端回放元数据；空字典视为无回放
+func set_replay_meta(meta: Dictionary) -> void:
+	if meta.is_empty():
+		set_replay_meta_state("not_found")
+		return
+	_replay_meta = meta.duplicate(true)
+	_replay_meta_state = "available"
+	_replay_meta_hint = ""
+	_refresh_replay_meta_views()
+
+
+## 设置回放元数据状态（idle / loading / available / not_found / error），只更新回放相关区域
+func set_replay_meta_state(state: String, hint: String = "") -> void:
+	if state != "available":
+		_replay_meta = {}
+	_replay_meta_state = state
+	_replay_meta_hint = hint
+	_refresh_replay_meta_views()
+
+
+## 供 PopupWindow 判断异步回放元数据结果是否仍对应当前打开的成绩
+func get_meta_request_gen() -> int:
+	return _meta_request_gen
+
+
+## 当前打开的是否为本地最佳成绩记录
+func is_local_best_record() -> bool:
+	return _is_local_best()
+
+
+## 当前成绩记录是否已带有回放元数据（记录内置或已注入）
+func has_replay_meta() -> bool:
+	return not _replay_meta.is_empty()
+
+
+## 当前成绩是否需要从回放补算准度曲线与时间偏移统计
+func needs_replay_stats() -> bool:
+	if _is_local_best() or not _replay_stats.is_empty():
+		return false
+	var acc_ok: bool = not _accuracy_history()["points"].is_empty()
+	var timing_ok: bool = _record_float_opt(["timingMeanMs", "timing_mean_ms"])["found"] \
+		and _histogram_has_data(_timing_histogram())
+	return not (acc_ok and timing_ok)
+
+
+## 设置回放统计加载状态（loading / unavailable / 空字符串清除），只刷新成绩数据页
+func set_replay_stats_state(state: String) -> void:
+	if _replay_stats_state == state:
+		return
+	_replay_stats_state = state
+	_refresh_stats_pane()
+
+
+## 注入由回放模拟得到的统计（准度曲线、时间偏移分布），刷新成绩数据页
+func apply_replay_stats(stats: Dictionary) -> void:
+	_replay_stats = stats.duplicate(true) if not stats.is_empty() else {}
+	_replay_stats_state = ""
+	_refresh_stats_pane()
+
+
+## 重建成绩数据页并保持滚动位置
+func _refresh_stats_pane() -> void:
+	var scroll_value: int = %Scroll.scroll_vertical
+	_build_stats_pane()
+	if is_inside_tree():
+		await get_tree().process_frame
+		if is_instance_valid(%Scroll):
+			%Scroll.scroll_vertical = scroll_value
 
 
 ## 在当前页底部提示行显示操作结果（供 PopupWindow 在未接入后端时反馈）
@@ -202,11 +364,15 @@ func _fill_player_card() -> void:
 	var score_raw := _record_int_opt(["totalScore", "total_score", "score"])
 	%ScoreLabel.text = StoreIconsLib.format_score(int(score_raw["value"])) if score_raw["found"] else "—"
 	%AccLabel.text = _accuracy_text()
-	var rank_pos_raw := _record_int_opt(["_leaderboard_rank", "leaderboardRank", "rankPosition", "position"])
+	var rank_keys: Array = ["_leaderboard_rank", "leaderboardRank", "rankPosition", "position"]
+	var rank_pos_raw := _record_int_opt(rank_keys)
 	if rank_pos_raw["found"] and int(rank_pos_raw["value"]) > 0:
 		%RankLabel.text = "第 %d 名" % int(rank_pos_raw["value"])
-	else:
+	elif _record_value(rank_keys)["found"]:
 		%RankLabel.text = "未上榜"
+	else:
+		# 游玩记录等数据源不带名次字段，不能据此判定未上榜
+		%RankLabel.text = "—"
 	var pp_raw := _record_float_opt(["pp", "performancePoint", "performance_point"])
 	%PpLabel.text = "%.2f pp" % float(pp_raw["value"]) if pp_raw["found"] else "—"
 	%GradeLabel.text = _record_str_or_missing(["rank", "grade"])
@@ -368,6 +534,8 @@ func _build_stats_pane() -> void:
 		chart.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		timing_body.add_child(chart)
 		chart.call("set_histogram", histogram)
+	elif _replay_stats_state == "loading":
+		timing_body.add_child(_make_label("正在从回放计算偏移分布…", 14, "muted"))
 	else:
 		timing_body.add_child(_make_label("该成绩未附带偏移分布数据", 14, "muted"))
 
@@ -379,10 +547,12 @@ func _append_accuracy_section() -> void:
 	var history := _accuracy_history()
 	var points: Array = history["points"]
 	if points.is_empty():
-		body.add_child(_make_paragraph(
-			"该成绩未附带准度随时间变化数据。成绩接口返回 accuracyHistory"
-			+ "（[{timeMs, accuracy}] 或 [[timeSec, accuracy]]，至少 2 个点）后会自动绘制曲线。",
-			14, "muted"))
+		var acc_hint := "该成绩未附带准度随时间变化数据。"
+		if _replay_stats_state == "loading":
+			acc_hint = "正在从回放计算准度曲线…"
+		elif _replay_stats_state == "unavailable":
+			acc_hint = "该成绩未附带准度数据，且无法从回放计算准度曲线。"
+		body.add_child(_make_paragraph(acc_hint, 14, "muted"))
 		return
 	var chart: Control = AccuracyHistoryChartScript.new()
 	chart.custom_minimum_size = Vector2(0, 240)
@@ -608,9 +778,10 @@ func _format_timing_stddev() -> String:
 
 func _build_config_pane() -> void:
 	_clear_container(%ConfigPane)
+	_config_uses_generation = _config.is_empty() and not _generation_config().is_empty()
 	var has_track_data: bool = _track_raw(TRACK_CONFIG_KEYS)["found"] \
 		or _track_raw(TRACK_INIT_KEYS)["found"]
-	if _config.is_empty() and not has_track_data:
+	if _config.is_empty() and not _config_uses_generation and not has_track_data:
 		var empty_section := _make_section_card("配置快照")
 		%ConfigPane.add_child(empty_section["card"])
 		var empty_body: VBoxContainer = empty_section["body"]
@@ -621,10 +792,13 @@ func _build_config_pane() -> void:
 		empty_body.add_child(_make_paragraph(
 			"接入说明：成绩记录返回 configSnapshot（或 config / chartConfig）字段后，这里会自动展示难度、触屏/键盘轨道数与生成参数。",
 			14, "muted"))
+		_rebuild_replay_meta_config_section()
 		return
 
-	%ConfigPane.add_child(_make_paragraph(
-		"以下为成绩上传时的客户端快照，字段名与 config.ini 一致，可用于本地复现。", 13, "muted"))
+	var snapshot_hint := "以下为成绩上传时的客户端快照，字段名与 config.ini 一致，可用于本地复现。"
+	if _config_uses_generation:
+		snapshot_hint = "成绩记录未附带配置快照，以下为回放头部记录的谱面生成配置。"
+	%ConfigPane.add_child(_make_paragraph(snapshot_hint, 13, "muted"))
 
 	var explicit_section := _make_section_card("显性配置（直接影响谱面）")
 	%ConfigPane.add_child(explicit_section["card"])
@@ -672,10 +846,15 @@ func _build_config_pane() -> void:
 	var track_section := _make_section_card("轨道配置（影响参与生成的音符）")
 	%ConfigPane.add_child(track_section["card"])
 	var track_body: VBoxContainer = track_section["body"]
-	_add_info_rows(track_body, [
+	var track_rows: Array = [
 		["音轨启用配置", "selected_track_configs", _track_config_text()],
 		["轨道配置已初始化", "_track_config_initialized", _track_init_text()],
-	], true)
+	]
+	var indices_text := _generation_indices_text()
+	if indices_text != NOT_PROVIDED:
+		track_rows.append(["启用音符索引", "enabledIndices", indices_text])
+	_add_info_rows(track_body, track_rows, true)
+	_rebuild_replay_meta_config_section()
 
 
 func _extract_config(record: Dictionary) -> Dictionary:
@@ -710,11 +889,36 @@ func _cfg_raw(canonical: String) -> Dictionary:
 	for alias in aliases:
 		if _config.has(alias) and _config[alias] != null:
 			return {"found": true, "value": _config[alias], "matched": alias}
+	var generation := _generation_config()
+	if not generation.is_empty():
+		for alias in aliases:
+			if generation.has(alias) and generation[alias] != null:
+				return {"found": true, "value": generation[alias], "matched": alias}
 	for alias in aliases:
 		for container in _record_containers():
 			if container.has(alias) and container[alias] != null:
 				return {"found": true, "value": container[alias], "matched": alias}
 	return {"found": false, "value": null, "matched": ""}
+
+
+## 回放元数据中的生成配置快照（generation），无回放元数据时为空
+func _generation_config() -> Dictionary:
+	var gen_raw := _meta_value(_replay_meta, "generation")
+	if not gen_raw["found"] or not (gen_raw["value"] is Dictionary):
+		return {}
+	var generation: Dictionary = gen_raw["value"]
+	return generation if not generation.is_empty() else {}
+
+
+## 启用音符索引摘要文本（来自回放 generation）；无数据返回 NOT_PROVIDED
+func _generation_indices_text() -> String:
+	var generation := _generation_config()
+	if generation.is_empty():
+		return NOT_PROVIDED
+	for key in ["enabledIndices", "enabled_indices"]:
+		if generation.has(key) and generation[key] != null:
+			return _format_generation_value(generation[key])
+	return NOT_PROVIDED
 
 
 func _track_raw(keys: Array) -> Dictionary:
@@ -970,19 +1174,22 @@ func _build_extra_pane() -> void:
 	var section := _make_section_card("更多信息", "设备平台、成绩上传时间等扩展字段随成绩接口返回后自动显示")
 	%ExtraPane.add_child(section["card"])
 	var body: VBoxContainer = section["body"]
-	var rows: Array = [
+	_add_info_rows(body, [
 		["设备平台", "", _platform_text()],
 		[_time_caption(), "", _time_text()],
 		["游玩耗时", "", _format_play_duration()],
 		["成绩 ID", "", _pick_str(["id", "scoreId", "score_id"], NOT_PROVIDED)],
 		["玩家 UID", "", _pick_str(["uid", "userId", "user_id", "playerId", "player_id"], NOT_PROVIDED)],
 		["MIDI 哈希", "", _midi_hash_text()],
-		["回放数据", "", _replay_text()],
-	]
+	], false)
+	var replay_row := _make_info_row("回放数据", "", _replay_text())
+	_replay_row_value = replay_row.get_child(replay_row.get_child_count() - 1) as Label
+	_replay_row_value.tooltip_text = _replay_meta_hint
+	body.add_child(replay_row)
 	var bio := _pick_str(["bio", "signature"], "")
 	if not bio.is_empty():
-		rows.append(["玩家简介", "", bio])
-	_add_info_rows(body, rows, false)
+		body.add_child(_make_info_row("玩家简介", "", bio))
+	_rebuild_replay_meta_extra_section()
 
 
 func _platform_text() -> String:
@@ -1011,7 +1218,12 @@ func _time_caption() -> String:
 	if _is_local_best():
 		return "记录时间"
 	var raw := _record_value(["uploadedAt", "uploaded_at", "playedAt", "played_at", "createdAt", "created_at"])
-	return "上传时间" if raw["found"] else "记录时间"
+	if not raw["found"]:
+		return "记录时间"
+	var matched := str(raw.get("matched", ""))
+	if matched == "playedAt" or matched == "played_at":
+		return "游玩时间"
+	return "上传时间"
 
 
 func _time_text() -> String:
@@ -1026,12 +1238,7 @@ func _time_text() -> String:
 		return NOT_PROVIDED
 	if text.is_valid_int():
 		return _time_text_from_unix(text.to_int())
-	text = text.replace("T", " ")
-	if text.contains("."):
-		text = text.substr(0, text.find("."))
-	if text.length() > 19:
-		text = text.substr(0, 19)
-	return text
+	return _format_datetime_text(text)
 
 
 func _time_text_from_unix(unix: int) -> String:
@@ -1052,6 +1259,29 @@ func _midi_hash_text() -> String:
 
 
 func _replay_text() -> String:
+	if not _replay_meta.is_empty():
+		var parts: Array[String] = []
+		var status_raw := _meta_value(_replay_meta, "verifyStatus")
+		if status_raw["found"]:
+			var status_text := str(status_raw["value"]).strip_edges()
+			if not status_text.is_empty():
+				parts.append(_verify_status_text(status_text))
+		if parts.is_empty():
+			parts.append("可用")
+		var bytes_raw := _meta_value(_replay_meta, "payloadBytes")
+		if bytes_raw["found"]:
+			var bytes_float := _to_float(bytes_raw["value"])
+			if not is_nan(bytes_float):
+				parts.append(_format_payload_bytes(int(round(bytes_float))))
+		return " · ".join(parts)
+	if _replay_meta_state == "loading":
+		return "加载中…"
+	if _replay_meta_state == "not_found":
+		return _replay_meta_hint if not _replay_meta_hint.is_empty() else "该成绩暂无回放"
+	if _replay_meta_state == "error":
+		return _replay_meta_hint if not _replay_meta_hint.is_empty() else "回放信息获取失败"
+	if _is_local_best():
+		return NOT_PROVIDED
 	var has_replay_raw := _record_value(["hasReplay", "has_replay"])
 	if has_replay_raw["found"] and _fmt_bool_value(has_replay_raw["value"]) == "开启":
 		return "可用"
@@ -1061,11 +1291,219 @@ func _replay_text() -> String:
 	return NOT_PROVIDED
 
 
+func _verify_status_text(status: String) -> String:
+	return str(VERIFY_STATUS_NAMES.get(status, status))
+
+
+func _format_payload_bytes(bytes: int) -> String:
+	if bytes < 1024:
+		return "%d B" % bytes
+	if bytes < 1024 * 1024:
+		return "%.1f KB" % (float(bytes) / 1024.0)
+	return "%.1f MB" % (float(bytes) / (1024.0 * 1024.0))
+
+
+## 读取 meta 字段，兼容 camelCase 与 snake_case
+func _meta_value(meta: Dictionary, camel: String) -> Dictionary:
+	if meta.has(camel) and meta[camel] != null:
+		return {"found": true, "value": meta[camel]}
+	var snake := camel.to_snake_case()
+	if meta.has(snake) and meta[snake] != null:
+		return {"found": true, "value": meta[snake]}
+	return {"found": false, "value": null}
+
+
+## 刷新回放行文本与回放信息卡片（不重建整页，保持当前页签与滚动位置）
+func _refresh_replay_meta_views() -> void:
+	if _replay_row_value != null and is_instance_valid(_replay_row_value):
+		_replay_row_value.text = _replay_text()
+		var tip := ""
+		if not _replay_meta.is_empty():
+			var sha_raw := _meta_value(_replay_meta, "payloadSha256")
+			if sha_raw["found"]:
+				tip = str(sha_raw["value"])
+		elif not _replay_meta_hint.is_empty():
+			tip = _replay_meta_hint
+		_replay_row_value.tooltip_text = tip
+	if _config.is_empty():
+		var uses_generation_now: bool = not _generation_config().is_empty()
+		if uses_generation_now != _config_uses_generation:
+			_build_config_pane()
+			_rebuild_replay_meta_extra_section()
+			return
+	_rebuild_replay_meta_extra_section()
+	_rebuild_replay_meta_config_section()
+
+
+## 释放一张动态卡片并移出 _cards 列表
+func _dispose_meta_card(card: PanelContainer) -> void:
+	if card == null or not is_instance_valid(card):
+		return
+	_cards.erase(card)
+	if card.get_parent() != null:
+		card.get_parent().remove_child(card)
+	card.queue_free()
+
+
+## 更多信息页：追加「回放信息」卡片（只在存在回放元数据时显示）
+func _rebuild_replay_meta_extra_section() -> void:
+	_dispose_meta_card(_replay_meta_extra_card)
+	_replay_meta_extra_card = null
+	if _replay_meta.is_empty():
+		return
+	var section := _make_section_card("回放信息", "服务端回放元数据")
+	var card: PanelContainer = section["card"]
+	%ExtraPane.add_child(card)
+	var body: VBoxContainer = section["body"]
+	_add_info_rows(body, [
+		["回放格式版本", "schemaVersion", _meta_scalar_text("schemaVersion")],
+		["生成器版本", "generatorVersion", _meta_scalar_text("generatorVersion")],
+		["判定版本", "judgeVersion", _meta_scalar_text("judgeVersion")],
+		["计分版本", "scoreVersion", _meta_scalar_text("scoreVersion")],
+		["校验器版本", "verifierVersion", _meta_scalar_text("verifierVersion")],
+		["校验状态", "verifyStatus", _meta_verify_status()],
+		["校验时间", "verifiedAt", _meta_verified_at_text()],
+		["载荷大小", "payloadBytes", _meta_payload_bytes_text()],
+		["载荷 SHA-256", "payloadSha256", _meta_scalar_text("payloadSha256")],
+	], true)
+	_replay_meta_extra_card = card
+
+
+## 谱面配置页：追加「回放生成配置」卡片（generation 为空时不显示）
+func _rebuild_replay_meta_config_section() -> void:
+	_dispose_meta_card(_replay_meta_config_card)
+	_replay_meta_config_card = null
+	if _config_uses_generation:
+		return
+	var generation := _generation_config()
+	if generation.is_empty():
+		return
+	var section := _make_section_card("回放生成配置", "回放头部记录的生成参数")
+	var card: PanelContainer = section["card"]
+	%ConfigPane.add_child(card)
+	var body: VBoxContainer = section["body"]
+	for key in _ordered_generation_keys(generation):
+		var label := str(CONFIG_KEY_LABELS.get(key, key))
+		body.add_child(_make_info_row(label, key, _format_generation_value(generation[key])))
+	_replay_meta_config_card = card
+
+
+## 生成配置键排序：已知键按固定顺序，其余键按原顺序排在后面
+func _ordered_generation_keys(generation: Dictionary) -> Array:
+	var preferred: Array[String] = [
+		"lane_count", "enabledIndices", "enabled_indices", "key_width", "screen_width",
+		"density_cap_per_sec", "max_touch_count", "min_block_spacing",
+		"instant_block_threshold", "short_block_threshold", "min_tap_interval",
+		"cooldown_seconds", "max_touch_move_velocity", "generate_short_connect",
+		"generate_instant_connect", "max_instant_connect_seconds",
+		"hand_model_enabled", "long_max_time", "long_length_scaling",
+	]
+	var ordered: Array = []
+	for key in preferred:
+		if generation.has(key):
+			ordered.append(key)
+	for key in generation.keys():
+		if not ordered.has(key):
+			ordered.append(key)
+	return ordered
+
+
+func _format_generation_value(value: Variant) -> String:
+	if value == null:
+		return NOT_PROVIDED
+	if value is bool:
+		return "开启" if value else "关闭"
+	if value is int or value is float:
+		return _trim_number(float(value))
+	if value is Array or value is PackedInt32Array or value is PackedFloat32Array:
+		var items: Array[String] = []
+		var min_val := INF
+		var max_val := -INF
+		for item in value:
+			var num := _to_float(item)
+			if not is_nan(num):
+				min_val = minf(min_val, num)
+				max_val = maxf(max_val, num)
+				items.append(_trim_number(num))
+			else:
+				items.append(str(item))
+		if items.is_empty():
+			return "无"
+		if items.size() > 12:
+			if min_val <= max_val:
+				return "共 %d 项（%s – %s）" % [items.size(), _trim_number(min_val), _trim_number(max_val)]
+			return "共 %d 项" % items.size()
+		return ", ".join(items)
+	var text := str(value).strip_edges()
+	return text if not text.is_empty() else NOT_PROVIDED
+
+
+func _meta_scalar_text(camel: String) -> String:
+	var raw := _meta_value(_replay_meta, camel)
+	if not raw["found"]:
+		return NOT_PROVIDED
+	var text := str(raw["value"]).strip_edges()
+	return text if not text.is_empty() else NOT_PROVIDED
+
+
+func _meta_verify_status() -> String:
+	var text := _meta_scalar_text("verifyStatus")
+	if text == NOT_PROVIDED:
+		return NOT_PROVIDED
+	return _verify_status_text(text)
+
+
+func _meta_verified_at_text() -> String:
+	var raw := _meta_value(_replay_meta, "verifiedAt")
+	if not raw["found"]:
+		return NOT_PROVIDED
+	var value = raw["value"]
+	if value is int or value is float:
+		var ts := float(value)
+		return _time_text_from_unix(int(ts / 1000.0) if ts > 100000000000.0 else int(ts))
+	var text := str(value).strip_edges()
+	if text.is_empty():
+		return NOT_PROVIDED
+	return _format_datetime_text(text)
+
+
+## 统一格式化服务端时间字符串：UTC（Z 结尾）换算为本地时区，其余按原值截断到秒
+func _format_datetime_text(value: String) -> String:
+	var text := value.strip_edges()
+	if text.is_empty():
+		return NOT_PROVIDED
+	var normalized := text.replace(" ", "T")
+	if normalized.ends_with("Z"):
+		var base := normalized.substr(0, normalized.length() - 1)
+		if base.contains("."):
+			base = base.substr(0, base.find("."))
+		var unix := Time.get_unix_time_from_datetime_string(base)
+		if unix > 0:
+			return _time_text_from_unix(unix)
+	text = text.replace("T", " ")
+	if text.contains("."):
+		text = text.substr(0, text.find("."))
+	if text.length() > 19:
+		text = text.substr(0, 19)
+	return text
+
+
+func _meta_payload_bytes_text() -> String:
+	var raw := _meta_value(_replay_meta, "payloadBytes")
+	if not raw["found"]:
+		return NOT_PROVIDED
+	var v := _to_float(raw["value"])
+	if is_nan(v):
+		return str(raw["value"])
+	return "%s（%d 字节）" % [_format_payload_bytes(int(round(v))), int(round(v))]
+
+
 # ── 底部操作 ──────────────────────────────────────────
 
 func _update_action_hint() -> void:
 	%HandleHint.text = _default_hint()
 	var local_tip := "本地离线成绩不支持该操作"
+	%ChartBtn.tooltip_text = "查看该成绩对应的谱面"
 	%ProfileBtn.tooltip_text = local_tip if _is_local_best() else "查看该玩家的个人信息"
 	%ReplayBtn.tooltip_text = local_tip if _is_local_best() else "查看该成绩的回放"
 	%ReportBtn.tooltip_text = local_tip if _is_local_best() else "举报该成绩"
@@ -1074,7 +1512,12 @@ func _update_action_hint() -> void:
 func _default_hint() -> String:
 	if _is_local_best():
 		return "本地离线成绩不支持举报、回放或查看玩家资料"
-	return "点击下方按钮查看玩家资料、回放或提交举报"
+	return "点击下方按钮查看谱面、玩家资料、回放或提交举报"
+
+
+func _on_chart_pressed() -> void:
+	show_hint("")
+	chart_requested.emit(_record)
 
 
 func _on_profile_pressed() -> void:
@@ -1088,6 +1531,9 @@ func _on_profile_pressed() -> void:
 func _on_replay_pressed() -> void:
 	if _is_local_best():
 		show_hint("本地离线成绩不支持查看回放")
+		return
+	if _replay_meta_state == "not_found":
+		show_hint(_replay_meta_hint if not _replay_meta_hint.is_empty() else "该成绩暂无回放")
 		return
 	show_hint("")
 	replay_requested.emit(_record)
@@ -1113,6 +1559,8 @@ func _record_containers() -> Array:
 		var value = _record.get(key)
 		if value is Dictionary:
 			containers.append(value)
+	if not _replay_stats.is_empty():
+		containers.append(_replay_stats)
 	return containers
 
 

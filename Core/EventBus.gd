@@ -11,6 +11,8 @@ signal song_selected(song_id: String)
 signal midi_selected(midi_id: String, midi_data: MidiData)
 signal enter_track_view_with(midi: MidiData)
 signal start_game_with(midi: MidiData)
+## 从成绩详情进入回放查看（payload 由回放加载器构造，PlayView 消费）
+signal start_replay_with(payload: Dictionary)
 
 ## ========== UI导航事件 ==========
 ## 设置页面及商店页面使用

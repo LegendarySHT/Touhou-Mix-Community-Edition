@@ -98,6 +98,13 @@ func on_state(state: Dictionary) -> void:
 		return
 	var txt := String(state.get("judge_text", ""))
 	if txt.is_empty():
+		# 回放 seek / 新局复位：清除残留判定文字与动画
+		if _num.modulate.a != 0.0 or not _num.text.is_empty():
+			_kill_tweens()
+			_cur_text = ""
+			_num.text = ""
+			_num.modulate.a = 0.0
+		_last_seq = int(state.get("judge_seq", 0))
 		return
 	if bool(get_param("uppercase", false)):
 		txt = txt.to_upper()
