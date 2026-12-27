@@ -88,6 +88,8 @@ public partial class ReplayViewerNative : RefCounted
     private double _timingMeanMs;
     private double _timingStddevMs;
     private int _timingOffsetCount;
+    private int _earlyCount;
+    private int _lateCount;
     private int[] _timingHistogram = Array.Empty<int>();
     private int[] _perfectTimingCounts = Array.Empty<int>();
     private string _lastError = string.Empty;
@@ -558,6 +560,8 @@ public partial class ReplayViewerNative : RefCounted
         _timingMeanMs = score.GetTimingMeanMs();
         _timingStddevMs = score.GetTimingStddevMs();
         _timingOffsetCount = score.TimingOffsetCount;
+        _earlyCount = score.EarlyCount;
+        _lateCount = score.LateCount;
         _timingHistogram = (int[])score.TimingHistogram.Clone();
         _perfectTimingCounts = (int[])score.PerfectTimingCounts.Clone();
         _hasReplayStats = true;
@@ -711,6 +715,8 @@ public partial class ReplayViewerNative : RefCounted
             { "timingMeanMs", _timingMeanMs },
             { "timingStddevMs", _timingStddevMs },
             { "timingOffsetCount", _timingOffsetCount },
+            { "earlyCount", _earlyCount },
+            { "lateCount", _lateCount },
             { "timingHistogram", _timingHistogram },
             { "perfectTimingCounts", _perfectTimingCounts },
             { "accuracyHistory", BuildAccuracyHistory() },
@@ -1091,6 +1097,8 @@ public partial class ReplayViewerNative : RefCounted
         _timingMeanMs = 0.0;
         _timingStddevMs = 0.0;
         _timingOffsetCount = 0;
+        _earlyCount = 0;
+        _lateCount = 0;
         _timingHistogram = Array.Empty<int>();
         _perfectTimingCounts = Array.Empty<int>();
         _verifyDiffs.Clear();

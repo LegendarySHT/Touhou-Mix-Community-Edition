@@ -622,9 +622,7 @@ func _build_stats_pane() -> void:
 	timing_body.add_child(_make_metric_grid([
 		["平均偏移", _format_timing_mean()],
 		["偏移标准差", _format_timing_stddev()],
-		["Early", str(int(early_raw["value"])) if early_raw["found"] else NOT_PROVIDED],
-		["Late", str(int(late_raw["value"])) if late_raw["found"] else NOT_PROVIDED],
-	]))
+	], 2))
 
 	var histogram := _timing_histogram()
 	if _histogram_has_data(histogram):
@@ -1816,9 +1814,9 @@ func _make_tone_label(text: String, font_size: int, tone: String) -> Label:
 	return label
 
 
-func _make_metric_grid(items: Array) -> GridContainer:
+func _make_metric_grid(items: Array, columns: int = 4) -> GridContainer:
 	var grid := GridContainer.new()
-	grid.columns = 4
+	grid.columns = maxi(columns, 1)
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 16)
 	grid.add_theme_constant_override("v_separation", 10)

@@ -32,6 +32,7 @@ func test_回放生成配置可推断难度并补全输入模式与轨道() -> v
 		"timingOffsetCount": 100, "timingHistogram": [0, 0, 0, 0, 0, 0, 10, 10, 10, 10, 10, 10],
 		"perfectTimingCounts": [1, 2, 3, 4, 5],
 		"accuracyHistory": [{"timeMs": 1000, "accuracy": 0.98}, {"timeMs": 50000, "accuracy": 0.995}],
+		"earlyCount": 60, "lateCount": 40,
 		"selected_track_configs": {"1": [0], "2": [0, 2]},
 	})
 	assert_eq(page.call("_fmt_input_mode"), "键盘模式")
@@ -41,6 +42,10 @@ func test_回放生成配置可推断难度并补全输入模式与轨道() -> v
 	assert_eq(page.call("_platform_text"), "Android")
 	assert_true(str(page.call("_format_play_duration")).contains("2:03"))
 	assert_eq(page.call("_track_config_text"), "轨 1: 通道 0；轨 2: 通道 0,2")
+	var early_raw: Dictionary = page.call("_record_int_opt", ["earlyCount", "early_count"])
+	var late_raw: Dictionary = page.call("_record_int_opt", ["lateCount", "late_count"])
+	assert_eq(int(early_raw.get("value", -1)), 60, "回放统计应补全 Early 计数")
+	assert_eq(int(late_raw.get("value", -1)), 40, "回放统计应补全 Late 计数")
 
 
 func test_公开玩家资料补全昵称与总PP等级() -> void:
