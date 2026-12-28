@@ -695,7 +695,7 @@ func _refresh_log_clear_button() -> void:
 		return
 	var total := 0
 	for dir_path in _log_file_directories():
-		total += GLogger.get_directory_size_bytes(str(dir_path))
+		total += GameLogger.get_directory_size_bytes(str(dir_path))
 	btn.text = "清除（%s）" % OnlineCache.format_size(total)
 	btn.tooltip_text = "删除本地日志文件与回放诊断文件"
 

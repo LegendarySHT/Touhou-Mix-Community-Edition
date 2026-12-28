@@ -25,8 +25,6 @@ var _press_pos := Vector2.ZERO
 func _ready() -> void:
 	var popup := get_popup()
 
-	GLogger.info("TSOB _ready: connections=%d" % popup.index_pressed.get_connections().size(), "TSOB")
-
 	# 阻止 activate_item 自动关闭弹窗（OptionButton 用 radio check items，
 	# activate_item 检查的是 hide_on_checkable_item_selection 而非 hide_on_item_selection）
 	popup.hide_on_checkable_item_selection = false
@@ -39,7 +37,6 @@ func _ready() -> void:
 	if scroll:
 		_set_mouse_filter_recursive(scroll, Control.MOUSE_FILTER_PASS, true)
 		scroll.gui_input.connect(_on_scroll_gui_input)
-		GLogger.info("TSOB scroll configured", "TSOB")
 	else:
 		GLogger.warning("TSOB scroll NOT found", "TSOB")
 
@@ -64,7 +61,6 @@ func _on_scroll_gui_input(event: InputEvent) -> void:
 		_drag_detected = true
 
 func _on_item_selected(idx: int) -> void:
-	GLogger.info("TSOB item_selected: idx=%d drag=%s pre=%d" % [idx, _drag_detected, _pre_popup_selected], "TSOB")
 	if _drag_detected:
 		_drag_detected = false
 		# 拖拽后松手：恢复到之前的选择，弹窗保持打开，且不确认本次选中
