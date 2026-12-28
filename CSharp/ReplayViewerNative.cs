@@ -741,6 +741,15 @@ public partial class ReplayViewerNative : RefCounted
             changed.Add(entry);
             lastAccuracy = entry.Accuracy;
         }
+        // 全连 Perfect 等情况准度恒定，去重后只剩起点；补末点让曲线显示为水平线
+        if (changed.Count == 1 && _scoreUpdates.Count > 1)
+        {
+            var lastEntry = _scoreUpdates[_scoreUpdates.Count - 1];
+            if (lastEntry.TimeMs > changed[0].TimeMs + 1e-6)
+            {
+                changed.Add(lastEntry);
+            }
+        }
         var result = new Godot.Collections.Array();
         if (changed.Count == 0)
         {
@@ -787,6 +796,16 @@ public partial class ReplayViewerNative : RefCounted
             changedTimes.Add(_statAccuracyTimes[i]);
             changedAccuracies.Add(accuracy);
             lastAccuracy = accuracy;
+        }
+        // 全连 Perfect 等情况准度恒定，去重后只剩起点；补末点让曲线显示为水平线
+        if (changedTimes.Count == 1 && _statAccuracyTimes.Count > 1)
+        {
+            var lastIndex = _statAccuracyTimes.Count - 1;
+            if (_statAccuracyTimes[lastIndex] > changedTimes[0] + 1e-6)
+            {
+                changedTimes.Add(_statAccuracyTimes[lastIndex]);
+                changedAccuracies.Add(_statAccuracyValues[lastIndex]);
+            }
         }
         var result = new Godot.Collections.Array();
         if (changedTimes.Count == 0)

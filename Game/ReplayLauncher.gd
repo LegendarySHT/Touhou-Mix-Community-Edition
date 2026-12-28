@@ -42,9 +42,9 @@ static func _stats_memory_key(score_id: int) -> String:
 	return "%d@%s" % [score_id, _current_server_url()]
 
 
-## 持久化统计缓存键（v4 起包含回放头补全的下落与判定配置）
+## 持久化统计缓存键（v5 起恒定准度也会保留首尾两点）
 static func _stats_disk_key(score_id: int) -> String:
-	return "stats4|%d" % score_id
+	return "stats5|%d" % score_id
 
 
 ## 读取已缓存的成绩统计副本：先查内存缓存，未命中再读持久化缓存；未缓存返回空字典

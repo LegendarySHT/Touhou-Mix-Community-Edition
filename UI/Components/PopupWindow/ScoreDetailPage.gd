@@ -651,7 +651,7 @@ func _accuracy_history() -> Dictionary:
 		var point := _parse_accuracy_point(item)
 		if point.x >= 0.0:
 			points.append(point)
-	if points.size() < 2:
+	if points.is_empty():
 		return {"points": []}
 	points.sort_custom(func(a: Vector2, b: Vector2) -> bool:
 		return a.x < b.x)
