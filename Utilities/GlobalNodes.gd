@@ -59,3 +59,4 @@ static var store_view: StoreView
 static var chara_view: CharaView
 static var profile_view: ProfileView
 static var music_player_view: MusicPlayerView
+static var rank_view: RankView

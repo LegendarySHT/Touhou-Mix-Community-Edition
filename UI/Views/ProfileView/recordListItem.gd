@@ -16,8 +16,14 @@ signal detail_requested(record: Dictionary, source_rect: Rect2, source: Control)
 var record_mode: int = RecordMode.RECENT
 ## 当前记录的 MidiHash（用于下载封面）
 var _midi_hash: String = ""
+## 封面异步回调代次：池项换绑到别的谱面后丢弃旧请求的结果
+var _cover_gen: int = 0
 ## 当前绑定的原始记录（点击时原样带回，避免从控件反查字段）
 var _record: Dictionary = {}
+
+## 虚拟列表焦点组需要项内实际可聚焦的按钮
+func get_focus_button() -> Button:
+	return %Button
 
 func _ready() -> void:
 	%Button.pressed.connect(_on_detail_pressed)
@@ -123,9 +129,11 @@ func setup_record(data: Dictionary, mode: int = -1) -> void:
 
 	_update_main_info(pp, int(data.get("playCount", 0)))
 
-	# 加载远程封面（仅当 Chart 存在封面时）
+	# 池项复用：先清掉上一条记录的封面，再按需加载新封面
+	_cover_gen += 1
+	%Cover.texture = null
 	if bool(data.get("hasCover", false)) and not _midi_hash.is_empty():
-		_load_remote_cover(_midi_hash, data)
+		_load_remote_cover(_midi_hash, data, _cover_gen)
 
 ## 设置中途退出（W 评级）状态：整体半透明以区分正常完成记录
 func set_withdraw_state(withdraw: bool) -> void:
@@ -134,7 +142,7 @@ func set_withdraw_state(withdraw: bool) -> void:
 ## 从服务端加载曲包封面：优先内容寻址 /media/covers/{封面哈希}.{ext}，
 ## 老服务端回退裸旧端点 /api/charts/{hash}/cover（见 Core/CoverUrl.gd）。
 ## 内容寻址 URL 同图同 URL，客户端 WebCache 因此不会再把共用封面存成 N 份。
-func _load_remote_cover(chart_hash: String, data: Dictionary) -> void:
+func _load_remote_cover(chart_hash: String, data: Dictionary, gen: int) -> void:
 	if ServiceHub.net == null or not ServiceHub.net.is_online:
 		return
 	# 列表项若已拼好绝对 URL（ProfileView._item_for_record）就直接用，
@@ -147,8 +155,10 @@ func _load_remote_cover(chart_hash: String, data: Dictionary) -> void:
 		return
 	# 先隐藏默认封面，避免加载失败时显示占位图
 	%Cover.texture = null
+	if gen != _cover_gen:
+		return
 	HttpImageLoader.load(cover_url, self, func(tex: Texture2D) -> void:
-		if not is_instance_valid(self):
+		if not is_instance_valid(self) or gen != _cover_gen:
 			return
 		if tex:
 			%Cover.texture = tex

@@ -19,6 +19,7 @@ enum UIState {
 	CHARA_VIEW = 7,		 # 选角色界面
 	PROFILE_VIEW = 8,	 # 个人资料界面
 	MUSIC_PLAYER_VIEW = 9, # 音乐播放器界面
+	RANK_VIEW = 10,        # 全服玩家排行榜界面
 }
 
 ## 懒加载视图的固定挂载位置。遮挡关系只由树序表达，不再设置 z_index。
@@ -59,6 +60,7 @@ const LAZY_VIEW_PATHS := {
 	UIState.CHARA_VIEW: "res://UI/Views/CharaView/CharaView.tscn",
 	UIState.PROFILE_VIEW: "res://UI/Views/ProfileView/ProfileView.tscn",
 	UIState.MUSIC_PLAYER_VIEW: "res://UI/Views/MusicPlayerView/MusicPlayerView.tscn",
+	UIState.RANK_VIEW: "res://UI/Views/RankView/RankView.tscn",
 }
 
 ## 懒加载视图的挂载层级兜底表（UIState → ViewLayer）
@@ -74,6 +76,7 @@ const LAZY_VIEW_LAYERS := {
 	UIState.CHARA_VIEW: ViewLayer.MAIN_BEFORE_RB,
 	UIState.PROFILE_VIEW: ViewLayer.MAIN_BEFORE_RB,
 	UIState.MUSIC_PLAYER_VIEW: ViewLayer.MAIN_AFTER_RB,
+	UIState.RANK_VIEW: ViewLayer.MAIN_BEFORE_RB,
 }
 
 ## 已加载的懒加载视图实例 {UIState: Node}
@@ -318,6 +321,8 @@ func _set_global_view(state: UIState, instance: Node) -> void:
 			GlobalNodes.profile_view = instance as ProfileView
 		UIState.MUSIC_PLAYER_VIEW:
 			GlobalNodes.music_player_view = instance as MusicPlayerView
+		UIState.RANK_VIEW:
+			GlobalNodes.rank_view = instance as RankView
 
 ## 获取已加载的懒加载视图实例（未加载返回 null）
 func get_loaded_view(state: UIState) -> Node:
@@ -430,6 +435,8 @@ func get_state_name(state: UIState) -> String:
 			return "PROFILE_VIEW"
 		UIState.MUSIC_PLAYER_VIEW:
 			return "MUSIC_PLAYER_VIEW"
+		UIState.RANK_VIEW:
+			return "RANK_VIEW"
 		_:
 			return "UNKNOWN_STATE"
 

@@ -132,7 +132,7 @@ func _fail_tooltip() -> String:
 func _on_state_change(_old_state, new_state: UIStateManager.UIState):
 	if new_state in [UiStatMGR.UIState.SETTINGS_VIEW]:
 		switch_display(ShowStat.TO_DELVIEW)
-	elif new_state in [UiStatMGR.UIState.STORE_VIEW, UiStatMGR.UIState.PLAY_VIEW, UiStatMGR.UIState.CHARA_VIEW, UiStatMGR.UIState.PROFILE_VIEW, UiStatMGR.UIState.MUSIC_PLAYER_VIEW]:
+	elif new_state in [UiStatMGR.UIState.STORE_VIEW, UiStatMGR.UIState.PLAY_VIEW, UiStatMGR.UIState.CHARA_VIEW, UiStatMGR.UIState.PROFILE_VIEW, UiStatMGR.UIState.MUSIC_PLAYER_VIEW, UiStatMGR.UIState.RANK_VIEW]:
 		switch_display(ShowStat.NONE)
 	elif new_state in [UiStatMGR.UIState.SCORE_VIEW]:
 		switch_display(ShowStat.RETRY_BTN)

@@ -115,16 +115,24 @@ var _pending_avatar: Image = null
 ## 否则一次后台刷新就把没保存的草稿冲掉，用户看到的就是"内容没了"
 var _desc_dirty: bool = false
 
-# 三个列表的懒加载状态标记
-var _recent_loaded: bool = false
-var _best_loaded: bool = false
-var _most_loaded: bool = false
-# 列表加载进行中（每列表独立，防止切换 tab 时互相阻塞导致加载被静默丢弃）
-var _recent_loading: bool = false
-var _best_loading: bool = false
-var _most_loading: bool = false
+# 历史页三个列表的虚拟列表实例与分页状态（key: recent / best / most）
+const VirtualListLib := preload("res://UI/Components/VirtualList.gd")
+const HISTORY_KINDS: Array[String] = ["recent", "best", "most"]
+## 距列表底部多少像素内触发加载下一页
+const HISTORY_LOAD_MORE_MARGIN := 320.0
+var _history_vlists: Dictionary = {}
+var _history_records := {"recent": [], "best": [], "most": []}
+var _history_total := {"recent": 0, "best": 0, "most": 0}
+var _history_loaded := {"recent": false, "best": false, "most": false}
+var _history_loading := {"recent": false, "best": false, "most": false}
+var _history_exhausted := {"recent": false, "best": false, "most": false}
+var _history_gen := {"recent": 0, "best": 0, "most": 0}
 
 # 年度排名：缓存 key = 账号 + 当前 pp（pp 变化即名次可能变化），避免资料/统计多次刷新重复打接口
+## 当前展示的总榜名次（0 表示未上榜），点击排名卡片打开排行榜时用作初始定位
+var _display_rank: int = 0
+## 最近一次展示的年度名次（按年份降序），点击年度排名卡片时取年份与名次
+var _last_yearly_ranks: Array = []
 var _ranks_busy: bool = false
 var _ranks_cache_key: String = ""
 var _ranks_cache: Array = []
@@ -184,6 +192,7 @@ func _on_view_ready() -> void:
 		%PageContent.tab_changed.connect(_on_page_tab_changed)
 	if not %HistoryTabs.tab_changed.is_connected(_on_history_tab_changed):
 		%HistoryTabs.tab_changed.connect(_on_history_tab_changed)
+	_setup_history_vlists()
 	# 编辑页的控件分散在多个卡片里，按唯一名连接，布局调整不影响信号
 	%AvatarZoomSlider.value_changed.connect(_on_avatar_zoom_changed)
 	%AvatarUploadBtn.pressed.connect(_on_upload_avatar_btn_pressed)
@@ -208,6 +217,7 @@ func _on_view_ready() -> void:
 	_setup_focus_tabs()
 	# 头像卡（Border 整块卡片框）点击进入 Chara_View：卡片框接收点击，头像图透传
 	%CharaCardBorder.gui_input.connect(_on_card_border_gui_input)
+	_connect_rank_cards()
 	# 角色展示：初始加载当前人物，并监听切换（选中角色后刷新）
 	_load_chara_display()
 	if not EvtBus.config_changed.is_connected(_on_config_changed):
@@ -743,14 +753,15 @@ func _ensure_history_loaded() -> void:
 		return
 	match %HistoryTabs.current_tab:
 		LIST_BEST:
-			if not _best_loaded:
+			if not bool(_history_loaded.get("best", false)):
 				_load_best_scores()
 		LIST_MOST:
-			if not _most_loaded:
+			if not bool(_history_loaded.get("most", false)):
 				_load_most_played()
 		_:
-			if not _recent_loaded:
+			if not bool(_history_loaded.get("recent", false)):
 				_load_recent_scores()
+	_schedule_history_edge_check(_history_kind_for_tab(%HistoryTabs.current_tab))
 
 func _sync_topbtn_z_index(active_btn: Button) -> void:
 	%RecentPlayBtn.z_index = 1 if %RecentPlayBtn == active_btn else 0
@@ -1058,14 +1069,20 @@ func _parse_judgments(raw_dist: Variant) -> Dictionary:
 
 ## 清空三个历史列表并重置已加载 / 加载中标记
 func _reset_history_lists() -> void:
-	for container in [%RecentPlayList, %BestPlayList, %MostPlayList]:
-		_clear_children(container)
-	_recent_loaded = false
-	_best_loaded = false
-	_most_loaded = false
-	_recent_loading = false
-	_best_loading = false
-	_most_loading = false
+	for kind in HISTORY_KINDS:
+		_reset_history_list(kind)
+
+## 重置单个历史列表的分页状态并清空其虚拟列表（保留池）
+func _reset_history_list(kind: String) -> void:
+	_history_gen[kind] = int(_history_gen.get(kind, 0)) + 1
+	_history_records[kind] = []
+	_history_total[kind] = 0
+	_history_loaded[kind] = false
+	_history_loading[kind] = false
+	_history_exhausted[kind] = false
+	var vl: VirtualListLib = _history_vlists.get(kind, null)
+	if vl != null:
+		vl.clear()
 
 ## 公开玩家成绩缓存 key（按目标用户名小写隔离）
 func _public_records_cache_key(username: String, kind: String) -> String:
@@ -1139,6 +1156,7 @@ func _update_level(data: Dictionary) -> void:
 ## 总榜名次来自 me/stats 的 globalRank，右侧补充上榜总人数（rankedPlayers）
 func _update_total_rank(data: Dictionary) -> void:
 	var rank_val: Variant = data.get("rank", 0)
+	_display_rank = int(rank_val) if rank_val != null and int(rank_val) > 0 else 0
 	%RankTotalValue.text = _format_rank(rank_val)
 	var ranked := int(data.get("ranked_players", 0))
 	if rank_val != null and int(rank_val) > 0 and ranked > 0:
@@ -1172,6 +1190,7 @@ func _on_rank_score_uploaded(_midi_hash: String) -> void:
 
 func _on_rank_auth_changed(_user_data: Variant) -> void:
 	_ranks_cache_key = ""
+	_last_yearly_ranks = []
 
 ## 登录态变化：草稿列表整体作废并重拉。
 ## 登出时必须清空，否则会残留上一个账号的草稿清单（DraftManager 已清空内存，
@@ -1267,6 +1286,7 @@ func _fetch_yearly_ranks(key: String, username: String) -> void:
 
 ## 名次按年份降序：ranks[0] = 当前年，ranks[1] = 上一年
 func _apply_yearly_ranks(ranks: Array) -> void:
+	_last_yearly_ranks = ranks.duplicate(true)
 	var first: Dictionary = {}
 	var second: Dictionary = {}
 	if ranks.size() > 0 and ranks[0] is Dictionary:
@@ -1283,6 +1303,90 @@ func _apply_yearly_ranks(ranks: Array) -> void:
 func _set_yearly_rank_values(current_year_rank: String, previous_year_rank: String) -> void:
 	%RankPastValue.text = current_year_rank
 	%RankPast2Value.text = previous_year_rank
+
+# ========== 排名卡片 → 全服排行榜 ==========
+
+## 排名卡片整块可点击：进入 RankView 查看总榜或对应年度榜
+func _connect_rank_cards() -> void:
+	for card in [%RankTotal, %RankPast, %RankPast2]:
+		var ctl := card as Control
+		if ctl == null:
+			GLogger.warning("ProfileView: 排名卡片节点类型不符", "ProfileView")
+			continue
+		ctl.mouse_filter = Control.MOUSE_FILTER_STOP
+		ctl.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		ctl.tooltip_text = "查看完整排行榜"
+		_ignore_mouse_recursive(ctl)
+		ctl.gui_input.connect(_on_rank_card_gui_input.bind(ctl))
+
+func _ignore_mouse_recursive(node: Node) -> void:
+	for child in node.get_children():
+		if child is Control:
+			(child as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_ignore_mouse_recursive(child)
+
+func _on_rank_card_gui_input(event: InputEvent, card: Control) -> void:
+	if not (event is InputEventMouseButton):
+		return
+	var mb := event as InputEventMouseButton
+	if mb.button_index != MOUSE_BUTTON_LEFT or not mb.pressed:
+		return
+	if card == %RankTotal:
+		_open_rank_view(0)
+	elif card == %RankPast:
+		var first := _year_rank_card_info(0)
+		_open_rank_view(int(first.get("year", 0)), int(first.get("rank", 0)))
+	elif card == %RankPast2:
+		var second := _year_rank_card_info(1)
+		_open_rank_view(int(second.get("year", 0)), int(second.get("rank", 0)))
+	else:
+		return
+	card.accept_event()
+
+## 取第 slot 张年度排名卡片的年份与名次（名次未知时为 0）
+func _year_rank_card_info(slot: int) -> Dictionary:
+	if slot >= 0 and slot < _last_yearly_ranks.size() and _last_yearly_ranks[slot] is Dictionary:
+		var entry: Dictionary = _last_yearly_ranks[slot]
+		var year := int(entry.get("year", 0))
+		var rank_raw: Variant = entry.get("rank", null)
+		var rank := int(rank_raw) if rank_raw != null and int(rank_raw) > 0 else 0
+		if year > 0:
+			return {"year": year, "rank": rank}
+	return {"year": _current_utc8_year() - slot, "rank": 0}
+
+## 当前资料页对应的用户名：他人模式取目标用户名，本人模式取当前登录账号
+func _rank_view_username() -> String:
+	if _is_public_mode():
+		return _target_username.strip_edges()
+	if ServiceHub.auth != null and ServiceHub.auth.is_logged_in:
+		var user: Variant = ServiceHub.auth.current_user
+		if user is Dictionary:
+			return str((user as Dictionary).get("username", "")).strip_edges()
+	return ""
+
+## 已知的周期名次表：0 = 累计总榜，其余为年份
+func _rank_view_rank_map(extra_year: int = 0, extra_rank: int = 0) -> Dictionary:
+	var ranks := {}
+	if _display_rank > 0:
+		ranks[0] = _display_rank
+	# 年度名次只属于当前登录账号；查看他人资料时不带自己的年度名次，避免定位到错误名次
+	if not _is_public_mode():
+		for raw in _last_yearly_ranks:
+			if not (raw is Dictionary):
+				continue
+			var entry: Dictionary = raw
+			var year := int(entry.get("year", 0))
+			var rank_raw: Variant = entry.get("rank", null)
+			if year > 0 and rank_raw != null and int(rank_raw) > 0:
+				ranks[year] = int(rank_raw)
+	if extra_year > 0 and extra_rank > 0:
+		ranks[extra_year] = extra_rank
+	return ranks
+
+func _open_rank_view(year: int, year_rank: int = 0) -> void:
+	RankView.request_open(year, _rank_view_username(), _rank_view_rank_map(year, year_rank))
+	if UiStatMGR.current_state != UIStateManager.UIState.RANK_VIEW:
+		UiStatMGR.change_state(UIStateManager.UIState.RANK_VIEW, true)
 
 # ========== 数据统计：八项概览 / 评级构成 / 判定构成 ==========
 
@@ -2044,9 +2148,122 @@ func _reset_avatar_adjust() -> void:
 
 # ========== History 页成绩列表加载 ==========
 
-## 先渲染缓存的历史记录（SWR 的 stale 部分）。账号相关内容按 username 隔离，
-## 状态标记放在列表容器 tooltip，不新增场景节点。
-func _render_cached_records(kind: String, vbox: VBoxContainer, mode: int) -> bool:
+## 历史列表的三个虚拟列表：行高固定，滚动在池内复用；上下滚动接近底部时由分页逻辑续载
+func _setup_history_vlists() -> void:
+	if not _history_vlists.is_empty():
+		return
+	for kind in HISTORY_KINDS:
+		var vl := VirtualListLib.new()
+		vl.columns = 1
+		vl.row_gap = 12.0
+		vl.stretch_width = true
+		vl.margin_rows = 3
+		vl.on_row_ready = _on_history_row_ready
+		vl.on_row_bind = _on_history_row_bind.bind(kind)
+		vl.focus_control_fn = func(node: Control) -> Control:
+			var item := node as RecordListItem
+			if item == null:
+				return null
+			return item.get_focus_button()
+		vl.setup(_history_scroll(kind), _history_list_node(kind), RECORD_ITEM_SCENE)
+		var bar := _history_scroll(kind).get_v_scroll_bar()
+		bar.value_changed.connect(_on_history_scroll_changed.bind(kind))
+		_history_vlists[kind] = vl
+
+func _history_scroll(kind: String) -> ScrollContainer:
+	match kind:
+		"best":
+			return %BestPlay
+		"most":
+			return %MostPlay
+		_:
+			return %RecentPlay
+
+func _history_list_node(kind: String) -> Control:
+	match kind:
+		"best":
+			return %BestPlayList
+		"most":
+			return %MostPlayList
+		_:
+			return %RecentPlayList
+
+## HistoryTabs 页下标 → 分页 kind
+func _history_kind_for_tab(tab_idx: int) -> String:
+	match tab_idx:
+		LIST_BEST:
+			return "best"
+		LIST_MOST:
+			return "most"
+		_:
+			return "recent"
+
+func _history_mode(kind: String) -> int:
+	match kind:
+		"best":
+			return RecordListItem.RecordMode.BEST
+		"most":
+			return RecordListItem.RecordMode.MOST
+		_:
+			return RecordListItem.RecordMode.RECENT
+
+func _on_history_row_ready(node: Control) -> void:
+	var item := node as RecordListItem
+	if item == null:
+		GLogger.warning("ProfileView: 历史列表项类型不符", "ProfileView")
+		return
+	item.detail_requested.connect(_on_record_detail_requested)
+
+func _on_history_row_bind(node: Control, idx: int, kind: String) -> void:
+	var item := node as RecordListItem
+	if item == null:
+		GLogger.warning("ProfileView: 历史列表项类型不符", "ProfileView")
+		return
+	var records: Array = _history_records.get(kind, [])
+	if idx < 0 or idx >= records.size():
+		GLogger.warning("ProfileView: 历史列表项索引越界 (%s:%d)" % [kind, idx], "ProfileView")
+		return
+	item.setup_record(records[idx], _history_mode(kind))
+
+func _on_history_scroll_changed(_value: float, kind: String) -> void:
+	_check_history_load_more(kind)
+
+## 当前可见列表接近底部时继续加载下一页
+func _check_history_load_more(kind: String) -> void:
+	if not is_inside_tree():
+		return
+	if %PageContent.current_tab != TAB_HISTORY:
+		return
+	if _history_kind_for_tab(%HistoryTabs.current_tab) != kind:
+		return
+	var scroll := _history_scroll(kind)
+	if not scroll.is_visible_in_tree():
+		return
+	if not bool(_history_loaded.get(kind, false)):
+		return
+	if bool(_history_loading.get(kind, false)):
+		return
+	if bool(_history_exhausted.get(kind, false)):
+		return
+	var records: Array = _history_records.get(kind, [])
+	if records.size() >= int(_history_total.get(kind, 0)):
+		return
+	var bar := scroll.get_v_scroll_bar()
+	var remaining := bar.max_value - (bar.value + bar.page)
+	if remaining > HISTORY_LOAD_MORE_MARGIN:
+		return
+	_load_history_page(kind, false)
+
+## 等一帧布局完成后检查是否需要补页，避免刚填充列表时滚动条范围尚未更新
+func _schedule_history_edge_check(kind: String) -> void:
+	if not is_inside_tree():
+		return
+	await get_tree().process_frame
+	if is_inside_tree():
+		_check_history_load_more(kind)
+
+## 先渲染缓存的历史记录（SWR 的 stale 部分）。账号相关内容按 username 隔离。
+func _render_cached_records(kind: String) -> bool:
 	var key := "records|" + kind
 	var account_scoped := true
 	if _is_public_mode():
@@ -2068,164 +2285,131 @@ func _render_cached_records(kind: String, vbox: VBoxContainer, mode: int) -> boo
 	if not payload is Array:
 		return false
 	var records: Array = payload
-	_populate_records(vbox, records, mode)
+	_history_records[kind] = records.duplicate(true)
+	_history_total[kind] = records.size()
+	var vl: VirtualListLib = _history_vlists.get(kind, null)
+	if vl != null:
+		vl.set_total(records.size(), true)
 	return true
-
 
 ## 加载最近游玩记录
 func _load_recent_scores() -> void:
-	if _recent_loading:
-		return
-	_render_cached_records("recent", %RecentPlayList, RecordListItem.RecordMode.RECENT)
-	if _is_public_mode():
-		if ServiceHub.auth == null:
-			GLogger.warning("ProfileView: AuthManager 不可用，无法加载公开玩家最近游玩记录", "ProfileView")
-			return
-		if ServiceHub.net == null or not ServiceHub.net.is_online:
-			return
-		_recent_loading = true
-		var pub_gen := _public_gen
-		var pub_target := _target_username
-		var pub_result: Dictionary = await ServiceHub.auth.get_public_profile_scores(pub_target, "recent", RECORD_PAGE_LIMIT, 0)
-		if not is_instance_valid(self):
-			return
-		if pub_gen != _public_gen or not _is_public_mode() or pub_target != _target_username:
-			return
-		_recent_loading = false
-		if not pub_result.get("ok", false) or not pub_result.data is Dictionary:
-			GLogger.warning("Failed to load public recent scores: %s" % str(pub_result.get("error", "")), "ProfileView")
-			return
-		var pub_records: Array = pub_result.data.get("records", [])
-		OnlineCache.write(_CACHE_NS, _public_records_cache_key(pub_target, "recent"), pub_records, false)
-		_populate_records(%RecentPlayList, pub_records, RecordListItem.RecordMode.RECENT)
-		_recent_loaded = true
-		return
-	if ServiceHub.auth == null or not ServiceHub.auth.is_logged_in:
-		return
-	if ServiceHub.net == null or not ServiceHub.net.is_online:
-		return
-	_recent_loading = true
-	var gen := _public_gen
-	var result: Dictionary = await ServiceHub.auth.get_recent_scores(RECORD_PAGE_LIMIT, 0)
-	if not is_instance_valid(self):
-		return
-	if gen != _public_gen or _is_public_mode():
-		return
-	_recent_loading = false
-	if not result.get("ok", false) or not result.data is Dictionary:
-		GLogger.warning("Failed to load recent scores: %s" % str(result.get("error", "")), "ProfileView")
-		return
-	var records: Array = result.data.get("records", [])
-	OnlineCache.write(_CACHE_NS, "records|recent", records, true)
-	_populate_records(%RecentPlayList, records, RecordListItem.RecordMode.RECENT)
-	_recent_loaded = true
+	_load_history_first("recent")
 
 ## 加载最佳记录（按 MIDI 去重）
 func _load_best_scores() -> void:
-	if _best_loading:
-		return
-	_render_cached_records("best", %BestPlayList, RecordListItem.RecordMode.BEST)
-	if _is_public_mode():
-		if ServiceHub.auth == null:
-			GLogger.warning("ProfileView: AuthManager 不可用，无法加载公开玩家最佳记录", "ProfileView")
-			return
-		if ServiceHub.net == null or not ServiceHub.net.is_online:
-			return
-		_best_loading = true
-		var pub_gen := _public_gen
-		var pub_target := _target_username
-		var pub_result: Dictionary = await ServiceHub.auth.get_public_profile_scores(pub_target, "best", RECORD_PAGE_LIMIT, 0)
-		if not is_instance_valid(self):
-			return
-		if pub_gen != _public_gen or not _is_public_mode() or pub_target != _target_username:
-			return
-		_best_loading = false
-		if not pub_result.get("ok", false) or not pub_result.data is Dictionary:
-			GLogger.warning("Failed to load public best scores: %s" % str(pub_result.get("error", "")), "ProfileView")
-			return
-		var pub_records: Array = pub_result.data.get("records", [])
-		OnlineCache.write(_CACHE_NS, _public_records_cache_key(pub_target, "best"), pub_records, false)
-		_populate_records(%BestPlayList, pub_records, RecordListItem.RecordMode.BEST)
-		_best_loaded = true
-		return
-	if ServiceHub.auth == null or not ServiceHub.auth.is_logged_in:
-		return
-	if ServiceHub.net == null or not ServiceHub.net.is_online:
-		return
-	_best_loading = true
-	var gen := _public_gen
-	var result: Dictionary = await ServiceHub.auth.get_best_scores(RECORD_PAGE_LIMIT, 0)
-	if not is_instance_valid(self):
-		return
-	if gen != _public_gen or _is_public_mode():
-		return
-	_best_loading = false
-	if not result.get("ok", false) or not result.data is Dictionary:
-		GLogger.warning("Failed to load best scores: %s" % str(result.get("error", "")), "ProfileView")
-		return
-	var records: Array = result.data.get("records", [])
-	OnlineCache.write(_CACHE_NS, "records|best", records, true)
-	_populate_records(%BestPlayList, records, RecordListItem.RecordMode.BEST)
-	_best_loaded = true
+	_load_history_first("best")
 
 ## 加载最多游玩记录
 func _load_most_played() -> void:
-	if _most_loading:
+	_load_history_first("most")
+
+## 首次进入某历史列表：重置分页、展示缓存后联网刷新第一页
+func _load_history_first(kind: String) -> void:
+	if bool(_history_loading.get(kind, false)):
 		return
-	_render_cached_records("most", %MostPlayList, RecordListItem.RecordMode.MOST)
+	_history_gen[kind] = int(_history_gen.get(kind, 0)) + 1
+	_history_loading[kind] = false
+	_history_exhausted[kind] = false
+	_history_records[kind] = []
+	_history_total[kind] = 0
+	_history_loaded[kind] = false
+	var vl: VirtualListLib = _history_vlists.get(kind, null)
+	if vl != null:
+		vl.set_total(0, true)
+	_render_cached_records(kind)
 	if _is_public_mode():
 		if ServiceHub.auth == null:
-			GLogger.warning("ProfileView: AuthManager 不可用，无法加载公开玩家最多游玩记录", "ProfileView")
+			GLogger.warning("ProfileView: AuthManager 不可用，无法加载公开玩家成绩", "ProfileView")
 			return
 		if ServiceHub.net == null or not ServiceHub.net.is_online:
 			return
-		_most_loading = true
-		var pub_gen := _public_gen
-		var pub_target := _target_username
-		var pub_result: Dictionary = await ServiceHub.auth.get_public_profile_scores(pub_target, "most", RECORD_PAGE_LIMIT, 0)
-		if not is_instance_valid(self):
+	else:
+		if ServiceHub.auth == null or not ServiceHub.auth.is_logged_in:
 			return
-		if pub_gen != _public_gen or not _is_public_mode() or pub_target != _target_username:
+		if ServiceHub.net == null or not ServiceHub.net.is_online:
 			return
-		_most_loading = false
-		if not pub_result.get("ok", false) or not pub_result.data is Dictionary:
-			GLogger.warning("Failed to load public most played: %s" % str(pub_result.get("error", "")), "ProfileView")
+	_load_history_page(kind, true)
+
+## 请求一页历史记录：reset=true 取第一页并替换；false 按已加载条数续载
+func _load_history_page(kind: String, reset: bool) -> void:
+	if bool(_history_loading.get(kind, false)):
+		return
+	if not reset:
+		if not bool(_history_loaded.get(kind, false)):
 			return
-		var pub_records: Array = pub_result.data.get("records", [])
-		OnlineCache.write(_CACHE_NS, _public_records_cache_key(pub_target, "most"), pub_records, false)
-		_populate_records(%MostPlayList, pub_records, RecordListItem.RecordMode.MOST)
-		_most_loaded = true
-		return
-	if ServiceHub.auth == null or not ServiceHub.auth.is_logged_in:
-		return
-	if ServiceHub.net == null or not ServiceHub.net.is_online:
-		return
-	_most_loading = true
-	var gen := _public_gen
-	var result: Dictionary = await ServiceHub.auth.get_most_played(RECORD_PAGE_LIMIT, 0)
+		if bool(_history_exhausted.get(kind, false)):
+			return
+		var loaded_records: Array = _history_records.get(kind, [])
+		if loaded_records.size() >= int(_history_total.get(kind, 0)):
+			return
+		if ServiceHub.net == null or not ServiceHub.net.is_online:
+			return
+		if not _is_public_mode():
+			if ServiceHub.auth == null or not ServiceHub.auth.is_logged_in:
+				return
+	_history_loading[kind] = true
+	var gen := int(_history_gen.get(kind, 0))
+	var pub_gen := _public_gen
+	var target := _target_username
+	var public_mode := _is_public_mode()
+	var offset := 0 if reset else int((_history_records.get(kind, []) as Array).size())
+	var result: Dictionary = {}
+	if public_mode:
+		if ServiceHub.auth == null:
+			_history_loading[kind] = false
+			GLogger.warning("ProfileView: AuthManager 不可用，无法加载公开玩家成绩", "ProfileView")
+			return
+		result = await ServiceHub.auth.get_public_profile_scores(target, kind, RECORD_PAGE_LIMIT, offset)
+	else:
+		if ServiceHub.auth == null:
+			_history_loading[kind] = false
+			GLogger.warning("ProfileView: AuthManager 不可用，无法加载历史成绩", "ProfileView")
+			return
+		match kind:
+			"best":
+				result = await ServiceHub.auth.get_best_scores(RECORD_PAGE_LIMIT, offset)
+			"most":
+				result = await ServiceHub.auth.get_most_played(RECORD_PAGE_LIMIT, offset)
+			_:
+				result = await ServiceHub.auth.get_recent_scores(RECORD_PAGE_LIMIT, offset)
 	if not is_instance_valid(self):
 		return
-	if gen != _public_gen or _is_public_mode():
+	if gen != int(_history_gen.get(kind, 0)):
 		return
-	_most_loading = false
+	if public_mode != _is_public_mode() or pub_gen != _public_gen:
+		return
+	if public_mode and target != _target_username:
+		return
+	_history_loading[kind] = false
 	if not result.get("ok", false) or not result.data is Dictionary:
-		GLogger.warning("Failed to load most played: %s" % str(result.get("error", "")), "ProfileView")
+		GLogger.warning("Failed to load %s scores: %s" % [kind, str(result.get("error", ""))], "ProfileView")
 		return
-	var records: Array = result.data.get("records", [])
-	OnlineCache.write(_CACHE_NS, "records|most", records, true)
-	_populate_records(%MostPlayList, records, RecordListItem.RecordMode.MOST)
-	_most_loaded = true
+	var data: Dictionary = result.data
+	var page_records_raw: Variant = data.get("records", [])
+	var page_records: Array = page_records_raw if page_records_raw is Array else []
+	var total := int(data.get("total", page_records.size()))
+	if page_records.is_empty():
+		_history_exhausted[kind] = true
+	if reset:
+		_history_records[kind] = page_records.duplicate(true)
+		_history_total[kind] = maxi(total, page_records.size())
+		_write_history_cache(kind, public_mode, target, page_records)
+	else:
+		var merged: Array = _history_records.get(kind, [])
+		if not page_records.is_empty():
+			merged.append_array(page_records)
+		_history_records[kind] = merged
+		_history_total[kind] = maxi(total, merged.size())
+	_history_loaded[kind] = true
+	var vl: VirtualListLib = _history_vlists.get(kind, null)
+	if vl != null:
+		vl.set_total((_history_records[kind] as Array).size(), reset)
+	_schedule_history_edge_check(kind)
 
-## 清空 VBox 并填充记录项
-func _populate_records(vbox: VBoxContainer, records: Array, mode: int) -> void:
-	for child in vbox.get_children():
-		child.queue_free()
-	for record in records:
-		var item := RECORD_ITEM_SCENE.instantiate() as RecordListItem
-		vbox.add_child(item)
-		item.detail_requested.connect(_on_record_detail_requested)
-		item.setup_record(record, mode)
-
+func _write_history_cache(kind: String, public_mode: bool, target: String, records: Array) -> void:
+	var key := _public_records_cache_key(target, kind) if public_mode else "records|" + kind
+	OnlineCache.write(_CACHE_NS, key, records, not public_mode)
 
 # ========== 记录详情 ==========
 
@@ -2277,9 +2461,7 @@ func handle_back_request() -> bool:
 func refresh_history_lists() -> void:
 	if _is_public_mode():
 		return
-	_recent_loaded = false
-	_best_loaded = false
-	_most_loaded = false
+	_reset_history_lists()
 	# 重新加载当前可见的 Tab
 	match %HistoryTabs.current_tab:
 		LIST_RECENT:

@@ -523,6 +523,7 @@ var ui_exist = {
 	"Chara_View": false,
 	"Profile_View": false,
 	"Music_Player_View": false,
+	"Rank_View": false,
 }
 
 ## 记录每个页面存在哪些组件
@@ -540,6 +541,7 @@ var ui_part = {
 	UIStateManager.UIState.CHARA_VIEW: ["Chara_View"],
 	UIStateManager.UIState.PROFILE_VIEW: ["Profile_View"],
 	UIStateManager.UIState.MUSIC_PLAYER_VIEW: ["Music_Player_View"],
+	UIStateManager.UIState.RANK_VIEW: ["Rank_View"],
 }
 
 ## 动画组件名 → 全局节点（未加载的懒加载视图为 null）
@@ -576,6 +578,8 @@ func get_comp(ui_part_name: String) -> Node:
 			node = GlobalNodes.profile_view
 		"Music_Player_View":
 			node = GlobalNodes.music_player_view
+		"Rank_View":
+			node = GlobalNodes.rank_view
 	if node:
 		return node
 	# 懒加载视图未实例化时返回 null 是合法状态（调用方均用 is_instance_valid 检查）

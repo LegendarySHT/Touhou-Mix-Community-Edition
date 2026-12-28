@@ -657,6 +657,16 @@ func get_leaderboard(midi_hash: String, limit: int = 20, offset: int = 0) -> Dic
 	return await ServiceHub.net._request("GET", url, null)
 
 
+## 获取全服玩家排行榜（总榜或 UTC+8 单一年度榜，无需鉴权）
+## year <= 0 表示累计总榜；返回 data = {entries, total, offset, limit, year, availableYears}
+func get_player_leaderboard(year: int = 0, limit: int = 50, offset: int = 0) -> Dictionary:
+	var path := "/api/scores/player-leaderboard?limit=%d&offset=%d" % [limit, offset]
+	if year > 0:
+		path += "&year=%d" % year
+	var url := "%s%s" % [ServiceHub.net.server_url, path]
+	return await ServiceHub.net._request("GET", url, null)
+
+
 ## 获取当前用户在该 MIDI 的最佳成绩（需登录）
 func get_my_best(midi_hash: String) -> Dictionary:
 	var url := "%s/api/scores/mine?midi_hash=%s" % [

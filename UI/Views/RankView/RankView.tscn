@@ -1,0 +1,215 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://UI/Views/RankView/RankView.gd" id="1_view"]
+[ext_resource type="Script" path="res://UI/Components/TouchScrollOptionButton.gd" id="2_option"]
+
+[sub_resource type="StyleBoxFlat" id="SB_topbar"]
+bg_color = Color(0.031, 0.035, 0.051, 0.46)
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 0.14)
+shadow_color = Color(0, 0, 0, 0.32)
+shadow_size = 12
+
+[sub_resource type="StyleBoxEmpty" id="SB_list_empty"]
+
+[sub_resource type="StyleBoxFlat" id="SB_state"]
+content_margin_left = 24.0
+content_margin_top = 20.0
+content_margin_right = 24.0
+content_margin_bottom = 20.0
+bg_color = Color(0.031, 0.035, 0.051, 0.50)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 0.14)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+shadow_color = Color(0, 0, 0, 0.35)
+shadow_size = 12
+shadow_offset = Vector2(0, 4)
+
+[node name="RankView" type="Control" unique_id=990005001]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_view")
+view_layer = 2
+
+[node name="Background" type="ColorRect" parent="." unique_id=990005002]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.0627, 0.0784, 0.1137, 1)
+
+[node name="TopBar" type="PanelContainer" parent="." unique_id=990005003]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 118)
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_bottom = 118.0
+grow_horizontal = 2
+theme_override_styles/panel = SubResource("SB_topbar")
+
+[node name="Margin" type="MarginContainer" parent="TopBar" unique_id=990005004]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/margin_left = 180
+theme_override_constants/margin_top = 14
+theme_override_constants/margin_right = 180
+theme_override_constants/margin_bottom = 12
+
+[node name="Row" type="HBoxContainer" parent="TopBar/Margin" unique_id=990005005]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 20
+
+[node name="Titles" type="VBoxContainer" parent="TopBar/Margin/Row" unique_id=990005006]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+theme_override_constants/separation = 0
+alignment = 1
+
+[node name="EyebrowLabel" type="Label" parent="TopBar/Margin/Row/Titles" unique_id=990005007]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LabelAccent"
+theme_override_font_sizes/font_size = 13
+text = "PLAYER RANKING"
+
+[node name="TitleLabel" type="Label" parent="TopBar/Margin/Row/Titles" unique_id=990005008]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 32
+text = "玩家排行榜"
+
+[node name="SubtitleLabel" type="Label" parent="TopBar/Margin/Row/Titles" unique_id=990005009]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "累计所有年份的完整演奏成绩"
+
+[node name="Controls" type="HBoxContainer" parent="TopBar/Margin/Row" unique_id=990005010]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_constants/separation = 12
+
+[node name="YearOption" type="OptionButton" parent="TopBar/Margin/Row/Controls" unique_id=990005011]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(210, 50)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+theme_override_font_sizes/font_size = 17
+script = ExtResource("2_option")
+
+[node name="RefreshBtn" type="Button" parent="TopBar/Margin/Row/Controls" unique_id=990005012]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(96, 50)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+theme_override_font_sizes/font_size = 18
+text = "刷新"
+
+[node name="Content" type="Control" parent="." unique_id=990005013]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 180.0
+offset_top = 142.0
+offset_right = -180.0
+offset_bottom = -104.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Scroll" type="ScrollContainer" parent="Content" unique_id=990005014]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_styles/panel = SubResource("SB_list_empty")
+follow_focus = true
+horizontal_scroll_mode = 0
+
+[node name="ListContent" type="Control" parent="Content/Scroll" unique_id=990005015]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_filter = 2
+
+[node name="StateLayer" type="CenterContainer" parent="Content" unique_id=990005016]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="StatePanel" type="PanelContainer" parent="Content/StateLayer" unique_id=990005017]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(420, 0)
+layout_mode = 2
+theme_override_styles/panel = SubResource("SB_state")
+
+[node name="Box" type="VBoxContainer" parent="Content/StateLayer/StatePanel" unique_id=990005018]
+layout_mode = 2
+theme_override_constants/separation = 14
+alignment = 1
+
+[node name="StateLabel" type="Label" parent="Content/StateLayer/StatePanel/Box" unique_id=990005019]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "正在加载排行榜…"
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="RetryBtn" type="Button" parent="Content/StateLayer/StatePanel/Box" unique_id=990005020]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(140, 44)
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_default_cursor_shape = 2
+theme_override_font_sizes/font_size = 17
+text = "重试"
+
+[node name="LoadingLabel" type="Label" parent="." unique_id=990005021]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -120.0
+offset_top = -108.0
+offset_right = 120.0
+offset_bottom = -72.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+theme_override_font_sizes/font_size = 16
+text = "加载中…"
+horizontal_alignment = 1
+vertical_alignment = 1

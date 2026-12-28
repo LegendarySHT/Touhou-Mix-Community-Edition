@@ -1,0 +1,252 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://UI/Views/RankView/RankListItem.gd" id="1_item"]
+[ext_resource type="Script" path="res://UI/Components/RoundedTextureRect.gd" id="2_round"]
+[ext_resource type="Script" path="res://UI/Components/TextScrollHelper.gd" id="3_scroll"]
+[ext_resource type="Texture2D" path="res://Resources/icon/NoAvatar.jpg" id="4_avatar"]
+
+[node name="RankListItem" type="Button" unique_id=990006001]
+custom_minimum_size = Vector2(0, 96)
+clip_contents = true
+offset_right = 1560.0
+offset_bottom = 96.0
+mouse_default_cursor_shape = 2
+script = ExtResource("1_item")
+
+[node name="Content" type="HBoxContainer" parent="." unique_id=990006002]
+layout_mode = 1
+anchors_preset = -1
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 20.0
+offset_right = -22.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/separation = 14
+
+[node name="RankLabel" type="Label" parent="Content" unique_id=990006003]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(76, 0)
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_font_sizes/font_size = 26
+text = "#000"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Avatar" type="TextureRect" parent="Content" unique_id=990006004]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(58, 58)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+texture = ExtResource("4_avatar")
+expand_mode = 1
+stretch_mode = 5
+script = ExtResource("2_round")
+corner_radius = 10.0
+
+[node name="NameVBox" type="VBoxContainer" parent="Content" unique_id=990006005]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+mouse_filter = 2
+theme_override_constants/separation = 0
+alignment = 1
+
+[node name="DisplayName" type="Label" parent="Content/NameVBox" unique_id=990006006]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(120, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 22
+text = "Player Name"
+vertical_alignment = 1
+clip_text = true
+script = ExtResource("3_scroll")
+end_padding = 0.0
+
+[node name="Username" type="Label" parent="Content/NameVBox" unique_id=990006007]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "@username"
+vertical_alignment = 1
+
+[node name="Stats" type="HBoxContainer" parent="Content" unique_id=990006008]
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+theme_override_constants/separation = 18
+
+[node name="PPBox" type="VBoxContainer" parent="Content/Stats" unique_id=990006009]
+custom_minimum_size = Vector2(96, 0)
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 0
+alignment = 1
+
+[node name="PPValue" type="Label" parent="Content/Stats/PPBox" unique_id=990006010]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 26
+text = "0.00"
+vertical_alignment = 1
+
+[node name="PPCaption" type="Label" parent="Content/Stats/PPBox" unique_id=990006011]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "PP"
+
+[node name="DurationBox" type="VBoxContainer" parent="Content/Stats" unique_id=990006012]
+custom_minimum_size = Vector2(96, 0)
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 0
+alignment = 1
+
+[node name="DurationValue" type="Label" parent="Content/Stats/DurationBox" unique_id=990006013]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "0:00"
+vertical_alignment = 1
+
+[node name="DurationCaption" type="Label" parent="Content/Stats/DurationBox" unique_id=990006014]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "游玩时长"
+
+[node name="AccuracyBox" type="VBoxContainer" parent="Content/Stats" unique_id=990006015]
+custom_minimum_size = Vector2(88, 0)
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 0
+alignment = 1
+
+[node name="AccuracyValue" type="Label" parent="Content/Stats/AccuracyBox" unique_id=990006016]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "0.00%"
+vertical_alignment = 1
+
+[node name="AccuracyCaption" type="Label" parent="Content/Stats/AccuracyBox" unique_id=990006017]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "平均准度"
+
+[node name="ScoreBox" type="VBoxContainer" parent="Content/Stats" unique_id=990006018]
+custom_minimum_size = Vector2(118, 0)
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 0
+alignment = 1
+
+[node name="ScoreValue" type="Label" parent="Content/Stats/ScoreBox" unique_id=990006019]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "0"
+vertical_alignment = 1
+
+[node name="ScoreCaption" type="Label" parent="Content/Stats/ScoreBox" unique_id=990006020]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "总分"
+
+[node name="PlaysBox" type="VBoxContainer" parent="Content/Stats" unique_id=990006021]
+custom_minimum_size = Vector2(72, 0)
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 0
+alignment = 1
+
+[node name="PlaysValue" type="Label" parent="Content/Stats/PlaysBox" unique_id=990006022]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "0"
+vertical_alignment = 1
+
+[node name="PlaysCaption" type="Label" parent="Content/Stats/PlaysBox" unique_id=990006023]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "游玩次数"
+
+[node name="GradesBox" type="HBoxContainer" parent="Content/Stats" unique_id=990006024]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 10
+
+[node name="SBox" type="VBoxContainer" parent="Content/Stats/GradesBox" unique_id=990006025]
+custom_minimum_size = Vector2(40, 0)
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 0
+alignment = 1
+
+[node name="SCount" type="Label" parent="Content/Stats/GradesBox/SBox" unique_id=990006026]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "0"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="SCaption" type="Label" parent="Content/Stats/GradesBox/SBox" unique_id=990006027]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "S"
+horizontal_alignment = 1
+
+[node name="ABox" type="VBoxContainer" parent="Content/Stats/GradesBox" unique_id=990006028]
+custom_minimum_size = Vector2(40, 0)
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 0
+alignment = 1
+
+[node name="ACount" type="Label" parent="Content/Stats/GradesBox/ABox" unique_id=990006029]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "0"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="ACaption" type="Label" parent="Content/Stats/GradesBox/ABox" unique_id=990006030]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "A"
+horizontal_alignment = 1
+
+[node name="BBox" type="VBoxContainer" parent="Content/Stats/GradesBox" unique_id=990006031]
+custom_minimum_size = Vector2(40, 0)
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 0
+alignment = 1
+
+[node name="BCount" type="Label" parent="Content/Stats/GradesBox/BBox" unique_id=990006032]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "0"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="BCaption" type="Label" parent="Content/Stats/GradesBox/BBox" unique_id=990006033]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "B"
+horizontal_alignment = 1
