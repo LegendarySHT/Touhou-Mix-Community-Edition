@@ -374,6 +374,7 @@ func _show_local_best(midi: MidiData) -> void:
 	node.set_record(record)
 	node.detail_requested.connect(_on_score_detail_requested)
 	# 本地最佳固定排名第 1，成绩行无头像需求，保持默认头像占位
+	node.setup_avatar("")
 	node.setup_player_name("Offline Score")
 	node.setup_score(
 			1,

@@ -1,6 +1,7 @@
 extends ListItemBase
 
 const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+const DEFAULT_AVATAR := preload("res://Resources/icon/NoAvatar.jpg")
 
 ## 点击条目请求展开成绩详情（携带完整成绩记录与条目在屏幕上的矩形）
 signal detail_requested(record: Dictionary, source_rect: Rect2)
@@ -16,6 +17,8 @@ var player_uid
 
 ## 当前条目对应的完整成绩记录（排行榜条目或本地最佳记录）
 var _record: Dictionary = {}
+## 头像加载代次：重新绑定头像时丢弃旧的异步回调
+var _avatar_gen: int = 0
 
 func _ready() -> void:
 	resized.connect(_update_scale)
@@ -168,15 +171,33 @@ func setup_score(rank, score, scoreRank, accuracy, pp: float, max_combo: int, pe
 	%Bad.text = str(bad_ctn)
 	%Miss.text = str(miss_ctn)
 
-## 加载玩家头像：avatar_url 为相对路径（如 /avatars/xxx.jpg），空则保持默认
+## 加载玩家头像：先立即显示默认图，再读本地图片缓存占位，在线时继续刷新。
+## avatar_url 为相对路径（如 /avatars/xxx.jpg），空则保持默认。
 func setup_avatar(avatar_url: String) -> void:
-	if avatar_url.is_empty():
+	_avatar_gen += 1
+	var gen := _avatar_gen
+	%Avatar.texture = DEFAULT_AVATAR
+	var avatar_path := avatar_url.strip_edges()
+	if avatar_path.is_empty() or ServiceHub.net == null:
 		return
-	if ServiceHub.net == null or not ServiceHub.net.is_online:
+	var full_url := avatar_path
+	if not full_url.begins_with("http://") and not full_url.begins_with("https://"):
+		var server_url := str(ServiceHub.net.server_url)
+		if server_url.is_empty():
+			return
+		full_url = "%s%s" % [server_url, avatar_path]
+	HttpImageLoader.load_cached(full_url, self, func(tex: Texture2D) -> void:
+		if not is_instance_valid(self) or gen != _avatar_gen:
+			return
+		if tex != null:
+			%Avatar.texture = tex
+	)
+	if not ServiceHub.net.is_online:
 		return
-	var full_url := "%s%s" % [ServiceHub.net.server_url, avatar_url]
 	HttpImageLoader.load(full_url, self, func(tex: Texture2D) -> void:
-		if tex and is_instance_valid(%Avatar):
+		if not is_instance_valid(self) or gen != _avatar_gen:
+			return
+		if tex != null:
 			%Avatar.texture = tex
 	)
 
