@@ -194,78 +194,80 @@ static func ini_to_settings(config: Dictionary) -> Dictionary:
 
 	return result
 
+## 数值设置项的合法闭区间：setting_id -> [min, max]
+## 越界输入由 clamp_value 钳制到边界，不在设置页静默丢弃
+static var int_bounds: Dictionary = {
+	"max_polyphony": [16, 256],
+	"default_midi_volume": [0, 100],
+	"default_vocal_volume": [0, 100],
+	"audio_playback_delay": [-1000, 1000],
+	"audio_playback_delay_bt": [-1000, 1000],
+	"audio_sync_threshold": [1, 100000],
+	"lane_count": [1, ConfigParser.MAX_LANE_COUNT],
+	"min_block_spacing": [0, 64],
+	"max_simultaneous_blocks": [0, 64],
+	"max_block_coalesce_time": [0, 1000],
+	"canvas_horizontal_padding": [0, 10000],
+	"judge_line_position": [0, 10000],
+	"judge_line_thickness": [1, 32],
+	"vibration_duration": [0, 5000],
+	"keyboard_alt_color_count": [1, 16],
+	"keyboard_mode_gap": [0, 2000],
+}
+
+static var float_bounds: Dictionary = {
+	"playback_speed_scaling": [0.01, 3.0],
+	"instant_block_max_time": [0.0, 60.0],
+	"short_block_max_time": [0.0, 60.0],
+	"min_tap_interval": [0.0, 60.0],
+	"min_touch_cooldown_time": [0.0, 60.0],
+	"instant_connect_max_time": [0.0, 60.0],
+	"long_block_max_time": [0.0, 3600.0],
+	"long_block_length_scaling": [10.0, 100.0],
+	"max_touch_move_speed": [1.0, 100000.0],
+	"note_fall_time": [0.2, 5.0],
+	"note_fall_speed_after_judge_multiplier": [0.1, 5.0],
+	"block_size": [0.1, 100.0],
+	"block_judging_width": [0.05, 10.0],
+	"note_glow_intensity": [0.0, 2.0],
+	"note_glow_size": [1.0, 30.0],
+	"connect_line_thickness": [1.0, 32.0],
+	"flash_alpha": [0.0, 1.0],
+}
+
 ## 验证配置值的有效性（数值项同时约束上下限，避免越界值导致生成卡死、布局异常或除零）
 ## @param setting_id 配置项ID
 ## @param value 配置值
 ## @return 是否有效
 static func validate_value(setting_id: String, value: Variant) -> bool:
-	# 基本验证规则
+	if int_bounds.has(setting_id):
+		var int_range: Array = int_bounds[setting_id]
+		return _int_in_range(value, int_range[0], int_range[1])
+	if float_bounds.has(setting_id):
+		var float_range: Array = float_bounds[setting_id]
+		return _float_in_range(value, float_range[0], float_range[1])
+
+	# 非区间型的特殊规则
 	match setting_id:
 		"ui_scale_mode":
 			return int(value) in [0, 1, 3, 4]
 		"split_song_list":
 			return int(value) in [0, 1]
-		"max_polyphony":
-			return _int_in_range(value, 16, 256)
-		"default_midi_volume", "default_vocal_volume":
-			return _int_in_range(value, 0, 100)
-		"audio_playback_delay", "audio_playback_delay_bt":
-			return _int_in_range(value, -1000, 1000)
-		"audio_sync_threshold":
-			return _int_in_range(value, 1, 100000)
-		"playback_speed_scaling":
-			return _float_in_range(value, 0.01, 3.0)
-		"lane_count":
-			return _int_in_range(value, 1, ConfigParser.MAX_LANE_COUNT)
-		"min_block_spacing":
-			return _int_in_range(value, 0, 64)
-		"instant_block_max_time", "short_block_max_time", "min_tap_interval", "min_touch_cooldown_time", \
-		"instant_connect_max_time":
-			return _float_in_range(value, 0.0, 60.0)
-		"long_block_max_time":
-			return _float_in_range(value, 0.0, 3600.0)
-		"long_block_length_scaling":
-			# 取值范围 [10, 100]（小于等于 100%）：100 = 不缩放（允许），下限 10 防退化
-			return _float_in_range(value, 10.0, 100.0)
-		"max_simultaneous_blocks":
-			return _int_in_range(value, 0, 64)
-		"max_touch_move_speed":
-			return _float_in_range(value, 1.0, 100000.0)
-		"max_block_coalesce_time":
-			return _int_in_range(value, 0, 1000)
-		"note_fall_time":
-			return _float_in_range(value, 0.2, 5.0)
-		"note_fall_speed_after_judge_multiplier":
-			return _float_in_range(value, 0.1, 5.0)
-		"block_size":
-			return _float_in_range(value, 0.1, 100.0)
-		"block_judging_width":
-			return _float_in_range(value, 0.05, 10.0)
 		"perfect_time", "great_time", "good_time", "bad_time":
 			return float(value) > 0.0
-		"canvas_horizontal_padding":
-			return _int_in_range(value, 0, 10000)
-		"judge_line_position":
-			return _int_in_range(value, 0, 10000)
-		"judge_line_thickness":
-			return _int_in_range(value, 1, 32)
-		"vibration_duration":
-			return _int_in_range(value, 0, 5000)
-		"keyboard_alt_color_count":
-			return _int_in_range(value, 1, 16)
-		"keyboard_mode_gap":
-			return _int_in_range(value, 0, 2000)
-		"note_glow_intensity":
-			return _float_in_range(value, 0.0, 2.0)
-		"note_glow_size":
-			return _float_in_range(value, 1.0, 30.0)
-		"connect_line_thickness":
-			return _float_in_range(value, 1.0, 32.0)
-		"flash_alpha":
-			return _float_in_range(value, 0.0, 1.0)
 
 	# 默认通过验证
 	return true
+
+## 将数值设置项的超界值钳制到合法区间；无区间约束或非数值项原样返回
+static func clamp_value(setting_id: String, value: Variant) -> Variant:
+	if int_bounds.has(setting_id):
+		var int_range: Array = int_bounds[setting_id]
+		return clampi(int(value), int_range[0], int_range[1])
+	if float_bounds.has(setting_id):
+		var float_range: Array = float_bounds[setting_id]
+		return clampf(float(value), float_range[0], float_range[1])
+	return value
 
 static func _int_in_range(value: Variant, min_value: int, max_value: int) -> bool:
 	var v := int(value)

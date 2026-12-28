@@ -244,6 +244,7 @@ func add_setting_item(setting_data: Dictionary, init_value: Variant = ""):
 
 	# 连接值改变信号（按钮类型若声明了 on_click 则不走 value_changed，但仍连接以兼容）
 	setting_item.connect("value_changed", Callable(self, "_on_setting_value_changed"))
+	setting_item.connect("value_committed", Callable(self, "_on_setting_value_committed"))
 
 	# 存储到字典中
 	setting_items[setting_data.id] = setting_item
@@ -322,6 +323,12 @@ func _on_setting_value_changed(id: String, value: Variant):
 	if converted_value == null:
 		return  # 转换失败（如颜色不完整），跳过
 
+	# 数值项超界时钳制到边界，避免输入被静默丢弃
+	var clamped_value = SettingsMapper.clamp_value(id, converted_value)
+	if str(clamped_value) != str(converted_value):
+		GLogger.info("Setting [%s] clamped to range: %s -> %s" % [id, str(converted_value), str(clamped_value)], "SettingList")
+		converted_value = clamped_value
+
 	if not SettingsMapper.validate_value(id, converted_value):
 		GLogger.warning("Setting [%s] rejected invalid value: %s" % [id, str(converted_value)], "SettingList")
 		return
@@ -337,6 +344,15 @@ func _on_setting_value_changed(id: String, value: Variant):
 	var data: Dictionary = _find_setting_data(id)
 	if data.get("apply_mode", "on_exit") == "immediate":
 		_apply_setting_runtime(id, data, converted_value)
+
+## 行编辑结束（失焦/回车）后按钳制并规范化后的待保存值回填显示文本
+func _on_setting_value_committed(id: String) -> void:
+	if not _pending_config.has(id):
+		return
+	var item: SettingItem = setting_items.get(id)
+	if item == null or item.value_type != SettingItem.ValueType.TYPE_LINE_EDIT:
+		return
+	item.set_value(_pending_config[id])
 
 ## 即时型设置的运行时应用：优先走声明式 applier，否则默认写回 ConfigManager（通用映射设置）
 func _apply_setting_runtime(id: String, data: Dictionary, converted: Variant) -> void:
@@ -403,9 +419,25 @@ func _convert_setting_value(id: String, value: Variant) -> Variant:
 		var value_type = info.get("value_type", "string")
 		match value_type:
 			"int":
-				return int(value) if value is not int else value
+				if value is int:
+					return value
+				if value is String:
+					var int_text := str(value).strip_edges()
+					if not int_text.is_valid_int():
+						return null
+					return int(int_text)
+				return int(value)
 			"float":
-				return float(value) if value is not float else value
+				if value is float:
+					return value
+				if value is int:
+					return float(value)
+				if value is String:
+					var float_text := str(value).strip_edges()
+					if not float_text.is_valid_float():
+						return null
+					return float(float_text)
+				return float(value)
 			"bool":
 				if value is int:
 					return value != 0
@@ -480,9 +512,11 @@ func _commit_popup_result(result: Dictionary, result_map: Array) -> void:
 			"float": val = float(raw)
 			"string": val = str(raw)
 			_: val = raw
-		if SettingsMapper.mappings.has(key) and not SettingsMapper.validate_value(key, val):
-			GLogger.warning("Popup setting [%s] rejected invalid value: %s" % [key, str(val)], "SettingList")
-			continue
+		if SettingsMapper.mappings.has(key):
+			val = SettingsMapper.clamp_value(key, val)
+			if not SettingsMapper.validate_value(key, val):
+				GLogger.warning("Popup setting [%s] rejected invalid value: %s" % [key, str(val)], "SettingList")
+				continue
 		_pending_config[key] = val
 		if bool(entry.get("apply", false)):
 			cm.set_value_and_notify(key, val)
@@ -1145,7 +1179,8 @@ func apply_pending_config_updates(sync_applied_snapshot: bool = true) -> int:
 		var key = String(SettingsMapper.mappings[setting_id].get("key", ""))
 		if key.is_empty():
 			continue
-		var value = _pending_config[setting_id]
+		var value = SettingsMapper.clamp_value(setting_id, _pending_config[setting_id])
+		_pending_config[setting_id] = value
 		if not SettingsMapper.validate_value(setting_id, value):
 			GLogger.warning("Setting [%s] skipped invalid value on save: %s" % [setting_id, str(value)], "SettingList")
 			continue
@@ -1189,6 +1224,7 @@ func get_setting_value(setting_id: String) -> Variant:
 ## 设置特定设置项的值（同时更新 _pending_config）
 func set_setting_value(setting_id: String, value: Variant) -> bool:
 	if setting_items.has(setting_id):
+		value = SettingsMapper.clamp_value(setting_id, value)
 		var setting_item = setting_items[setting_id]
 		setting_item.set_value(value)
 		_pending_config[setting_id] = value

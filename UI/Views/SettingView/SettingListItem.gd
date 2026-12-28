@@ -27,6 +27,7 @@ var setting_list: Node = null
 
 # 添加信号，用于通知值改变
 signal value_changed(id: String, value: Variant)
+signal value_committed(id: String)
 signal option_popup_about_to_show(id: String)
 
 func _ready() -> void:
@@ -183,6 +184,7 @@ func setup_item(ID: String, content: String, desc: String, valueType: ValueType,
 			var line_edit: LineEdit = v_node.get_node("LineEdit")
 			if line_edit:
 				line_edit.connect("text_changed", Callable(self, "_on_text_changed"))
+				line_edit.editing_toggled.connect(Callable(self, "_on_line_edit_editing_toggled"))
 
 		ValueType.TYPE_BUTTON:
 			v_node = setting_list.make_value_button()
@@ -360,6 +362,11 @@ func _on_color_changed(color, node) -> void:
 
 func _on_text_changed(new_text: String) -> void:
 	emit_signal("value_changed", id, new_text)
+
+## 行编辑结束（失焦或回车）后通知列表按最终合法值回填显示
+func _on_line_edit_editing_toggled(toggled_on: bool) -> void:
+	if not toggled_on:
+		emit_signal("value_committed", id)
 
 # 按钮点击：emit value_changed(id, null)，由 SettingList 区分处理
 func _on_button_pressed() -> void:
