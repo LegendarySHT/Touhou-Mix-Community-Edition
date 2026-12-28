@@ -4,6 +4,8 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
 
 /// <summary>
@@ -126,6 +128,8 @@ public partial class ChartDb : Node
                     }
                     // 一次性：把旧键（file_hash/midi_id）的 chart_runtime 文档重键为 folder_name
                     MigrateRuntimeKeys();
+                    // 修复旧版元数据刷新写入空 album/song ID 后落入 __unknown 分组的记录
+                    RepairEmptyGroupIds();
                     _isOpen = true;
                     ThreadSafeLog.Print($"[ChartDb] Opened, charts={CountCharts()} albums={CountAlbums()} songs={CountSongs()}");
                     // 主线程解析 res:// zstd 路径；Opencc 静态构造强制从 BaseDirectory/dicts/ 加载默认词典，
@@ -504,6 +508,11 @@ public partial class ChartDb : Node
 
             bool changed = false;
             bool aggregatesChanged = false;
+            var prevSongId = BsonConvert.GetStr(doc, "song_id");
+            var prevSongName = BsonConvert.GetStr(doc, "song_name");
+            var prevAlbumId = BsonConvert.GetStr(doc, "album_id");
+            var prevAlbumName = BsonConvert.GetStr(doc, "album_name");
+            var prevSortName = BsonConvert.GetStr(doc, "sort_name");
 
             foreach (var field in new[]
             {
@@ -580,6 +589,12 @@ public partial class ChartDb : Node
             if (!changed) return result;
 
             FlattenDoc(doc);
+            if (BsonConvert.GetStr(doc, "song_id") != prevSongId
+                || BsonConvert.GetStr(doc, "song_name") != prevSongName
+                || BsonConvert.GetStr(doc, "album_id") != prevAlbumId
+                || BsonConvert.GetStr(doc, "album_name") != prevAlbumName
+                || BsonConvert.GetStr(doc, "sort_name") != prevSortName)
+                aggregatesChanged = true;
             if (jsonMtime > 0) doc["_json_mtime"] = jsonMtime;
             _charts.Update(doc);
             _normCache.TryRemove(folderName, out _);
@@ -595,7 +610,7 @@ public partial class ChartDb : Node
 
     private static bool SongDocDiffers(BsonDocument oldSong, BsonDocument newSong)
     {
-        foreach (var key in new[] { "_id", "name", "nameEn", "description" })
+        foreach (var key in new[] { "_id", "name", "nameEn", "description", "author" })
         {
             if (BsonConvert.GetStr(oldSong, key) != BsonConvert.GetStr(newSong, key)) return true;
         }
@@ -2149,6 +2164,72 @@ public partial class ChartDb : Node
         {
             ThreadSafeLog.PrintErr($"[ChartDb] Migration failed: {e.Message}");
         }
+    }
+
+    /// <summary>
+    /// 修复 albums/songs 子文档 _id 为空（或被归入 __unknown 分组）的谱面记录：
+    /// 按 ChartNormalizer 同款规则由名称生成稳定 ID，并重新拆平/重建分组。
+    /// 幂等；无异常记录时零写入。
+    /// </summary>
+    private void RepairEmptyGroupIds()
+    {
+        lock (_lock)
+        {
+            int fixedCount = 0;
+            foreach (var doc in _charts.FindAll().ToList())
+            {
+                bool nestedChanged = false;
+                foreach (var spec in new[] { ("song", "song_"), ("album", "album_") })
+                {
+                    if (!doc.TryGetValue(spec.Item1, out var v) || !v.IsDocument) continue;
+                    var sub = v.AsDocument;
+                    var id = BsonConvert.GetStr(sub, "_id");
+                    var name = BsonConvert.GetStr(sub, "name");
+                    if (!string.IsNullOrEmpty(name) && (string.IsNullOrEmpty(id) || id.StartsWith("__unknown")))
+                    {
+                        var synth = spec.Item2 + Sha256Hex16(name);
+                        if (id != synth)
+                        {
+                            sub["_id"] = synth;
+                            nestedChanged = true;
+                        }
+                    }
+                }
+                var prevSongId = BsonConvert.GetStr(doc, "song_id");
+                var prevSongName = BsonConvert.GetStr(doc, "song_name");
+                var prevAlbumId = BsonConvert.GetStr(doc, "album_id");
+                var prevAlbumName = BsonConvert.GetStr(doc, "album_name");
+                var prevSortName = BsonConvert.GetStr(doc, "sort_name");
+                var topUnknown = prevAlbumId.StartsWith("__unknown") || prevSongId.StartsWith("__unknown");
+                if (!nestedChanged && !topUnknown) continue;
+                FlattenDoc(doc);
+                var newSongId = BsonConvert.GetStr(doc, "song_id");
+                var newAlbumId = BsonConvert.GetStr(doc, "album_id");
+                // 仍无法得到有效分组（真正缺 song/album 数据的孤儿）时不写库，避免每次启动重复全量重建
+                if (string.IsNullOrEmpty(newSongId) || newSongId.StartsWith("__unknown")
+                    || string.IsNullOrEmpty(newAlbumId) || newAlbumId.StartsWith("__unknown"))
+                    continue;
+                if (BsonConvert.GetStr(doc, "song_name") == prevSongName
+                    && BsonConvert.GetStr(doc, "album_name") == prevAlbumName
+                    && BsonConvert.GetStr(doc, "sort_name") == prevSortName
+                    && newSongId == prevSongId && newAlbumId == prevAlbumId
+                    && !nestedChanged)
+                    continue;
+                _charts.Update(doc);
+                fixedCount++;
+            }
+            if (fixedCount > 0)
+            {
+                RebuildAlbumsSongs();
+                ThreadSafeLog.Print($"[ChartDb] Repaired {fixedCount} chart group ids");
+            }
+        }
+    }
+
+    private static string Sha256Hex16(string text)
+    {
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(text));
+        return Convert.ToHexString(hash).ToLowerInvariant().Substring(0, 16);
     }
 
     /// <summary>

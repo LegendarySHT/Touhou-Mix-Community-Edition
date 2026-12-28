@@ -150,13 +150,14 @@ static func normalize_chart_json(data: Dictionary) -> bool:
 		# 嵌套 song 有实际数据 → 精简
 		var nested_song: Dictionary = data["song"]
 		var sid := _get_str(nested_song, "_id", "")
-		if sid.is_empty():
+		if sid.is_empty() or sid.begins_with("__unknown"):
 			# 兼容旧格式：部分来源用 "id" 而非 "_id"（如旧版下载 JSON）
-			sid = _get_str(nested_song, "id", "")
-			if not sid.is_empty():
+			var legacy_sid := _get_str(nested_song, "id", "")
+			if not legacy_sid.is_empty() and not legacy_sid.begins_with("__unknown"):
+				sid = legacy_sid
 				nested_song["_id"] = sid
 				changed = true
-		if sid.is_empty():
+		if sid.is_empty() or sid.begins_with("__unknown"):
 			var sn := _get_str(nested_song, "name", "Unknown Song")
 			nested_song["_id"] = "song_" + sn.sha256_text().substr(0, 16)
 			changed = true
@@ -189,13 +190,14 @@ static func normalize_chart_json(data: Dictionary) -> bool:
 	if data.has("album") and _has_meaningful_data(data["album"]):
 		var album: Dictionary = data["album"]
 		var aid := _get_str(album, "_id", "")
-		if aid.is_empty():
+		if aid.is_empty() or aid.begins_with("__unknown"):
 			# 兼容旧格式：部分来源用 "id" 而非 "_id"（如旧版下载 JSON）
-			aid = _get_str(album, "id", "")
-			if not aid.is_empty():
+			var legacy_aid := _get_str(album, "id", "")
+			if not legacy_aid.is_empty() and not legacy_aid.begins_with("__unknown"):
+				aid = legacy_aid
 				album["_id"] = aid
 				changed = true
-		if aid.is_empty():
+		if aid.is_empty() or aid.begins_with("__unknown"):
 			var an := _get_str(album, "name", "Unknown Album")
 			album["_id"] = "album_" + an.sha256_text().substr(0, 16)
 			changed = true

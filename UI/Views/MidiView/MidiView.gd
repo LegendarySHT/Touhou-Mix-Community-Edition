@@ -388,17 +388,24 @@ func _on_midi_selected(_midi_id: String, midi: MidiData) -> void:
 
 
 # 歌曲选择：加载该歌曲的 midi 列表（选中项刷新由 selection_changed 信号处理）
-## 已下载谱面的在线元数据刷新：若当前选中该谱面则刷新列表项与详情展示
+## 已下载谱面的在线元数据刷新：刷新当前歌曲下命中该谱面的列表项与详情展示
 func _on_chart_metadata_updated(chart_key: String) -> void:
 	if UiStatMGR.current_state != UIStateManager.UIState.MIDI_VIEW:
 		return
-	if not %MidiList.has_selection():
+	var midi_list := %MidiList as MidiList
+	if midi_list == null:
 		return
-	var midi: MidiData = %MidiList.get_selection()
-	if midi == null:
-		return
-	if midi.chart_key == chart_key or midi.file_hash.to_lower() == chart_key.to_lower():
-		%MidiList.refresh_metadata()
+	var key_low := chart_key.to_lower()
+	var matched := false
+	for midi in midi_list.current_midis:
+		if midi == null:
+			continue
+		if midi.chart_key == chart_key \
+				or (not midi.file_hash.is_empty() and midi.file_hash.to_lower() == key_low):
+			matched = true
+			break
+	if matched:
+		midi_list.refresh_metadata()
 
 func _on_song_selected(song_id: String) -> void:
 	# 导航恢复/预选：若记录中的歌曲就是本歌曲且记录了 midi，进入时选中对应 midi（默认第一项）

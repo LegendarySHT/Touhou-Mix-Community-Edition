@@ -1822,13 +1822,17 @@ func _index_chart_metadata(folder_name: String, meta_dict: Dictionary) -> void:
 func _remove_chart_index(folder_name: String) -> void:
 	if charts_index.has(folder_name):
 		var meta: ChartMetadata = charts_index[folder_name]
+		charts_index.erase(folder_name)
 		if not meta.id.is_empty() and str(_chart_id_to_folder.get(meta.id, "")) == folder_name:
 			_chart_id_to_folder.erase(meta.id)
-		if not meta.file_hash.is_empty() and str(_hash_to_folder.get(meta.file_hash, "")) == folder_name:
-			_hash_to_folder.erase(meta.file_hash)
-		if not meta.hash.is_empty() and str(_hash_to_folder.get(meta.hash, "")) == folder_name:
-			_hash_to_folder.erase(meta.hash)
-		charts_index.erase(folder_name)
+			_repoint_chart_id_after_remove(meta.id, folder_name)
+		for hk in [meta.file_hash, meta.hash]:
+			var hash_key := str(hk)
+			if hash_key.is_empty():
+				continue
+			if str(_hash_to_folder.get(hash_key, "")) == folder_name:
+				_hash_to_folder.erase(hash_key)
+				_repoint_hash_after_remove(hash_key, folder_name)
 		# 封面路径记忆按 id 全局存，删一条就要整体作废（增量删除很少发生，代价可忽略）
 		invalidate_cover_path_memo()
 	vocal_files_index.erase(folder_name)
@@ -1875,6 +1879,17 @@ func refresh_chart_folders(folders: Array) -> void:
 			data[folder_name] = charts_data[folder_name]
 		for w in rw.get("warnings", []):
 			GLogger.warning(w, "FileSystemMGR")
+	# 扫描失败/缺 JSON 的目录：清理旧索引与 DB 残留，避免幽灵谱面继续显示
+	var invalid_folders: Array[String] = []
+	for folder_name in names:
+		if not data.has(folder_name):
+			invalid_folders.append(folder_name)
+	for folder_name in invalid_folders:
+		_remove_chart_index(folder_name)
+		if ChartDB and ChartDB.IsOpen():
+			ChartDB.RemoveChart(folder_name)
+			ChartDB.RemoveAudioFiles([folder_name])
+		GLogger.warning("Incremental chart refresh: folder invalid, removed: %s" % folder_name, "FileSystemMGR")
 	if data.is_empty():
 		return
 
@@ -1947,20 +1962,23 @@ static func apply_chart_meta_to_local_json(json: Dictionary, data: Dictionary) -
 		if not data.has(remote_key) or data[remote_key] == null:
 			continue
 		var new_value := str(data[remote_key])
+		# 空字符串不覆盖本地已有值（旧谱面/缺字段可能返回空串）
+		if new_value.is_empty() and not str(json.get(local_key, "")).is_empty():
+			continue
 		if str(json.get(local_key, "")) != new_value:
 			json[local_key] = new_value
 			changed = true
 	# song / album 子文档：只更新服务端提供的键，保留本地已有字段（track/abbr/date 等）
 	var song_map: Array = [["songId", "_id"], ["songName", "name"], ["authorName", "author"]]
-	if _merge_meta_subdoc(json, "song", song_map, data):
+	if _merge_meta_subdoc(json, "song", song_map, data, "song"):
 		changed = true
 	var album_map: Array = [["albumId", "_id"], ["albumName", "name"]]
-	if _merge_meta_subdoc(json, "album", album_map, data):
+	if _merge_meta_subdoc(json, "album", album_map, data, "album"):
 		changed = true
 	return changed
 
 static func _merge_meta_subdoc(json: Dictionary, local_key: String, field_map: Array,
-		data: Dictionary) -> bool:
+		data: Dictionary, id_prefix: String) -> bool:
 	var any_present := false
 	for mapping in field_map:
 		var remote_key: String = mapping[0]
@@ -1970,19 +1988,47 @@ static func _merge_meta_subdoc(json: Dictionary, local_key: String, field_map: A
 	if not any_present:
 		return false
 	var sub_variant: Variant = json.get(local_key, null)
-	var sub: Dictionary = sub_variant if sub_variant is Dictionary else {}
-	if not (sub_variant is Dictionary):
-		json[local_key] = sub
+	var had_sub := sub_variant is Dictionary
+	var sub: Dictionary = sub_variant if had_sub else {}
+	var old_name := str(sub.get("name", ""))
+	var old_id := str(sub.get("_id", ""))
 	var changed := false
 	for mapping in field_map:
 		var remote_key: String = mapping[0]
 		var local_field: String = mapping[1]
+		if local_field == "_id":
+			continue
 		if not data.has(remote_key) or data[remote_key] == null:
 			continue
 		var new_value := str(data[remote_key])
+		if new_value.is_empty() and not str(sub.get(local_field, "")).is_empty():
+			continue
 		if str(sub.get(local_field, "")) != new_value:
 			sub[local_field] = new_value
 			changed = true
+	# 服务端旧谱面可能不提供 albumId/songId：按名称生成与 ChartNormalizer 一致的稳定标识，
+	# 保留本地已有的真实非合成 ID；仅空/__unknown/旧合成 ID 才按当前名称重算
+	var remote_id_key: String = field_map[0][0]
+	var remote_id_val: Variant = data.get(remote_id_key, null)
+	var remote_id := str(remote_id_val) if remote_id_val != null else ""
+	var target_id := old_id
+	if not remote_id.is_empty():
+		target_id = remote_id
+	else:
+		var old_synth := ""
+		if not old_name.is_empty():
+			old_synth = "%s_%s" % [id_prefix, old_name.sha256_text().substr(0, 16)]
+		var local_is_unknown := old_id.is_empty() or old_id.begins_with("__unknown")
+		var local_is_synth := not old_synth.is_empty() and old_id == old_synth
+		if local_is_unknown or local_is_synth:
+			var display_name := str(sub.get("name", ""))
+			if not display_name.is_empty():
+				target_id = "%s_%s" % [id_prefix, display_name.sha256_text().substr(0, 16)]
+	if not target_id.is_empty() and old_id != target_id:
+		sub["_id"] = target_id
+		changed = true
+	if changed:
+		json[local_key] = sub
 	return changed
 
 static func _build_chart_db_update_fields(flat: Dictionary, data: Dictionary) -> Dictionary:
@@ -2004,12 +2050,16 @@ static func _build_chart_db_update_fields(flat: Dictionary, data: Dictionary) ->
 		if data.has(remote_key) and data[remote_key] != null:
 			var flat_key: String = meta_map[remote_key]
 			fields[flat_key] = flat.get(flat_key, "")
-	if _stat_or(data, "songId", null) != null or _stat_or(data, "songName", null) != null \
-			or _stat_or(data, "authorName", null) != null:
-		fields["song"] = flat.get("song", {})
+	var flat_song: Variant = flat.get("song", null)
+	if flat_song is Dictionary and not (flat_song as Dictionary).is_empty() \
+			and (_stat_or(data, "songId", null) != null or _stat_or(data, "songName", null) != null \
+			or _stat_or(data, "authorName", null) != null):
+		fields["song"] = flat_song
 		fields["author_name"] = flat.get("author_name", "")
-	if _stat_or(data, "albumId", null) != null or _stat_or(data, "albumName", null) != null:
-		fields["album"] = flat.get("album", {})
+	var flat_album: Variant = flat.get("album", null)
+	if flat_album is Dictionary and not (flat_album as Dictionary).is_empty() \
+			and (_stat_or(data, "albumId", null) != null or _stat_or(data, "albumName", null) != null):
+		fields["album"] = flat_album
 	var has_stats := false
 	for stats_key in ["downloadCount", "playCount", "likeCount", "dislikeCount", "avgAccuracy",
 			"trialCount", "upCount", "downCount"]:
@@ -2055,7 +2105,8 @@ static func _apply_meta_to_hydrated_midi(midi: MidiData, json: Dictionary, flat:
 ## 把服务端谱面元数据与统计写回本地：info.json + ChartDB + 已水合的 MidiData。
 ## 返回 {changed, metadata_changed, stats_changed, chart_key}；字段无变化时不写盘、不刷 DB。
 func update_chart_from_server(chart_id: String, data: Dictionary) -> Dictionary:
-	var result := {"changed": false, "metadata_changed": false, "stats_changed": false, "chart_key": ""}
+	var result := {"changed": false, "metadata_changed": false, "stats_changed": false, "chart_key": "",
+		"cover_changed": false, "chart_dir": "", "cover_url": ""}
 	if chart_id.is_empty() or data.is_empty():
 		return result
 	var found := lookup_chart(chart_id)
@@ -2076,8 +2127,18 @@ func update_chart_from_server(chart_id: String, data: Dictionary) -> Dictionary:
 	if not parsed is Dictionary:
 		return result
 	var json: Dictionary = parsed
+	# 先规范化旧格式，保证后续合并与 DB 字段基于完整的 song/album 文档；
+	# 规范化返回值受 JSON 整数转 float 影响每次都为真，故以清理后的内容快照判断是否真有结构变化
+	var before_clean: Dictionary = json.duplicate(true)
+	ChartNormalizer.cleanup_types_recursive(before_clean)
+	var before_snapshot := JSON.stringify(before_clean, "", false)
+	ChartNormalizer.normalize_chart_json(json)
+	ChartNormalizer.cleanup_types_recursive(json)
+	var normalized_changed := JSON.stringify(json, "", false) != before_snapshot
+	var old_cover_hash := str(json.get("coverHash", ""))
+	var old_cover_url := str(json.get("coverUrl", ""))
 	var stats_changed := apply_chart_stats_to_local_json(json, data)
-	var meta_changed := apply_chart_meta_to_local_json(json, data)
+	var meta_changed := apply_chart_meta_to_local_json(json, data) or normalized_changed
 	if not stats_changed and not meta_changed:
 		return result
 	var wf := FileAccess.open(json_path, FileAccess.WRITE)
@@ -2093,7 +2154,15 @@ func update_chart_from_server(chart_id: String, data: Dictionary) -> Dictionary:
 		var midi: MidiData = DataMGR.midis[folder_name]
 		if midi != null:
 			_apply_meta_to_hydrated_midi(midi, json, flat, folder_name)
+	var cover_changed := str(json.get("coverHash", "")) != old_cover_hash \
+			or str(json.get("coverUrl", "")) != old_cover_url
+	if cover_changed:
+		invalidate_cover_path_memo()
+		clear_cover_cache()
 	result["changed"] = true
+	result["cover_changed"] = cover_changed
+	result["chart_dir"] = meta.path
+	result["cover_url"] = str(json.get("coverUrl", ""))
 	result["metadata_changed"] = meta_changed
 	result["stats_changed"] = stats_changed
 	result["chart_key"] = folder_name
@@ -2613,6 +2682,58 @@ func invalidate_cover_path_memo() -> void:
 	_cover_path_memo.clear()
 	_cover_exists_memo.clear()
 
+## 按 hash 查找本地用户曲库中已有的谱面目录名。
+## 下载前用它复用旧目录（目录名仅人类可读，旧版本命名可能与新规则不同，避免生成同 hash 重复目录）。
+func find_local_chart_folder_by_hash(chart_hash: String) -> String:
+	var low := chart_hash.strip_edges().to_lower()
+	if low.is_empty():
+		return ""
+	var found := lookup_chart(low)
+	if not found.is_empty():
+		var folder_name := str(found.get("folder_name", ""))
+		var meta: ChartMetadata = found["metadata"]
+		if not folder_name.is_empty() and meta.path.begins_with(CHARTS_DIR) \
+				and DirAccess.dir_exists_absolute(CHARTS_DIR.path_join(folder_name)):
+			return folder_name
+	var dir := DirAccess.open(CHARTS_DIR)
+	if dir == null:
+		return ""
+	dir.list_dir_begin()
+	var fn := dir.get_next()
+	while fn != "":
+		if dir.current_is_dir():
+			var fn_low := fn.to_lower()
+			if (fn_low == low or fn_low.begins_with(low + "_")) \
+					and _read_chart_info_hash(fn) == low:
+				dir.list_dir_end()
+				return fn
+		fn = dir.get_next()
+	dir.list_dir_end()
+	return ""
+
+## 读取谱面目录 info.json（或旧版 {hash}.json）中的 hash，用于目录前缀命中后的二次校验
+func _read_chart_info_hash(folder_name: String) -> String:
+	var chart_dir := CHARTS_DIR.path_join(folder_name)
+	var json_path := chart_dir.path_join("info.json")
+	if not FileAccess.file_exists(json_path):
+		var prefix := folder_name.split("_")[0]
+		var legacy_path := chart_dir.path_join(prefix + ".json")
+		if not FileAccess.file_exists(legacy_path):
+			return ""
+		json_path = legacy_path
+	var rf := FileAccess.open(json_path, FileAccess.READ)
+	if rf == null:
+		return ""
+	var parsed: Variant = JSON.parse_string(rf.get_as_text())
+	rf.close()
+	if not parsed is Dictionary:
+		return ""
+	var d: Dictionary = parsed
+	var h := str(d.get("hash", "")).strip_edges()
+	if h.is_empty():
+		h = str(d.get("file_hash", "")).strip_edges()
+	return h.to_lower()
+
 func lookup_chart(chart_id: String) -> Dictionary:
 	# folder_name 直达（chart 文档 _id，与 C# LookupChartKey 别名漏斗第一项一致；
 	# DelView 懒加载以 folder_name 作 key 收集/删除，需支持）
@@ -2694,10 +2815,11 @@ func is_valid_audio_file(file_path: String) -> bool:
 ## 逻辑会据此把刚落盘的 DOWNLOADED 误判成 NOT_DOWNLOADED。文件已写入就先登记；
 ## 后台校验稍后全量重建反向索引，结果一致（多对一映射，额外 key 无害）。
 func register_chart_hash(chart_hash: String, folder_name: String) -> void:
-	if chart_hash.is_empty() or folder_name.is_empty():
+	var hash_key := chart_hash.strip_edges().to_lower()
+	if hash_key.is_empty() or folder_name.is_empty():
 		return
-	var previous := str(_hash_to_folder.get(chart_hash, ""))
-	_hash_to_folder[chart_hash] = folder_name
+	var previous := str(_hash_to_folder.get(hash_key, ""))
+	_hash_to_folder[hash_key] = folder_name
 	# 同一 hash 换了目录（删除后重下 / 重新导入）：封面路径记忆还停在旧目录上，
 	# 必须作废，否则本会话内封面一直解析到已删除的路径（2026-12-07 实测事故）
 	if not previous.is_empty() and previous != folder_name:
@@ -3011,11 +3133,18 @@ func remove_from_charts_index(chart_id: String) -> void:
 	if not result.is_empty():
 		var folder_name: String = result["folder_name"]
 		var meta: ChartMetadata = result["metadata"]
-		# 同步清理反向索引
-		_chart_id_to_folder.erase(meta.id)
-		_hash_to_folder.erase(meta.hash)
-		_hash_to_folder.erase(meta.file_hash)
 		charts_index.erase(folder_name)
+		# 同步清理反向索引；仅清理仍指向该目录的映射，并回指到同 hash 的其它副本
+		if not meta.id.is_empty() and str(_chart_id_to_folder.get(meta.id, "")) == folder_name:
+			_chart_id_to_folder.erase(meta.id)
+			_repoint_chart_id_after_remove(meta.id, folder_name)
+		for hk in [meta.hash, meta.file_hash]:
+			var hash_key := str(hk)
+			if hash_key.is_empty():
+				continue
+			if str(_hash_to_folder.get(hash_key, "")) == folder_name:
+				_hash_to_folder.erase(hash_key)
+				_repoint_hash_after_remove(hash_key, folder_name)
 		# 封面路径记忆按 id 全局存，删一条就要整体作废（见 invalidate_cover_path_memo）
 		invalidate_cover_path_memo()
 		GLogger.info("Removed chart from index: %s (folder: %s)" % [chart_id, folder_name], "FileSystemMGR")
@@ -3052,8 +3181,9 @@ func delete_chart(chart_id: String) -> bool:
 	if info.is_empty():
 		return false
 	# 同步移除 DB 中的 chart（含 chart_runtime + 聚合重算），修复原删除残留缓存的洞
+	# 用 folder_name 而非 meta.id/hash 定位：同 hash 可能有多份同名 MIDI 目录，避免误删另一条记录
 	if ChartDB and ChartDB.IsOpen():
-		ChartDB.RemoveChart(info["meta"].id)
+		ChartDB.RemoveChart(info["folder_name"])
 	clear_cover_cache()
 	invalidate_cover_path_memo()
 	GLogger.info("Deleted chart: %s (folder: %s)" % [chart_id, info["folder_name"]], "FileSystemMGR")
@@ -3074,7 +3204,7 @@ func delete_charts_batch(chart_ids: Array) -> Array:
 		var info := _delete_single_chart_files(chart_id, false)
 		if not info.is_empty():
 			removed.append(chart_id)
-			db_keys.append(info["meta"].id)
+			db_keys.append(info["folder_name"])
 			folders.append(info["folder_name"])
 		i += 1
 		_task_progress_set(i)
@@ -3116,9 +3246,11 @@ func _delete_single_chart_files(chart_id: String, persist_audio: bool = true) ->
 		return {}
 
 	# 目录删除成功，再清音频索引 + DB 速查库（该谱面的音频条目随目录一起消失）
-	# 先从 audio_files_index 中移除关联的音频条目
+	# 从 audio_files_index 中移除关联的音频条目（条目 chart_id 为目录 hash 前缀）
+	var chart_hash_prefix := folder_name.split("_")[0]
 	for i in range(audio_files_index.size() - 1, -1, -1):
-		if audio_files_index[i].get("chart_id", "") == chart_id:
+		var entry_chart_id := str(audio_files_index[i].get("chart_id", ""))
+		if entry_chart_id == chart_id or entry_chart_id == chart_hash_prefix:
 			audio_files_index.remove_at(i)
 	# 人声速查索引 + DB 速查库同步（该谱面的音频条目随目录一起消失）
 	vocal_files_index.erase(folder_name)
@@ -3128,17 +3260,44 @@ func _delete_single_chart_files(chart_id: String, persist_audio: bool = true) ->
 	if ChartDB and ChartDB.IsOpen() and persist_audio:
 		ChartDB.RemoveAudioFiles([folder_name])
 
-	# 从 charts_index 移除
-	_chart_id_to_folder.erase(meta.id)
-	_hash_to_folder.erase(meta.hash)
-	_hash_to_folder.erase(meta.file_hash)
+	# 从 charts_index 移除；哈希映射仅在仍指向被删目录时才清理，并尝试指向同 hash 的剩余目录
+	if str(_chart_id_to_folder.get(meta.id, "")) == folder_name:
+		_chart_id_to_folder.erase(meta.id)
+		_repoint_chart_id_after_remove(meta.id, folder_name)
 	charts_index.erase(folder_name)
+	for hk in [meta.hash, meta.file_hash]:
+		var hash_key := str(hk)
+		if hash_key.is_empty():
+			continue
+		if str(_hash_to_folder.get(hash_key, "")) == folder_name:
+			_hash_to_folder.erase(hash_key)
+			_repoint_hash_after_remove(hash_key, folder_name)
 	# 封面路径记忆必须在这里清：delete_chart 走的是本函数（不是 _remove_chart_index），
 	# 目录已经删掉而记忆还留着旧绝对路径 —— 2026-12-07 的「删除重下后封面一直默认图、
 	# 重启游戏才恢复」就是这个洞：_cover_exists_memo 还认为旧 cover.jpg 存在，
 	# default_cover_if_missing 于是把已删路径原样放行。
 	invalidate_cover_path_memo()
 	return {"folder_name": folder_name, "meta": meta}
+
+## 删除目录后把哈希反向索引指向同 hash 的剩余目录（同 hash 存在多份时避免被误判为未下载）
+func _repoint_hash_after_remove(hash_key: String, removed_folder: String) -> void:
+	for fn in charts_index:
+		if fn == removed_folder:
+			continue
+		var m: ChartMetadata = charts_index[fn]
+		if m.hash == hash_key or m.file_hash == hash_key or m.midi_id == hash_key:
+			_hash_to_folder[hash_key] = fn
+			return
+
+## 删除目录后把 chart id 反向索引指向同 id 的剩余目录
+func _repoint_chart_id_after_remove(chart_id: String, removed_folder: String) -> void:
+	for fn in charts_index:
+		if fn == removed_folder:
+			continue
+		var m: ChartMetadata = charts_index[fn]
+		if m.id == chart_id:
+			_chart_id_to_folder[chart_id] = fn
+			return
 
 ## 公开：删除谱面/人声文件前调用，释放播放器对目标谱面人声的文件占用。
 ## chart_id 接受 lookup_chart 同款语义（folder_name / id / midi_id / file_hash / hash）。

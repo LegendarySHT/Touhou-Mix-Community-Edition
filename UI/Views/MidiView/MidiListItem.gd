@@ -167,6 +167,7 @@ func refresh_metadata() -> void:
 	if midi_data == null:
 		return
 	_update_display()
+	start_cover_load()
 	if parent_node != null and parent_node.selected_item == item_index:
 		_update_data_display()
 

@@ -207,7 +207,7 @@ func load_scores(midi: MidiData) -> void:
 	# 与排行榜刷新同一时机：顺带把服务端最新谱面统计写回本地
 	# （下载/游玩/赞踩/平均准度），供排序筛选页与详情使用。不 await，不阻塞榜单渲染。
 	if ServiceHub.resource != null:
-		ServiceHub.resource.refresh_chart_stats(midi.file_hash)
+		ServiceHub.resource.refresh_chart_stats(midi.file_hash, midi.chart_key)
 
 	if ServiceHub.score == null:
 		_fail_stats(_STATS_UNAVAILABLE)

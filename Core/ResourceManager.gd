@@ -111,16 +111,20 @@ func get_chart_list(page: int = 1, limit: int = 20, search: String = "",
 ## 由 MidiView 刷新排行榜在线信息时顺带调用（见 ScoreList.load_scores），
 ## 把服务端权威值写回本地 info.json + ChartDB + 已水合 MidiData，供筛选排序与界面展示使用。
 ## 离线 / 404 / 网络错误一律静默保留本地旧值；同一 hash 在途时不重复发请求。
-func refresh_chart_stats(chart_hash: String) -> void:
+func refresh_chart_stats(chart_hash: String, chart_key: String = "") -> void:
 	var hash_key := chart_hash.strip_edges().to_lower()
 	if hash_key.is_empty() or ServiceHub.net == null or not ServiceHub.net.is_online:
 		return
-	if _chart_stats_inflight.has(hash_key):
+	# 同 hash 存在多份目录时用规范键精确定位到当前谱面条目；未传时退回按 hash 查找
+	var target_key := chart_key.strip_edges()
+	if target_key.is_empty():
+		target_key = hash_key
+	if _chart_stats_inflight.has(target_key):
 		return
-	_chart_stats_inflight[hash_key] = true
+	_chart_stats_inflight[target_key] = true
 	var url := "%s/api/charts/%s" % [ServiceHub.net.server_url, hash_key.uri_encode()]
 	var result: Dictionary = await ServiceHub.net._request("GET", url, null)
-	_chart_stats_inflight.erase(hash_key)
+	_chart_stats_inflight.erase(target_key)
 	if not result.get("ok", false):
 		return
 	var data: Variant = result.get("data")
@@ -128,9 +132,11 @@ func refresh_chart_stats(chart_hash: String) -> void:
 		return
 	if ServiceHub.fs == null:
 		return
-	var updated: Dictionary = ServiceHub.fs.update_chart_from_server(hash_key, data as Dictionary)
+	var updated: Dictionary = ServiceHub.fs.update_chart_from_server(target_key, data as Dictionary)
 	if not updated.get("changed", false):
 		return
+	if bool(updated.get("cover_changed", false)):
+		await _refresh_chart_cover(hash_key, data as Dictionary, updated)
 	var meta_changed := bool(updated.get("metadata_changed", false))
 	if meta_changed:
 		EvtBus.chart_metadata_updated.emit(str(updated.get("chart_key", "")))
@@ -140,6 +146,25 @@ func refresh_chart_stats(chart_hash: String) -> void:
 			sort_engine.refresh_after_chart_metadata_changed()
 		elif updated.get("stats_changed", false):
 			sort_engine.refresh_after_chart_stats_changed()
+
+## 元数据刷新后封面发生变化时，按新的内容寻址 URL 重新拉取本地 cover.jpg
+func _refresh_chart_cover(hash_key: String, data: Dictionary, updated: Dictionary) -> bool:
+	var chart_dir := str(updated.get("chart_dir", ""))
+	if chart_dir.is_empty():
+		return false
+	var cover_url := CoverUrl.from_chart(ServiceHub.net.server_url, hash_key, data)
+	if cover_url.is_empty():
+		return false
+	var cover_path := chart_dir.path_join("cover.jpg")
+	var result: Dictionary = await _download_file(cover_url, cover_path, 0, 2,
+		Callable(), Callable(), DownloadStage.COVER)
+	if not result.get("ok", false):
+		GLogger.warning("Cover refresh failed for %s: %s" % [hash_key, str(result.get("error", ""))], "ResMGR")
+		return false
+	if ServiceHub.fs != null:
+		ServiceHub.fs.invalidate_cover_path_memo()
+		ServiceHub.fs.clear_cover_cache()
+	return true
 
 ## 下载 MIDI 到本地
 ## on_progress: 可选进度回调 Callable(stage: int, percent: float)——阶段见 DownloadStage，
@@ -183,7 +208,10 @@ func _download_chart_parallel(chart_hash: String, safe_hash: String,
 
 	# 1. 先用 hint 建目录。目录名仅人类可读：FileSystemManager 按 info.json 的
 	#    hash 字段识别目录（_hash_to_folder），songName 变化不影响映射
-	var folder_name := _folder_name_for(safe_hash, hint)
+	var hint_folder := _folder_name_for(safe_hash, hint)
+	var folder_name := _existing_download_folder(safe_hash)
+	if folder_name.is_empty():
+		folder_name = hint_folder
 	var chart_dir := FileSystemManager.CHARTS_DIR.path_join(folder_name)
 	var mkdir_err := DirAccess.make_dir_recursive_absolute(chart_dir)
 	if mkdir_err != OK:
@@ -192,6 +220,9 @@ func _download_chart_parallel(chart_hash: String, safe_hash: String,
 	var created_files: Array[String] = []
 	var cover_path := chart_dir.path_join("cover.jpg")
 	var midi_path := chart_dir.path_join("song.mid")
+	var preexisting_midi := FileAccess.file_exists(midi_path)
+	var preexisting_cover := FileAccess.file_exists(cover_path)
+	var preexisting_vocal := false
 
 	# 2. 三路同时发起（均为语句形式 Callable 启动 + 信箱回调回收结果，
 	#    见下方 _fetch_metadata / _on_*_downloaded 注释）
@@ -229,6 +260,7 @@ func _download_chart_parallel(chart_hash: String, safe_hash: String,
 	_vocal_done = not vocal_needed
 	if vocal_needed:
 		vocal_path = chart_dir.path_join("vocal.%s" % vocal_format)
+		preexisting_vocal = FileAccess.file_exists(vocal_path)
 		# 人声地址走 VocalUrl（hint 由商店列表项透传）：优先服务端内容寻址 vocalUrl
 		# ——路径带真实扩展名，边缘才能缓存；老服务端缺该字段时回退旧端点。
 		var vocal_url := VocalUrl.from_chart(base_url, safe_hash, hint)
@@ -240,6 +272,14 @@ func _download_chart_parallel(chart_hash: String, safe_hash: String,
 	while not (_meta_done and _midi_done and _cover_done and _vocal_done):
 		await get_tree().create_timer(0.05).timeout
 
+	# 只登记本次新建的文件，失败时不能删除复用的旧文件
+	if _midi_result.get("ok", false) and not preexisting_midi:
+		created_files.append(midi_path)
+	if cover_needed and _cover_result.get("ok", false) and not preexisting_cover:
+		created_files.append(cover_path)
+	if vocal_needed and _vocal_result.get("ok", false) and not preexisting_vocal:
+		created_files.append(vocal_path)
+
 	# 4. 元数据失败 → 清理（三路均已收尾，无文件写入竞态）
 	if not _meta_result.get("ok", false):
 		return _fail_download(chart_hash, chart_dir, created_files,
@@ -249,28 +289,20 @@ func _download_chart_parallel(chart_hash: String, safe_hash: String,
 	# 元数据与 hint 的 songName/difficulty 不一致（极端脏数据）：目录名保持已建版本
 	# （识别靠 info.json hash），仅 warning；info.json 内容以元数据为准
 	var meta_folder := _folder_name_for(safe_hash, chart_data)
-	if meta_folder != folder_name:
+	if meta_folder != hint_folder:
 		GLogger.warning("hint/metadata folder mismatch: %s vs %s (keep %s)" % [
-			folder_name, meta_folder, folder_name], "ResMGR")
+			hint_folder, meta_folder, folder_name], "ResMGR")
 
 	if not _midi_result.get("ok", false):
 		return _fail_download(chart_hash, chart_dir, created_files,
 			"midi_download_failed: %s" % str(_midi_result.get("error", "")))
-	created_files.append(midi_path)
 
-	if cover_needed:
-		if _cover_result.get("ok", false):
-			created_files.append(cover_path)
-		else:
-			# 封面下载失败不阻塞整体流程
-			GLogger.warning("Cover download failed for %s: %s" % [safe_hash, str(_cover_result.get("error", ""))], "ResMGR")
-
-	if vocal_needed:
-		if _vocal_result.get("ok", false):
-			created_files.append(vocal_path)
-		else:
-			# 人声下载失败不阻塞整体流程（与封面同策略）
-			GLogger.warning("Vocal download failed for %s: %s" % [safe_hash, str(_vocal_result.get("error", ""))], "ResMGR")
+	if cover_needed and not _cover_result.get("ok", false):
+		# 封面下载失败不阻塞整体流程
+		GLogger.warning("Cover download failed for %s: %s" % [safe_hash, str(_cover_result.get("error", ""))], "ResMGR")
+	if vocal_needed and not _vocal_result.get("ok", false):
+		# 人声下载失败不阻塞整体流程（与封面同策略）
+		GLogger.warning("Vocal download failed for %s: %s" % [safe_hash, str(_vocal_result.get("error", ""))], "ResMGR")
 
 	return await _finalize_download(chart_hash, chart_data, chart_dir, created_files, on_progress)
 
@@ -288,18 +320,24 @@ func _download_chart_sequential(chart_hash: String, safe_hash: String,
 	
 	var chart_data: Dictionary = meta_result.data
 
-	# 2. 构建本地文件夹路径并确保目录存在
-	var folder_name := _folder_name_for(safe_hash, chart_data)
+	# 2. 构建本地文件夹路径并确保目录存在（已有同 hash 目录则复用，避免重复目录）
+	var folder_name := _existing_download_folder(safe_hash)
+	if folder_name.is_empty():
+		folder_name = _folder_name_for(safe_hash, chart_data)
 	var chart_dir := FileSystemManager.CHARTS_DIR.path_join(folder_name)
 	var mkdir_err := DirAccess.make_dir_recursive_absolute(chart_dir)
 	if mkdir_err != OK:
 		_download_states[chart_hash] = DownloadState.FAILED
 		return {"ok": false, "error": "mkdir_failed"}
-	# 记录本次已写入的文件，下载失败时清理
+	# 记录本次新建的文件，下载失败时清理（复用旧目录时不能删旧文件）
 	var created_files: Array[String] = []
+	var cover_path := chart_dir.path_join("cover.jpg")
+	var midi_path := chart_dir.path_join("song.mid")
+	var preexisting_cover := FileAccess.file_exists(cover_path)
+	var preexisting_midi := FileAccess.file_exists(midi_path)
+	var preexisting_vocal := false
 
 	# 3. 封面与 MIDI 并行下载（互不依赖；封面失败不阻塞整体流程）
-	var cover_path := chart_dir.path_join("cover.jpg")
 	var cover_needed := bool(chart_data.get("hasCover", false))
 	_cover_done = not cover_needed
 	if cover_needed:
@@ -328,6 +366,7 @@ func _download_chart_sequential(chart_hash: String, safe_hash: String,
 	_vocal_done = not vocal_needed
 	if vocal_needed:
 		vocal_path = chart_dir.path_join("vocal.%s" % vocal_format)
+		preexisting_vocal = FileAccess.file_exists(vocal_path)
 		# 串行路径没有列表项 hint，URL 来自刚取回的元数据；同样走 VocalUrl。
 		var vocal_url := VocalUrl.from_chart(ServiceHub.net.server_url, safe_hash, chart_data)
 		Callable(self, "_download_file").call(vocal_url, vocal_path,
@@ -337,7 +376,6 @@ func _download_chart_sequential(chart_hash: String, safe_hash: String,
 	# 4. 下载 MIDI：走可缓存媒体路径 /media/charts/{hash}.mid（CF 边缘命中 ~2s），
 	#    计数用并行 beacon 上报（不等待、失败静默）
 	var midi_url := "%s/media/charts/%s.mid" % [ServiceHub.net.server_url, safe_hash]
-	var midi_path := chart_dir.path_join("song.mid")
 	_report_download(safe_hash)
 	var midi_result: Dictionary = await _download_file(midi_url, midi_path,
 		int(chart_data.get("fileSize", 0)), 3, Callable(), on_progress, DownloadStage.MIDI)
@@ -351,20 +389,23 @@ func _download_chart_sequential(chart_hash: String, safe_hash: String,
 		await get_tree().create_timer(0.05).timeout
 	if cover_needed:
 		if _cover_result.get("ok", false):
-			created_files.append(cover_path)
+			if not preexisting_cover:
+				created_files.append(cover_path)
 		else:
 			# 封面下载失败不阻塞整体流程
 			GLogger.warning("Cover download failed for %s: %s" % [safe_hash, str(_cover_result.get("error", ""))], "ResMGR")
 	if vocal_needed:
 		if _vocal_result.get("ok", false):
-			created_files.append(vocal_path)
+			if not preexisting_vocal:
+				created_files.append(vocal_path)
 		else:
 			# 人声下载失败不阻塞整体流程（与封面同策略）
 			GLogger.warning("Vocal download failed for %s: %s" % [safe_hash, str(_vocal_result.get("error", ""))], "ResMGR")
 
 	if not midi_result.get("ok", false):
 		return _fail_download(chart_hash, chart_dir, created_files, "midi_download_failed: %s" % str(midi_result.get("error", "")))
-	created_files.append(midi_path)
+	if not preexisting_midi:
+		created_files.append(midi_path)
 
 	return await _finalize_download(chart_hash, chart_data, chart_dir, created_files, on_progress)
 
@@ -412,8 +453,10 @@ func download_draft(chart_hash: String, on_progress: Callable = Callable()) -> D
 		return {"ok": false, "error": "metadata_invalid"}
 	var draft_data: Dictionary = draft_data_raw
 
-	# 2. 建目录（目录名与商店下载同规则，识别靠 info.json 的 hash）
-	var folder_name := _folder_name_for(safe_hash, draft_data)
+	# 2. 建目录（已有同 hash 目录则复用；识别靠 info.json 的 hash）
+	var folder_name := _existing_download_folder(safe_hash)
+	if folder_name.is_empty():
+		folder_name = _folder_name_for(safe_hash, draft_data)
 	var chart_dir := FileSystemManager.CHARTS_DIR.path_join(folder_name)
 	var mkdir_err := DirAccess.make_dir_recursive_absolute(chart_dir)
 	if mkdir_err != OK:
@@ -423,6 +466,8 @@ func download_draft(chart_hash: String, on_progress: Callable = Callable()) -> D
 	var created_files: Array[String] = []
 	var midi_path := chart_dir.path_join("song.mid")
 	var cover_path := chart_dir.path_join("cover.jpg")
+	var preexisting_midi := FileAccess.file_exists(midi_path)
+	var preexisting_cover := FileAccess.file_exists(cover_path)
 
 	# 3. MIDI（草稿端点，带鉴权）
 	var midi_url := "%s/api/drafts/%s/midi" % [base_url, safe_hash]
@@ -432,7 +477,8 @@ func download_draft(chart_hash: String, on_progress: Callable = Callable()) -> D
 	if not midi_result.get("ok", false):
 		return _fail_download(chart_hash, chart_dir, created_files,
 			"midi_download_failed: %s" % str(midi_result.get("error", "")))
-	created_files.append(midi_path)
+	if not preexisting_midi:
+		created_files.append(midi_path)
 
 	# 4. 封面（公开共享池，无需鉴权）：失败不阻塞（本地可玩，只是没图）
 	if bool(draft_data.get("hasCover", false)):
@@ -444,7 +490,8 @@ func download_draft(chart_hash: String, on_progress: Callable = Callable()) -> D
 			var cover_result: Dictionary = await _download_file(cover_url, cover_path, 0, 2,
 				Callable(), on_progress, DownloadStage.COVER)
 			if cover_result.get("ok", false):
-				created_files.append(cover_path)
+				if not preexisting_cover:
+					created_files.append(cover_path)
 			else:
 				GLogger.warning("草稿封面下载失败 %s: %s" % [
 					safe_hash, str(cover_result.get("error", ""))], "ResMGR")
@@ -453,12 +500,14 @@ func download_draft(chart_hash: String, on_progress: Callable = Callable()) -> D
 	var vocal_format := str(draft_data.get("vocalFormat", ""))
 	if bool(draft_data.get("hasVocal", false)) and not vocal_format.is_empty():
 		var vocal_path := chart_dir.path_join("vocal.%s" % vocal_format)
+		var preexisting_vocal := FileAccess.file_exists(vocal_path)
 		var vocal_url := "%s/api/drafts/%s/vocal" % [base_url, safe_hash]
 		var vocal_result: Dictionary = await _download_file(vocal_url, vocal_path,
 			int(draft_data.get("vocalSize", 0)), 3, Callable(), on_progress,
 			DownloadStage.VOCAL, auth_headers)
 		if vocal_result.get("ok", false):
-			created_files.append(vocal_path)
+			if not preexisting_vocal:
+				created_files.append(vocal_path)
 		else:
 			GLogger.warning("草稿人声下载失败 %s: %s" % [
 				safe_hash, str(vocal_result.get("error", ""))], "ResMGR")
@@ -481,13 +530,16 @@ func _finalize_download(chart_hash: String, chart_data: Dictionary, chart_dir: S
 	# 类型清理：整数 float → int，字符串字段 null → ""
 	ChartNormalizer.cleanup_types_recursive(json_data)
 	var json_path := chart_dir.path_join("info.json")
+	var json_existed := FileAccess.file_exists(json_path)
 	var json_content := JSON.stringify(json_data, "\t", false)
 	var f := FileAccess.open(json_path, FileAccess.WRITE)
 	if f == null:
 		return _fail_download(chart_hash, chart_dir, created_files, "json_write_failed")
-	created_files.append(json_path)
+	if not json_existed:
+		created_files.append(json_path)
 	f.store_string(json_content)
 	f.close()
+	_cleanup_stale_chart_media(chart_dir, chart_data)
 	
 	# 6. 刷新 FileSystemManager 索引：只增量刷这一个目录。
 	# 全量 rescan 会清空重建全部索引、重扫皮肤/特效/音源/背景，还要等整个曲库的
@@ -505,6 +557,33 @@ func _finalize_download(chart_hash: String, chart_data: Dictionary, chart_dir: S
 	invalidate_local_vocal_cache()
 	GLogger.info("Chart downloaded: %s" % str(chart_data.get("hash", "")), "ResMGR")
 	return {"ok": true}
+
+## 下载成功后清理不再属于本次谱面数据的旧封面/旧格式人声文件，避免复用旧目录时残留
+func _cleanup_stale_chart_media(chart_dir: String, chart_data: Dictionary) -> void:
+	var dir := DirAccess.open(chart_dir)
+	if dir == null:
+		return
+	var has_cover := bool(chart_data.get("hasCover", false))
+	var has_vocal := bool(chart_data.get("hasVocal", false))
+	var keep_vocal := ""
+	if has_vocal:
+		var vocal_format := str(chart_data.get("vocalFormat", "")).to_lower()
+		if not vocal_format.is_empty():
+			keep_vocal = "vocal." + vocal_format
+	var cover_jpg_ready := FileAccess.file_exists(chart_dir.path_join("cover.jpg"))
+	for file_name in dir.get_files():
+		var lower := file_name.to_lower()
+		if lower.begins_with("vocal.") and not lower.ends_with(".part") and not lower.ends_with(".tmp"):
+			var drop_vocal := not has_vocal
+			if not drop_vocal and not keep_vocal.is_empty() and lower != keep_vocal \
+					and FileAccess.file_exists(chart_dir.path_join(keep_vocal)):
+				drop_vocal = true
+			if drop_vocal:
+				DirAccess.remove_absolute(chart_dir.path_join(file_name))
+		elif lower.begins_with("cover.") and (lower.ends_with(".jpg") or lower.ends_with(".jpeg") \
+				or lower.ends_with(".png") or lower.ends_with(".webp")):
+			if not has_cover or (cover_jpg_ready and lower != "cover.jpg"):
+				DirAccess.remove_absolute(chart_dir.path_join(file_name))
 
 ## 目录名里 difficulty 段的缺省值。
 ## 服务端自迁移 20261028120713_RemoveChartDifficulty 起已无 Difficulty 字段
@@ -530,6 +609,12 @@ func _folder_difficulty(chart_data: Dictionary) -> String:
 	return _sanitize_folder_name(raw)
 
 ## 由 chart 数据派生本地目录名（并行路径用 hint、串行路径用元数据，同一函数保证一致）
+## 下载前查找本地已有的同 hash 目录，存在则复用
+func _existing_download_folder(safe_hash: String) -> String:
+	if ServiceHub.fs == null:
+		return ""
+	return str(ServiceHub.fs.find_local_chart_folder_by_hash(safe_hash))
+
 func _folder_name_for(safe_hash: String, chart_data: Dictionary) -> String:
 	var song_name := _sanitize_folder_name(str(chart_data.get("songName", "unknown")))
 	var difficulty := _folder_difficulty(chart_data)
