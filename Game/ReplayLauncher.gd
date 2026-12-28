@@ -42,9 +42,9 @@ static func _stats_memory_key(score_id: int) -> String:
 	return "%d@%s" % [score_id, _current_server_url()]
 
 
-## 持久化统计缓存键（v3 起包含回放模拟的 Early/Late 计数）
+## 持久化统计缓存键（v4 起包含回放头补全的下落与判定配置）
 static func _stats_disk_key(score_id: int) -> String:
-	return "stats3|%d" % score_id
+	return "stats4|%d" % score_id
 
 
 ## 读取已缓存的成绩统计副本：先查内存缓存，未命中再读持久化缓存；未缓存返回空字典
@@ -126,11 +126,6 @@ func _load_inner(record: Dictionary, stats_only: bool, cancel_check: Callable = 
 		GLogger.warning("ReplayLauncher: ScoreManager 不可用", "Replay")
 		return _fail("成绩服务不可用，无法查看回放")
 
-	if not stats_only:
-		if PopupWindow.instance != null:
-			PopupWindow.instance.close_score_detail()
-		EvtBus.notify("正在加载回放…")
-
 	var meta_res: Dictionary = await ServiceHub.score.fetch_replay_meta(score_id)
 	if _is_cancelled(cancel_check):
 		return _fail("已取消")
@@ -147,7 +142,17 @@ func _load_inner(record: Dictionary, stats_only: bool, cancel_check: Callable = 
 	if midi_hash.is_empty():
 		return _fail("回放缺少谱面标识")
 
-	var dl_res: Dictionary = await ServiceHub.score.download_replay(score_id)
+	var expected_bytes := _meta_int(meta, "payloadBytes")
+	var show_download_progress := false
+	var download_progress := Callable()
+	if not stats_only and not ServiceHub.score.is_replay_data_cached(score_id):
+		show_download_progress = true
+		_download_progress_begin()
+		download_progress = _download_progress_set
+	var dl_res: Dictionary = await ServiceHub.score.download_replay(
+		score_id, download_progress, expected_bytes)
+	if show_download_progress:
+		_download_progress_end()
 	if _is_cancelled(cancel_check):
 		return _fail("已取消")
 	if not bool(dl_res.get("ok", false)):
@@ -304,6 +309,7 @@ func _merge_header_stats(stats: Dictionary, header: Dictionary) -> void:
 					stats["effectiveLaneCount"] = int(judge_dict["laneCount"])
 			else:
 				GLogger.warning("ReplayLauncher: 回放头部 laneCount 类型异常", "Replay")
+		_merge_judge_display_stats(stats, judge_dict)
 	else:
 		GLogger.warning("ReplayLauncher: 回放头部缺少判定配置", "Replay")
 	var claim: Variant = header.get("claim", null)
@@ -329,6 +335,172 @@ func _merge_header_stats(stats: Dictionary, header: Dictionary) -> void:
 				GLogger.warning("ReplayLauncher: 回放头部平台系统为空", "Replay")
 	else:
 		GLogger.warning("ReplayLauncher: 回放头部缺少平台信息", "Replay")
+
+
+## 把回放头 judge 中的下落、判定与外观参数补全为配置页可直接展示的字段；LUT 仅用于推断模式，不写入统计缓存
+func _merge_judge_display_stats(stats: Dictionary, judge: Dictionary) -> void:
+	var fall_pre := _dict_float_opt(judge, "fallPreMs")
+	if bool(fall_pre["found"]) and float(fall_pre["value"]) > 0.0:
+		_set_stat_if_absent(stats, "note_fall_time", float(fall_pre["value"]) / 1000.0)
+	var fall_mode := _infer_note_fall_mode(judge)
+	if fall_mode >= 0:
+		_set_stat_if_absent(stats, "note_fall_mode", fall_mode)
+	var fall_speed := _dict_float_opt(judge, "fallSpeed")
+	var after_speed_inv := _dict_float_opt(judge, "afterSpeedInv")
+	if bool(fall_speed["found"]) and bool(after_speed_inv["found"]):
+		var speed_value := float(fall_speed["value"])
+		var inv_value := float(after_speed_inv["value"])
+		if speed_value > 0.0 and inv_value > 0.0:
+			var multiplier := 1.0 / (speed_value * inv_value)
+			if multiplier > 0.0 and not is_nan(multiplier) and not is_inf(multiplier):
+				_set_stat_if_absent(stats, "note_fall_speed_after_judge_multiplier", multiplier)
+	var judge_mode := _dict_int_opt(judge, "judgeMode")
+	if bool(judge_mode["found"]):
+		_set_stat_if_absent(stats, "judge_criteria", int(judge_mode["value"]))
+	var judge_window := _dict_int_opt(judge, "judgeWindowMs")
+	if bool(judge_window["found"]):
+		var window_idx := _judge_window_option_index(int(judge_window["value"]))
+		if window_idx >= 0:
+			_set_stat_if_absent(stats, "judge_window_ms", window_idx)
+	var invalid_timing := _dict_int_opt(judge, "judgeInvalidTiming")
+	if bool(invalid_timing["found"]):
+		_set_stat_if_absent(stats, "judge_invalid_timing", int(invalid_timing["value"]))
+	if judge.has("checkSlideWhenFingerUp") and judge["checkSlideWhenFingerUp"] is bool:
+		_set_stat_if_absent(stats, "check_instant_blocks_when_finger_up",
+			bool(judge["checkSlideWhenFingerUp"]))
+	if judge.has("onlyPerfectSlides") and judge["onlyPerfectSlides"] is bool:
+		_set_stat_if_absent(stats, "only_perfect_instant_blocks_before_judge",
+			bool(judge["onlyPerfectSlides"]))
+	if judge.has("longConnectCenter") and judge["longConnectCenter"] is bool:
+		_set_stat_if_absent(stats, "long_connect_center", bool(judge["longConnectCenter"]))
+	var viewport_height := _dict_float_opt(judge, "viewportHeight")
+	var judge_line_y := _dict_float_opt(judge, "judgeLineY")
+	if bool(viewport_height["found"]) and bool(judge_line_y["found"]):
+		var vp_height := float(viewport_height["value"])
+		var line_y := float(judge_line_y["value"])
+		if vp_height > 1.0 and line_y >= 0.0:
+			var offset_px := vp_height - line_y
+			if offset_px >= 0.0:
+				_set_stat_if_absent(stats, "judge_line_position", int(round(offset_px)))
+	var judge_width := _dict_float_opt(judge, "noteJudgeWidth")
+	if bool(judge_width["found"]) and float(judge_width["value"]) > 0.0:
+		_set_stat_if_absent(stats, "note_judge_width", float(judge_width["value"]))
+	var visual_width := _dict_float_opt(judge, "noteVisualWidth")
+	if bool(visual_width["found"]) and float(visual_width["value"]) > 0.0:
+		_set_stat_if_absent(stats, "note_visual_width", float(visual_width["value"]))
+	var windows_raw: Variant = judge.get("windows", null)
+	if windows_raw is Dictionary:
+		var windows: Dictionary = windows_raw
+		var window_keys: Dictionary = {
+			"perfect": "perfect_time",
+			"great": "great_time",
+			"good": "good_time",
+			"bad": "bad_time",
+		}
+		for source_key in window_keys.keys():
+			var window_raw := _dict_float_opt(windows, str(source_key))
+			if bool(window_raw["found"]) and float(window_raw["value"]) >= 0.0:
+				_set_stat_if_absent(stats, str(window_keys[source_key]),
+					float(window_raw["value"]) / 1000.0)
+	else:
+		GLogger.warning("ReplayLauncher: 回放头部缺少判定窗口配置", "Replay")
+
+
+## 通过回放头保存的缓动查表推断下落模式：0=匀速, 1=加速下落, 2=自定义；无法判断返回 -1
+func _infer_note_fall_mode(judge: Dictionary) -> int:
+	var before_lut: Variant = judge.get("beforeCurveLut", null)
+	var after_lut: Variant = judge.get("afterCurveLut", null)
+	if _curve_lut_size(before_lut) < 2 or _curve_lut_size(after_lut) < 2:
+		return -1
+	for preset_mode in [0, 1]:
+		var preset := EasingMapper.get_preset_config(preset_mode)
+		var before_ok := _curve_lut_matches(before_lut,
+			str(preset.get("before_func", "LINEAR")), str(preset.get("before_phase", "IN")))
+		var after_ok := _curve_lut_matches(after_lut,
+			str(preset.get("after_func", "LINEAR")), str(preset.get("after_phase", "IN")))
+		if before_ok and after_ok:
+			return preset_mode
+	return 2
+
+
+func _curve_lut_matches(lut: Variant, func_name: String, phase_name: String) -> bool:
+	var size := _curve_lut_size(lut)
+	if size < 2:
+		return false
+	var trans := EasingMapper.string_to_trans(func_name)
+	var ease_type := EasingMapper.string_to_ease(phase_name)
+	var calculator := NoteFallCalculator.new()
+	for step in range(1, 4):
+		var fraction := float(step) / 4.0
+		var idx := int(round(fraction * float(size - 1)))
+		var progress := float(idx) / float(size - 1)
+		var actual := _curve_lut_value(lut, idx)
+		var expected := calculator.evaluate_curve_progress(progress, trans, ease_type)
+		if absf(actual - expected) > 1e-3:
+			return false
+	return true
+
+
+func _curve_lut_size(lut: Variant) -> int:
+	if lut is PackedFloat32Array:
+		return (lut as PackedFloat32Array).size()
+	if lut is PackedFloat64Array:
+		return (lut as PackedFloat64Array).size()
+	if lut is Array:
+		return (lut as Array).size()
+	return 0
+
+
+func _curve_lut_value(lut: Variant, index: int) -> float:
+	if lut is PackedFloat32Array:
+		return (lut as PackedFloat32Array)[index]
+	if lut is PackedFloat64Array:
+		return (lut as PackedFloat64Array)[index]
+	if lut is Array:
+		return float((lut as Array)[index])
+	return NAN
+
+
+func _judge_window_option_index(window_ms: int) -> int:
+	match window_ms:
+		0:
+			return 0
+		1000:
+			return 1
+		500:
+			return 2
+		250:
+			return 3
+		_:
+			return -1
+
+
+func _dict_float_opt(container: Dictionary, key: String) -> Dictionary:
+	if not container.has(key) or container[key] == null:
+		return {"found": false, "value": 0.0}
+	var raw = container[key]
+	if raw is int or raw is float:
+		var value := float(raw)
+		if is_nan(value) or is_inf(value):
+			return {"found": false, "value": 0.0}
+		return {"found": true, "value": value}
+	if raw is String:
+		var text := str(raw).strip_edges()
+		if text.is_valid_float():
+			return {"found": true, "value": text.to_float()}
+	return {"found": false, "value": 0.0}
+
+
+func _dict_int_opt(container: Dictionary, key: String) -> Dictionary:
+	var float_raw := _dict_float_opt(container, key)
+	if not bool(float_raw["found"]):
+		return {"found": false, "value": 0}
+	return {"found": true, "value": int(round(float(float_raw["value"])))}
+
+
+func _set_stat_if_absent(stats: Dictionary, key: String, value: Variant) -> void:
+	if not stats.has(key) or stats[key] == null:
+		stats[key] = value
 
 
 ## 从回放头的 enabledIndices 与解析后的 MIDI 音符轨道/通道还原本局启用的 (track, channel) 配置。
@@ -467,6 +639,18 @@ func _meta_str(meta: Dictionary, camel: String) -> String:
 	return ""
 
 
+func _meta_int(meta: Dictionary, camel: String) -> int:
+	for key in [camel, camel.to_snake_case()]:
+		if not meta.has(key) or meta[key] == null:
+			continue
+		var raw = meta[key]
+		if raw is int or raw is float:
+			return int(round(float(raw)))
+		if raw is String and str(raw).strip_edges().is_valid_int():
+			return str(raw).strip_edges().to_int()
+	return 0
+
+
 func _map_meta_error(res: Dictionary) -> String:
 	var err := str(res.get("error", ""))
 	var status := int(res.get("status", 0))
@@ -489,6 +673,33 @@ func _map_download_error(res: Dictionary) -> String:
 	if err == "network_not_ready" or status == 0:
 		return "当前未连接在线服务，无法查看回放"
 	return "回放下载失败，请稍后重试"
+
+
+func _download_progress_begin() -> void:
+	var bar := GlobalNodes.task_progress
+	if bar == null:
+		return
+	bar.min_value = 0
+	bar.max_value = 100
+	bar.value = 0
+	bar.visible = true
+
+
+## 回调参数为 0..1 的下载进度，映射到顶部进度条的 0..100
+func _download_progress_set(progress: float) -> void:
+	var bar := GlobalNodes.task_progress
+	if bar == null:
+		return
+	bar.visible = true
+	bar.value = clampf(progress, 0.0, 1.0) * 100.0
+
+
+func _download_progress_end() -> void:
+	var bar := GlobalNodes.task_progress
+	if bar == null:
+		return
+	bar.value = bar.max_value
+	bar.visible = false
 
 
 func _fail(text: String) -> Dictionary:

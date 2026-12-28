@@ -121,6 +121,25 @@ const CONFIG_ALIASES: Dictionary = {
 	"instant_connect_max_time": ["instant_connect_max_time", "instantConnectMaxTime", "max_instant_connect_seconds", "maxInstantConnectSeconds"],
 	"hand_model_enabled": ["hand_model_enabled", "handModelEnabled"],
 	"screen_width": ["screen_width", "screenWidth"],
+	"note_fall_time": ["note_fall_time", "noteFallTime"],
+	"note_fall_mode": ["note_fall_mode", "noteFallMode"],
+	"note_fall_speed_after_judge_multiplier": [
+		"note_fall_speed_after_judge_multiplier", "noteFallSpeedAfterJudgeMultiplier"],
+	"judge_criteria": ["judge_criteria", "judgeCriteria"],
+	"judge_window_ms": ["judge_window_ms", "judgeWindowMs"],
+	"judge_invalid_timing": ["judge_invalid_timing", "judgeInvalidTiming"],
+	"check_instant_blocks_when_finger_up": [
+		"check_instant_blocks_when_finger_up", "checkSlideWhenFingerUp"],
+	"only_perfect_instant_blocks_before_judge": [
+		"only_perfect_instant_blocks_before_judge", "onlyPerfectSlides"],
+	"judge_line_position": ["judge_line_position", "judgeLinePosition"],
+	"long_connect_center": ["long_connect_center", "longConnectCenter"],
+	"perfect_time": ["perfect_time", "perfectTime"],
+	"great_time": ["great_time", "greatTime"],
+	"good_time": ["good_time", "goodTime"],
+	"bad_time": ["bad_time", "badTime"],
+	"note_visual_width": ["note_visual_width", "noteVisualWidth"],
+	"note_judge_width": ["note_judge_width", "noteJudgeWidth"],
 }
 
 ## 轨道启用配置：随配置快照返回或放在成绩记录顶层即可展示
@@ -135,7 +154,7 @@ const TRACK_INIT_KEYS: Array[String] = [
 
 var _record: Dictionary = {}
 var _config: Dictionary = {}
-## 当前选中的页内标签页：0 成绩数据 / 1 谱面配置 / 2 更多信息
+## 当前选中的页内标签页：0 成绩数据 / 1 用户配置 / 2 更多信息
 var _selected_tab: int = 0
 var _avatar_version: int = 0
 var _tab_group: ButtonGroup = null
@@ -860,14 +879,16 @@ func _format_timing_stddev() -> String:
 	return "%.2f ms" % float(raw["value"])
 
 
-# ── 谱面配置页 ────────────────────────────────────────
+# ── 用户配置页 ────────────────────────────────────────
 
 func _build_config_pane() -> void:
 	_clear_container(%ConfigPane)
 	_config_uses_generation = _config.is_empty() and not _generation_config().is_empty()
+	var has_generation_source: bool = not _config.is_empty() or _config_uses_generation
 	var has_track_data: bool = _track_raw(TRACK_CONFIG_KEYS)["found"] \
 		or _track_raw(TRACK_INIT_KEYS)["found"]
-	if _config.is_empty() and not _config_uses_generation and not has_track_data:
+	var other_rows: Array = _build_other_config_rows()
+	if not has_generation_source and not has_track_data and other_rows.is_empty():
 		var empty_section := _make_section_card("配置快照")
 		%ConfigPane.add_child(empty_section["card"])
 		var empty_body: VBoxContainer = empty_section["body"]
@@ -881,66 +902,104 @@ func _build_config_pane() -> void:
 		_rebuild_replay_meta_config_section()
 		return
 
-	var snapshot_hint := "以下为成绩上传时的客户端快照，字段名与 config.ini 一致，可用于本地复现。"
-	if _config_uses_generation:
-		snapshot_hint = "成绩记录未附带配置快照，以下为回放头部记录的谱面生成配置。"
-	%ConfigPane.add_child(_make_paragraph(snapshot_hint, 13, "muted"))
+	if has_generation_source:
+		var snapshot_hint := "以下为成绩上传时的客户端快照，字段名与 config.ini 一致，可用于本地复现。"
+		if _config_uses_generation:
+			snapshot_hint = "成绩记录未附带配置快照，以下为回放头部记录的谱面生成配置。"
+		%ConfigPane.add_child(_make_paragraph(snapshot_hint, 13, "muted"))
 
-	var explicit_section := _make_section_card("显性配置")
-	%ConfigPane.add_child(explicit_section["card"])
-	var explicit_body: VBoxContainer = explicit_section["body"]
-	var explicit_rows: Array = [
-		["输入模式", "keyboard_mode", _fmt_input_mode()],
-	]
-	# 难度仅在记录显式携带时展示，不使用生成参数反推
-	if _cfg_raw("difficulty")["found"]:
-		explicit_rows.append(["难度", "difficulty", _fmt_difficulty()])
-	explicit_rows.append(["轨道数", _track_count_key_subtitle(), _fmt_effective_lanes()])
-	var input_mode := _config_mode_keyboard()
-	if input_mode == 1 or (input_mode < 0 and _cfg_raw("keyboard_mode_keys")["found"]):
-		explicit_rows.append(["键盘键位", "keyboard_mode_keys", _fmt_keyboard_keys()])
-	explicit_rows.append_array([
-		["音符方块大小", "block_size", _fmt_block_size()],
-		["长条长度缩放", "long_block_length_scaling", _fmt_long_scaling()],
-		["长条时间上限", "long_block_max_time", _fmt_long_max_time()],
-	])
-	_add_info_rows(explicit_body, explicit_rows, true)
+		var generation_section := _make_section_card("生成配置")
+		%ConfigPane.add_child(generation_section["card"])
+		var generation_body: VBoxContainer = generation_section["body"]
+		var generation_rows: Array = [
+			["输入模式", "keyboard_mode", _fmt_input_mode()],
+		]
+		# 难度仅在记录显式携带时展示，不使用生成参数反推
+		if _cfg_raw("difficulty")["found"]:
+			generation_rows.append(["难度", "difficulty", _fmt_difficulty()])
+		generation_rows.append(["轨道数", _track_count_key_subtitle(), _fmt_effective_lanes()])
+		var input_mode := _config_mode_keyboard()
+		if input_mode == 1 or (input_mode < 0 and _cfg_raw("keyboard_mode_keys")["found"]):
+			generation_rows.append(["键盘键位", "keyboard_mode_keys", _fmt_keyboard_keys()])
+		generation_rows.append_array([
+			["音符方块大小", "block_size", _fmt_block_size()],
+			["长条长度缩放", "long_block_length_scaling", _fmt_long_scaling()],
+			["长条时间上限", "long_block_max_time", _fmt_long_max_time()],
+			["音符生成密度上限", "max_block_coalesce_time",
+				_fmt_config_number("max_block_coalesce_time", "组/秒", true)],
+			["最大并排下落音符", "max_simultaneous_blocks",
+				_fmt_config_number("max_simultaneous_blocks", "", true)],
+			["最小横向音符间距", "min_block_spacing",
+				_fmt_config_number("min_block_spacing", "轨道")],
+			["生成滑块最大时间", "instant_block_max_time",
+				_fmt_config_number("instant_block_max_time", "s")],
+			["生成短块最大时间", "short_block_max_time",
+				_fmt_config_number("short_block_max_time", "s")],
+			["连点最小时间间隔", "min_tap_interval",
+				_fmt_config_number("min_tap_interval", "s")],
+			["最小点击冷却时间", "min_touch_cooldown_time",
+				_fmt_config_number("min_touch_cooldown_time", "s")],
+			["手指最大移动速度", "max_touch_move_speed",
+				_fmt_config_number("max_touch_move_speed", "px/s")],
+			["连接并排点块", "generate_short_connect", _fmt_bool("generate_short_connect")],
+			["连接上下相邻滑块", "generate_instant_connect", _fmt_bool("generate_instant_connect")],
+			["被连接音符最大时间差", "instant_connect_max_time",
+				_fmt_config_number("instant_connect_max_time", "s")],
+			["触屏手势模型", "hand_model_enabled", _fmt_bool("hand_model_enabled")],
+			["基准屏幕宽度", "screen_width", _fmt_config_number("screen_width", "px")],
+		])
+		_add_info_rows(generation_body, generation_rows, true)
 
-	var implicit_section := _make_section_card("隐性配置")
-	%ConfigPane.add_child(implicit_section["card"])
-	var implicit_body: VBoxContainer = implicit_section["body"]
-	_add_info_rows(implicit_body, [
-		["音符生成密度上限", "max_block_coalesce_time",
-			_fmt_config_number("max_block_coalesce_time", "组/秒", true)],
-		["最大并排下落音符", "max_simultaneous_blocks",
-			_fmt_config_number("max_simultaneous_blocks", "", true)],
-		["最小横向音符间距", "min_block_spacing",
-			_fmt_config_number("min_block_spacing", "轨道")],
-		["生成滑块最大时间", "instant_block_max_time",
-			_fmt_config_number("instant_block_max_time", "s")],
-		["生成短块最大时间", "short_block_max_time",
-			_fmt_config_number("short_block_max_time", "s")],
-		["连点最小时间间隔", "min_tap_interval",
-			_fmt_config_number("min_tap_interval", "s")],
-		["最小点击冷却时间", "min_touch_cooldown_time",
-			_fmt_config_number("min_touch_cooldown_time", "s")],
-		["手指最大移动速度", "max_touch_move_speed",
-			_fmt_config_number("max_touch_move_speed", "px/s")],
-		["连接并排点块", "generate_short_connect", _fmt_bool("generate_short_connect")],
-		["连接上下相邻滑块", "generate_instant_connect", _fmt_bool("generate_instant_connect")],
-		["被连接音符最大时间差", "instant_connect_max_time",
-			_fmt_config_number("instant_connect_max_time", "s")],
-		["触屏手势模型", "hand_model_enabled", _fmt_bool("hand_model_enabled")],
-		["基准屏幕宽度", "screen_width", _fmt_config_number("screen_width", "px")],
-	], true)
+	var show_track_section: bool = has_generation_source or has_track_data \
+		or _replay_stats_state == "loading" or _replay_stats_state == "unavailable"
+	if show_track_section:
+		var track_section := _make_section_card("轨道配置")
+		%ConfigPane.add_child(track_section["card"])
+		var track_body: VBoxContainer = track_section["body"]
+		_add_info_rows(track_body, [
+			["启用的音轨与通道", "selected_track_configs", _track_config_text()],
+		], true)
 
-	var track_section := _make_section_card("轨道配置")
-	%ConfigPane.add_child(track_section["card"])
-	var track_body: VBoxContainer = track_section["body"]
-	_add_info_rows(track_body, [
-		["启用的音轨与通道", "selected_track_configs", _track_config_text()],
-	], true)
+	if not other_rows.is_empty():
+		var other_section := _make_section_card("其它配置", "回放记录的下落外观与判定参数")
+		%ConfigPane.add_child(other_section["card"])
+		var other_body: VBoxContainer = other_section["body"]
+		_add_info_rows(other_body, other_rows, true)
 	_rebuild_replay_meta_config_section()
+
+
+## 其它配置行：仅追加有实际数据来源的字段，避免整页重复显示未提供
+func _build_other_config_rows() -> Array:
+	var rows: Array = []
+	_append_other_config_row(rows, "下落模式", "note_fall_mode", _fmt_note_fall_mode())
+	_append_other_config_row(rows, "下落时间", "note_fall_time", _fmt_note_fall_time())
+	_append_other_config_row(rows, "下落速度倍率",
+		"note_fall_speed_after_judge_multiplier", _fmt_fall_speed_multiplier())
+	_append_other_config_row(rows, "判定方式", "judge_criteria", _fmt_judge_criteria())
+	_append_other_config_row(rows, "判定有效区域", "judge_window_ms", _fmt_judge_window())
+	_append_other_config_row(rows, "音符无效时机", "judge_invalid_timing",
+		_fmt_judge_invalid_timing())
+	if _has_judge_window_data():
+		rows.append(["判定窗口", "perfect/great/good/bad_time", _fmt_judge_windows()])
+	_append_other_config_row(rows, "判定线高度", "judge_line_position",
+		_fmt_config_number("judge_line_position", "px"))
+	_append_other_config_row(rows, "抬手时判定滑块", "check_instant_blocks_when_finger_up",
+		_fmt_bool("check_instant_blocks_when_finger_up"))
+	_append_other_config_row(rows, "仅判定完美滑块",
+		"only_perfect_instant_blocks_before_judge",
+		_fmt_bool("only_perfect_instant_blocks_before_judge"))
+	_append_other_config_row(rows, "长条连接方式", "long_connect_center",
+		_fmt_long_connect_mode())
+	_append_other_config_row(rows, "音符视觉宽度", "note_visual_width",
+		_fmt_px_int("note_visual_width"))
+	_append_other_config_row(rows, "音符判定宽度", "note_judge_width",
+		_fmt_px_int("note_judge_width"))
+	return rows
+
+
+func _append_other_config_row(rows: Array, title: String, canonical: String, value: String) -> void:
+	if _cfg_raw(canonical)["found"]:
+		rows.append([title, canonical, value])
 
 
 func _extract_config(record: Dictionary) -> Dictionary:
@@ -1194,6 +1253,139 @@ func _fmt_bool(canonical: String) -> String:
 	if text in ["0", "false", "off", "no", "关闭"]:
 		return "关闭"
 	return str(value)
+
+
+func _fmt_note_fall_mode() -> String:
+	var raw := _cfg_raw("note_fall_mode")
+	if not raw["found"]:
+		return NOT_PROVIDED
+	var value = raw["value"]
+	var mode := -1
+	if value is int or value is float:
+		mode = int(round(float(value)))
+	elif value is String and str(value).strip_edges().is_valid_int():
+		mode = str(value).strip_edges().to_int()
+	match mode:
+		0:
+			return "匀速"
+		1:
+			return "加速下落"
+		2:
+			return "自定义"
+		_:
+			return str(value)
+
+
+func _fmt_note_fall_time() -> String:
+	var raw := _cfg_raw("note_fall_time")
+	if not raw["found"]:
+		return NOT_PROVIDED
+	var value := _to_float(raw["value"])
+	if is_nan(value):
+		return str(raw["value"])
+	return "%.2f s" % value
+
+
+func _fmt_fall_speed_multiplier() -> String:
+	var raw := _cfg_raw("note_fall_speed_after_judge_multiplier")
+	if not raw["found"]:
+		return NOT_PROVIDED
+	var value := _to_float(raw["value"])
+	if is_nan(value):
+		return str(raw["value"])
+	return "%.2f×" % value
+
+
+func _cfg_option_int(canonical: String) -> int:
+	var raw := _cfg_raw(canonical)
+	if not raw["found"]:
+		return -1
+	var value := _to_float(raw["value"])
+	if is_nan(value):
+		return -1
+	return int(round(value))
+
+
+func _fmt_judge_criteria() -> String:
+	var mode := _cfg_option_int("judge_criteria")
+	if mode < 0:
+		return NOT_PROVIDED
+	match mode:
+		0:
+			return "最临近"
+		1:
+			return "最佳时机(先现先判)"
+		_:
+			return str(mode)
+
+
+func _fmt_judge_window() -> String:
+	var option := _cfg_option_int("judge_window_ms")
+	if option < 0:
+		return NOT_PROVIDED
+	var options: Array[String] = ["垂直全幅", "1s", "500ms", "250ms"]
+	if option < options.size():
+		return options[option]
+	return str(option)
+
+
+func _fmt_judge_invalid_timing() -> String:
+	var option := _cfg_option_int("judge_invalid_timing")
+	if option < 0:
+		return NOT_PROVIDED
+	var options: Array[String] = ["立即", "Perfect后", "Great后", "Good后"]
+	if option < options.size():
+		return options[option]
+	return str(option)
+
+
+func _has_judge_window_data() -> bool:
+	for key in ["perfect_time", "great_time", "good_time", "bad_time"]:
+		if _cfg_raw(key)["found"]:
+			return true
+	return false
+
+
+func _fmt_judge_windows() -> String:
+	var parts: Array[String] = []
+	for key in ["perfect_time", "great_time", "good_time", "bad_time"]:
+		var raw := _cfg_raw(key)
+		if not raw["found"]:
+			parts.append("—")
+			continue
+		var value := _to_float(raw["value"])
+		if is_nan(value):
+			parts.append(str(raw["value"]))
+			continue
+		parts.append(str(int(round(value * 1000.0))))
+	return "%s ms" % " / ".join(parts)
+
+
+func _fmt_long_connect_mode() -> String:
+	var raw := _cfg_raw("long_connect_center")
+	if not raw["found"]:
+		return NOT_PROVIDED
+	var value = raw["value"]
+	if value is bool:
+		return "中心连接" if value else "边缘连接"
+	if value is int or value is float:
+		return "中心连接" if not is_zero_approx(float(value)) else "边缘连接"
+	var text := str(value).strip_edges().to_lower()
+	if text in ["1", "true", "on", "yes", "center", "中心", "中心连接"]:
+		return "中心连接"
+	if text in ["0", "false", "off", "no", "edge", "边缘", "边缘连接"]:
+		return "边缘连接"
+	return str(value)
+
+
+func _fmt_px_int(canonical: String) -> String:
+	var raw := _cfg_raw(canonical)
+	if not raw["found"]:
+		return NOT_PROVIDED
+	var value := _to_float(raw["value"])
+	if is_nan(value):
+		return str(raw["value"])
+	return "%d px" % int(round(value))
 
 
 func _trim_number(v: float) -> String:

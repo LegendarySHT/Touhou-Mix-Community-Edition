@@ -879,14 +879,19 @@ func _request_binary(method: String, url: String, body: PackedByteArray,
 	return _finalize_raw_response(url, raw)
 
 ## 原始字节 GET 请求（回放二进制下载用），不解析 JSON；调用方按需指定 Accept 等请求头。
-func _request_bytes(method: String, url: String, headers: PackedStringArray = PackedStringArray(), timeout: float = 0.0) -> Dictionary:
+## on_progress: 可选下载进度回调（0..1 的 float）；expected_bytes 为已知的响应体字节数。
+## HTTPRequest 兜底路径不报告中间进度。
+func _request_bytes(method: String, url: String, headers: PackedStringArray = PackedStringArray(),
+		timeout: float = 0.0, on_progress: Callable = Callable(),
+		expected_bytes: int = 0) -> Dictionary:
 	var all_headers = headers.duplicate()
 	var effective_timeout := timeout if timeout > 0.0 else REQUEST_TIMEOUT
 	_emit_request_started(url)
 
 	var raw: Dictionary
 	if NetPool.is_available():
-		raw = await NetPool.request(method, url, all_headers, PackedByteArray(), effective_timeout)
+		raw = await NetPool.request(method, url, all_headers, PackedByteArray(), effective_timeout,
+			Callable(), on_progress, expected_bytes)
 	else:
 		raw = await _request_via_http_request_raw(method, url, all_headers, PackedByteArray(), effective_timeout)
 

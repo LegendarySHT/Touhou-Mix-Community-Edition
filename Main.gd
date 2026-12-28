@@ -600,6 +600,10 @@ func _on_score_replay_requested(record: Dictionary) -> void:
 	if UiStatMGR.current_state != origin_state:
 		GLogger.info("Replay launch cancelled: view changed during loading", "Main")
 		return
+	if PopupWindow.instance != null:
+		PopupWindow.instance.close_score_detail()
+	else:
+		GLogger.warning("PopupWindow 实例不可用，无法关闭成绩详情", "Main")
 	if UiStatMGR.current_state != UIStateManager.UIState.PLAY_VIEW:
 		UiStatMGR.change_state(UIStateManager.UIState.PLAY_VIEW)
 	EvtBus.start_replay_with.emit.call_deferred(payload)

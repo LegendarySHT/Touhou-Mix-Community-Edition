@@ -86,6 +86,17 @@ public partial class HttpConnectionPool : Node
 		}
 	}
 
+	private sealed class DownloadProgress
+	{
+		public long Received;
+		public long Total;
+
+		public DownloadProgress(long total)
+		{
+			Total = total;
+		}
+	}
+
 	/// <summary>
 	/// 按块写出请求体并原子累计已发送字节，供主线程轮询上传进度。
 	/// 只操作托管内存与流，不触碰任何 Godot 对象。
@@ -136,6 +147,7 @@ public partial class HttpConnectionPool : Node
 	private readonly ConcurrentDictionary<int, RequestState> _pending = new();
 	private readonly ConcurrentDictionary<int, PoolResult> _completed = new();
 	private readonly ConcurrentDictionary<int, UploadProgress> _uploads = new();
+	private readonly ConcurrentDictionary<int, DownloadProgress> _downloads = new();
 	private HttpClient? _client;
 	private int _nextId;
 	private volatile bool _shutdown;
@@ -145,7 +157,8 @@ public partial class HttpConnectionPool : Node
 	/// headers 为 GDScript 风格的 "Name: value" 数组；body 为空字节数组表示无请求体。
 	/// timeoutMs &lt;= 0 时使用默认 10 秒；超时只取消本次请求，不影响共享连接池。
 	/// </summary>
-	public int send_request(string method, string url, string[]? headers, byte[]? body, int timeoutMs)
+	public int send_request(string method, string url, string[]? headers, byte[]? body, int timeoutMs,
+		long expectedDownloadBytes = 0)
 	{
 		int id = Interlocked.Increment(ref _nextId);
 		long startedAt = System.Environment.TickCount64;
@@ -196,7 +209,9 @@ public partial class HttpConnectionPool : Node
 		{
 			_uploads[id] = progress;
 		}
-		_ = RunAsync(client, id, request, state, startedAt);
+		var downloadProgress = new DownloadProgress(expectedDownloadBytes > 0 ? expectedDownloadBytes : 0);
+		_downloads[id] = downloadProgress;
+		_ = RunAsync(client, id, request, state, startedAt, downloadProgress);
 		return id;
 	}
 
@@ -216,6 +231,26 @@ public partial class HttpConnectionPool : Node
 		}
 		long sent = Interlocked.Read(ref progress.Sent);
 		double ratio = (double)sent / progress.Total;
+		return Math.Clamp(ratio, 0.0, 1.0);
+	}
+
+	/// <summary>
+	/// 读取指定请求的响应体下载进度（0..1）；请求已结束或总长度未知返回 -1。
+	/// 只在 Godot 主线程调用；进度值由后台线程原子写入。
+	/// </summary>
+	public double get_download_progress(int id)
+	{
+		if (!_downloads.TryGetValue(id, out DownloadProgress? progress))
+		{
+			return -1.0;
+		}
+		long total = Interlocked.Read(ref progress.Total);
+		if (total <= 0)
+		{
+			return -1.0;
+		}
+		long received = Interlocked.Read(ref progress.Received);
+		double ratio = (double)received / total;
 		return Math.Clamp(ratio, 0.0, 1.0);
 	}
 
@@ -279,6 +314,7 @@ public partial class HttpConnectionPool : Node
 			}
 		}
 		_completed.Clear();
+		_downloads.Clear();
 		lock (_clientLock)
 		{
 			_client?.Dispose();
@@ -378,8 +414,10 @@ public partial class HttpConnectionPool : Node
 		return request;
 	}
 
-	private async Task RunAsync(HttpClient client, int id, HttpRequestMessage request, RequestState state, long startedAt)
+	private async Task RunAsync(HttpClient client, int id, HttpRequestMessage request, RequestState state,
+		long startedAt, DownloadProgress downloadProgress)
 	{
+		const int readChunkSize = 32 * 1024;
 		int resultCode = ResultRequestFailed;
 		int status = 0;
 		byte[] body = Array.Empty<byte>();
@@ -390,12 +428,32 @@ public partial class HttpConnectionPool : Node
 			using (request)
 			{
 				using HttpResponseMessage response = await client
-					.SendAsync(request, HttpCompletionOption.ResponseContentRead, state.Cts.Token)
+					.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, state.Cts.Token)
 					.ConfigureAwait(false);
 				status = (int)response.StatusCode;
 				if (response.Content != null)
 				{
-					body = await response.Content.ReadAsByteArrayAsync(state.Cts.Token).ConfigureAwait(false);
+					long contentLength = response.Content.Headers.ContentLength ?? 0;
+					if (contentLength > 0)
+					{
+						Interlocked.Exchange(ref downloadProgress.Total, contentLength);
+					}
+					await using Stream stream = await response.Content
+						.ReadAsStreamAsync(state.Cts.Token).ConfigureAwait(false);
+					using var bufferStream = new MemoryStream();
+					byte[] buffer = new byte[readChunkSize];
+					while (true)
+					{
+						int read = await stream.ReadAsync(buffer.AsMemory(0, readChunkSize), state.Cts.Token)
+							.ConfigureAwait(false);
+						if (read <= 0)
+						{
+							break;
+						}
+						bufferStream.Write(buffer, 0, read);
+						Interlocked.Add(ref downloadProgress.Received, read);
+					}
+					body = bufferStream.ToArray();
 				}
 				finalUrl = response.RequestMessage?.RequestUri?.ToString() ?? "";
 				resultCode = ResultSuccess;
@@ -427,6 +485,7 @@ public partial class HttpConnectionPool : Node
 		{
 			_pending.TryRemove(id, out _);
 			_uploads.TryRemove(id, out _);
+			_downloads.TryRemove(id, out _);
 			state.Cts.Dispose();
 			if (!state.CancelledByUser && !_shutdown)
 			{

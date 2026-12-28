@@ -30,24 +30,30 @@ static func is_available() -> bool:
 ##   body         已编码的请求体字节（可空；JSON 由调用方自行 stringify 后转 UTF-8）
 ##   timeout_sec  本次请求的超时秒数（<= 0 时由 C# 侧按 10 秒处理）
 ##   on_progress  可选上传进度回调：参数为 0..1 的 float，变化与完成时触发
+##   on_download_progress  可选下载进度回调：参数为 0..1 的 float，变化与完成时触发
+##   expected_download_bytes  已知的预期响应体字节数，供服务端未返回 Content-Length 时估算进度
 ## 返回原始结果字典（主线程）：
 ##   { result_code: int, status: int, body: PackedByteArray, error: String,
 ##     final_url: String, elapsed_ms: int }
 ## result_code 数值与 Godot HTTPRequest.Result 一致；HTTP 非 2xx 仍是 result_code = 0。
 static func request(method: String, url: String, headers: PackedStringArray = PackedStringArray(),
 		body: PackedByteArray = PackedByteArray(), timeout_sec: float = 10.0,
-		on_progress: Callable = Callable()) -> Dictionary:
+		on_progress: Callable = Callable(), on_download_progress: Callable = Callable(),
+		expected_download_bytes: int = 0) -> Dictionary:
 	var tree := _get_tree()
 	var pool := _get_pool()
 	if tree == null or pool == null:
 		return _error_result("pool_unavailable")
 	var timeout_ms := int(maxf(timeout_sec, 0.05) * 1000.0)
-	var request_id := int(pool.call("send_request", method, url, headers, body, timeout_ms))
+	var request_id := int(pool.call("send_request", method, url, headers, body, timeout_ms,
+		maxi(expected_download_bytes, 0)))
 	if request_id <= 0:
 		return _error_result("pool_rejected")
 	var first_poll := true
 	var last_progress := -1.0
+	var last_download_progress := -1.0
 	var progress_tracking := on_progress.is_valid()
+	var download_tracking := on_download_progress.is_valid()
 	while is_instance_valid(pool):
 		var result: Variant = pool.call("take_result", request_id)
 		if result is Dictionary:
@@ -57,12 +63,19 @@ static func request(method: String, url: String, headers: PackedStringArray = Pa
 				await tree.process_frame
 			if progress_tracking and last_progress < 1.0:
 				on_progress.call(1.0)
+			if download_tracking and last_download_progress < 1.0:
+				on_download_progress.call(1.0)
 			return result
 		if progress_tracking:
 			var progress := float(pool.call("get_upload_progress", request_id))
 			if progress >= 0.0 and not is_equal_approx(progress, last_progress):
 				last_progress = progress
 				on_progress.call(progress)
+		if download_tracking:
+			var download_progress := float(pool.call("get_download_progress", request_id))
+			if download_progress >= 0.0 and not is_equal_approx(download_progress, last_download_progress):
+				last_download_progress = download_progress
+				on_download_progress.call(download_progress)
 		first_poll = false
 		await tree.process_frame
 	return _error_result("pool_freed")

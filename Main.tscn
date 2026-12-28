@@ -272,10 +272,13 @@ expand_mode = 3
 script = ExtResource("3_vbg")
 metadata/_edit_lock_ = true
 
-[node name="TaskProgress" type="ProgressBar" parent="." unique_id=222059329]
+[node name="TopOverlayLayer" type="CanvasLayer" parent="." unique_id=2157024817]
+layer = 1025
+
+[node name="TaskProgress" type="ProgressBar" parent="TopOverlayLayer" unique_id=222059329]
 unique_name_in_owner = true
 visible = false
-z_index = 100
+mouse_filter = 2
 layout_mode = 1
 anchors_preset = -1
 anchor_right = 1.0

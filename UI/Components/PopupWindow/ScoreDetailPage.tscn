@@ -180,7 +180,7 @@ custom_minimum_size = Vector2(0, 42)
 layout_mode = 2
 size_flags_horizontal = 3
 toggle_mode = true
-text = "谱面配置"
+text = "用户配置"
 
 [node name="ExtraTab" type="Button" parent="Margin/RootBox/TabBar"]
 unique_name_in_owner = true

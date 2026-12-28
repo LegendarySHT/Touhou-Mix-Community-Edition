@@ -592,12 +592,21 @@ func fetch_replay_meta(score_id: int) -> Dictionary:
 	return normalized
 
 
+## 回放二进制是否已在内存或磁盘缓存中，可供调用方提前判断是否需要显示下载进度
+func is_replay_data_cached(score_id: int) -> bool:
+	if score_id <= 0:
+		return false
+	return not _peek_cached_replay_data(score_id).is_empty()
+
+
 ## 下载某条成绩的回放二进制数据；body 为 gzip 压缩的回放字节。
 ## 内存 LRU 或磁盘缓存命中直接返回，网络成功后写入两处缓存。
-func download_replay(score_id: int) -> Dictionary:
+## on_progress: 可选下载进度回调（0..1 的 float）；expected_bytes 为回放元数据记录的字节数。
+func download_replay(score_id: int, on_progress: Callable = Callable(),
+		expected_bytes: int = 0) -> Dictionary:
 	if score_id <= 0:
 		return { "ok": false, "status": 0, "body": PackedByteArray(),
-			"result_code": -1, "error": "invalid_score_id" }
+			"result_code": -1, "error": "invalid_score_id", "cached": false }
 	var cached_body := _peek_cached_replay_data(score_id)
 	if not cached_body.is_empty():
 		return {
@@ -606,14 +615,16 @@ func download_replay(score_id: int) -> Dictionary:
 			"body": cached_body,
 			"result_code": 0,
 			"error": "",
+			"cached": true,
 		}
 	if ServiceHub.net == null:
 		return { "ok": false, "status": 0, "body": PackedByteArray(),
-			"result_code": -1, "error": "network_not_ready" }
+			"result_code": -1, "error": "network_not_ready", "cached": false }
 	var result: Dictionary = await ServiceHub.net._request_bytes(
 		"GET", replay_download_url(ServiceHub.net.server_url, score_id),
 		PackedStringArray(["Accept: application/octet-stream"]),
-		NetManager.UPLOAD_REQUEST_TIMEOUT)
+		NetManager.UPLOAD_REQUEST_TIMEOUT, on_progress, expected_bytes)
+	result["cached"] = false
 	var raw_body: Variant = result.get("body", PackedByteArray())
 	if raw_body is PackedByteArray:
 		result["body"] = raw_body

@@ -13,8 +13,9 @@ func _make_page():
 	return page
 
 
-func test_回放生成配置可推断难度并补全输入模式与轨道() -> void:
+func test_回放生成配置补全输入模式轨道与其它配置() -> void:
 	var page = _make_page()
+	assert_eq((page.get_node("%ConfigTab") as Button).text, "用户配置")
 	page.set_replay_meta({"generation": {
 		"lane_count": 12, "density_cap_per_sec": 8, "instant_block_threshold": 0.2,
 		"short_block_threshold": 1.0, "min_tap_interval": 0.15, "cooldown_seconds": 0.15,
@@ -34,6 +35,13 @@ func test_回放生成配置可推断难度并补全输入模式与轨道() -> v
 		"accuracyHistory": [{"timeMs": 1000, "accuracy": 0.98}, {"timeMs": 50000, "accuracy": 0.995}],
 		"earlyCount": 60, "lateCount": 40,
 		"selected_track_configs": {"1": [0], "2": [0, 2]},
+		"note_fall_mode": 0, "note_fall_time": 0.7,
+		"note_fall_speed_after_judge_multiplier": 1.25,
+		"judge_criteria": 1, "judge_window_ms": 2, "judge_invalid_timing": 1,
+		"perfect_time": 0.05, "great_time": 0.1, "good_time": 0.15, "bad_time": 0.2,
+		"judge_line_position": 230, "check_instant_blocks_when_finger_up": true,
+		"only_perfect_instant_blocks_before_judge": false, "long_connect_center": false,
+		"note_visual_width": 180.45, "note_judge_width": 90.2,
 	})
 	assert_eq(page.call("_fmt_input_mode"), "键盘模式")
 	assert_eq(page.call("_fmt_effective_lanes"), "8 轨")
@@ -45,6 +53,16 @@ func test_回放生成配置可推断难度并补全输入模式与轨道() -> v
 	var late_raw: Dictionary = page.call("_record_int_opt", ["lateCount", "late_count"])
 	assert_eq(int(early_raw.get("value", -1)), 60, "回放统计应补全 Early 计数")
 	assert_eq(int(late_raw.get("value", -1)), 40, "回放统计应补全 Late 计数")
+	assert_eq(page.call("_fmt_note_fall_mode"), "匀速")
+	assert_eq(page.call("_fmt_note_fall_time"), "0.70 s")
+	assert_eq(page.call("_fmt_fall_speed_multiplier"), "1.25×")
+	assert_eq(page.call("_fmt_judge_criteria"), "最佳时机(先现先判)")
+	assert_eq(page.call("_fmt_judge_window"), "500ms")
+	assert_eq(page.call("_fmt_judge_invalid_timing"), "Perfect后")
+	assert_eq(page.call("_fmt_judge_windows"), "50 / 100 / 150 / 200 ms")
+	assert_eq(page.call("_fmt_long_connect_mode"), "边缘连接")
+	var other_rows: Array = page.call("_build_other_config_rows")
+	assert_eq(other_rows.size(), 13, "其它配置应显示全部已解析字段")
 
 
 func test_公开玩家资料补全昵称与总PP等级() -> void:
@@ -67,3 +85,47 @@ func test_无榜单名次时隐藏名次占位横线() -> void:
 	var ranked_label := ranked.get_node("%RankLabel") as Label
 	assert_true(ranked_label.visible)
 	assert_eq(ranked_label.text, "第 3 名")
+
+
+func test_回放头合并推断下落模式与判定配置() -> void:
+	var launcher = load("res://Game/ReplayLauncher.gd").new()
+	var calc := NoteFallCalculator.new()
+	var linear_lut := PackedFloat32Array()
+	var quad_lut := PackedFloat32Array()
+	linear_lut.resize(17)
+	quad_lut.resize(17)
+	for i in range(17):
+		var p := float(i) / 16.0
+		linear_lut[i] = calc.evaluate_curve_progress(p, Tween.TRANS_LINEAR, Tween.EASE_IN)
+		quad_lut[i] = calc.evaluate_curve_progress(p, Tween.TRANS_QUAD, Tween.EASE_IN)
+	var stats := {}
+	launcher.call("_merge_header_stats", stats, {
+		"judge": {
+			"keyboardMode": false, "laneCount": 8,
+			"fallPreMs": 700.0, "fallSpeed": 1.0, "afterSpeedInv": 0.5,
+			"beforeCurveLut": quad_lut, "afterCurveLut": quad_lut,
+			"judgeMode": 1, "judgeWindowMs": 1000, "judgeInvalidTiming": 2,
+			"checkSlideWhenFingerUp": true, "onlyPerfectSlides": false,
+			"longConnectCenter": true, "viewportHeight": 1080.0, "judgeLineY": 850.0,
+			"noteJudgeWidth": 120.0, "noteVisualWidth": 180.0,
+			"windows": {"perfect": 50.0, "great": 150.0, "good": 200.0, "bad": 500.0},
+		},
+		"claim": {"playDurationMs": 1000.0},
+		"platform": {"os": "Android"},
+	})
+	assert_eq(int(stats.get("note_fall_mode", -1)), 1, "QUAD/IN 曲线应推断为加速下落")
+	assert_almost_eq(float(stats.get("note_fall_time", 0.0)), 0.7, 0.0001)
+	assert_almost_eq(float(stats.get("note_fall_speed_after_judge_multiplier", 0.0)), 2.0, 0.0001)
+	assert_eq(int(stats.get("judge_window_ms", -1)), 1, "1000ms 应映射为 1s 选项")
+	assert_almost_eq(float(stats.get("perfect_time", 0.0)), 0.05, 0.0001)
+	assert_eq(int(stats.get("judge_line_position", -1)), 230)
+	assert_eq(bool(stats.get("long_connect_center", false)), true)
+	stats = {}
+	launcher.call("_merge_header_stats", stats, {
+		"judge": {
+			"keyboardMode": false, "laneCount": 8,
+			"beforeCurveLut": linear_lut, "afterCurveLut": linear_lut,
+		},
+		"claim": {}, "platform": {},
+	})
+	assert_eq(int(stats.get("note_fall_mode", -1)), 0, "LINEAR 曲线应推断为匀速")
