@@ -154,6 +154,7 @@ static func get_setting_groups() -> Array:
 				"name_zh": "自动上传成绩",
 				"description": "结算后自动上传成绩",
 				"type": "TYPE_OPTION",
+				"advanced": true,
 				"options": [
 					{"text_en": "Off", "text_zh": "关闭"},
 					{"text_en": "On", "text_zh": "开启"}
@@ -162,9 +163,10 @@ static func get_setting_groups() -> Array:
 			{
 				"id": "save_replay_diagnostics",
 				"name_en": "Save Replay Diagnostics",
-				"name_zh": "保存回放诊断数据",
+				"name_zh": "保存回放诊断",
 				"description": "将本地回放与谱面诊断文件保存到存储目录，仅用于排查问题，不会上传",
 				"type": "TYPE_OPTION",
+				"advanced": true,
 				"options": [
 					{"text_en": "Off", "text_zh": "关闭"},
 					{"text_en": "On", "text_zh": "开启"}
@@ -364,6 +366,7 @@ static func get_setting_groups() -> Array:
 			},
 			{
 				"id": "long_block_length_scaling",
+				"advanced": true,
 				"name_en": "Long Block Length Scaling",
 				"name_zh": "长条时间长度缩放",
 				"description": "长条时长缩放比例，范围 10-100",
@@ -372,7 +375,6 @@ static func get_setting_groups() -> Array:
 			},
 			{
 				"id": "max_simultaneous_blocks",
-				"advanced": true,
 				"name_en": "Max Simultaneous Blocks",
 				"name_zh": "最大并排下落音符",
 				"description": "并排下落音符数上限，范围 0-64（0 为不限制）",
@@ -380,7 +382,6 @@ static func get_setting_groups() -> Array:
 			},
 			{
 				"id": "min_tap_interval",
-				"advanced": true,
 				"name_en": "Min Tap Interval",
 				"name_zh": "连点最小时间间隔",
 				"description": "点块连点最小间隔，范围 0-60",
@@ -389,7 +390,6 @@ static func get_setting_groups() -> Array:
 			},
 			{
 				"id": "min_touch_cooldown_time",
-				"advanced": true,
 				"name_en": "Min Touch Cooldown Time",
 				"name_zh": "最小点击冷却时间",
 				"description": "手指点击最短冷却时间，范围 0-60",
@@ -398,7 +398,6 @@ static func get_setting_groups() -> Array:
 			},
 			{
 				"id": "max_touch_move_speed",
-				"advanced": true,
 				"name_en": "Max Touch Move Speed",
 				"name_zh": "手指最大移动速度",
 				"description": "相邻音符水平移动速度上限，范围 1-100000",
@@ -407,45 +406,11 @@ static func get_setting_groups() -> Array:
 			},
 			{
 				"id": "max_block_coalesce_time",
-				"advanced": true,
 				"name_en": "Note Density Cap",
 				"name_zh": "音符生成密度上限",
 				"description": "每秒按压时刻组数上限，范围 0-1000（0 为不限制）",
 				"type": "TYPE_LINE_EDIT",
 				"unit": "组/秒"
-			},
-			{
-				"id": "generate_short_connect",
-				"name_en": "Generate Short Connect",
-				"name_zh": "是否连接所有并排的点块",
-				"description": "连接并排下落的点块、滑块与长条",
-				"type": "TYPE_OPTION",
-				"not_implemented": true,
-				"options": [
-					{"text_en": "Off", "text_zh": "关闭"},
-					{"text_en": "On", "text_zh": "开启"}
-				]
-			},
-			{
-				"id": "generate_instant_connect",
-				"name_en": "Generate Instant Connect",
-				"name_zh": "是否连接上下相邻的滑块",
-				"description": "连接同轨时间差较小的滑块",
-				"type": "TYPE_OPTION",
-				"not_implemented": true,
-				"options": [
-					{"text_en": "Off", "text_zh": "关闭"},
-					{"text_en": "On", "text_zh": "开启"}
-				]
-			},
-			{
-				"id": "instant_connect_max_time",
-				"name_en": "Instant Connect Max Time",
-				"name_zh": "被连接音符的最大时间差",
-				"description": "被连接音符的最大时间差，范围 0-60",
-				"type": "TYPE_LINE_EDIT",
-				"not_implemented": true,
-				"unit": "s"
 			},
 		]
 	},
@@ -563,6 +528,7 @@ static func get_setting_groups() -> Array:
 			},
 			{
 				"id": "check_instant_blocks_when_finger_up",
+				"advanced": true,
 				"name_en": "Check Instant Blocks When Finger Up",
 				"name_zh": "抬手时判定滑块",
 				"description": "抬手时判定范围内的滑块",
@@ -574,6 +540,7 @@ static func get_setting_groups() -> Array:
 			},
 			{
 				"id": "only_perfect_instant_blocks_before_judge",
+				"advanced": true,
 				"name_en": "Only Perfect Instant Blocks Before Judge",
 				"name_zh": "仅判定完美滑块",
 				"description": "滑块进入 Perfect 区间前无法判定",
@@ -788,7 +755,6 @@ static func get_setting_groups() -> Array:
 				"name_zh": "轨道光效宽度",
 				"description": "光效宽度跟随音符或轨道宽度",
 				"type": "TYPE_OPTION",
-				"advanced": true,
 				"options": [
 					{"text_en": "Note Width", "text_zh": "跟随音符宽度"},
 					{"text_en": "Lane Width", "text_zh": "跟随轨道宽度"}
@@ -804,6 +770,7 @@ static func get_setting_groups() -> Array:
 			},
 			{
 				"id": "play_background",
+				"advanced": true,
 				"name_en": "Play Background",
 				"name_zh": "游玩界面背景",
 				"description": "修改游玩界面背景",
@@ -882,6 +849,7 @@ static func get_setting_groups() -> Array:
 			},
 			{
 				"id": "main_background",
+				"advanced": true,
 				"name_en": "Main Background",
 				"name_zh": "主界面背景",
 				"description": "修改主界面背景",
@@ -890,6 +858,7 @@ static func get_setting_groups() -> Array:
 			},
 			{
 				"id": "store_background",
+				"advanced": true,
 				"name_en": "Store Background",
 				"name_zh": "商店界面背景",
 				"description": "修改商店界面背景",
@@ -898,6 +867,7 @@ static func get_setting_groups() -> Array:
 			},
 			{
 				"id": "score_background",
+				"advanced": true,
 				"name_en": "Score Background",
 				"name_zh": "结算界面背景",
 				"description": "修改结算界面背景",
@@ -906,14 +876,16 @@ static func get_setting_groups() -> Array:
 			},
 			{
 				"id": "track_background",
+				"advanced": true,
 				"name_en": "Track Background",
-				"name_zh": "音轨编辑界面背景",
-				"description": "修改音轨编辑界面背景",
+				"name_zh": "音轨界面背景",
+				"description": "修改音轨界面背景",
 				"type": "TYPE_BUTTON",
 				"on_click": "_popup_track_background_adjust"
 			},
 			{
 				"id": "midi_background",
+				"advanced": true,
 				"name_en": "Midi Background",
 				"name_zh": "谱面详情界面背景",
 				"description": "修改谱面详情界面背景",
@@ -922,6 +894,7 @@ static func get_setting_groups() -> Array:
 			},
 			{
 				"id": "setting_background",
+				"advanced": true,
 				"name_en": "Setting Background",
 				"name_zh": "设置界面背景",
 				"description": "修改设置界面背景",
