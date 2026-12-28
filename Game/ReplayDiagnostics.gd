@@ -6,10 +6,16 @@ extends RefCounted
 
 const ENV_VAR := "THMIX_REPLAY_DIAGNOSTICS"
 const CONFIG_KEY := "save_replay_diagnostics"
+const DIR_NAME := "ReplayDiagnostics"
 
 
 static func is_enabled(config_value: int) -> bool:
 	return config_value != 0
+
+
+## 当前存储根下的回放诊断文件目录（保留尾部斜杠）
+static func get_dir_path() -> String:
+	return PathHelper.get_storage_root() + DIR_NAME + "/"
 
 
 static func should_dump(self_check_ok: bool, env_value: String,

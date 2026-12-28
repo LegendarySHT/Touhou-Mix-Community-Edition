@@ -2,6 +2,7 @@ extends "res://tests/helpers/base_test.gd"
 
 const FakeNetScript := preload("res://tests/helpers/fake_score_net_manager.gd")
 const ScoreManagerScript := preload("res://Core/ScoreManager.gd")
+const OnlineCache := preload("res://Core/OnlineContentCache.gd")
 
 var _fake_net: NetManager = null
 var _old_net_def: Variant = null
@@ -25,6 +26,8 @@ func before_each() -> void:
 
 
 func after_each() -> void:
+	OnlineCache.invalidate(OnlineCache.DIR_REPLAYS, "data|42")
+	ScoreManagerScript._replay_data_cache.erase(ScoreManagerScript._replay_memory_key("data", 42))
 	ScoreManagerScript.instance = _old_score_instance
 	if _had_net_def:
 		ServiceHub._defs["NetManager"] = _old_net_def
@@ -94,3 +97,6 @@ func test_上传等待成绩与回放两步都完成() -> void:
 	assert_true(result.get("ok", false), "两步都完成才返回成功")
 	assert_true(result.get("replay_uploaded", false), "成功结果应标记回放已上传")
 	assert_eq(fake.replay_progress_events, [0.5, 1.0], "进度回调应包含中间进度与完成 1.0")
+	assert_true(manager.is_replay_data_cached(42), "回放上传成功后应写入本地回放缓存")
+	var cached_blob: PackedByteArray = ScoreManagerScript._peek_cached_replay_data(42)
+	assert_true(cached_blob == replay_blob, "缓存内容应为刚上传的回放字节")

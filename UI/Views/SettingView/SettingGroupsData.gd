@@ -57,6 +57,31 @@ static func get_setting_groups() -> Array:
 				]
 			},
 			{
+				"id": "save_log_file",
+				"name_en": "Save Log Files",
+				"name_zh": "保存日志文件",
+				"description": "将运行日志写入存储目录的 Logs 文件夹",
+				"type": "TYPE_OPTION",
+				"advanced": true,
+				"apply_mode": "immediate",
+				"options": [
+					{"text_en": "Off", "text_zh": "关闭"},
+					{"text_en": "On", "text_zh": "开启"}
+				]
+			},
+			{
+				"id": "save_replay_diagnostics",
+				"name_en": "Save Replay Diagnostics",
+				"name_zh": "保存回放诊断",
+				"description": "将本地回放与谱面诊断文件保存到存储目录，并将自己已上传的回放写入本地回放缓存；诊断文件不会上传",
+				"type": "TYPE_OPTION",
+				"advanced": true,
+				"options": [
+					{"text_en": "Off", "text_zh": "关闭"},
+					{"text_en": "On", "text_zh": "开启"}
+				]
+			},
+			{
 				"id": "language",
 				"name_en": "Language",
 				"name_zh": "语言",
@@ -149,22 +174,19 @@ static func get_setting_groups() -> Array:
 			"on_click": "_clear_online_cache"
 		},
 		{
+			"id": "clear_log_files",
+			"name_en": "Clear Log Files",
+			"name_zh": "清除所有日志文件",
+			"description": "删除本地日志文件与回放诊断文件",
+			"type": "TYPE_BUTTON",
+			"advanced": true,
+			"on_click": "_clear_log_files"
+		},
+		{
 			"id": "auto_upload_score",
 			"name_en": "Auto Upload Score",
 				"name_zh": "自动上传成绩",
 				"description": "结算后自动上传成绩",
-				"type": "TYPE_OPTION",
-				"advanced": true,
-				"options": [
-					{"text_en": "Off", "text_zh": "关闭"},
-					{"text_en": "On", "text_zh": "开启"}
-				]
-			},
-			{
-				"id": "save_replay_diagnostics",
-				"name_en": "Save Replay Diagnostics",
-				"name_zh": "保存回放诊断",
-				"description": "将本地回放与谱面诊断文件保存到存储目录，仅用于排查问题，不会上传",
 				"type": "TYPE_OPTION",
 				"advanced": true,
 				"options": [

@@ -1019,7 +1019,7 @@ func _is_replay_diagnostics_enabled() -> bool:
 ## 本地诊断：把本局实际谱面音符数组与时间参数落入当前存储根，供与桌面重算结果
 ## 逐字节比对。受 save_replay_diagnostics 开关控制（默认开），绝不自动上传。
 func _dump_replay_chart_diagnostic(generation: Dictionary, chart_fingerprint: String) -> void:
-	var chart_dir := PathHelper.get_storage_root() + "ReplayDiagnostics/"
+	var chart_dir := ReplayDiagnosticsLib.get_dir_path()
 	if not PathHelper.ensure_dir_exists(chart_dir):
 		return
 	var nonce := Time.get_ticks_usec()
@@ -1092,7 +1092,7 @@ func _finalize_replay_recording(snapshot: Dictionary) -> void:
 	var compressed_bytes := int(result.get("compressedBytes", 0))
 	var chart_fp := str(result.get("chartFingerprint", ""))
 	var config_fp := str(result.get("configFingerprint", ""))
-	var diagnostics_dir := PathHelper.get_storage_root() + "ReplayDiagnostics/"
+	var diagnostics_dir := ReplayDiagnosticsLib.get_dir_path()
 	var diagnostic_path := ReplayDiagnosticsLib.maybe_dump(
 		diagnostics_dir,
 		current_midi.file_hash,

@@ -15,6 +15,7 @@ static var mappings: Dictionary = {
 	"ui_scale_mode": {"key": "ui_scale_mode", "value_type": "int"},
 	"split_song_list": {"key": "split_song_list", "value_type": "int"},
 	"enable_log_console": {"key": "enable_log_console", "value_type": "int"},
+	"save_log_file": {"key": "save_log_file", "value_type": "int"},
 	"language": {"key": "language", "value_type": "int"},
 	"album_sort_method": {"key": "album_sort_method", "value_type": "string"},
 	"album_sort_direction": {"key": "album_sort_direction", "value_type": "string"},

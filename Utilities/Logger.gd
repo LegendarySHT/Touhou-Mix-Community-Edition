@@ -22,8 +22,14 @@ enum LogLevel {
 ## 当前日志级别（低于此级别的日志会被忽略）
 var current_level: LogLevel = LogLevel.DEBUG
 
-## 是否输出到文件
+## 是否输出到文件（_ready 后先等配置就绪再应用 save_log_file）
 var log_to_file: bool = true
+## save_log_file 配置是否已应用；单元测试直接 new() 不经过 _ready 时按已应用处理
+var _file_setting_applied: bool = true
+## 配置未就绪前暂存到内存的日志行，等开关确定后落盘或丢弃
+var _deferred_file_lines: Array[String] = []
+## 暂存上限，避免配置加载异常时无限占用内存
+const _DEFERRED_FILE_LINES_LIMIT := 2000
 
 ## 是否输出到控制台
 var log_to_console: bool = true
@@ -75,11 +81,17 @@ var _main_thread_id: int = -1
 func _ready() -> void:
 	add_to_group("singleton")
 	_main_thread_id = OS.get_thread_caller_id()
-	_init_log_path()
+	# 配置加载前先不写盘：暂存待写行，等 Main 读取 save_log_file 后统一落盘或丢弃
+	_file_setting_applied = false
+	log_to_file = false
 	_start_writer_thread()
+	if EvtBus != null and not EvtBus.config_changed.is_connected(_on_config_changed):
+		EvtBus.config_changed.connect(_on_config_changed)
 
 ## 初始化日志文件路径（含日期）并确保目录存在
 func _init_log_path() -> void:
+	if not log_to_file:
+		return
 	var date = Time.get_date_string_from_system()
 	var logs_dir = PathHelper.get_logs_dir()  # 通过 PathHelper 获取平台自适应路径
 
@@ -94,9 +106,65 @@ func refresh_log_path() -> void:
 	_mutex.lock()
 	_close_file()
 	log_file_path = ""
-	_init_log_path()
+	if _file_setting_applied and log_to_file:
+		_init_log_path()
 	_mutex.unlock()
 	_start_writer_thread()
+
+## 首次读取配置后应用日志写盘开关：启用时补写启动期暂存日志，关闭时丢弃暂存
+func apply_log_file_setting(enabled: bool) -> void:
+	if _file_setting_applied:
+		set_log_to_file(enabled)
+		return
+	_stop_writer_thread()
+	_mutex.lock()
+	var deferred := _deferred_file_lines.duplicate()
+	_deferred_file_lines.clear()
+	_mutex.unlock()
+	_file_setting_applied = true
+	log_to_file = enabled
+	if enabled:
+		_mutex.lock()
+		_init_log_path()
+		if _ensure_file_open():
+			for line in deferred:
+				_log_file.store_line(line)
+			_log_file.flush()
+		_mutex.unlock()
+	_start_writer_thread()
+
+## 运行时切换是否写盘：关闭时先排空队列并关闭当前日志句柄
+func set_log_to_file(enabled: bool) -> void:
+	if not _file_setting_applied:
+		apply_log_file_setting(enabled)
+		return
+	if log_to_file == enabled:
+		return
+	_stop_writer_thread()
+	log_to_file = enabled
+	if enabled and log_file_path.is_empty():
+		_mutex.lock()
+		_init_log_path()
+		_mutex.unlock()
+	_start_writer_thread()
+
+func _on_config_changed(key: String, value: Variant) -> void:
+	if not _file_setting_applied:
+		return
+	if key == "save_log_file":
+		set_log_to_file(_parse_enabled_value(value))
+	elif key == "*":
+		var config := ServiceHub.config
+		if config != null:
+			set_log_to_file(config.get_int("save_log_file", 1) != 0)
+
+static func _parse_enabled_value(value: Variant) -> bool:
+	if value is bool:
+		return value
+	if value is int or value is float:
+		return value != 0
+	var s := str(value).strip_edges().to_lower()
+	return not (s.is_empty() or s == "0" or s == "false" or s == "off" or s == "no")
 
 ## 确保日志目录存在
 func _ensure_log_directory() -> void:
@@ -202,6 +270,10 @@ func _log(level: LogLevel, message: String, context: String = "") -> void:
 
 	_mutex.lock()
 	_ring_append(level, timestamp, context, message)
+	if not _file_setting_applied:
+		_deferred_file_lines.append(full_message)
+		if _deferred_file_lines.size() > _DEFERRED_FILE_LINES_LIMIT:
+			_deferred_file_lines.pop_front()
 	if _writer_running:
 		_pending.append(full_message)
 		if level >= LogLevel.ERROR:
@@ -441,10 +513,11 @@ func clear_log_file() -> void:
 	_stop_writer_thread()
 	_mutex.lock()
 	_close_file()
-	var file = FileAccess.open(log_file_path, FileAccess.WRITE)
-	if file:
-		file.truncate_64(0)
-		file.close()
+	if log_to_file and not log_file_path.is_empty():
+		var file = FileAccess.open(log_file_path, FileAccess.WRITE)
+		if file:
+			file.truncate_64(0)
+			file.close()
 	_mutex.unlock()
 	_start_writer_thread()
 
@@ -454,13 +527,64 @@ func get_log_contents() -> String:
 	_mutex.lock()
 	_close_file()
 	var content := ""
-	var file = FileAccess.open(log_file_path, FileAccess.READ)
-	if file != null:
-		content = file.get_as_text()
-		file.close()
+	if not log_file_path.is_empty():
+		var file = FileAccess.open(log_file_path, FileAccess.READ)
+		if file != null:
+			content = file.get_as_text()
+			file.close()
 	_mutex.unlock()
 	_start_writer_thread()
 	return content
+
+## 删除给定目录下的所有文件（保留目录本身）。先排空并关闭日志句柄，完成后恢复 writer。
+func clear_log_files(directories: Array) -> void:
+	_stop_writer_thread()
+	for raw in directories:
+		var dir_path := str(raw)
+		if dir_path.is_empty():
+			continue
+		clear_directory_files(dir_path)
+	_start_writer_thread()
+
+## 统计目录（含子目录）下所有文件占用的总字节数
+static func get_directory_size_bytes(dir_path: String) -> int:
+	var total := 0
+	if dir_path.is_empty():
+		return 0
+	var dir := DirAccess.open(dir_path)
+	if dir == null:
+		return 0
+	dir.list_dir_begin()
+	var entry_name := dir.get_next()
+	while not entry_name.is_empty():
+		if entry_name != "." and entry_name != "..":
+			var full := dir_path.path_join(entry_name)
+			if dir.current_is_dir():
+				total += get_directory_size_bytes(full)
+			else:
+				total += FileAccess.get_size(full)
+		entry_name = dir.get_next()
+	dir.list_dir_end()
+	return total
+
+## 删除目录（含子目录）下的所有文件，保留目录本身
+static func clear_directory_files(dir_path: String) -> void:
+	if dir_path.is_empty():
+		return
+	var dir := DirAccess.open(dir_path)
+	if dir == null:
+		return
+	dir.list_dir_begin()
+	var entry_name := dir.get_next()
+	while not entry_name.is_empty():
+		if entry_name != "." and entry_name != "..":
+			var full := dir_path.path_join(entry_name)
+			if dir.current_is_dir():
+				clear_directory_files(full)
+			else:
+				DirAccess.remove_absolute(full)
+		entry_name = dir.get_next()
+	dir.list_dir_end()
 
 # ===== 供实时日志面板读取的只读接口 =====
 

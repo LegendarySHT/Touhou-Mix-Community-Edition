@@ -378,6 +378,7 @@ func _upload_replay_step(score_id: int, replay_blob: PackedByteArray, token: Str
 	if replay_result.get("ok", false):
 		if int(_replay_session.get("score_id", 0)) == score_id:
 			_replay_session = {}
+		_cache_uploaded_replay(score_id, replay_blob)
 		var success := score_result.duplicate()
 		success["replay_uploaded"] = true
 		return success
@@ -562,6 +563,16 @@ static func _cache_replay_data(score_id: int, data: PackedByteArray) -> void:
 	_store_replay_data_memory(score_id, data)
 	OnlineCache.write(OnlineCache.DIR_REPLAYS, _replay_data_disk_key(score_id),
 		Marshalls.raw_to_base64(data))
+
+## 自己上传成功的回放字节与诊断文件、服务端保存内容一致；开启保存回放诊断时
+## 同步写入回放数据缓存，查看自己的成绩时可直接命中缓存，无需重新联网下载。
+func _cache_uploaded_replay(score_id: int, replay_blob: PackedByteArray) -> void:
+	if score_id <= 0 or replay_blob.is_empty():
+		return
+	var config := ServiceHub.config
+	if config != null and config.get_int("save_replay_diagnostics", 1) == 0:
+		return
+	_cache_replay_data(score_id, replay_blob)
 
 ## 先查内存 LRU，再查磁盘缓存（base64 文本）；未命中返回空字节
 static func _peek_cached_replay_data(score_id: int) -> PackedByteArray:

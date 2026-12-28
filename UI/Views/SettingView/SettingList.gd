@@ -8,6 +8,7 @@ var item_separator: String = "res://UI/Views/SettingView/Seperator.tscn"
 var setting_items: Dictionary = {}  # 存储所有设置项，键为id，值为SettingItem
 
 const OnlineCache := preload("res://Core/OnlineContentCache.gd")
+const ReplayDiagnosticsLib := preload("res://Game/ReplayDiagnostics.gd")
 const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 const VALUE_BUTTON_SCENE := preload("res://UI/Views/SettingView/ValueButton.tscn")
 var _value_button_instance: Button = null
@@ -135,8 +136,9 @@ func load_settings(setting: Dictionary = {}):
 	# 应用音符颜色的互斥锁定（随机 → 统一 / 单色 二选一）
 	_apply_note_color_dependency_state()
 
-	# 清除缓存按钮的文案带实时占用大小，每次重建设置列表时刷新
+	# 清除缓存/日志按钮的文案带实时占用大小，每次重建设置列表时刷新
 	_refresh_cache_clear_button()
+	_refresh_log_clear_button()
 
 	# 连接状态项同理：文案/按钮态取决于 NetManager 当前状态，重建设置列表时同步一次
 	_refresh_connection_item()
@@ -668,6 +670,34 @@ func _refresh_cache_clear_button() -> void:
 	var size_text := OnlineCache.format_size(OnlineCache.total_size_bytes())
 	btn.text = "清除（%s）" % size_text
 	btn.tooltip_text = "删除本地保存的在线内容缓存，下次进入各页面将重新联网获取"
+
+# ===== 日志文件与回放诊断清除入口 =====
+
+## 日志模块写盘目录与回放诊断目录（清除按钮的统计与删除范围）
+func _log_file_directories() -> Array:
+	return [PathHelper.get_logs_dir(), ReplayDiagnosticsLib.get_dir_path()]
+
+## 删除日志模块写盘的文件与回放诊断文件（保留目录本身）
+func _clear_log_files() -> void:
+	# 先记录一条日志（随后随文件一起删除），避免清完立即又生成新文件
+	GLogger.info("Log files and replay diagnostics cleared from settings", "SettingList")
+	GLogger.clear_log_files(_log_file_directories())
+	_refresh_log_clear_button()
+
+
+## 把日志文件与回放诊断的占用写进按钮文字，用户清完立刻能看到归零
+func _refresh_log_clear_button() -> void:
+	var item: SettingItem = setting_items.get("clear_log_files")
+	if item == null or item.value_node == null:
+		return
+	var btn := item.value_node as Button
+	if btn == null:
+		return
+	var total := 0
+	for dir_path in _log_file_directories():
+		total += GLogger.get_directory_size_bytes(str(dir_path))
+	btn.text = "清除（%s）" % OnlineCache.format_size(total)
+	btn.tooltip_text = "删除本地日志文件与回放诊断文件"
 
 
 # ===== 网络连接状态 / 手动重试 =====
@@ -1222,6 +1252,7 @@ func _apply_advanced_visibility() -> void:
 		_apply_difficulty_lock_state(true)
 		# 内容依赖运行时状态的项在懒创建后补刷新（如网络连接的状态文案与按钮）
 		_refresh_connection_item()
+		_refresh_log_clear_button()
 		# 容器里做过 move_child，list_items 的相对顺序需同步，
 		# 否则基类的按索引访问与 position.y 二分查找会与视觉顺序不一致
 		list_items.sort_custom(_sort_list_items_by_tree_order)

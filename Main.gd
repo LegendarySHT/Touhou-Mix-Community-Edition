@@ -304,6 +304,7 @@ func _initialize_core_systems() -> void:
 		cfg.clear_cache()
 		cfg.load_and_set_current()
 		cfg.validate_defaults()
+		GLogger.apply_log_file_setting(cfg.get_int("save_log_file", 1) != 0)
 		GLogger.info("Configuration pre-loaded before Manager initialization", "Main")
 		if bool(_storage_resolve.get("needs_config_commit", false)):
 			cfg.set_value("custom_storage_path",
