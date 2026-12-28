@@ -153,20 +153,14 @@ func _set_like_count(count: int) -> void:
 	GlassStyle.apply_font(like_btn, "medium", maxi(1, roundi(maxf(16.0 - shrink, 12.0) * k)))
 
 
-## ASP.NET Core 返回 UTC ISO-8601；按系统时区显示到分钟。解析失败时保留原文。
+## ASP.NET Core 返回 UTC ISO-8601；按设备本地时区显示到分钟。解析失败时保留原文。
 func _format_created_at(value: String) -> String:
 	if value.is_empty():
 		return ""
-	var unix_time := int(Time.get_unix_time_from_datetime_string(value))
-	if unix_time <= 0:
+	var unix_time := TimeFormat.parse_iso8601(value)
+	if unix_time < 0:
 		return value.replace("T", " ").trim_suffix("Z")
-	var zone: Dictionary = Time.get_time_zone_from_system()
-	var local_time := unix_time + int(zone.get("bias", 0)) * 60
-	var dt: Dictionary = Time.get_datetime_dict_from_unix_time(local_time)
-	return "%04d-%02d-%02d %02d:%02d" % [
-		int(dt.get("year", 0)), int(dt.get("month", 0)), int(dt.get("day", 0)),
-		int(dt.get("hour", 0)), int(dt.get("minute", 0))
-	]
+	return TimeFormat.format_local(unix_time, false)
 
 
 ## avatarUrl 为服务端相对路径；空值保留场景默认头像。

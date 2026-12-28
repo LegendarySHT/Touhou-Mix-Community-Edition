@@ -771,13 +771,7 @@ func _format_history_cached_at() -> String:
 	var ts := ServiceHub.version.get_history_cached_at()
 	if ts <= 0:
 		return "时间未知"
-	# get_datetime_dict_from_unix_time 返回 UTC，需按系统时区偏移换算成本地时间
-	var bias := int(Time.get_time_zone_from_system().get("bias", 0))
-	var dt := Time.get_datetime_dict_from_unix_time(ts + bias * 60)
-	return "%04d-%02d-%02d %02d:%02d" % [
-		int(dt.get("year", 0)), int(dt.get("month", 0)), int(dt.get("day", 0)),
-		int(dt.get("hour", 0)), int(dt.get("minute", 0)),
-	]
+	return TimeFormat.format_local(ts, false)
 
 ## 单条版本记录：标题 版本号 / 更新内容 / 发布频道 时间 / 下载链接
 func _history_entry_bbcode(entry: Dictionary) -> String:

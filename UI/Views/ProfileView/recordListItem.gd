@@ -206,10 +206,13 @@ func _format_number(n: int) -> String:
 			out = "," + out
 	return ("-" if neg else "") + out
 
-## ISO 8601 时间 → "YYYY-MM-DD HH:MM:SS"（容忍 T/毫秒/时区后缀）
+## ISO 8601 时间 → 按设备本地时区显示 "YYYY-MM-DD HH:MM:SS"
 func _format_played_at(played_at: String) -> String:
 	if played_at.is_empty():
 		return ""
+	var unix_time := TimeFormat.parse_iso8601(played_at)
+	if unix_time >= 0:
+		return TimeFormat.format_local(unix_time, true)
 	var s := played_at.replace("T", " ")
 	if s.contains("."):
 		s = s.substr(0, s.find("."))

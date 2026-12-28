@@ -1502,12 +1502,7 @@ func _time_text_from_unix(unix: int) -> String:
 	# 兼容毫秒级时间戳
 	if ts > 100000000000:
 		ts = int(ts / 1000.0)
-	var bias := int(Time.get_time_zone_from_system().get("bias", 0)) * 60
-	var d := Time.get_datetime_dict_from_unix_time(ts + bias)
-	return "%04d-%02d-%02d %02d:%02d:%02d" % [
-		int(d.get("year", 0)), int(d.get("month", 0)), int(d.get("day", 0)),
-		int(d.get("hour", 0)), int(d.get("minute", 0)), int(d.get("second", 0)),
-	]
+	return TimeFormat.format_local(ts, true)
 
 
 func _midi_hash_text() -> String:
@@ -1716,19 +1711,14 @@ func _meta_verified_at_text() -> String:
 	return _format_datetime_text(text)
 
 
-## 统一格式化服务端时间字符串：UTC（Z 结尾）换算为本地时区，其余按原值截断到秒
+## 统一格式化服务端时间字符串：按设备本地时区换算，无法解析时按原值截断到秒
 func _format_datetime_text(value: String) -> String:
 	var text := value.strip_edges()
 	if text.is_empty():
 		return NOT_PROVIDED
-	var normalized := text.replace(" ", "T")
-	if normalized.ends_with("Z"):
-		var base := normalized.substr(0, normalized.length() - 1)
-		if base.contains("."):
-			base = base.substr(0, base.find("."))
-		var unix := Time.get_unix_time_from_datetime_string(base)
-		if unix > 0:
-			return _time_text_from_unix(unix)
+	var unix_time := TimeFormat.parse_iso8601(text)
+	if unix_time >= 0:
+		return _time_text_from_unix(unix_time)
 	text = text.replace("T", " ")
 	if text.contains("."):
 		text = text.substr(0, text.find("."))

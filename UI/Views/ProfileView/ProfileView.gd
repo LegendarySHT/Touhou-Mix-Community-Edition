@@ -1712,12 +1712,14 @@ func _draft_subtitle(draft: Dictionary, on_disk: bool) -> String:
 		parts.append("含封面")
 	return " · ".join(parts)
 
-## ISO 时间戳 → "YYYY-MM-DD HH:MM"（服务端下发 UTC，按本地时区显示）
+## ISO 时间戳 → 按设备本地时区显示 "YYYY-MM-DD HH:MM"
 func _format_datetime_short(raw: String) -> String:
 	var s := raw.strip_edges()
 	if s.is_empty():
 		return ""
-	# 服务端 DateTime 序列化为 ISO 8601，可能带 Z 或分数秒；先截到秒再解析
+	var unix_time := TimeFormat.parse_iso8601(s)
+	if unix_time >= 0:
+		return TimeFormat.format_local(unix_time, false)
 	var normalized := s.replace("Z", "").replace("T", " ")
 	var dot := normalized.find(".")
 	if dot > 0:

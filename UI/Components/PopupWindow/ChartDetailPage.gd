@@ -120,7 +120,11 @@ func _fill_content() -> void:
 	if uploaded.is_empty():
 		%Date.text = ""
 	else:
-		%Date.text = "上传于 " + uploaded.replace("T", " ").substr(0, 16)
+		var uploaded_unix := TimeFormat.parse_iso8601(uploaded)
+		if uploaded_unix >= 0:
+			%Date.text = "上传于 " + TimeFormat.format_local(uploaded_unix, false)
+		else:
+			%Date.text = "上传于 " + uploaded.replace("T", " ").substr(0, 16)
 
 	var size_bytes := int(_item.get("size_bytes", 0))
 	var size_text := StoreIconsLib.format_size(size_bytes) if size_bytes > 0 else str(_item.get("size_text", "—"))
