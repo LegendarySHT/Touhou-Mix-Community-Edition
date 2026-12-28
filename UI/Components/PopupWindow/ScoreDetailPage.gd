@@ -23,10 +23,6 @@ extends Control
 
 const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 const StoreIconsLib := preload("res://UI/Views/StoreView/StoreIcons.gd")
-const JudgeDistributionBarScript := preload("res://UI/Views/ScoreView/JudgeDistributionBar.gd")
-const MeterBarScript := preload("res://UI/Views/ScoreView/MeterBar.gd")
-const TimingDistributionChartScript := preload("res://UI/Views/ScoreView/TimingDistributionChart.gd")
-const AccuracyHistoryChartScript := preload("res://UI/Views/ScoreView/AccuracyHistoryChart.gd")
 
 signal report_requested(record: Dictionary)
 signal replay_requested(record: Dictionary)
@@ -176,7 +172,6 @@ var _meta_request_gen: int = 0
 var _replay_row_value: Label = null
 ## 回放元数据动态追加的卡片（更新时只替换这两张）
 var _replay_meta_config_card: PanelContainer = null
-var _replay_meta_extra_card: PanelContainer = null
 ## 由回放模拟计算的成绩统计（准度曲线与时间偏移），并入读数容器
 var _replay_stats: Dictionary = {}
 ## 回放统计状态：空字符串（未请求或已就绪）/ loading / unavailable
@@ -198,7 +193,19 @@ func _ready() -> void:
 	%ReplayBtn.pressed.connect(_on_replay_pressed)
 	%ReportBtn.pressed.connect(_on_report_pressed)
 	%Avatar.texture = DEFAULT_AVATAR
-	_cards.append(%PlayerCard)
+	_cards = [%PlayerCard, %JudgeCard, %AccuracyCard, %TimingCard,
+		%ExtraInfoCard, %ExtraReplayCard]
+	_tone_labels = [
+		{"label": %EarlyLabel, "tone": "cyan"},
+		{"label": %LateLabel, "tone": "pink"},
+	]
+	_judge_color_labels.clear()
+	var judge_names: Array[Label] = [%PerfectName, %GreatName, %GoodName, %BadName, %MissName]
+	var judge_values: Array[Label] = [%PerfectValue, %GreatValue, %GoodValue, %BadValue, %MissValue]
+	for i in range(JUDGE_NAMES.size()):
+		_judge_color_labels.append({"label": judge_names[i], "color": JUDGE_COLORS[i]})
+		_judge_color_labels.append({"label": judge_values[i], "color": JUDGE_COLORS[i]})
+	_replay_row_value = %ExtraReplayValue
 	_select_tab(0)
 	if ThemeMGR:
 		ThemeMGR.register_theme_applier(self)
@@ -211,25 +218,35 @@ func _exit_tree() -> void:
 
 
 func apply_theme() -> void:
+	var live_cards: Array[PanelContainer] = []
 	for card in _cards:
 		if not is_instance_valid(card):
 			continue
+		live_cards.append(card)
 		var sb := card.get_theme_stylebox("panel") as StyleBoxFlat
 		if sb != null:
 			_apply_card_style(sb)
+	_cards = live_cards
+	var live_tones: Array[Dictionary] = []
 	for entry in _tone_labels:
 		var tone_lbl := entry.get("label") as Label
-		if tone_lbl != null and is_instance_valid(tone_lbl):
-			tone_lbl.add_theme_color_override("font_color",
-				GlassStyle.accent_text(str(entry.get("tone", "violet"))))
+		if tone_lbl == null or not is_instance_valid(tone_lbl):
+			continue
+		live_tones.append(entry)
+		tone_lbl.add_theme_color_override("font_color",
+			GlassStyle.accent_text(str(entry.get("tone", "violet"))))
+	_tone_labels = live_tones
 	var is_light := GlassStyle.is_light()
+	var live_judge_colors: Array[Dictionary] = []
 	for entry in _judge_color_labels:
 		var judge_lbl := entry.get("label") as Label
 		if judge_lbl == null or not is_instance_valid(judge_lbl):
 			continue
+		live_judge_colors.append(entry)
 		var base: Color = entry.get("color", Color.WHITE)
 		judge_lbl.add_theme_color_override("font_color",
 			base.darkened(0.32) if is_light else base)
+	_judge_color_labels = live_judge_colors
 	if %Avatar.texture == null:
 		%Avatar.texture = DEFAULT_AVATAR
 
@@ -242,9 +259,6 @@ func setup(record: Dictionary) -> void:
 	_replay_stats = {}
 	_replay_stats_state = ""
 	_config_uses_generation = false
-	_cards = [%PlayerCard]
-	_tone_labels.clear()
-	_judge_color_labels.clear()
 	_reset_replay_meta()
 	_fill_player_card()
 	_build_stats_pane()
@@ -252,7 +266,6 @@ func setup(record: Dictionary) -> void:
 	_build_extra_pane()
 	_update_action_hint()
 	_select_tab(0)
-	apply_theme()
 
 
 ## 重置回放元数据状态；成绩记录自身带 replayMeta 时直接采用
@@ -261,9 +274,7 @@ func _reset_replay_meta() -> void:
 	_replay_meta = {}
 	_replay_meta_hint = ""
 	_replay_meta_state = ""
-	_replay_row_value = null
 	_replay_meta_config_card = null
-	_replay_meta_extra_card = null
 	if _is_local_best():
 		return
 	var embedded_raw := _record_value(["replayMeta", "replay_meta"])
@@ -553,117 +564,69 @@ func _accuracy_text() -> String:
 # ── 成绩数据页 ────────────────────────────────────────
 
 func _build_stats_pane() -> void:
-	_clear_container(%StatsPane)
 	var counts := _judge_counts()
 	var has_counts := _has_judge_data()
 	var perfect_bins := _perfect_bins()
 
-	var judge_section := _make_section_card("判定明细", "Perfect 细分仅在上传数据包含分档时显示")
-	%StatsPane.add_child(judge_section["card"])
-	var judge_body: VBoxContainer = judge_section["body"]
+	var judge_values: Array[Label] = [%PerfectValue, %GreatValue, %GoodValue, %BadValue, %MissValue]
+	for i in range(judge_values.size()):
+		judge_values[i].text = str(counts[i]) if has_counts else "—"
+	%JudgeDistributionBar.call("set_counts", counts, perfect_bins)
+	%StatComboValue.text = _format_combo()
+	%StatNotesValue.text = _format_total_notes()
+	%StatDurationValue.text = _format_play_duration()
+	%StatSamplesValue.text = _format_timing_sample_count()
 
-	var chips := HBoxContainer.new()
-	chips.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	chips.add_theme_constant_override("separation", 10)
-	for i in range(JUDGE_NAMES.size()):
-		var chip := _make_card(10.0, 8.0)
-		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var chip_box := VBoxContainer.new()
-		chip_box.add_theme_constant_override("separation", 2)
-		var name_lbl := _make_label(JUDGE_NAMES[i], 13)
-		name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		var val_lbl := _make_label(str(counts[i]) if has_counts else "—", 30)
-		val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		chip_box.add_child(name_lbl)
-		chip_box.add_child(val_lbl)
-		chip.add_child(chip_box)
-		chips.add_child(chip)
-		_judge_color_labels.append({"label": name_lbl, "color": JUDGE_COLORS[i]})
-		_judge_color_labels.append({"label": val_lbl, "color": JUDGE_COLORS[i]})
-	judge_body.add_child(chips)
-
-	var dist_bar: Control = JudgeDistributionBarScript.new()
-	dist_bar.custom_minimum_size = Vector2(0, 18)
-	dist_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	judge_body.add_child(dist_bar)
-	dist_bar.call("set_counts", counts, perfect_bins)
-
-	judge_body.add_child(_make_metric_grid([
-		["最大连击", _format_combo()],
-		["总音符数", _format_total_notes()],
-		["游玩耗时", _format_play_duration()],
-		["偏移样本数", _format_timing_sample_count()],
-	]))
-
-	_append_accuracy_section()
-
-	var timing_section := _make_section_card("时间偏移", "正值偏早（Early），负值偏迟（Late）")
-	%StatsPane.add_child(timing_section["card"])
-	var timing_body: VBoxContainer = timing_section["body"]
-
-	var early_raw := _record_int_opt(["earlyCount", "early_count"])
-	var late_raw := _record_int_opt(["lateCount", "late_count"])
-	var split_row := HBoxContainer.new()
-	split_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var early_lbl := _make_tone_label("EARLY %s" % (
-		str(int(early_raw["value"])) if early_raw["found"] else "—"), 14, "cyan")
-	var late_lbl := _make_tone_label("LATE %s" % (
-		str(int(late_raw["value"])) if late_raw["found"] else "—"), 14, "pink")
-	late_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	late_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	split_row.add_child(early_lbl)
-	split_row.add_child(late_lbl)
-	timing_body.add_child(split_row)
-
-	if early_raw["found"] or late_raw["found"]:
-		var meter: Control = MeterBarScript.new()
-		meter.custom_minimum_size = Vector2(0, 12)
-		meter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		timing_body.add_child(meter)
-		meter.call("set_diverging",
-			int(early_raw["value"]) if early_raw["found"] else 0,
-			int(late_raw["value"]) if late_raw["found"] else 0)
-	else:
-		timing_body.add_child(_make_label("该成绩未附带 Early / Late 数据", 14, "muted"))
-
-	timing_body.add_child(_make_metric_grid([
-		["平均偏移", _format_timing_mean()],
-		["偏移标准差", _format_timing_stddev()],
-	], 2))
-
-	var histogram := _timing_histogram()
-	if _histogram_has_data(histogram):
-		timing_body.add_child(_make_label("偏移分布（10ms 分档）", 14, "secondary"))
-		var chart: Control = TimingDistributionChartScript.new()
-		chart.custom_minimum_size = Vector2(0, 110)
-		chart.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		timing_body.add_child(chart)
-		chart.call("set_histogram", histogram)
-	elif _replay_stats_state == "loading":
-		timing_body.add_child(_make_label("正在从回放计算偏移分布…", 14, "muted"))
-	else:
-		timing_body.add_child(_make_label("该成绩未附带偏移分布数据", 14, "muted"))
-
-
-func _append_accuracy_section() -> void:
-	var section := _make_section_card("准度曲线", "准度随游玩时间的变化")
-	%StatsPane.add_child(section["card"])
-	var body: VBoxContainer = section["body"]
-	var history := _accuracy_history()
-	var points: Array = history["points"]
+	var points: Array = _accuracy_history()["points"]
 	if points.is_empty():
 		var acc_hint := "该成绩未附带准度随时间变化数据。"
 		if _replay_stats_state == "loading":
 			acc_hint = "正在从回放计算准度曲线…"
 		elif _replay_stats_state == "unavailable":
 			acc_hint = "该成绩未附带准度数据，且无法从回放计算准度曲线。"
-		body.add_child(_make_paragraph(acc_hint, 14, "muted"))
-		return
-	var chart: Control = AccuracyHistoryChartScript.new()
-	chart.custom_minimum_size = Vector2(0, 240)
-	chart.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body.add_child(chart)
-	chart.call("set_series", points, _play_duration_sec())
+		%AccuracyHint.text = acc_hint
+		%AccuracyHint.visible = true
+		%AccuracyHistoryChart.visible = false
+	else:
+		%AccuracyHint.visible = false
+		%AccuracyHistoryChart.visible = true
+		%AccuracyHistoryChart.call("set_series", points, _play_duration_sec())
+
+	var early_raw := _record_int_opt(["earlyCount", "early_count"])
+	var late_raw := _record_int_opt(["lateCount", "late_count"])
+	%EarlyLabel.text = "EARLY %s" % (
+		str(int(early_raw["value"])) if early_raw["found"] else "—")
+	%LateLabel.text = "LATE %s" % (
+		str(int(late_raw["value"])) if late_raw["found"] else "—")
+	if early_raw["found"] or late_raw["found"]:
+		%MeterBar.visible = true
+		%TimingNoSplitHint.visible = false
+		%MeterBar.call("set_diverging",
+			int(early_raw["value"]) if early_raw["found"] else 0,
+			int(late_raw["value"]) if late_raw["found"] else 0)
+	else:
+		%MeterBar.visible = false
+		%TimingNoSplitHint.visible = true
+
+	%TimingMeanValue.text = _format_timing_mean()
+	%TimingStddevValue.text = _format_timing_stddev()
+
+	var histogram := _timing_histogram()
+	if _histogram_has_data(histogram):
+		%HistogramTitle.visible = true
+		%TimingHistogramChart.visible = true
+		%TimingHistogramHint.visible = false
+		%TimingHistogramChart.call("set_histogram", histogram)
+	elif _replay_stats_state == "loading":
+		%HistogramTitle.visible = false
+		%TimingHistogramChart.visible = false
+		%TimingHistogramHint.visible = true
+		%TimingHistogramHint.text = "正在从回放计算偏移分布…"
+	else:
+		%HistogramTitle.visible = false
+		%TimingHistogramChart.visible = false
+		%TimingHistogramHint.visible = true
+		%TimingHistogramHint.text = "该成绩未附带偏移分布数据"
 
 
 func _accuracy_history() -> Dictionary:
@@ -1473,21 +1436,15 @@ func _fmt_bool_value(value: Variant) -> String:
 # ── 更多信息页 ────────────────────────────────────────
 
 func _build_extra_pane() -> void:
-	_clear_container(%ExtraPane)
-	var section := _make_section_card("更多信息", "设备平台、成绩上传时间等扩展字段随成绩接口返回后自动显示")
-	%ExtraPane.add_child(section["card"])
-	var body: VBoxContainer = section["body"]
-	_add_info_rows(body, [
-		["设备平台", "", _platform_text()],
-		[_time_caption(), "", _time_text()],
-		["游玩耗时", "", _format_play_duration()],
-		["成绩 ID", "", _pick_str(["id", "scoreId", "score_id"], NOT_PROVIDED)],
-		["MIDI 哈希", "", _midi_hash_text()],
-	], false)
-	var replay_row := _make_info_row("回放数据", "", _replay_text())
-	_replay_row_value = replay_row.get_child(replay_row.get_child_count() - 1) as Label
+	%ExtraPlatformValue.text = _platform_text()
+	%ExtraTimeCaption.text = _time_caption()
+	%ExtraTimeValue.text = _time_text()
+	%ExtraDurationValue.text = _format_play_duration()
+	%ExtraScoreIdValue.text = _pick_str(["id", "scoreId", "score_id"], NOT_PROVIDED)
+	%ExtraMidiHashValue.text = _midi_hash_text()
+	_replay_row_value = %ExtraReplayValue
+	_replay_row_value.text = _replay_text()
 	_replay_row_value.tooltip_text = _replay_meta_hint
-	body.add_child(replay_row)
 	_rebuild_replay_meta_extra_section()
 
 
@@ -1646,26 +1603,19 @@ func _dispose_meta_card(card: PanelContainer) -> void:
 
 ## 更多信息页：追加「回放信息」卡片（只在存在回放元数据时显示）
 func _rebuild_replay_meta_extra_section() -> void:
-	_dispose_meta_card(_replay_meta_extra_card)
-	_replay_meta_extra_card = null
-	if _replay_meta.is_empty():
+	var show_card := not _replay_meta.is_empty()
+	%ExtraReplayCard.visible = show_card
+	if not show_card:
 		return
-	var section := _make_section_card("回放信息", "服务端回放元数据")
-	var card: PanelContainer = section["card"]
-	%ExtraPane.add_child(card)
-	var body: VBoxContainer = section["body"]
-	_add_info_rows(body, [
-		["回放格式版本", "schemaVersion", _meta_scalar_text("schemaVersion")],
-		["生成器版本", "generatorVersion", _meta_scalar_text("generatorVersion")],
-		["判定版本", "judgeVersion", _meta_scalar_text("judgeVersion")],
-		["计分版本", "scoreVersion", _meta_scalar_text("scoreVersion")],
-		["校验器版本", "verifierVersion", _meta_scalar_text("verifierVersion")],
-		["校验状态", "verifyStatus", _meta_verify_status()],
-		["校验时间", "verifiedAt", _meta_verified_at_text()],
-		["载荷大小", "payloadBytes", _meta_payload_bytes_text()],
-		["载荷 SHA-256", "payloadSha256", _meta_scalar_text("payloadSha256")],
-	], true)
-	_replay_meta_extra_card = card
+	%ReplaySchemaVersionValue.text = _meta_scalar_text("schemaVersion")
+	%ReplayGeneratorVersionValue.text = _meta_scalar_text("generatorVersion")
+	%ReplayJudgeVersionValue.text = _meta_scalar_text("judgeVersion")
+	%ReplayScoreVersionValue.text = _meta_scalar_text("scoreVersion")
+	%ReplayVerifierVersionValue.text = _meta_scalar_text("verifierVersion")
+	%ReplayVerifyStatusValue.text = _meta_verify_status()
+	%ReplayVerifiedAtValue.text = _meta_verified_at_text()
+	%ReplayPayloadBytesValue.text = _meta_payload_bytes_text()
+	%ReplayPayloadShaValue.text = _meta_scalar_text("payloadSha256")
 
 
 ## 谱面配置页：追加「回放生成配置」卡片（generation 为空时不显示）
@@ -1919,6 +1869,8 @@ func _to_float(value: Variant) -> float:
 func _clear_container(container: Container) -> void:
 	for child in container.get_children():
 		container.remove_child(child)
+		if child is PanelContainer:
+			_cards.erase(child)
 		child.queue_free()
 
 
@@ -1979,32 +1931,6 @@ func _make_paragraph(text: String, font_size: int = 16, role: String = "") -> La
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return label
-
-
-func _make_tone_label(text: String, font_size: int, tone: String) -> Label:
-	var label := _make_label(text, font_size)
-	label.add_theme_color_override("font_color", GlassStyle.accent_text(tone))
-	_tone_labels.append({"label": label, "tone": tone})
-	return label
-
-
-func _make_metric_grid(items: Array, columns: int = 4) -> GridContainer:
-	var grid := GridContainer.new()
-	grid.columns = maxi(columns, 1)
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	grid.add_theme_constant_override("h_separation", 16)
-	grid.add_theme_constant_override("v_separation", 10)
-	for item in items:
-		var cell := VBoxContainer.new()
-		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		cell.add_theme_constant_override("separation", 2)
-		var title_lbl := _make_label(str(item[0]), 13, "muted")
-		var value_lbl := _make_label(str(item[1]), 20)
-		value_lbl.clip_text = true
-		cell.add_child(title_lbl)
-		cell.add_child(value_lbl)
-		grid.add_child(cell)
-	return grid
 
 
 func _add_info_rows(body: Container, rows: Array, show_key: bool) -> void:

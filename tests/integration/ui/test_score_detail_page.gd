@@ -129,3 +129,44 @@ func test_回放头合并推断下落模式与判定配置() -> void:
 		"claim": {}, "platform": {},
 	})
 	assert_eq(int(stats.get("note_fall_mode", -1)), 0, "LINEAR 曲线应推断为匀速")
+
+
+func test_重建成绩数据页后判定颜色标签仍应用主题() -> void:
+	var page = _make_page()
+	page.apply_replay_stats({
+		"earlyCount": 10, "lateCount": 20,
+		"timingMeanMs": 1.0, "timingStddevMs": 5.0, "timingOffsetCount": 30,
+		"timingHistogram": [0, 0, 0, 0, 0, 0, 5, 5, 5, 5, 5, 5],
+	})
+	var judge_entries: Array = page.get("_judge_color_labels")
+	assert_eq(judge_entries.size(), 10, "重建后只保留当前页的 5 个判定名称与数值标签")
+	for entry in judge_entries:
+		var label = entry.get("label") as Label
+		assert_true(is_instance_valid(label), "判定颜色标签应有效")
+		if label != null:
+			assert_true(label.has_theme_color_override("font_color"),
+				"重建出的判定标签应重新套用颜色")
+	var tone_entries: Array = page.get("_tone_labels")
+	assert_eq(tone_entries.size(), 2, "重建后只保留当前页的 EARLY/LATE 标签")
+
+
+func test_异步刷新只更新静态统计节点不重建() -> void:
+	var page = _make_page()
+	var judge_card = page.get_node("%JudgeCard")
+	var perfect_value = page.get_node("%PerfectValue") as Label
+	page.apply_replay_stats({
+		"earlyCount": 12, "lateCount": 34,
+		"timingMeanMs": 2.5, "timingStddevMs": 8.0, "timingOffsetCount": 46,
+		"timingHistogram": [0, 0, 0, 0, 0, 0, 12, 12, 6, 6, 5, 5],
+	})
+	assert_same(page.get_node("%JudgeCard"), judge_card, "统计刷新不应重建判定卡片")
+	assert_same(page.get_node("%PerfectValue"), perfect_value, "统计刷新不应重建判定数值节点")
+	assert_eq((page.get_node("%EarlyLabel") as Label).text, "EARLY 12")
+	assert_eq((page.get_node("%LateLabel") as Label).text, "LATE 34")
+	assert_eq((page.get_node("%TimingMeanValue") as Label).text, "+2.50 ms")
+	assert_eq((page.get_node("%TimingStddevValue") as Label).text, "8.00 ms")
+	assert_true((page.get_node("%TimingHistogramChart") as Control).visible)
+	page.set_replay_meta({"verifyStatus": "verified", "payloadBytes": 1024, "payloadSha256": "abc"})
+	assert_true((page.get_node("%ExtraReplayCard") as Control).visible)
+	assert_eq((page.get_node("%ReplayVerifyStatusValue") as Label).text, "已校验")
+	assert_true((page.get_node("%ReplayPayloadBytesValue") as Label).text.contains("1.0 KB"))

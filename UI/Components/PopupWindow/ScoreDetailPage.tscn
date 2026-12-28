@@ -4,12 +4,48 @@
 [ext_resource type="Script" uid="uid://ciu0utm2fhqdw" path="res://UI/Components/RoundedTextureRect.gd" id="2_round"]
 [ext_resource type="Texture2D" uid="uid://cpog56bd63i4e" path="res://Resources/icon/NoAvatar.jpg" id="3_avatar"]
 [ext_resource type="Script" uid="uid://kvvwetb1qkcl" path="res://UI/Components/TextScrollHelper.gd" id="4_scroll"]
+[ext_resource type="Script" uid="uid://s85fj32bkhl4" path="res://UI/Views/ScoreView/JudgeDistributionBar.gd" id="5_judge_bar"]
+[ext_resource type="Script" uid="uid://b7kq3xmn2svp" path="res://UI/Views/ScoreView/MeterBar.gd" id="6_meter_bar"]
+[ext_resource type="Script" uid="uid://bteqkr1ep0nxh" path="res://UI/Views/ScoreView/TimingDistributionChart.gd" id="7_timing_chart"]
+[ext_resource type="Script" uid="uid://cn0hki7b1p8s3" path="res://UI/Views/ScoreView/AccuracyHistoryChart.gd" id="8_accuracy_chart"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_player_card"]
 content_margin_left = 16.0
 content_margin_right = 16.0
 content_margin_top = 12.0
 content_margin_bottom = 12.0
+bg_color = Color(0.031, 0.035, 0.051, 0.52)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 0.16)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_section_card"]
+content_margin_left = 16.0
+content_margin_right = 16.0
+content_margin_top = 12.0
+content_margin_bottom = 12.0
+bg_color = Color(0.031, 0.035, 0.051, 0.52)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 0.16)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_chip_card"]
+content_margin_left = 10.0
+content_margin_right = 10.0
+content_margin_top = 8.0
+content_margin_bottom = 8.0
 bg_color = Color(0.031, 0.035, 0.051, 0.52)
 border_width_left = 1
 border_width_top = 1
@@ -207,6 +243,411 @@ layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 10
 
+[node name="JudgeCard" type="PanelContainer" parent="Margin/RootBox/Scroll/Content/StatsPane"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 1
+theme_override_styles/panel = SubResource("StyleBoxFlat_section_card")
+
+[node name="Body" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 10
+
+[node name="Title" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "判定明细"
+
+[node name="Subtitle" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 13
+text = "Perfect 细分仅在上传数据包含分档时显示"
+autowrap_mode = 3
+
+[node name="Chips" type="HBoxContainer" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 10
+
+[node name="PerfectChip" type="PanelContainer" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Chips"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 1
+theme_override_styles/panel = SubResource("StyleBoxFlat_chip_card")
+
+[node name="Box" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Chips/PerfectChip"]
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="PerfectName" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Chips/PerfectChip/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "Perfect"
+horizontal_alignment = 1
+
+[node name="PerfectValue" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Chips/PerfectChip/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 30
+text = "—"
+horizontal_alignment = 1
+
+[node name="GreatChip" type="PanelContainer" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Chips"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 1
+theme_override_styles/panel = SubResource("StyleBoxFlat_chip_card")
+
+[node name="Box" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Chips/GreatChip"]
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="GreatName" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Chips/GreatChip/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "Great"
+horizontal_alignment = 1
+
+[node name="GreatValue" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Chips/GreatChip/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 30
+text = "—"
+horizontal_alignment = 1
+
+[node name="GoodChip" type="PanelContainer" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Chips"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 1
+theme_override_styles/panel = SubResource("StyleBoxFlat_chip_card")
+
+[node name="Box" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Chips/GoodChip"]
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="GoodName" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Chips/GoodChip/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "Good"
+horizontal_alignment = 1
+
+[node name="GoodValue" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Chips/GoodChip/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 30
+text = "—"
+horizontal_alignment = 1
+
+[node name="BadChip" type="PanelContainer" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Chips"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 1
+theme_override_styles/panel = SubResource("StyleBoxFlat_chip_card")
+
+[node name="Box" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Chips/BadChip"]
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="BadName" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Chips/BadChip/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "Bad"
+horizontal_alignment = 1
+
+[node name="BadValue" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Chips/BadChip/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 30
+text = "—"
+horizontal_alignment = 1
+
+[node name="MissChip" type="PanelContainer" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Chips"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 1
+theme_override_styles/panel = SubResource("StyleBoxFlat_chip_card")
+
+[node name="Box" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Chips/MissChip"]
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="MissName" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Chips/MissChip/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "Miss"
+horizontal_alignment = 1
+
+[node name="MissValue" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Chips/MissChip/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 30
+text = "—"
+horizontal_alignment = 1
+
+[node name="JudgeDistributionBar" type="Control" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 18)
+size_flags_horizontal = 3
+script = ExtResource("5_judge_bar")
+
+[node name="Metrics" type="GridContainer" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+columns = 4
+theme_override_constants/h_separation = 16
+theme_override_constants/v_separation = 10
+
+[node name="ComboCell" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Metrics"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 2
+
+[node name="Caption" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Metrics/ComboCell"]
+layout_mode = 2
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 13
+text = "最大连击"
+
+[node name="StatComboValue" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Metrics/ComboCell"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "未提供"
+clip_text = true
+
+[node name="NotesCell" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Metrics"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 2
+
+[node name="Caption" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Metrics/NotesCell"]
+layout_mode = 2
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 13
+text = "总音符数"
+
+[node name="StatNotesValue" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Metrics/NotesCell"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "未提供"
+clip_text = true
+
+[node name="DurationCell" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Metrics"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 2
+
+[node name="Caption" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Metrics/DurationCell"]
+layout_mode = 2
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 13
+text = "游玩耗时"
+
+[node name="StatDurationValue" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Metrics/DurationCell"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "未提供"
+clip_text = true
+
+[node name="SamplesCell" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Metrics"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 2
+
+[node name="Caption" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Metrics/SamplesCell"]
+layout_mode = 2
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 13
+text = "偏移样本数"
+
+[node name="StatSamplesValue" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard/Body/Metrics/SamplesCell"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "未提供"
+clip_text = true
+
+[node name="AccuracyCard" type="PanelContainer" parent="Margin/RootBox/Scroll/Content/StatsPane"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 1
+theme_override_styles/panel = SubResource("StyleBoxFlat_section_card")
+
+[node name="Body" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/StatsPane/AccuracyCard"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 10
+
+[node name="Title" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/AccuracyCard/Body"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "准度曲线"
+
+[node name="Subtitle" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/AccuracyCard/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 13
+text = "准度随游玩时间的变化"
+autowrap_mode = 3
+
+[node name="AccuracyHint" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/AccuracyCard/Body"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 14
+text = "该成绩未附带准度随时间变化数据。"
+autowrap_mode = 3
+
+[node name="AccuracyHistoryChart" type="Control" parent="Margin/RootBox/Scroll/Content/StatsPane/AccuracyCard/Body"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+custom_minimum_size = Vector2(0, 240)
+size_flags_horizontal = 3
+script = ExtResource("8_accuracy_chart")
+
+[node name="TimingCard" type="PanelContainer" parent="Margin/RootBox/Scroll/Content/StatsPane"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 1
+theme_override_styles/panel = SubResource("StyleBoxFlat_section_card")
+
+[node name="Body" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/StatsPane/TimingCard"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 10
+
+[node name="Title" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/TimingCard/Body"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "时间偏移"
+
+[node name="Subtitle" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/TimingCard/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 13
+text = "正值偏早（Early），负值偏迟（Late）"
+autowrap_mode = 3
+
+[node name="SplitRow" type="HBoxContainer" parent="Margin/RootBox/Scroll/Content/StatsPane/TimingCard/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="EarlyLabel" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/TimingCard/Body/SplitRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "EARLY —"
+
+[node name="LateLabel" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/TimingCard/Body/SplitRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 14
+text = "LATE —"
+horizontal_alignment = 2
+
+[node name="MeterBar" type="Control" parent="Margin/RootBox/Scroll/Content/StatsPane/TimingCard/Body"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+custom_minimum_size = Vector2(0, 12)
+size_flags_horizontal = 3
+script = ExtResource("6_meter_bar")
+
+[node name="TimingNoSplitHint" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/TimingCard/Body"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 14
+text = "该成绩未附带 Early / Late 数据"
+
+[node name="TimingMetrics" type="GridContainer" parent="Margin/RootBox/Scroll/Content/StatsPane/TimingCard/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+columns = 2
+theme_override_constants/h_separation = 16
+theme_override_constants/v_separation = 10
+
+[node name="MeanCell" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/StatsPane/TimingCard/Body/TimingMetrics"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 2
+
+[node name="Caption" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/TimingCard/Body/TimingMetrics/MeanCell"]
+layout_mode = 2
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 13
+text = "平均偏移"
+
+[node name="TimingMeanValue" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/TimingCard/Body/TimingMetrics/MeanCell"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "未提供"
+clip_text = true
+
+[node name="StddevCell" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/StatsPane/TimingCard/Body/TimingMetrics"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 2
+
+[node name="Caption" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/TimingCard/Body/TimingMetrics/StddevCell"]
+layout_mode = 2
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 13
+text = "偏移标准差"
+
+[node name="TimingStddevValue" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/TimingCard/Body/TimingMetrics/StddevCell"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "未提供"
+clip_text = true
+
+[node name="HistogramTitle" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/TimingCard/Body"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_type_variation = &"LabelSecondary"
+theme_override_font_sizes/font_size = 14
+text = "偏移分布（10ms 分档）"
+
+[node name="TimingHistogramChart" type="Control" parent="Margin/RootBox/Scroll/Content/StatsPane/TimingCard/Body"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+custom_minimum_size = Vector2(0, 110)
+size_flags_horizontal = 3
+script = ExtResource("7_timing_chart")
+
+[node name="TimingHistogramHint" type="Label" parent="Margin/RootBox/Scroll/Content/StatsPane/TimingCard/Body"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 14
+text = "该成绩未附带偏移分布数据"
+autowrap_mode = 3
+
 [node name="ConfigPane" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content"]
 unique_name_in_owner = true
 visible = false
@@ -220,6 +661,472 @@ visible = false
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 10
+
+[node name="ExtraInfoCard" type="PanelContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 1
+theme_override_styles/panel = SubResource("StyleBoxFlat_section_card")
+
+[node name="Body" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 10
+
+[node name="Title" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard/Body"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "更多信息"
+
+[node name="Subtitle" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 13
+text = "设备平台、成绩上传时间等扩展字段随成绩接口返回后自动显示"
+autowrap_mode = 3
+
+[node name="DevicePlatformRow" type="HBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="Left" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard/Body/DevicePlatformRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 0
+
+[node name="Title" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard/Body/DevicePlatformRow/Left"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "设备平台"
+
+[node name="ExtraPlatformValue" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard/Body/DevicePlatformRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 16
+text = "未提供"
+horizontal_alignment = 2
+autowrap_mode = 1
+
+[node name="TimeRow" type="HBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="Left" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard/Body/TimeRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 0
+
+[node name="ExtraTimeCaption" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard/Body/TimeRow/Left"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "记录时间"
+
+[node name="ExtraTimeValue" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard/Body/TimeRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 16
+text = "未提供"
+horizontal_alignment = 2
+autowrap_mode = 1
+
+[node name="PlayDurationRow" type="HBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="Left" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard/Body/PlayDurationRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 0
+
+[node name="Title" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard/Body/PlayDurationRow/Left"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "游玩耗时"
+
+[node name="ExtraDurationValue" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard/Body/PlayDurationRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 16
+text = "未提供"
+horizontal_alignment = 2
+autowrap_mode = 1
+
+[node name="ScoreIdRow" type="HBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="Left" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard/Body/ScoreIdRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 0
+
+[node name="Title" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard/Body/ScoreIdRow/Left"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "成绩 ID"
+
+[node name="ExtraScoreIdValue" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard/Body/ScoreIdRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 16
+text = "未提供"
+horizontal_alignment = 2
+autowrap_mode = 1
+
+[node name="MidiHashRow" type="HBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="Left" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard/Body/MidiHashRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 0
+
+[node name="Title" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard/Body/MidiHashRow/Left"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "MIDI 哈希"
+
+[node name="ExtraMidiHashValue" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard/Body/MidiHashRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 16
+text = "未提供"
+horizontal_alignment = 2
+autowrap_mode = 1
+
+[node name="ReplayRow" type="HBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="Left" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard/Body/ReplayRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 0
+
+[node name="Title" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard/Body/ReplayRow/Left"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "回放数据"
+
+[node name="ExtraReplayValue" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard/Body/ReplayRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 16
+text = "未提供"
+horizontal_alignment = 2
+autowrap_mode = 1
+
+[node name="ExtraReplayCard" type="PanelContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 1
+theme_override_styles/panel = SubResource("StyleBoxFlat_section_card")
+
+[node name="Body" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 10
+
+[node name="Title" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "回放信息"
+
+[node name="Subtitle" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 13
+text = "服务端回放元数据"
+autowrap_mode = 3
+
+[node name="SchemaVersionRow" type="HBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="Left" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/SchemaVersionRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 0
+
+[node name="Title" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/SchemaVersionRow/Left"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "回放格式版本"
+
+[node name="Key" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/SchemaVersionRow/Left"]
+layout_mode = 2
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 13
+text = "schemaVersion"
+
+[node name="ReplaySchemaVersionValue" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/SchemaVersionRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 16
+text = "未提供"
+horizontal_alignment = 2
+autowrap_mode = 1
+
+[node name="GeneratorVersionRow" type="HBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="Left" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/GeneratorVersionRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 0
+
+[node name="Title" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/GeneratorVersionRow/Left"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "生成器版本"
+
+[node name="Key" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/GeneratorVersionRow/Left"]
+layout_mode = 2
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 13
+text = "generatorVersion"
+
+[node name="ReplayGeneratorVersionValue" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/GeneratorVersionRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 16
+text = "未提供"
+horizontal_alignment = 2
+autowrap_mode = 1
+
+[node name="JudgeVersionRow" type="HBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="Left" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/JudgeVersionRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 0
+
+[node name="Title" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/JudgeVersionRow/Left"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "判定版本"
+
+[node name="Key" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/JudgeVersionRow/Left"]
+layout_mode = 2
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 13
+text = "judgeVersion"
+
+[node name="ReplayJudgeVersionValue" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/JudgeVersionRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 16
+text = "未提供"
+horizontal_alignment = 2
+autowrap_mode = 1
+
+[node name="ScoreVersionRow" type="HBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="Left" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/ScoreVersionRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 0
+
+[node name="Title" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/ScoreVersionRow/Left"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "计分版本"
+
+[node name="Key" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/ScoreVersionRow/Left"]
+layout_mode = 2
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 13
+text = "scoreVersion"
+
+[node name="ReplayScoreVersionValue" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/ScoreVersionRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 16
+text = "未提供"
+horizontal_alignment = 2
+autowrap_mode = 1
+
+[node name="VerifierVersionRow" type="HBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="Left" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/VerifierVersionRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 0
+
+[node name="Title" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/VerifierVersionRow/Left"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "校验器版本"
+
+[node name="Key" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/VerifierVersionRow/Left"]
+layout_mode = 2
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 13
+text = "verifierVersion"
+
+[node name="ReplayVerifierVersionValue" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/VerifierVersionRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 16
+text = "未提供"
+horizontal_alignment = 2
+autowrap_mode = 1
+
+[node name="VerifyStatusRow" type="HBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="Left" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/VerifyStatusRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 0
+
+[node name="Title" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/VerifyStatusRow/Left"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "校验状态"
+
+[node name="Key" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/VerifyStatusRow/Left"]
+layout_mode = 2
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 13
+text = "verifyStatus"
+
+[node name="ReplayVerifyStatusValue" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/VerifyStatusRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 16
+text = "未提供"
+horizontal_alignment = 2
+autowrap_mode = 1
+
+[node name="VerifiedAtRow" type="HBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="Left" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/VerifiedAtRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 0
+
+[node name="Title" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/VerifiedAtRow/Left"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "校验时间"
+
+[node name="Key" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/VerifiedAtRow/Left"]
+layout_mode = 2
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 13
+text = "verifiedAt"
+
+[node name="ReplayVerifiedAtValue" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/VerifiedAtRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 16
+text = "未提供"
+horizontal_alignment = 2
+autowrap_mode = 1
+
+[node name="PayloadBytesRow" type="HBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="Left" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/PayloadBytesRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 0
+
+[node name="Title" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/PayloadBytesRow/Left"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "载荷大小"
+
+[node name="Key" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/PayloadBytesRow/Left"]
+layout_mode = 2
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 13
+text = "payloadBytes"
+
+[node name="ReplayPayloadBytesValue" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/PayloadBytesRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 16
+text = "未提供"
+horizontal_alignment = 2
+autowrap_mode = 1
+
+[node name="PayloadShaRow" type="HBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="Left" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/PayloadShaRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 0
+
+[node name="Title" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/PayloadShaRow/Left"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "载荷 SHA-256"
+
+[node name="Key" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/PayloadShaRow/Left"]
+layout_mode = 2
+theme_type_variation = &"LabelMuted"
+theme_override_font_sizes/font_size = 13
+text = "payloadSha256"
+
+[node name="ReplayPayloadShaValue" type="Label" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard/Body/PayloadShaRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 16
+text = "未提供"
+horizontal_alignment = 2
+autowrap_mode = 1
 
 [node name="Footer" type="HBoxContainer" parent="Margin/RootBox"]
 custom_minimum_size = Vector2(0, 42)
