@@ -113,6 +113,7 @@ func _ready() -> void:
 	# 启动后全量/增量扫描完成，若谱面 album_id / song_id 归属有变化，仅在此统一刷新
 	# 覆盖"结构变化但 charts_cache_validated/data_loaded 未触发 AlbumView 重建"的边角场景
 	event_bus.charts_structure_changed.connect(_load_albums)
+	event_bus.chart_metadata_updated.connect(_on_chart_metadata_updated)
 	event_bus.config_changed.connect(_on_config_changed)
 	event_bus.album_selected.connect(func(album_id):
 		_last_opened_album_id = String(album_id)
@@ -198,6 +199,11 @@ func _load_albums(keep_selection: bool = false) -> void:
 
 	_refresh_display(keep_album_id)
 	_validate_split_album_state()
+
+## 已下载谱面的在线元数据刷新后，若当前停留在专辑页则重载专辑投影
+func _on_chart_metadata_updated(_chart_key: String) -> void:
+	if UiStatMGR.current_state == UIStateManager.UIState.ALBUM_VIEW:
+		call_deferred("_load_albums", true)
 
 ## 就地搜索词变化：当前为专辑视图时才过滤当前列表
 func _on_search_query_changed(query: String) -> void:

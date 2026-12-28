@@ -114,6 +114,12 @@ func load_midi(midis: Array[MidiData], preferred_id: String = "") -> void:
 		item.set_expanded(true)
 	need_snap = true
 
+## 刷新所有谱面项的元数据展示（在线元数据更新后调用，不重建列表、不丢失滚动位置）
+func refresh_metadata() -> void:
+	for item in list_items:
+		if item.has_method("refresh_metadata"):
+			item.call("refresh_metadata")
+
 # 是否有有效选中项（调用方在 get_selection() 前用它判空，避免无选中时的 warning）
 func has_selection() -> bool:
 	return selected_item >= 0 and selected_item < current_midis.size()

@@ -162,6 +162,13 @@ func _update_display() -> void:
 	%Author.text = midi_data.artist_name if not midi_data.artist_name.is_empty() else "Unknown"
 	%UploadInfo.text = "%s ● %s" % [_format_upload_date(midi_data.uploaded_date), midi_data.uploader_name]
 
+## 在线元数据刷新后更新本项展示；选中项同时刷新右侧详情简介
+func refresh_metadata() -> void:
+	if midi_data == null:
+		return
+	_update_display()
+	if parent_node != null and parent_node.selected_item == item_index:
+		_update_data_display()
 
 ## 将上传时间（UTC）按设备本地时区转为日期 "YYYY-MM-DD"；无法解析时回退原字符串前 10 位
 func _format_upload_date(raw: String) -> String:

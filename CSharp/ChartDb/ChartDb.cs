@@ -483,6 +483,135 @@ public partial class ChartDb : Node
     }
 
     /// <summary>
+    /// 在线刷新后写回本地谱面的元数据与统计字段（名称/简介/作者/上传者/歌曲/专辑/封面哈希/日期/统计等）。
+    /// 只更新 fields 中实际出现的键，字段无变化时不写库；分组相关字段变化时才重建 albums/songs 聚合。
+    /// 返回 {changed, aggregates_changed}。
+    /// </summary>
+    public Godot.Collections.Dictionary UpdateChartInfo(string key, Godot.Collections.Dictionary fields, long jsonMtime = 0)
+    {
+        var result = new Godot.Collections.Dictionary
+        {
+            { "changed", false },
+            { "aggregates_changed", false },
+        };
+        if (!IsOpen() || string.IsNullOrEmpty(key) || fields == null || fields.Count == 0) return result;
+        lock (_lock)
+        {
+            var folderName = LookupChartKey(key);
+            if (string.IsNullOrEmpty(folderName)) return result;
+            var doc = _charts.FindById(folderName);
+            if (doc == null) return result;
+
+            bool changed = false;
+            bool aggregatesChanged = false;
+
+            foreach (var field in new[]
+            {
+                "name", "description", "status", "artist_name", "artist_url",
+                "uploader_name", "uploader_id", "uploader_avatar_url", "author_name",
+                "coverHash", "uploaded_date", "approved_date",
+            })
+            {
+                if (!fields.ContainsKey(field)) continue;
+                var variant = fields[field];
+                if (variant.VariantType == Variant.Type.Nil) continue;
+                var newValue = variant.AsString();
+                if (BsonConvert.GetStr(doc, field) == newValue) continue;
+                doc[field] = newValue;
+                changed = true;
+                if (field == "uploaded_date" || field == "coverHash") aggregatesChanged = true;
+            }
+
+            foreach (var field in new[] { "trial_count", "download_count", "up_count", "down_count" })
+            {
+                if (!fields.ContainsKey(field)) continue;
+                var variant = fields[field];
+                if (variant.VariantType == Variant.Type.Nil) continue;
+                long newValue;
+                if (variant.VariantType == Variant.Type.Int) newValue = variant.AsInt64();
+                else if (variant.VariantType == Variant.Type.Float) newValue = (long)Math.Round(variant.AsDouble());
+                else continue;
+                newValue = Math.Max(0, newValue);
+                if (BsonConvert.GetLong(doc, field) == newValue) continue;
+                doc[field] = newValue;
+                changed = true;
+            }
+
+            if (fields.ContainsKey("avg_accuracy") && fields["avg_accuracy"].VariantType != Variant.Type.Nil)
+            {
+                var accuracy = Math.Clamp(fields["avg_accuracy"].AsDouble(), 0.0, 1.0);
+                if (Math.Abs(BsonConvert.GetDouble(doc, "avg_accuracy") - accuracy) > 1e-9)
+                {
+                    doc["avg_accuracy"] = accuracy;
+                    changed = true;
+                }
+            }
+
+            if (fields.ContainsKey("song") && fields["song"].VariantType == Variant.Type.Dictionary)
+            {
+                var newSong = BsonConvert.VariantToBson(fields["song"]) as BsonDocument;
+                if (newSong != null)
+                {
+                    BsonDocument oldSong = doc.TryGetValue("song", out var sv) && sv.IsDocument ? sv.AsDocument : null;
+                    if (SongDocDiffers(oldSong, newSong))
+                    {
+                        doc["song"] = newSong;
+                        changed = true;
+                        aggregatesChanged = true;
+                    }
+                }
+            }
+
+            if (fields.ContainsKey("album") && fields["album"].VariantType == Variant.Type.Dictionary)
+            {
+                var newAlbum = BsonConvert.VariantToBson(fields["album"]) as BsonDocument;
+                if (newAlbum != null)
+                {
+                    BsonDocument oldAlbum = doc.TryGetValue("album", out var av) && av.IsDocument ? av.AsDocument : null;
+                    if (AlbumDocDiffers(oldAlbum, newAlbum))
+                    {
+                        doc["album"] = newAlbum;
+                        changed = true;
+                        aggregatesChanged = true;
+                    }
+                }
+            }
+
+            if (!changed) return result;
+
+            FlattenDoc(doc);
+            if (jsonMtime > 0) doc["_json_mtime"] = jsonMtime;
+            _charts.Update(doc);
+            _normCache.TryRemove(folderName, out _);
+            if (aggregatesChanged)
+            {
+                RebuildAlbumsSongs();
+                result["aggregates_changed"] = true;
+            }
+            result["changed"] = true;
+            return result;
+        }
+    }
+
+    private static bool SongDocDiffers(BsonDocument oldSong, BsonDocument newSong)
+    {
+        foreach (var key in new[] { "_id", "name", "nameEn", "description" })
+        {
+            if (BsonConvert.GetStr(oldSong, key) != BsonConvert.GetStr(newSong, key)) return true;
+        }
+        return BsonConvert.GetLong(oldSong, "track") != BsonConvert.GetLong(newSong, "track");
+    }
+
+    private static bool AlbumDocDiffers(BsonDocument oldAlbum, BsonDocument newAlbum)
+    {
+        foreach (var key in new[] { "_id", "name", "abbr", "date", "description", "coverHash" })
+        {
+            if (BsonConvert.GetStr(oldAlbum, key) != BsonConvert.GetStr(newAlbum, key)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>
     /// 增量维护 albums/songs 聚合（只更新受影响的那一两个文档）。
     /// 场景：下载落盘 / 单文件导入——每次新增都整表重建是 O(全库)，批量下载时逐首累积成卡顿。
     /// 前提由调用方保证：全部是新谱面、且都不是孤儿（孤儿要走整表重建来归组）。

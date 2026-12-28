@@ -1923,56 +1923,193 @@ static func _stat_or(stats: Dictionary, key: String, fallback: Variant) -> Varia
 		return stats[key]
 	return fallback
 
-## 把服务端谱面统计写回本地：info.json + ChartDB + 已水合的 MidiData。
-## 返回 true 表示有字段变化并已落盘；字段无变化时不写盘、不刷 DB。
-func update_chart_stats(chart_id: String, stats: Dictionary) -> bool:
-	if chart_id.is_empty() or stats.is_empty():
+## 把服务端谱面元数据合并进本地 info.json（就地更新），返回是否有字段变化。
+## 只更新服务端响应实际携带且非 null 的字段；缺键保留本地原值，避免旧服务端清空本地信息。
+static func apply_chart_meta_to_local_json(json: Dictionary, data: Dictionary) -> bool:
+	var changed := false
+	# 本地 info.json 键 <- 服务端 ChartResponse 键
+	var str_fields: Dictionary = {
+		"name": "title",
+		"desc": "description",
+		"artistName": "midiAuthor",
+		"artistUrl": "midiAuthorUrl",
+		"uploaderName": "uploaderName",
+		"uploaderId": "uploaderId",
+		"uploaderAvatarUrl": "uploaderAvatarUrl",
+		"coverHash": "coverHash",
+		"coverUrl": "coverUrl",
+		"uploadedDate": "uploadedAt",
+		"approvedDate": "approvedAt",
+		"status": "status",
+	}
+	for local_key in str_fields:
+		var remote_key: String = str_fields[local_key]
+		if not data.has(remote_key) or data[remote_key] == null:
+			continue
+		var new_value := str(data[remote_key])
+		if str(json.get(local_key, "")) != new_value:
+			json[local_key] = new_value
+			changed = true
+	# song / album 子文档：只更新服务端提供的键，保留本地已有字段（track/abbr/date 等）
+	var song_map: Array = [["songId", "_id"], ["songName", "name"], ["authorName", "author"]]
+	if _merge_meta_subdoc(json, "song", song_map, data):
+		changed = true
+	var album_map: Array = [["albumId", "_id"], ["albumName", "name"]]
+	if _merge_meta_subdoc(json, "album", album_map, data):
+		changed = true
+	return changed
+
+static func _merge_meta_subdoc(json: Dictionary, local_key: String, field_map: Array,
+		data: Dictionary) -> bool:
+	var any_present := false
+	for mapping in field_map:
+		var remote_key: String = mapping[0]
+		if data.has(remote_key) and data[remote_key] != null:
+			any_present = true
+			break
+	if not any_present:
 		return false
+	var sub_variant: Variant = json.get(local_key, null)
+	var sub: Dictionary = sub_variant if sub_variant is Dictionary else {}
+	if not (sub_variant is Dictionary):
+		json[local_key] = sub
+	var changed := false
+	for mapping in field_map:
+		var remote_key: String = mapping[0]
+		var local_field: String = mapping[1]
+		if not data.has(remote_key) or data[remote_key] == null:
+			continue
+		var new_value := str(data[remote_key])
+		if str(sub.get(local_field, "")) != new_value:
+			sub[local_field] = new_value
+			changed = true
+	return changed
+
+static func _build_chart_db_update_fields(flat: Dictionary, data: Dictionary) -> Dictionary:
+	var fields: Dictionary = {}
+	var meta_map: Dictionary = {
+		"title": "name",
+		"description": "description",
+		"status": "status",
+		"midiAuthor": "artist_name",
+		"midiAuthorUrl": "artist_url",
+		"uploaderName": "uploader_name",
+		"uploaderId": "uploader_id",
+		"uploaderAvatarUrl": "uploader_avatar_url",
+		"coverHash": "coverHash",
+		"uploadedAt": "uploaded_date",
+		"approvedAt": "approved_date",
+	}
+	for remote_key in meta_map:
+		if data.has(remote_key) and data[remote_key] != null:
+			var flat_key: String = meta_map[remote_key]
+			fields[flat_key] = flat.get(flat_key, "")
+	if _stat_or(data, "songId", null) != null or _stat_or(data, "songName", null) != null \
+			or _stat_or(data, "authorName", null) != null:
+		fields["song"] = flat.get("song", {})
+		fields["author_name"] = flat.get("author_name", "")
+	if _stat_or(data, "albumId", null) != null or _stat_or(data, "albumName", null) != null:
+		fields["album"] = flat.get("album", {})
+	var has_stats := false
+	for stats_key in ["downloadCount", "playCount", "likeCount", "dislikeCount", "avgAccuracy",
+			"trialCount", "upCount", "downCount"]:
+		if data.has(stats_key) and data[stats_key] != null:
+			has_stats = true
+			break
+	if has_stats:
+		for flat_key in ["download_count", "trial_count", "up_count", "down_count", "avg_accuracy"]:
+			fields[flat_key] = flat.get(flat_key, 0)
+	return fields
+
+static func _apply_meta_to_hydrated_midi(midi: MidiData, json: Dictionary, flat: Dictionary,
+		folder_name: String) -> void:
+	midi.name = str(json.get("name", ""))
+	midi.description = str(json.get("desc", ""))
+	midi.status = str(json.get("status", "PENDING"))
+	midi.artist_name = str(json.get("artistName", ""))
+	midi.uploader_name = str(json.get("uploaderName", ""))
+	midi.uploaded_date = str(json.get("uploadedDate", ""))
+	var song_variant: Variant = json.get("song", null)
+	var song: Dictionary = song_variant if song_variant is Dictionary else {}
+	midi.song_id = str(song.get("_id", ""))
+	midi.song_name = str(song.get("name", ""))
+	midi.author_name = str(flat.get("author_name", song.get("author", "")))
+	var album_variant: Variant = json.get("album", null)
+	var album: Dictionary = album_variant if album_variant is Dictionary else {}
+	midi.album_id = str(album.get("_id", ""))
+	midi.album_name = str(album.get("name", ""))
+	midi.download_count = int(flat.get("download_count", midi.download_count))
+	midi.trial_count = int(flat.get("trial_count", midi.trial_count))
+	midi.up_count = int(flat.get("up_count", midi.up_count))
+	midi.down_count = int(flat.get("down_count", midi.down_count))
+	midi.avg_accuracy = float(flat.get("avg_accuracy", midi.avg_accuracy))
+	if ChartDB != null and ChartDB.IsOpen():
+		var fresh: Dictionary = ChartDB.GetChartJson(folder_name)
+		midi.search_song_name = str(fresh.get("_search_song_name", ""))
+		midi.search_author_name = str(fresh.get("_search_author_name", ""))
+		midi.search_album_name = str(fresh.get("_search_album_name", ""))
+		midi.search_artist_name = str(fresh.get("_search_artist_name", ""))
+		midi.search_name = str(fresh.get("_search_name", ""))
+		midi.search_uploader_name = str(fresh.get("_search_uploader_name", ""))
+
+## 把服务端谱面元数据与统计写回本地：info.json + ChartDB + 已水合的 MidiData。
+## 返回 {changed, metadata_changed, stats_changed, chart_key}；字段无变化时不写盘、不刷 DB。
+func update_chart_from_server(chart_id: String, data: Dictionary) -> Dictionary:
+	var result := {"changed": false, "metadata_changed": false, "stats_changed": false, "chart_key": ""}
+	if chart_id.is_empty() or data.is_empty():
+		return result
 	var found := lookup_chart(chart_id)
 	if found.is_empty():
-		return false
+		return result
 	var folder_name := str(found.get("folder_name", ""))
 	var meta: ChartMetadata = found["metadata"]
 	var json_path: String = meta.json_path
 	if json_path.is_empty():
 		json_path = meta.path.path_join("info.json")
 	if json_path.is_empty() or not FileAccess.file_exists(json_path):
-		return false
+		return result
 	var rf := FileAccess.open(json_path, FileAccess.READ)
 	if rf == null:
-		return false
+		return result
 	var parsed: Variant = JSON.parse_string(rf.get_as_text())
 	rf.close()
 	if not parsed is Dictionary:
-		return false
+		return result
 	var json: Dictionary = parsed
-	if not apply_chart_stats_to_local_json(json, stats):
-		return false
+	var stats_changed := apply_chart_stats_to_local_json(json, data)
+	var meta_changed := apply_chart_meta_to_local_json(json, data)
+	if not stats_changed and not meta_changed:
+		return result
 	var wf := FileAccess.open(json_path, FileAccess.WRITE)
 	if wf == null:
-		return false
-	wf.store_string(JSON.stringify(json, "\t", false))
+		return result
+	wf.store_string(JSON.stringify(json, "	", false))
 	wf.close()
 	var json_mtime := FileAccess.get_modified_time(json_path)
-	var download_count := int(json.get("downloadCount", 0))
-	var trial_count := int(json.get("trialCount", 0))
-	var up_count := int(json.get("upCount", 0))
-	var down_count := int(json.get("downCount", 0))
-	var avg_accuracy := float(json.get("avgAccuracy", 0.0))
+	var flat := _extract_chart_fields(json)
 	if ChartDB != null and ChartDB.IsOpen():
-		ChartDB.UpdateChartStats(folder_name, download_count, trial_count, up_count,
-			down_count, avg_accuracy, json_mtime)
+		ChartDB.UpdateChartInfo(folder_name, _build_chart_db_update_fields(flat, data), json_mtime)
 	if DataMGR != null and DataMGR.midis.has(folder_name):
 		var midi: MidiData = DataMGR.midis[folder_name]
 		if midi != null:
-			midi.download_count = download_count
-			midi.trial_count = trial_count
-			midi.up_count = up_count
-			midi.down_count = down_count
-			midi.avg_accuracy = avg_accuracy
-	GLogger.info("Refreshed chart stats: %s (downloads=%d plays=%d likes=%d dislikes=%d)" % [
-		folder_name, download_count, trial_count, up_count, down_count], "FileSystemMGR")
-	return true
+			_apply_meta_to_hydrated_midi(midi, json, flat, folder_name)
+	result["changed"] = true
+	result["metadata_changed"] = meta_changed
+	result["stats_changed"] = stats_changed
+	result["chart_key"] = folder_name
+	if meta_changed:
+		GLogger.info("Refreshed chart metadata: %s" % folder_name, "FileSystemMGR")
+	if stats_changed:
+		GLogger.info("Refreshed chart stats: %s (downloads=%d plays=%d likes=%d dislikes=%d)" % [
+			folder_name, int(json.get("downloadCount", 0)), int(json.get("trialCount", 0)),
+			int(json.get("upCount", 0)), int(json.get("downCount", 0))], "FileSystemMGR")
+	return result
+
+## 兼容旧调用：只关心是否有字段变化（统计/元数据任一）
+func update_chart_stats(chart_id: String, stats: Dictionary) -> bool:
+	var result := update_chart_from_server(chart_id, stats)
+	return bool(result.get("changed", false))
+
 
 ## 加载谱面元数据（从谱面文件夹）
 ## 文件夹命名格式：{hash}_{song_name}_{difficulty}/

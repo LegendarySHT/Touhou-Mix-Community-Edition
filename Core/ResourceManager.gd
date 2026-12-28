@@ -107,9 +107,9 @@ func get_chart_list(page: int = 1, limit: int = 20, search: String = "",
 	]
 	return await ServiceHub.net._request("GET", url, null)
 
-## 在线刷新已下载谱面的统计字段（下载数 / 游玩数 / 赞踩 / 平均准度）。
+## 在线刷新已下载谱面的元数据与统计字段（简介/专辑/歌曲/作者/状态/封面哈希及统计）。
 ## 由 MidiView 刷新排行榜在线信息时顺带调用（见 ScoreList.load_scores），
-## 把服务端权威值写回本地 info.json + ChartDB + 已水合 MidiData，供筛选排序使用。
+## 把服务端权威值写回本地 info.json + ChartDB + 已水合 MidiData，供筛选排序与界面展示使用。
 ## 离线 / 404 / 网络错误一律静默保留本地旧值；同一 hash 在途时不重复发请求。
 func refresh_chart_stats(chart_hash: String) -> void:
 	var hash_key := chart_hash.strip_edges().to_lower()
@@ -128,12 +128,18 @@ func refresh_chart_stats(chart_hash: String) -> void:
 		return
 	if ServiceHub.fs == null:
 		return
-	if not ServiceHub.fs.update_chart_stats(hash_key, data as Dictionary):
+	var updated: Dictionary = ServiceHub.fs.update_chart_from_server(hash_key, data as Dictionary)
+	if not updated.get("changed", false):
 		return
-	# 统计字段变了：若当前排序键正是下载/游玩/赞数，重排一次，让排序页与曲库拿到新数值
+	var meta_changed := bool(updated.get("metadata_changed", false))
+	if meta_changed:
+		EvtBus.chart_metadata_updated.emit(str(updated.get("chart_key", "")))
 	var sort_engine: SortingEngine = ServiceHub.sort
 	if sort_engine != null:
-		sort_engine.refresh_after_chart_stats_changed()
+		if meta_changed:
+			sort_engine.refresh_after_chart_metadata_changed()
+		elif updated.get("stats_changed", false):
+			sort_engine.refresh_after_chart_stats_changed()
 
 ## 下载 MIDI 到本地
 ## on_progress: 可选进度回调 Callable(stage: int, percent: float)——阶段见 DownloadStage，

@@ -246,6 +246,14 @@ func refresh_after_chart_stats_changed() -> void:
 		SortDataField.TRIAL_COUNT,
 	]:
 		return
+	_rerun_current_sort()
+
+## 本地谱面元数据（名称/专辑/歌曲/状态等）刷新后重新执行当前排序与筛选，
+## 保证排序页与曲库的名称、归属和搜索结果及时更新。
+func refresh_after_chart_metadata_changed() -> void:
+	_rerun_current_sort()
+
+func _rerun_current_sort() -> void:
 	if current_items.is_empty() and current_midis.is_empty() and not is_sorting_active:
 		return
 	if _active_query.is_empty():

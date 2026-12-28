@@ -105,6 +105,7 @@ func _ready() -> void:
 		if not current_album_id.is_empty():
 			_load_songs(current_album_id)
 	)
+	event_bus.chart_metadata_updated.connect(_on_chart_metadata_updated)
 	# 回到 SongView 时自动刷新，确保删除等操作后数据最新
 	# 但 _load_songs 已处理首次进入和 album_selected 触发的场景，
 	# 需跳过冗余重建避免封面加载被中断
@@ -191,6 +192,11 @@ func _load_songs(album_id: String) -> void:
 		if ChartDB.GetAlbum(current_album_id).is_empty():
 			# Album 也被删除，安全退回
 			call_deferred("_deferred_go_back")
+
+## 已下载谱面的在线元数据刷新后，若当前停留在歌曲页则重载歌曲投影
+func _on_chart_metadata_updated(_chart_key: String) -> void:
+	if state_manager.current_state == UIStateManager.UIState.SONG_VIEW and not current_album_id.is_empty():
+		call_deferred("_refresh_from_data")
 
 ## 就地搜索词变化：当前为歌曲视图时才过滤当前列表
 func _on_search_query_changed(query: String) -> void:

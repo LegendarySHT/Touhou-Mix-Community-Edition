@@ -13,6 +13,8 @@ signal enter_track_view_with(midi: MidiData)
 signal start_game_with(midi: MidiData)
 ## 从成绩详情进入回放查看（payload 由回放加载器构造，PlayView 消费）
 signal start_replay_with(payload: Dictionary)
+## 已下载谱面的在线元数据已刷新（info.json/DB/已水合 MidiData 已更新；参数为规范 chart_key）
+signal chart_metadata_updated(chart_key: String)
 
 ## ========== UI导航事件 ==========
 ## 设置页面及商店页面使用

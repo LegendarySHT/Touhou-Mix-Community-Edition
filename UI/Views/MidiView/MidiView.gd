@@ -63,6 +63,7 @@ func _on_view_ready() -> void:
 	# 连接事件
 	EvtBus.song_selected.connect(_on_song_selected)
 	EvtBus.midi_selected.connect(_on_midi_selected)
+	EvtBus.chart_metadata_updated.connect(_on_chart_metadata_updated)
 	# 简介里的 http/https 链接点击：统一交给简介解析模块校验并打开
 	%MidiDescription.meta_clicked.connect(_on_description_meta_clicked)
 	# 「显示上传按钮」在简介展开期间变更时即时刷新按钮组
@@ -387,6 +388,18 @@ func _on_midi_selected(_midi_id: String, midi: MidiData) -> void:
 
 
 # 歌曲选择：加载该歌曲的 midi 列表（选中项刷新由 selection_changed 信号处理）
+## 已下载谱面的在线元数据刷新：若当前选中该谱面则刷新列表项与详情展示
+func _on_chart_metadata_updated(chart_key: String) -> void:
+	if UiStatMGR.current_state != UIStateManager.UIState.MIDI_VIEW:
+		return
+	if not %MidiList.has_selection():
+		return
+	var midi: MidiData = %MidiList.get_selection()
+	if midi == null:
+		return
+	if midi.chart_key == chart_key or midi.file_hash.to_lower() == chart_key.to_lower():
+		%MidiList.refresh_metadata()
+
 func _on_song_selected(song_id: String) -> void:
 	# 导航恢复/预选：若记录中的歌曲就是本歌曲且记录了 midi，进入时选中对应 midi（默认第一项）
 	# 正常导航时 SongView 进入已清空 midi_id，preferred 为空 → 默认选中第一项，行为不变
@@ -427,6 +440,8 @@ func _on_state_changed(old_state: int, new_state: int) -> void:
 		if %MidiList.has_selection():
 			var midi: MidiData = %MidiList.get_selection()
 			if midi:
+				# 隐藏期间若在线元数据已刷新，重新进入时补刷列表项与详情文本
+				%MidiList.refresh_metadata()
 				# 中途退出时成绩上传是 fire-and-forget：回到本页时它很可能还在路上。
 				# 此刻不刷新，交给随后到达的 score_uploaded / score_upload_failed 统一刷一次，
 				# 否则「回页刷新 + 上传完成刷新」会连刷两次（列表被 clear_items 清空、
