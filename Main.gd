@@ -17,6 +17,8 @@ var _replay_launcher = null
 var _replay_launch_busy: bool = false
 ## 回放加载请求代次：页面切换或新请求使旧加载失效
 var _replay_launch_gen: int = 0
+## 启动更新检查只发起一次（DataMGR 缓存校验触发重载时会再次 emit data_loaded）
+var _startup_update_checked: bool = false
 var _is_reloading_settings: bool = false
 ## 存储根恢复/解析的返回值，供随后 FS 全量重扫与配置提交使用（跨 on_started 闭包共享）
 var _storage_resolve: Dictionary = {}
@@ -755,10 +757,13 @@ func _on_data_loaded() -> void:
 ## 启动时自动检查更新。设置项 auto_check_update 关闭、或线上模式关闭时不联网。
 ## 刻意等两帧再发请求：让首屏绘制与音频初始化先完成，避免与启动阶段抢帧。
 func _check_updates_on_startup() -> void:
+	if _startup_update_checked:
+		return
 	if ServiceHub.config.get_int("auto_check_update", 1) != 1:
 		return
 	if ServiceHub.config.get_int("online_mode", 1) != 1:
 		return
+	_startup_update_checked = true
 	await get_tree().process_frame
 	await get_tree().process_frame
 	if not is_inside_tree():
@@ -770,6 +775,40 @@ func _check_updates_on_startup() -> void:
 func _on_startup_update_finished(result: Dictionary) -> void:
 	GLogger.info("启动自动检查更新完成：has_update=%s reason=%s" % [
 		str(result.get("has_update", false)), str(result.get("reason", ""))], "Main")
+	if not bool(result.get("has_update", false)):
+		return
+	var latest := str(result.get("latest", "")).strip_edges()
+	if latest.is_empty():
+		return
+	var forced := bool(result.get("forced", false))
+	if not forced and ServiceHub.version.is_version_ignored(latest):
+		GLogger.info("启动更新提示跳过已忽略版本：v%s" % latest, "Main")
+		return
+	_prompt_startup_update(result)
+
+## 展示启动更新提示弹窗，并按玩家选择处理前往下载或忽略此版本
+func _prompt_startup_update(result: Dictionary) -> void:
+	var popup := PopupWindow.instance
+	if popup == null:
+		GLogger.warning("启动更新提示弹窗不可用，跳过", "Main")
+		return
+	while is_inside_tree() and is_instance_valid(popup) and popup.visible:
+		await popup.window_close
+	if not is_inside_tree() or not is_instance_valid(popup):
+		return
+	var choice: String = await popup.show_update_prompt(result)
+	var latest := str(result.get("latest", "")).strip_edges()
+	match choice:
+		"download":
+			if not VersionManager.open_download(result):
+				GLogger.warning("打开更新下载链接失败（全部地址不可用）", "Main")
+				EvtBus.notify("无法打开下载链接，请手动访问项目发布页")
+		"ignore":
+			if ServiceHub.version.ignore_version(latest):
+				GLogger.info("已忽略更新版本：v%s" % latest, "Main")
+				EvtBus.notify("已忽略版本 v%s，出现新版本时会再次提示" % latest)
+		_:
+			GLogger.info("启动更新提示稍后处理：v%s" % latest, "Main")
 
 ## UI状态改变回调
 ## 弹窗重新打开时若仍有回放加载在途，说明用户已转向其他操作，使旧加载失效

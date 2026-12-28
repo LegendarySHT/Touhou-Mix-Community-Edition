@@ -275,6 +275,8 @@ func is_newer(remote_version: String) -> bool:
 const DEFAULT_UPDATE_MANIFEST_URL := "https://thmixce.org/api/update/beta"
 const UPDATE_TIMEOUT_SEC := 8.0
 const HTTPS_PREFIX := "https://"
+## 玩家选择「忽略此版本」后记录的版本号；出现更新版本时仍会提示
+const IGNORED_VERSION_KEY := "ignored_update_version"
 
 func set_update_manifest_url(url: String) -> void:
 	_manifest_url = url.strip_edges()
@@ -464,3 +466,48 @@ func _sanitize_entry(entry: Dictionary) -> Dictionary:
 
 	out["sha256"] = str(out.get("sha256", "")).strip_edges().to_lower()
 	return out
+
+# ============ 启动更新提示辅助 ============
+
+## 从检查结果中提取可安全打开的下载地址（主地址 + 镜像，去重）
+static func collect_download_urls(result: Dictionary) -> PackedStringArray:
+	var urls := PackedStringArray()
+	var entry_variant: Variant = result.get("latest_entry", {})
+	if not (entry_variant is Dictionary):
+		return urls
+	var entry: Dictionary = entry_variant
+	var primary := str(entry.get("url", "")).strip_edges()
+	if not primary.is_empty():
+		urls.append(primary)
+	var mirrors: Variant = entry.get("mirrors", [])
+	if mirrors is Array:
+		for mirror in mirrors:
+			var url := str(mirror).strip_edges()
+			if not url.is_empty() and not urls.has(url):
+				urls.append(url)
+	return urls
+
+## 依次尝试用系统浏览器/下载管理器打开更新下载地址
+static func open_download(result: Dictionary) -> bool:
+	for url in collect_download_urls(result):
+		if OS.shell_open(url) == OK:
+			return true
+	return false
+
+## 该版本是否已被玩家选择「忽略此版本」
+func is_version_ignored(version: String) -> bool:
+	var v := version.strip_edges()
+	if v.is_empty() or ServiceHub.config == null:
+		return false
+	return ServiceHub.config.get_string(IGNORED_VERSION_KEY, "").strip_edges() == v
+
+## 记录忽略的版本并落盘，之后同版本不再弹出启动更新提示
+func ignore_version(version: String) -> bool:
+	var v := version.strip_edges()
+	if v.is_empty() or ServiceHub.config == null:
+		return false
+	ServiceHub.config.set_value_and_notify(IGNORED_VERSION_KEY, v)
+	var saved := ServiceHub.config.save_config(ConfigManager.USER_CONFIG_PATH)
+	if not saved:
+		GLogger.warning("Failed to persist ignored update version: v%s" % v, "VerMGR")
+	return saved

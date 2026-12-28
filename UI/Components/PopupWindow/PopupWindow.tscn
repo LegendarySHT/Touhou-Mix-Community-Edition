@@ -19,6 +19,7 @@
 [ext_resource type="Script" uid="uid://ubq33mvyg5jv" path="res://UI/Components/PopupWindow/ChartDetailPage.gd" id="cd_1_detail"]
 [ext_resource type="Theme" uid="uid://d0x0ea1hnbce6" path="res://UI/Theme/PopupTheme.tres" id="popup_theme"]
 [ext_resource type="PackedScene" uid="uid://dn7wq2m5x8r4k" path="res://UI/Components/PopupWindow/ScoreDetailPage.tscn" id="sd_1_page"]
+[ext_resource type="PackedScene" uid="uid://c8updprmpt001" path="res://UI/Components/PopupWindow/UpdatePromptPage.tscn" id="up_1_page"]
 
 [sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_6vipk"]
 content_margin_left = 20.0
@@ -2628,6 +2629,12 @@ unique_name_in_owner = true
 visible = false
 layout_mode = 2
 metadata/_tab_index = 11
+
+[node name="UpdatePromptPage" parent="Window/WindowBG/Tabs" instance=ExtResource("up_1_page")]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+metadata/_tab_index = 12
 
 [connection signal="focus_exited" from="Window/WindowBG/Tabs/DelayAdjust/Stack/HBoxC/DelayValue" to="Window/WindowBG/Tabs/DelayAdjust" method="_on_delay_focus_exited"]
 [connection signal="text_changed" from="Window/WindowBG/Tabs/DelayAdjust/Stack/HBoxC/DelayValue" to="Window/WindowBG/Tabs/DelayAdjust" method="_on_delay_text_changed"]

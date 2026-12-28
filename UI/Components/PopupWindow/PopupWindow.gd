@@ -36,6 +36,8 @@ var _report_dialog: Control = null
 var _report_record: Dictionary = {}
 
 var _confirm: bool = false
+## 更新提示弹窗的选择结果："download" / "ignore" / "later"
+var _update_prompt_result: String = "later"
 ## 窗口内遮罩（场景里的 %WindowDim）：面板外的暗化与点击都由它承担
 var _dim: ColorRect = null
 
@@ -48,7 +50,8 @@ const _WINDOW_SIZE: Array[Vector2] = [
 	Vector2(1500, 700),
 	Vector2(950, 850),
 	Vector2(1300, 840),
-	Vector2(1320, 860)
+	Vector2(1320, 860),
+	Vector2(1040, 760)
 	]
 
 ## 收藏夹列表项（与快捷菜单同一套视觉）
@@ -77,6 +80,7 @@ const PAGE_TITLES := {
 	9: "选择收藏夹",
 	10: "谱面详情",
 	11: "成绩详情",
+	12: "发现新版本",
 }
 
 ## title 为空时取 PAGE_TITLES；closable=false 时隐藏右上角关闭按钮（强制提示不给绕过入口）
@@ -104,6 +108,8 @@ func _pop_up_window(page: int = 0, window_title: String = "", closable: bool = t
 		panel_size = _WINDOW_SIZE[3]
 	elif page == 11:
 		panel_size = _WINDOW_SIZE[4]
+	elif page == 12:
+		panel_size = _WINDOW_SIZE[5]
 	else:
 		panel_size = _WINDOW_SIZE[0]
 	# 清掉上一次关闭动画留下的变换，新一次入场由 _window_popup_animate 重新给起点
@@ -203,6 +209,8 @@ func _focus_current_page(force: bool = false) -> void:
 	var target: Control = null
 	if %Tabs.current_tab == 0 and %MessageConfirmBtn.is_visible_in_tree():
 		target = %MessageConfirmBtn
+	elif %Tabs.current_tab == 12:
+		target = %UpdatePromptPage.get_primary_button()
 	if target == null:
 		target = FocusMGR.first_focusable_in(page)
 	if target != null:
@@ -241,6 +249,19 @@ func _ready() -> void:
 	# 默认窗口按钮
 	%MessageCancelBtn.pressed.connect(_on_cancel_pressed)
 	%MessageConfirmBtn.pressed.connect(_on_confirm_pressed)
+	# 更新提示页操作结果转成关闭弹窗前的返回值
+	%UpdatePromptPage.download_requested.connect(func() -> void:
+		_update_prompt_result = "download"
+		_request_close()
+	)
+	%UpdatePromptPage.ignore_requested.connect(func() -> void:
+		_update_prompt_result = "ignore"
+		_request_close()
+	)
+	%UpdatePromptPage.dismiss_requested.connect(func() -> void:
+		_update_prompt_result = "later"
+		_request_close()
+	)
 	# 标题栏关闭按钮：等同于取消，各页结果值由各自脚本的默认值决定（未选择即取消）
 	%CloseBtn.pressed.connect(_request_close)
 	# DelayAdjust 校准完成 → 隐藏窗口（→ popup_hide → 退出动画 → window_close）
@@ -791,6 +812,14 @@ func show_message(message: String, cancel_visible: bool = false, options: Array 
 	if force:
 		exclusive = false
 	return _confirm
+
+## 弹出启动更新提示窗口；返回 "download"（前往下载）/ "ignore"（忽略此版本）/ "later"（稍后）
+func show_update_prompt(result: Dictionary) -> String:
+	_update_prompt_result = "later"
+	%UpdatePromptPage.setup(result)
+	_pop_up_window(12, "发现新版本", true)
+	await window_close
+	return _update_prompt_result
 
 # 弹出延迟校准窗口
 # 返回 Dictionary: {"delay": 校准/输入的延迟值(ms), "bt_auto_off_performing": 蓝牙自动关闭弹奏模式开关(0/1)}
