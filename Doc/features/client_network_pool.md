@@ -32,9 +32,13 @@
 
 ## 连接池参数与语义
 
+- 读取/健康检查与带请求体的写请求使用两套独立 `HttpClient`/`SocketsHttpHandler` 连接池：
+  大回放上传不会在 HTTP/2 同一连接上阻塞健康检查和小 API 请求，上传连接异常也不会污染读连接池。
 - `MaxConnectionsPerServer = 8`（HTTP/1.1 回退时给 6 张图片 + API/健康检查留连接槽）；
   `EnableMultipleHttp2Connections = true`。
-- `PooledConnectionIdleTimeout = 90s`，`PooledConnectionLifetime = 10min`。
+- `PooledConnectionIdleTimeout = 90s`，`PooledConnectionLifetime = 10min`，`ConnectTimeout = 15s`；
+  开启 HTTP/2 keep-alive ping（`KeepAlivePingDelay = 15s`、`KeepAlivePingTimeout = 5s`、`Always`），
+  及时淘汰链路抖动后留下的半死连接。
 - `UseCookies = false`（与 `HTTPRequest` 一致，不改变鉴权语义）；`AutomaticDecompression = All`；
   自动重定向最多 6 次。
 - 固定 `User-Agent: THMIX-CE/1.0`（Cloudflare BIC 会拦无 UA 请求，Error 1010）。
@@ -71,9 +75,10 @@
 
 ## 验证
 
-- `tests/integration/core/test_network_pool.gd`（9 用例 / 51 断言）：本机 `TCPServer` 极简 HTTP/1.1
+- `tests/integration/core/test_network_pool.gd`（10 用例 / 57 断言）：本机 `TCPServer` 极简 HTTP/1.1
   keep-alive 服务端，验证成功 / 404 / 0.4 秒超时 / 连接被拒绝的结果码映射，两次连续请求
-  `connections == 1`（真实复用），3 并发完成，`NetManager._request` 信封与 404/无效 JSON 错误码，
+  `connections == 1`（真实复用），读写连接池隔离（GET/POST 各复用一条连接且共两条），3 并发完成，
+  `NetManager._request` 信封与 404/无效 JSON 错误码，
   `NetManager` 两次请求复用同一条连接，以及 `online_request_started/finished` 事件顺序与 ok 标志。
 - 第一批回归 `tests/integration/core/test_net_manager_health.gd`（5 用例）。
 - 引擎启动自检 `--remote-debug local:// --quit-after 300`：无 `SCRIPT ERROR` / 改动文件的

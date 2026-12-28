@@ -81,8 +81,9 @@ func _clear_session() -> void:
 	EvtBus.auth_changed.emit(null)
 
 ## 尝试用 refresh token 续期 access token
+## timeout 为本次 refresh 请求超时（秒），<=0 使用普通请求默认值
 ## 返回 true 表示续期成功。内置重入保护：并发调用会等待首次完成。
-func _try_refresh() -> bool:
+func _try_refresh(timeout: float = 0.0) -> bool:
 	if _is_refreshing:
 		# 已有 refresh 进行中，等待完成
 		while _is_refreshing:
@@ -101,7 +102,7 @@ func _try_refresh() -> bool:
 	var result = await ServiceHub.net._request(
 		"POST",
 		"%s/api/auth/refresh" % ServiceHub.net.server_url,
-		{ "refreshToken": refresh_token }
+		{ "refreshToken": refresh_token }, PackedStringArray(), "", timeout
 	)
 	if not result.ok or result.data == null or not result.data is Dictionary:
 		_is_refreshing = false
@@ -126,8 +127,8 @@ func _try_refresh() -> bool:
 	return true
 
 ## 确保当前 access token 有效，过期则自动续期
-## 供 ScoreManager / authed_request 在发请求前调用
-func ensure_valid_token() -> bool:
+## 供 ScoreManager / authed_request 在发请求前调用；timeout 透传给 refresh 请求
+func ensure_valid_token(timeout: float = 0.0) -> bool:
 	if not is_logged_in:
 		return false
 	var now = Time.get_unix_time_from_system()
@@ -136,7 +137,7 @@ func ensure_valid_token() -> bool:
 	if expires_at == 0 or now < expires_at - 10:
 		return true
 	# access token 过期或即将过期，尝试 refresh
-	return await _try_refresh()
+	return await _try_refresh(timeout)
 
 ## 注册（已下线：服务端强制人机验证，客户端调不通）
 ## 返回 { "ok": bool, "status": int, "error": String, "code": String, "message": String }
@@ -223,7 +224,7 @@ func authed_request(method: String, path: String, body: Variant = null, timeout:
 	if not is_logged_in:
 		return { "ok": false, "status": 0, "data": null, "error": "not_logged_in" }
 	# 确保 access token 有效（过期则自动 refresh）
-	if not await ensure_valid_token():
+	if not await ensure_valid_token(timeout):
 		return { "ok": false, "status": 0, "data": null, "error": "token_expired" }
 	var url = "%s%s" % [ServiceHub.net.server_url, path]
 	return await ServiceHub.net._request(

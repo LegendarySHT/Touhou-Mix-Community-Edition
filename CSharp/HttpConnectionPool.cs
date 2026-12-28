@@ -31,6 +31,11 @@ using HttpClient = System.Net.Http.HttpClient;
 ///   result_code 沿用 Godot HTTPRequest.Result 的数值（0 成功 / 2 连不上 / 3 解析失败 /
 ///   4 连接中断 / 5 TLS / 6 无响应 / 9 请求失败 / 13 超时），HTTP 非 2xx 仍算传输成功
 ///   （result_code = 0，status = 真实状态码），由上层业务判断是否 ok。
+///
+/// 【连接隔离与保活】
+///   读取/健康检查与带请求体的写请求分别使用独立的 HttpClient/连接池：大回放上传不会在
+///   HTTP/2 同一 TCP 连接上阻塞健康检查与小 API 请求，上传连接异常也不会污染读连接池。
+///   同时开启 HTTP/2 keep-alive ping，及时发现并淘汰半死连接。
 /// </summary>
 public partial class HttpConnectionPool : Node
 {
@@ -149,6 +154,7 @@ public partial class HttpConnectionPool : Node
 	private readonly ConcurrentDictionary<int, UploadProgress> _uploads = new();
 	private readonly ConcurrentDictionary<int, DownloadProgress> _downloads = new();
 	private HttpClient? _client;
+	private HttpClient? _uploadClient;
 	private int _nextId;
 	private volatile bool _shutdown;
 
@@ -194,7 +200,8 @@ public partial class HttpConnectionPool : Node
 			return id;
 		}
 
-		HttpClient? client = EnsureClient();
+		bool useUploadClient = request.Content != null;
+		HttpClient? client = EnsureClient(useUploadClient);
 		if (client == null)
 		{
 			request.Dispose();
@@ -319,20 +326,24 @@ public partial class HttpConnectionPool : Node
 		{
 			_client?.Dispose();
 			_client = null;
+			_uploadClient?.Dispose();
+			_uploadClient = null;
 		}
 	}
 
-	private HttpClient? EnsureClient()
+	private HttpClient? EnsureClient(bool upload)
 	{
-		if (_client != null)
+		HttpClient? existing = upload ? _uploadClient : _client;
+		if (existing != null)
 		{
-			return _client;
+			return existing;
 		}
 		lock (_clientLock)
 		{
-			if (_client != null)
+			existing = upload ? _uploadClient : _client;
+			if (existing != null)
 			{
-				return _client;
+				return existing;
 			}
 			if (_shutdown)
 			{
@@ -349,6 +360,11 @@ public partial class HttpConnectionPool : Node
 				UseCookies = false,
 				PooledConnectionIdleTimeout = TimeSpan.FromSeconds(90),
 				PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+				ConnectTimeout = TimeSpan.FromSeconds(15),
+				// 主动发送 HTTP/2 PING，及时淘汰链路抖动后留下的半死连接
+				KeepAlivePingDelay = TimeSpan.FromSeconds(15),
+				KeepAlivePingTimeout = TimeSpan.FromSeconds(5),
+				KeepAlivePingPolicy = HttpKeepAlivePingPolicy.Always,
 			};
 			var client = new HttpClient(handler, disposeHandler: true)
 			{
@@ -359,6 +375,11 @@ public partial class HttpConnectionPool : Node
 				DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
 			};
 			client.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgentValue);
+			if (upload)
+			{
+				_uploadClient = client;
+				return _uploadClient;
+			}
 			_client = client;
 			return _client;
 		}

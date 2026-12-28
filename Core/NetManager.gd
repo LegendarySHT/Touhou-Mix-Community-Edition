@@ -65,6 +65,8 @@ const REQUEST_TIMEOUT: float = 10.0
 ## 上传类请求超时（秒）：请求体是 base64 图片，服务端还要解码缩放，
 ## 按普通接口的超时容易在慢网络上白等一次失败
 const UPLOAD_REQUEST_TIMEOUT: float = 60.0
+## 成绩上传相关 JSON 请求超时（秒）：预检与成绩 POST 在慢链路上会超过普通 10 秒
+const SCORE_UPLOAD_TIMEOUT: float = 45.0
 ## 回放上传超时（秒）：压缩后数百 KB、10 分钟曲目在慢速上行网络下耗时较长，
 ## 独立于普通上传超时给更长的单次预算
 const REPLAY_UPLOAD_TIMEOUT: float = 180.0

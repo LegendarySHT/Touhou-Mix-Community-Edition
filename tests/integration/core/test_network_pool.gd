@@ -280,3 +280,34 @@ func test_NetManager无效JSON返回原有错误码() -> void:
 	assert_eq(int(result.get("status", 0)), 200)
 	assert_eq(net.finished_events.size(), 1)
 	assert_false(bool((net.finished_events[0] as Dictionary).get("ok", true)), "无效 JSON 应 emit finished(false)")
+
+
+func test_读请求与写请求使用独立连接池() -> void:
+	var listening := _listen()
+	assert_false(listening.is_empty(), "应能监听本机随机端口")
+	if listening.is_empty():
+		return
+	var server: TCPServer = listening["server"]
+	var port: int = listening["port"]
+	var stats := {}
+	_serve(server, [
+		["200 OK", "{\"n\":1}"],
+		["200 OK", "{\"n\":2}"],
+		["200 OK", "{\"n\":3}"],
+		["200 OK", "{\"n\":4}"],
+	], stats)
+	var url := "http://127.0.0.1:%d/api/x" % port
+	var get_first: Dictionary = await NetPool.request(
+		"GET", url, PackedStringArray(), PackedByteArray(), 3.0)
+	var post_first: Dictionary = await NetPool.request(
+		"POST", url, PackedStringArray(), "{}".to_utf8_buffer(), 3.0)
+	var get_second: Dictionary = await NetPool.request(
+		"GET", url, PackedStringArray(), PackedByteArray(), 3.0)
+	var post_second: Dictionary = await NetPool.request(
+		"POST", url, PackedStringArray(), "{}".to_utf8_buffer(), 3.0)
+	server.stop()
+	assert_eq(int(get_first.get("status", 0)), 200)
+	assert_eq(int(post_first.get("status", 0)), 200)
+	assert_eq(int(get_second.get("status", 0)), 200)
+	assert_eq(int(post_second.get("status", 0)), 200)
+	assert_eq(int(stats.get("connections", 0)), 2, "读写连接池应各自复用一条连接且互不共享")

@@ -273,6 +273,7 @@ func upload_score(midi: MidiData, snapshot: Dictionary,
 ## 去重逻辑由服务端处理：同设备/同用户 + 同 MIDI 只保留最高分
 func _upload_score_inner(midi: MidiData, snapshot: Dictionary,
 		replay_blob: PackedByteArray) -> Dictionary:
+	var upload_started_ms := Time.get_ticks_msec()
 	# 草稿谱面的成绩不上传（2026-11-21 需求 R8）。
 	# 这里的判断**在**服务端预检之前：不依赖一次网络往返，也不受"将来某个优化让草稿
 	# 也能查详情"的影响。草稿不在 Charts 表里，下面的 404 分支本来也能挡住它，
@@ -303,6 +304,7 @@ func _upload_score_inner(midi: MidiData, snapshot: Dictionary,
 	if not chart_result.get("ok", false):
 		if int(chart_result.get("status", 0)) == 404:
 			return _chart_not_found_result()
+		_log_upload_failure("chart_check", chart_result, upload_started_ms)
 		return chart_result
 
 	var auth := await _resolve_upload_auth()
@@ -311,11 +313,13 @@ func _upload_score_inner(midi: MidiData, snapshot: Dictionary,
 	var token := str(auth.get("token", ""))
 	var body := _extract_payload(midi, snapshot)
 	var url := "%s/api/scores" % ServiceHub.net.server_url
-	var result: Dictionary = await ServiceHub.net._request("POST", url, body, PackedStringArray(), token)
+	var result: Dictionary = await ServiceHub.net._request(
+		"POST", url, body, PackedStringArray(), token, NetManager.SCORE_UPLOAD_TIMEOUT)
 	# 预检通过后谱面仍可能被并发删除；统一按静默跳过处理。
 	if not result.get("ok", false) and int(result.get("status", 0)) == 404:
 		return _chart_not_found_result()
 	if not result.get("ok", false):
+		_log_upload_failure("score_post", result, upload_started_ms)
 		return result
 	if replay_blob.is_empty():
 		return result
@@ -336,7 +340,7 @@ func _upload_score_inner(midi: MidiData, snapshot: Dictionary,
 func _resolve_upload_auth() -> Dictionary:
 	var token := ""
 	if ServiceHub.auth != null and ServiceHub.auth.is_logged_in:
-		if await ServiceHub.auth.ensure_valid_token():
+		if await ServiceHub.auth.ensure_valid_token(NetManager.SCORE_UPLOAD_TIMEOUT):
 			token = ServiceHub.auth.current_user.access_token
 		elif ServiceHub.auth.ever_authenticated:
 			# 曾登录过但续期失败（会话异常）→ 提示重新登录，不匿名上传
@@ -359,6 +363,7 @@ const REPLAY_PROGRESS_MIN_BYTES: int = 64 * 1024
 ## 大回放在上传期间复用顶部细进度条展示 0..100 进度，结束（无论成败）隐藏。
 func _upload_replay_step(score_id: int, replay_blob: PackedByteArray, token: String,
 		score_result: Dictionary) -> Dictionary:
+	var replay_started_ms := Time.get_ticks_msec()
 	var url := replay_upload_url(ServiceHub.net.server_url, score_id)
 	var headers := replay_upload_headers(_device_id)
 	var show_progress := replay_blob.size() >= REPLAY_PROGRESS_MIN_BYTES
@@ -382,8 +387,10 @@ func _upload_replay_step(score_id: int, replay_blob: PackedByteArray, token: Str
 		if int(_replay_session.get("score_id", 0)) == score_id:
 			_replay_session = {}
 	var failure := _replay_failure_result(score_id, replay_result, score_result)
-	GLogger.warning("Replay upload failed: score=%d error=%s status=%s" % [
-		score_id, error_code, str(failure.get("status", 0))], "ScoreMGR")
+	GLogger.warning("Replay upload failed: score=%d error=%s status=%s result=%d elapsed=%dms" % [
+		score_id, error_code, str(failure.get("status", 0)),
+		int(replay_result.get("result_code", -1)),
+		Time.get_ticks_msec() - replay_started_ms], "ScoreMGR")
 	return failure
 
 
@@ -432,7 +439,14 @@ func _check_server_chart(midi_hash: String) -> Dictionary:
 	var url := "%s/api/charts/%s" % [
 		ServiceHub.net.server_url, midi_hash.uri_encode()
 	]
-	return await ServiceHub.net._request("GET", url, null)
+	return await ServiceHub.net._request("GET", url, null,
+		PackedStringArray(), "", NetManager.SCORE_UPLOAD_TIMEOUT)
+
+
+func _log_upload_failure(stage: String, result: Dictionary, started_ms: int) -> void:
+	GLogger.warning("Score upload stage failed: stage=%s status=%d result=%d error=%s elapsed=%dms" % [
+		stage, int(result.get("status", 0)), int(result.get("result_code", -1)),
+		str(result.get("error", "")), Time.get_ticks_msec() - started_ms], "ScoreMGR")
 
 
 func _chart_not_found_result() -> Dictionary:
