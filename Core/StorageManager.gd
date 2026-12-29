@@ -47,7 +47,7 @@ const POINTER_FILE := "storage_pointer.ini"
 ## 随存储根迁移的子目录（顺序即复制顺序）
 ## 注意：ChartDB 的 zstd 词典缓存 dicts/ 属可自动重建的缓存，不随根迁移
 const MIGRATABLE_DIRS: Array[String] = [
-	"Charts", "Soundfont", "Skins", "BackgroundImage", "Particles", "Charas",
+	"Charts", "QuarantineCharts", "Soundfont", "Skins", "BackgroundImage", "Particles", "Charas",
 	"Logs", "Settings",
 ]
 ## 随存储根迁移的顶层文件（用户数据 / 数据库）

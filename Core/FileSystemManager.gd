@@ -67,6 +67,14 @@ const IMPORT_SUFFIX = ".import"
 ## 2000 谱面 → ~32 片，由 WorkerThreadPool 按核心数调度，足够并行粒度
 const CHART_SCAN_CHUNK_SIZE := 64
 
+## 隔离原因子目录名：扫描时发现的无效/重复用户谱面整体移入存储根 QuarantineCharts/<reason>/
+const QUARANTINE_REASON_INVALID := "invalid"
+const QUARANTINE_REASON_DUPLICATE := "duplicate"
+
+## 曲库保留目录名（隐藏目录不参与扫描与去重枚举）
+static func is_reserved_chart_dir_name(folder_name: String) -> bool:
+	return folder_name.begins_with(".")
+
 ## ========== 资源索引 ==========
 ## 谱面索引 {chart_id: ChartMetadata}
 var charts_index: Dictionary = {}
@@ -638,11 +646,28 @@ static func _chart_dir_candidates(folder_name: String) -> Array:
 		result.append(builtin_path)
 	return result
 
-## 加载单个谱面：用户目录优先，用户目录损坏/不完整时回落内置目录
-func _scan_chart_folder_metadata(folder_name: String) -> Dictionary:
+## 加载单个谱面：用户目录优先，用户目录损坏/不完整时回落内置目录。
+## 用户目录无法解析或缺少必备文件时，在 invalid_out 中登记 folder_name → {reason, path}，
+## 由主线程隔离到 QuarantineCharts，不在这里做文件移动（可能在 worker 线程调用）。
+func _scan_chart_folder_metadata(folder_name: String, invalid_out: Dictionary = {}) -> Dictionary:
 	var last_warnings: Array = []
+	var user_path := CHARTS_DIR.path_join(folder_name)
 	for chart_path in _chart_dir_candidates(folder_name):
-		var metadata := _load_chart_metadata(str(chart_path), folder_name)
+		var candidate := str(chart_path)
+		var metadata := _load_chart_metadata(candidate, folder_name)
+		if candidate == user_path:
+			var invalid_reason := ""
+			if not metadata.has("id"):
+				var ws = metadata.get("_warnings", [])
+				invalid_reason = str(ws[0]) if not ws.is_empty() else "无法解析 info.json"
+			elif not _dir_has_chart_files(candidate, folder_name):
+				invalid_reason = "缺少 info.json 或 song.mid"
+			if not invalid_reason.is_empty():
+				invalid_out[folder_name] = {"reason": invalid_reason, "path": candidate}
+				for w in metadata.get("_warnings", []):
+					last_warnings.append(w)
+				continue
+			return metadata
 		if metadata.has("id"):
 			return metadata
 		for w in metadata.get("_warnings", []):
@@ -716,6 +741,289 @@ func is_builtin_chart(chart_id: String) -> bool:
 		return false
 	var meta: ChartMetadata = found["metadata"]
 	return meta.path.begins_with("res://")
+
+## 把用户 Charts 下的谱面文件夹整体移入存储根 QuarantineCharts/<reason>/，不删除任何文件。
+## 目标已存在时追加时间戳与序号避免覆盖。成功返回目标路径；失败返回空串并记录错误。
+func quarantine_chart_folder(folder_name: String, reason: String, detail: String = "") -> String:
+	if folder_name.is_empty() or is_reserved_chart_dir_name(folder_name):
+		GLogger.error("隔离谱面失败：非法目录名 %s" % folder_name, "FileSystemMGR")
+		return ""
+	if reason != QUARANTINE_REASON_INVALID and reason != QUARANTINE_REASON_DUPLICATE:
+		GLogger.error("隔离谱面失败：未知原因 %s" % reason, "FileSystemMGR")
+		return ""
+	var src := CHARTS_DIR.path_join(folder_name)
+	if not DirAccess.dir_exists_absolute(src):
+		GLogger.warning("隔离谱面跳过：目录不存在 %s" % src, "FileSystemMGR")
+		return ""
+	var quarantine_root := PathHelper.get_quarantine_charts_dir()
+	var reason_dir := quarantine_root.path_join(reason)
+	if DirAccess.make_dir_recursive_absolute(reason_dir) != OK:
+		GLogger.error("隔离谱面失败：无法创建目录 %s" % reason_dir, "FileSystemMGR")
+		return ""
+	if not PathHelper.ensure_nomedia_guard_dir(quarantine_root):
+		GLogger.warning("隔离目录无法写入 .nomedia 标记：%s" % quarantine_root, "FileSystemMGR")
+	var dest := reason_dir.path_join(folder_name)
+	if DirAccess.dir_exists_absolute(dest) or FileAccess.file_exists(dest):
+		var stamp := Time.get_datetime_string_from_system().replace("-", "").replace(":", "").replace("T", "_")
+		var base := "%s_%s" % [folder_name, stamp]
+		dest = reason_dir.path_join(base)
+		var seq := 2
+		while DirAccess.dir_exists_absolute(dest) or FileAccess.file_exists(dest):
+			dest = reason_dir.path_join("%s_%d" % [base, seq])
+			seq += 1
+	var err := DirAccess.rename_absolute(src, dest)
+	if err != OK:
+		GLogger.error("隔离谱面失败：无法移动 %s -> %s（err %d）" % [src, dest, err], "FileSystemMGR")
+		return ""
+	var detail_suffix := ("；" + detail) if not detail.is_empty() else ""
+	GLogger.warning("已隔离谱面文件夹：%s -> %s（%s%s）" % [folder_name, dest, reason, detail_suffix], "FileSystemMGR")
+	return dest
+
+## charts_data[meta] 是否带有人声/音频（用于重复项保留优先级与避免误隔离带人声的用户副本）
+func _chart_meta_has_extra_audio(meta: Dictionary) -> bool:
+	var entries: Variant = meta.get("audio_entries", [])
+	if entries is Array and not (entries as Array).is_empty():
+		return true
+	return not str(meta.get("audio_path", "")).is_empty()
+
+## 重复项保留优先级：带音频/人声 > 目录修改时间更新 > 目录名升序（保证确定性）
+func _duplicate_entry_precedes(a: String, b: String, charts_data: Dictionary) -> bool:
+	var ma: Dictionary = charts_data.get(a, {})
+	var mb: Dictionary = charts_data.get(b, {})
+	var ha := 1 if _chart_meta_has_extra_audio(ma) else 0
+	var hb := 1 if _chart_meta_has_extra_audio(mb) else 0
+	if ha != hb:
+		return ha > hb
+	var ta := int(ma.get("_folder_mtime", 0))
+	var tb := int(mb.get("_folder_mtime", 0))
+	if ta != tb:
+		return ta > tb
+	return a < b
+
+## 谱面身份别名（小写）：file_hash / hash / midi_id / id / 目录名前缀，任一相同即视为同一谱面
+func _chart_identity_aliases(folder_name: String, meta: Dictionary) -> Array:
+	var aliases: Array = []
+	for key in ["file_hash", "hash", "midi_id", "id"]:
+		var v := str(meta.get(key, "")).strip_edges().to_lower()
+		if not v.is_empty() and not aliases.has(v):
+			aliases.append(v)
+	var prefix := folder_name.split("_")[0].strip_edges().to_lower()
+	if not prefix.is_empty() and not aliases.has(prefix):
+		aliases.append(prefix)
+	return aliases
+
+## 隔离无法解析/缺文件的用户谱面，并处理重复谱面：
+##   - 无效用户目录整体移入 QuarantineCharts/invalid/；同名内置可回退时保留内置条目
+##   - 重复用户目录只保留优先级最高的一条，其余整体移入 QuarantineCharts/duplicate/
+##   - 与内置谱面重复的用户目录：无额外音频则隔离用户目录；带额外音频则保留用户目录并隐藏内置重复项
+## 直接修改 charts_data：被隔离/隐藏的条目会被 erase，与内置内容相同的同名用户副本会替换为内置元数据。
+## 返回 {"removed": [被移除的 folder_name], "replaced": [改为内置元数据的 folder_name]}。
+func _quarantine_invalid_and_duplicates(charts_data: Dictionary, invalid_folders: Dictionary) -> Dictionary:
+	var removed: Array = []
+	var replaced: Array = []
+
+	# 1) 解析失败 / 缺少必备文件的用户目录
+	var invalid_names: Array = invalid_folders.keys()
+	invalid_names.sort()
+	for folder_name in invalid_names:
+		var info: Dictionary = invalid_folders[folder_name]
+		var detail := str(info.get("reason", "无法解析谱面"))
+		var dest := quarantine_chart_folder(str(folder_name), QUARANTINE_REASON_INVALID, detail)
+		if dest.is_empty():
+			continue
+		if charts_data.has(folder_name):
+			var meta: Variant = charts_data[folder_name]
+			var meta_path := str(meta.get("path", "")) if meta is Dictionary else ""
+			if meta_path.begins_with("res://"):
+				# 同名内置谱面回退仍在索引中，保留该条目
+				continue
+			charts_data.erase(folder_name)
+			removed.append(folder_name)
+
+	# 1.5) 与内置谱面同名且内容完全是内置副本的用户目录：隔离用户副本并改回直接读取内置资源
+	var redundant_candidates: Array = []
+	for folder_name in charts_data.keys():
+		var meta_v: Variant = charts_data[folder_name]
+		if not (meta_v is Dictionary):
+			continue
+		if str(meta_v.get("path", "")).begins_with("res://"):
+			continue
+		if DirAccess.dir_exists_absolute(DEFAULT_CHARTS_SRC.path_join(str(folder_name))):
+			redundant_candidates.append(str(folder_name))
+	redundant_candidates.sort()
+	for folder_name in redundant_candidates:
+		var user_meta: Dictionary = charts_data[folder_name]
+		var builtin_dir := DEFAULT_CHARTS_SRC.path_join(folder_name)
+		var builtin_meta := _load_chart_metadata(builtin_dir, folder_name)
+		if not builtin_meta.has("id"):
+			continue
+		if not _user_chart_is_redundant_builtin_copy(folder_name, user_meta, builtin_meta):
+			continue
+		var dest := quarantine_chart_folder(folder_name, QUARANTINE_REASON_DUPLICATE,
+			"与内置谱面内容相同，改回直接读取内置资源")
+		if dest.is_empty():
+			continue
+		builtin_meta.erase("_warnings")
+		charts_data[folder_name] = builtin_meta
+		replaced.append(folder_name)
+
+	# 2) 按身份别名构造连通分组（共享任一别名即同一谱面）
+	var alias_to_folders: Dictionary = {}
+	for folder_name in charts_data.keys():
+		var meta_v: Variant = charts_data[folder_name]
+		if not (meta_v is Dictionary):
+			continue
+		for alias in _chart_identity_aliases(str(folder_name), meta_v):
+			if not alias_to_folders.has(alias):
+				alias_to_folders[alias] = []
+			(alias_to_folders[alias] as Array).append(folder_name)
+	var visited: Dictionary = {}
+	for start in charts_data.keys():
+		if visited.has(start):
+			continue
+		var group: Array = []
+		var stack: Array = [start]
+		visited[start] = true
+		while not stack.is_empty():
+			var cur: String = stack.pop_back()
+			group.append(cur)
+			var meta_cur: Variant = charts_data.get(cur, {})
+			if not (meta_cur is Dictionary):
+				continue
+			for alias in _chart_identity_aliases(cur, meta_cur):
+				for other in alias_to_folders.get(alias, []):
+					var other_name := str(other)
+					if not visited.has(other_name):
+						visited[other_name] = true
+						stack.append(other_name)
+		if group.size() <= 1:
+			continue
+		group.sort()
+		var builtin_entries: Array = []
+		var user_entries: Array = []
+		for fn in group:
+			var meta: Dictionary = charts_data.get(fn, {})
+			if str(meta.get("path", "")).begins_with("res://"):
+				builtin_entries.append(fn)
+			else:
+				user_entries.append(fn)
+		if user_entries.is_empty():
+			continue
+		if not builtin_entries.is_empty():
+			# 与内置重复：纯重复的用户目录移入隔离；带额外音频的用户目录保留并隐藏内置重复项
+			var kept_builtin := str(builtin_entries[0])
+			for fn in user_entries:
+				if _chart_meta_has_extra_audio(charts_data[fn]):
+					continue
+				var dest := quarantine_chart_folder(fn, QUARANTINE_REASON_DUPLICATE,
+					"与内置谱面 %s 重复" % kept_builtin)
+				if not dest.is_empty():
+					charts_data.erase(fn)
+					removed.append(fn)
+			var remaining_users: Array = []
+			for fn in user_entries:
+				if charts_data.has(fn):
+					remaining_users.append(fn)
+			if not remaining_users.is_empty():
+				for bfn in builtin_entries:
+					if charts_data.has(bfn):
+						charts_data.erase(bfn)
+						removed.append(bfn)
+						GLogger.info("重复的内置谱面条目由用户目录覆盖显示：%s（用户目录 %s）" % [bfn, remaining_users[0]], "FileSystemMGR")
+			continue
+		if user_entries.size() <= 1:
+			continue
+		user_entries.sort_custom(_duplicate_entry_precedes.bind(charts_data))
+		var keeper := str(user_entries[0])
+		for fn in user_entries:
+			if fn == keeper:
+				continue
+			var dest := quarantine_chart_folder(str(fn), QUARANTINE_REASON_DUPLICATE,
+				"与 %s 重复（保留 %s）" % [keeper, keeper])
+			if not dest.is_empty():
+				charts_data.erase(fn)
+				removed.append(fn)
+	return {"removed": removed, "replaced": replaced}
+
+## 查找谱面文件夹里的 MIDI 文件（标准 song.mid 优先，兼容旧命名 {hash}.mid）
+func _chart_mid_file_path(dir_path: String, folder_name: String) -> String:
+	var standard := dir_path.path_join("song.mid")
+	if FileAccess.file_exists(standard):
+		return standard
+	var chart_id := folder_name.split("_")[0]
+	var legacy := dir_path.path_join(chart_id + ".mid")
+	if FileAccess.file_exists(legacy):
+		return legacy
+	return ""
+
+## 用户谱面目录是否包含谱面基础文件（json/mid/封面）之外的额外文件或子目录
+func _user_chart_has_extra_files(folder_name: String) -> bool:
+	var dir := DirAccess.open(CHARTS_DIR.path_join(folder_name))
+	if dir == null:
+		return true
+	var chart_id := folder_name.split("_")[0].to_lower()
+	dir.list_dir_begin()
+	var fn := dir.get_next()
+	while fn != "":
+		if dir.current_is_dir():
+			if not fn.begins_with("."):
+				dir.list_dir_end()
+				return true
+		elif not fn.begins_with("."):
+			var base := _strip_import_suffix(fn).to_lower() if _is_image_import_file(fn) else fn.to_lower()
+			var allowed := base == "info.json" or base == "song.mid" 				or base == chart_id + ".json" or base == chart_id + ".mid"
+			if not allowed and (base.contains("cover") or base.contains("thumbnail")) \
+					and (base.ends_with(".jpg") or base.ends_with(".jpeg") 					or base.ends_with(".png") or base.ends_with(".webp")):
+				allowed = true
+			if not allowed:
+				dir.list_dir_end()
+				return true
+		fn = dir.get_next()
+	dir.list_dir_end()
+	return false
+
+## 读取谱面 info.json 的 status（缓存投影不含 status 字段时回退读盘）
+func _read_chart_status(meta: Dictionary, dir_path: String, folder_name: String) -> String:
+	var st := str(meta.get("status", ""))
+	if not st.is_empty():
+		return st
+	var json_path := str(meta.get("json_path", ""))
+	if json_path.is_empty() or not FileAccess.file_exists(json_path):
+		json_path = dir_path.path_join("info.json")
+		if not FileAccess.file_exists(json_path):
+			var chart_id := folder_name.split("_")[0]
+			json_path = dir_path.path_join(chart_id + ".json")
+	if not FileAccess.file_exists(json_path):
+		return ""
+	var f := FileAccess.open(json_path, FileAccess.READ)
+	if f == null:
+		return ""
+	var parser := JSON.new()
+	var err := parser.parse(f.get_as_text())
+	f.close()
+	if err != OK or not (parser.data is Dictionary):
+		return ""
+	return str((parser.data as Dictionary).get("status", ""))
+
+## 判断同名用户谱面目录是否只是内置谱面的纯副本（内置状态 INCLUDED、无音频/额外文件、MIDI 字节一致）
+func _user_chart_is_redundant_builtin_copy(folder_name: String, user_meta: Dictionary, builtin_meta: Dictionary) -> bool:
+	if str(builtin_meta.get("status", "")) != "INCLUDED":
+		return false
+	var user_dir := CHARTS_DIR.path_join(folder_name)
+	var builtin_dir := DEFAULT_CHARTS_SRC.path_join(folder_name)
+	if _read_chart_status(user_meta, user_dir, folder_name) != "INCLUDED":
+		return false
+	if _chart_meta_has_extra_audio(user_meta):
+		return false
+	if _user_chart_has_extra_files(folder_name):
+		return false
+	var user_mid := _chart_mid_file_path(user_dir, folder_name)
+	var builtin_mid := _chart_mid_file_path(builtin_dir, folder_name)
+	if user_mid.is_empty() or builtin_mid.is_empty():
+		return false
+	var user_bytes := FileAccess.get_file_as_bytes(user_mid)
+	var builtin_bytes := FileAccess.get_file_as_bytes(builtin_mid)
+	return not user_bytes.is_empty() and user_bytes == builtin_bytes
 
 ## 检查文件是否为图片文件（基于扩展名）
 static func _is_image_file(file_path: String) -> bool:
@@ -1372,55 +1680,68 @@ func _await_cache_validation(rw: Dictionary, cached_charts: Dictionary) -> void:
 		changed_folders.size(), removed_folders.size(), new_folders.size(), is_clean
 	], "FileSystemMGR")
 
-	# 无任何变化 → 不刷新 UI
-	if is_clean:
-		# 仍 emit 一次（changed=false），让监听方知道校验已完成
+	var chart_tasks: Array = []
+	var invalid_user_folders: Dictionary = {}
+	var broken_folders: Array = []
+	if not is_clean:
+		# 有变化：扫描新增 + 变化的文件夹，更新 charts_index，emit 信号刷新 UI
+		var folders_to_scan: Array = []
+		for f in new_folders:
+			folders_to_scan.append(f)
+		for f in changed_folders:
+			folders_to_scan.append(f)
+
+		# 启动 worker 扫描新增 + 变化的文件夹
+		chart_tasks = _start_charts_scan_tasks(folders_to_scan)
+		while not _all_chart_tasks_completed(chart_tasks):
+			await get_tree().process_frame
+		for t in chart_tasks:
+			WorkerThreadPool.wait_for_task_completion(t.id)
+
+		# 合并结果：移除已删除文件夹 + 更新变化的 + 添加新增的
+		# 1. 移除已删除的
+		for folder_name in removed_folders:
+			cached_charts.erase(folder_name)
+		# 2. 更新变化的（先移除旧的，下面会被新的覆盖）
+		for folder_name in changed_folders:
+			cached_charts.erase(folder_name)
+		# 3. 添加新增/重扫的，并收集无法解析的用户目录
+		for t in chart_tasks:
+			var task_rw: Dictionary = t.result
+			var charts_data: Dictionary = task_rw.get("charts", {})
+			for folder_name in charts_data.keys():
+				cached_charts[folder_name] = charts_data[folder_name]
+			var invalid_info: Dictionary = task_rw.get("invalid_user_folders", {})
+			for folder_name in invalid_info.keys():
+				invalid_user_folders[folder_name] = invalid_info[folder_name]
+
+		# 3.5 重扫后仍未回到缓存的 changed 文件夹 = 谱面已损坏（info.json/song.mid 被删的
+		# 半残目录——典型现场：删谱面时人声被播放器占用、目录删一半）。与 removed 同等
+		# 清理：只 erase 内存缓存不够（SaveChartsCache 不删行），下次启动又会从 DB 水合出
+		# 鬼影，必须同步 RemoveCharts 才能自愈。用户目录可整体移入隔离区保留现场。
+		for f in changed_folders:
+			if not cached_charts.has(f):
+				broken_folders.append(f)
+				var user_path := CHARTS_DIR.path_join(f)
+				if DirAccess.dir_exists_absolute(user_path):
+					invalid_user_folders[f] = {"reason": "缺少 info.json 或 song.mid", "path": user_path}
+		if not broken_folders.is_empty():
+			GLogger.warning("Pruned %d broken chart folder(s) (json/mid missing after rescan): %s" % [
+				broken_folders.size(), ", ".join(broken_folders)
+			], "FileSystemMGR")
+			# 内置谱面直接读取 res://，用户目录损坏只清理该用户目录的索引，不再自动灌回内置副本
+
+	# 即使缓存本身无 mTime 变化，也要处理旧缓存里已存在的重复项、冗余内置副本与本次发现的无效目录
+	var cleanup_result: Dictionary = _quarantine_invalid_and_duplicates(cached_charts, invalid_user_folders)
+	var quarantine_removed: Array = cleanup_result.get("removed", [])
+	var quarantine_replaced: Array = cleanup_result.get("replaced", [])
+
+	# 无任何变化且未隔离/替换任何目录 → 不刷新 UI
+	if is_clean and quarantine_removed.is_empty() and quarantine_replaced.is_empty():
 		_is_validating = false
 		if EvtBus:
 			EvtBus.charts_cache_validated.emit(false)
 		return
-
-	# 有变化：扫描新增 + 变化的文件夹，更新 charts_index，emit 信号刷新 UI
-	var folders_to_scan: Array = []
-	for f in new_folders:
-		folders_to_scan.append(f)
-	for f in changed_folders:
-		folders_to_scan.append(f)
-
-	# 启动 worker 扫描新增 + 变化的文件夹
-	var chart_tasks := _start_charts_scan_tasks(folders_to_scan)
-	while not _all_chart_tasks_completed(chart_tasks):
-		await get_tree().process_frame
-	for t in chart_tasks:
-		WorkerThreadPool.wait_for_task_completion(t.id)
-
-	# 合并结果：移除已删除文件夹 + 更新变化的 + 添加新增的
-	# 1. 移除已删除的
-	for folder_name in removed_folders:
-		cached_charts.erase(folder_name)
-	# 2. 更新变化的（先移除旧的，下面会被新的覆盖）
-	for folder_name in changed_folders:
-		cached_charts.erase(folder_name)
-	# 3. 添加新增/重扫的
-	for t in chart_tasks:
-		var task_rw: Dictionary = t.result
-		var charts_data: Dictionary = task_rw.get("charts", {})
-		for folder_name in charts_data.keys():
-			cached_charts[folder_name] = charts_data[folder_name]
-
-	# 3.5 重扫后仍未回到缓存的 changed 文件夹 = 谱面已损坏（info.json/song.mid 被删的
-	# 半残目录——典型现场：删谱面时人声被播放器占用、目录删一半）。与 removed 同等
-	# 清理：只 erase 内存缓存不够（SaveChartsCache 不删行），下次启动又会从 DB 水合出
-	# 鬼影，必须同步 RemoveCharts 才能自愈。
-	var broken_folders: Array = []
-	for f in changed_folders:
-		if not cached_charts.has(f):
-			broken_folders.append(f)
-	if not broken_folders.is_empty():
-		GLogger.warning("Pruned %d broken chart folder(s) (json/mid missing after rescan): %s" % [
-			broken_folders.size(), ", ".join(broken_folders)
-		], "FileSystemMGR")
-		# 内置谱面直接读取 res://，用户目录损坏只清理该用户目录的索引，不再自动灌回内置副本
 
 	# 重建 charts_index（主线程）
 	charts_index.clear()
@@ -1441,10 +1762,19 @@ func _await_cache_validation(rw: Dictionary, cached_charts: Dictionary) -> void:
 		audio_dirty.append(f)
 	for f in broken_folders:
 		audio_dirty.append(f)
+	for f in quarantine_removed:
+		if not audio_dirty.has(f):
+			audio_dirty.append(f)
+	for f in quarantine_replaced:
+		if not audio_dirty.has(f):
+			audio_dirty.append(f)
 	_update_audio_files_cache(audio_dirty)
-	# 已删除/已损坏文件夹同步移除 DB 中的 chart（含 chart_runtime + 聚合重算）
+	# 已删除/已损坏/已隔离文件夹同步移除 DB 中的 chart（含 chart_runtime + 聚合重算）
 	if ChartDB and ChartDB.IsOpen():
-		var db_removed: Array = removed_folders + broken_folders
+		var db_removed: Array = []
+		for f in removed_folders + broken_folders + quarantine_removed:
+			if not db_removed.has(f):
+				db_removed.append(f)
 		if not db_removed.is_empty():
 			ChartDB.RemoveCharts(db_removed)
 
@@ -1519,11 +1849,18 @@ func _scan_charts_full_sync(progress_cb: Callable = Callable()) -> float:
 
 	# 从 worker 结果收集所有 charts data（不走缓存，完整扫描）
 	var all_charts_data: Dictionary = {}
+	var invalid_user_folders: Dictionary = {}
 	for t in chart_tasks:
 		var rw: Dictionary = t.result
 		var charts_data: Dictionary = rw.get("charts", {})
 		for folder_name in charts_data.keys():
 			all_charts_data[folder_name] = charts_data[folder_name]
+		var invalid_info: Dictionary = rw.get("invalid_user_folders", {})
+		for folder_name in invalid_info.keys():
+			invalid_user_folders[folder_name] = invalid_info[folder_name]
+
+	# 隔离解析失败/缺文件的用户目录与重复谱面（主线程执行文件移动）
+	_quarantine_invalid_and_duplicates(all_charts_data, invalid_user_folders)
 
 	# 重建 charts_index（全量扫描结果）
 	charts_index.clear()
@@ -1540,7 +1877,7 @@ func _scan_charts_full_sync(progress_cb: Callable = Callable()) -> float:
 	if ChartDB and ChartDB.IsOpen():
 		var db_keys: Array = ChartDB.GetAllChartKeys()
 		var folder_set: Dictionary = {}
-		for fn in all_chart_folders:
+		for fn in all_charts_data.keys():
 			folder_set[fn] = true
 		var removed_from_db: Array = []
 		for k: String in db_keys:
@@ -1576,7 +1913,7 @@ func _list_chart_folder_names() -> Array:
 		dir.list_dir_begin()
 		var folder_name = dir.get_next()
 		while folder_name != "":
-			if dir.current_is_dir() and not folder_name.begins_with(".") and not seen.has(folder_name):
+			if dir.current_is_dir() and not is_reserved_chart_dir_name(folder_name) and not seen.has(folder_name):
 				seen[folder_name] = true
 				folder_names.append(folder_name)
 			folder_name = dir.get_next()
@@ -1725,10 +2062,14 @@ func _all_chart_tasks_completed(chart_tasks: Array) -> bool:
 func _scan_charts_chunk_worker(folder_names: Array, result_wrapper: Dictionary) -> void:
 	var local_charts: Dictionary = {}          # folder_name → metadata Dictionary
 	var local_warnings: Array = []
+	var local_invalid: Dictionary = {}         # 无法解析/缺文件的用户目录 → {reason, path}
 	var t_start := Time.get_ticks_usec()
 
 	for folder_name in folder_names:
-		var metadata = _scan_chart_folder_metadata(folder_name)
+		var invalid_info: Dictionary = {}
+		var metadata = _scan_chart_folder_metadata(folder_name, invalid_info)
+		if invalid_info.has(folder_name):
+			local_invalid[folder_name] = invalid_info[folder_name]
 
 		# _load_chart_metadata 出错时返回 {"_warnings": [...]}，没有 "id" 字段
 		# 只收集有效 metadata（有 id 字段）
@@ -1755,6 +2096,7 @@ func _scan_charts_chunk_worker(folder_names: Array, result_wrapper: Dictionary) 
 
 	result_wrapper["charts"] = local_charts
 	result_wrapper["warnings"] = local_warnings
+	result_wrapper["invalid_user_folders"] = local_invalid
 
 ## 从 charts metadata dict 构建 charts_index + 反向索引 + audio_files_index
 ## 主线程调用：统一处理缓存恢复和 worker 新扫描的结果
@@ -2390,11 +2732,15 @@ func _load_chart_from_json(json_path: String, chart_id: String, warnings: Array 
 		return {}
 	
 	var content = file.get_as_text()
-	var json = JSON.parse_string(content)
 	file.close()
-	
-	if json == null:
-		warnings.append("Failed to parse chart JSON: %s" % json_path)
+	var parser := JSON.new()
+	var parse_err := parser.parse(content)
+	if parse_err != OK:
+		warnings.append("Failed to parse chart JSON: %s (%s)" % [json_path, parser.get_error_message()])
+		return {}
+	var json: Variant = parser.data
+	if not (json is Dictionary):
+		warnings.append("Chart JSON root is not an object: %s" % json_path)
 		return {}
 	
 	# Normalize JSON format (merge song/album/author + source* into 3 fields)
@@ -2767,7 +3113,7 @@ func find_local_chart_folder_by_hash(chart_hash: String) -> String:
 		dir.list_dir_begin()
 		var fn := dir.get_next()
 		while fn != "":
-			if dir.current_is_dir():
+			if dir.current_is_dir() and not is_reserved_chart_dir_name(fn):
 				var fn_low := fn.to_lower()
 				if (fn_low == low or fn_low.begins_with(low + "_")) \
 						and _read_chart_info_hash(fn, base_dir) == low:

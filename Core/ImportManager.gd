@@ -1019,7 +1019,7 @@ func _find_chart_folder_by_hash(hash_str: String) -> String:
 		dir.list_dir_begin()
 		var fn := dir.get_next()
 		while fn != "":
-			if dir.current_is_dir():
+			if dir.current_is_dir() and not FileSystemManager.is_reserved_chart_dir_name(fn):
 				var fn_low := fn.to_lower()
 				if fn_low == low or fn_low.begins_with(low + "_"):
 					dir.list_dir_end()
@@ -1044,7 +1044,7 @@ func _collect_existing_chart_hashes() -> Dictionary:
 		dir.list_dir_begin()
 		var fn := dir.get_next()
 		while fn != "":
-			if dir.current_is_dir() and not fn.begins_with("."):
+			if dir.current_is_dir() and not FileSystemManager.is_reserved_chart_dir_name(fn):
 				var idx := fn.find("_")
 				var h := fn if idx < 0 else fn.substr(0, idx)
 				if not h.is_empty() and not hashes.has(h.to_lower()):

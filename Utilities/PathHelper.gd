@@ -126,6 +126,10 @@ static func normalize_storage_path(path: String) -> String:
 static func get_charts_dir() -> String:
 	return get_storage_root() + "Charts/"
 
+## 问题谱面隔离目录（与 Charts 平级）：invalid 解析失败/缺文件、duplicate 重复谱面
+static func get_quarantine_charts_dir() -> String:
+	return get_storage_root() + "QuarantineCharts/"
+
 ## 皮肤目录
 static func get_skins_dir() -> String:
 	return get_storage_root() + "Skins/"
