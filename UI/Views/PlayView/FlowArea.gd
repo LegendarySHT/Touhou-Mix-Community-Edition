@@ -1448,6 +1448,11 @@ func _gui_input(event: InputEvent) -> void:
 		return
 
 	if event is InputEventScreenTouch:
+		# Android 长按手势超时会补发一次同 index 的按下事件（long_press=true），
+		# 并非新的触摸；忽略它，避免长按期间把尚未到线的音符提前判定
+		if event.long_press:
+			accept_event()
+			return
 		if event.pressed:
 			# 手指按下
 			touch_positions[event.index] = event.position
