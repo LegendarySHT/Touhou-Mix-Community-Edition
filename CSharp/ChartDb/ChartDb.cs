@@ -578,11 +578,11 @@ public partial class ChartDb : Node
 
             bool changed = false;
             bool aggregatesChanged = false;
+            bool aggregateFieldsChanged = false;
             var prevSongId = BsonConvert.GetStr(doc, "song_id");
             var prevSongName = BsonConvert.GetStr(doc, "song_name");
             var prevAlbumId = BsonConvert.GetStr(doc, "album_id");
             var prevAlbumName = BsonConvert.GetStr(doc, "album_name");
-            var prevSortName = BsonConvert.GetStr(doc, "sort_name");
 
             foreach (var field in new[]
             {
@@ -637,7 +637,8 @@ public partial class ChartDb : Node
                     {
                         doc["song"] = newSong;
                         changed = true;
-                        aggregatesChanged = true;
+                        if (SongAggregateDiffers(oldSong, newSong))
+                            aggregateFieldsChanged = true;
                     }
                 }
             }
@@ -652,7 +653,7 @@ public partial class ChartDb : Node
                     {
                         doc["album"] = newAlbum;
                         changed = true;
-                        aggregatesChanged = true;
+                        aggregateFieldsChanged = true;
                     }
                 }
             }
@@ -660,20 +661,32 @@ public partial class ChartDb : Node
             if (!changed) return result;
 
             FlattenDoc(doc);
-            if (BsonConvert.GetStr(doc, "song_id") != prevSongId
-                || BsonConvert.GetStr(doc, "song_name") != prevSongName
-                || BsonConvert.GetStr(doc, "album_id") != prevAlbumId
-                || BsonConvert.GetStr(doc, "album_name") != prevAlbumName
-                || BsonConvert.GetStr(doc, "sort_name") != prevSortName)
-                aggregatesChanged = true;
+            var newSongId = BsonConvert.GetStr(doc, "song_id");
+            var newSongName = BsonConvert.GetStr(doc, "song_name");
+            var newAlbumId = BsonConvert.GetStr(doc, "album_id");
+            var newAlbumName = BsonConvert.GetStr(doc, "album_name");
+            var groupingChanged = newSongId != prevSongId || newAlbumId != prevAlbumId;
+            var orphanChanged = IsOrphanChart(prevAlbumId, prevSongId) || IsOrphanChart(newAlbumId, newSongId);
+            var nameChanged = newSongName != prevSongName || newAlbumName != prevAlbumName;
             if (jsonMtime > 0) doc["_json_mtime"] = jsonMtime;
             _charts.Update(doc);
             _normCache.TryRemove(folderName, out _);
-            if (aggregatesChanged)
+            if (groupingChanged || orphanChanged)
             {
                 RebuildAlbumsSongs();
-                result["aggregates_changed"] = true;
+                aggregatesChanged = true;
             }
+            else if (aggregateFieldsChanged || nameChanged)
+            {
+                if (TryUpdateAggregateDocs(doc, out var aggregateDocsChanged))
+                    aggregatesChanged = aggregateDocsChanged;
+                else
+                {
+                    RebuildAlbumsSongs();
+                    aggregatesChanged = true;
+                }
+            }
+            result["aggregates_changed"] = aggregatesChanged;
             result["changed"] = true;
             return result;
         }
@@ -686,6 +699,75 @@ public partial class ChartDb : Node
             if (BsonConvert.GetStr(oldSong, key) != BsonConvert.GetStr(newSong, key)) return true;
         }
         return BsonConvert.GetLong(oldSong, "track") != BsonConvert.GetLong(newSong, "track");
+    }
+
+    /// <summary>
+    /// song 聚合文档只保存元数据字段（不保存 author）；author 变更只需更新谱面本身，不触发聚合刷新。
+    /// </summary>
+    private static bool SongAggregateDiffers(BsonDocument oldSong, BsonDocument newSong)
+    {
+        foreach (var key in new[] { "_id", "name", "nameEn", "description" })
+        {
+            if (BsonConvert.GetStr(oldSong, key) != BsonConvert.GetStr(newSong, key)) return true;
+        }
+        return BsonConvert.GetLong(oldSong, "track") != BsonConvert.GetLong(newSong, "track");
+    }
+
+    /// <summary>
+    /// 单条谱面元数据变化且分组键未变时，只更新受影响 album/song 聚合文档的字段，避免全库重建。
+    /// 返回 false 表示聚合文档缺失，需要调用方回退整表重建。
+    /// </summary>
+    private bool TryUpdateAggregateDocs(BsonDocument doc, out bool changed)
+    {
+        changed = false;
+        var albumId = BsonConvert.GetStr(doc, "album_id");
+        if (!string.IsNullOrEmpty(albumId))
+        {
+            var album = _albums.FindById(albumId);
+            if (album == null) return false;
+            if (doc.TryGetValue("album", out var adV) && adV.IsDocument)
+            {
+                var ab = adV.AsDocument;
+                var albumChanged = false;
+                foreach (var key in new[] { "name", "abbr", "date", "description", "coverHash" })
+                {
+                    var value = BsonConvert.GetStr(ab, key);
+                    if (BsonConvert.GetStr(album, key) == value) continue;
+                    album[key] = value;
+                    albumChanged = true;
+                }
+                if (albumChanged)
+                {
+                    _albums.Update(album);
+                    changed = true;
+                }
+            }
+        }
+        var songId = BsonConvert.GetStr(doc, "song_id");
+        if (!string.IsNullOrEmpty(songId))
+        {
+            var song = _songs.FindById(songId);
+            if (song == null) return false;
+            if (doc.TryGetValue("song", out var sdV) && sdV.IsDocument)
+            {
+                var sb = sdV.AsDocument;
+                var songChanged = false;
+                var name = BsonConvert.GetStr(sb, "name");
+                if (BsonConvert.GetStr(song, "name") != name) { song["name"] = name; songChanged = true; }
+                var nameEn = BsonConvert.GetStr(sb, "nameEn");
+                if (BsonConvert.GetStr(song, "nameEn") != nameEn) { song["nameEn"] = nameEn; songChanged = true; }
+                var description = BsonConvert.GetStr(sb, "description");
+                if (BsonConvert.GetStr(song, "description") != description) { song["description"] = description; songChanged = true; }
+                var track = BsonConvert.GetLong(sb, "track");
+                if (BsonConvert.GetLong(song, "track") != track) { song["track"] = track; songChanged = true; }
+                if (songChanged)
+                {
+                    _songs.Update(song);
+                    changed = true;
+                }
+            }
+        }
+        return true;
     }
 
     private static bool AlbumDocDiffers(BsonDocument oldAlbum, BsonDocument newAlbum)

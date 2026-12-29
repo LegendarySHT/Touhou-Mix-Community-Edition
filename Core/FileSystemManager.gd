@@ -2353,7 +2353,6 @@ static func apply_chart_meta_to_local_json(json: Dictionary, data: Dictionary) -
 		"uploaderId": "uploaderId",
 		"uploaderAvatarUrl": "uploaderAvatarUrl",
 		"coverHash": "coverHash",
-		"coverUrl": "coverUrl",
 		"uploadedDate": "uploadedAt",
 		"approvedDate": "approvedAt",
 		"status": "status",
@@ -2578,8 +2577,13 @@ func update_chart_from_server(chart_id: String, data: Dictionary) -> Dictionary:
 		var midi: MidiData = DataMGR.midis[folder_name]
 		if midi != null:
 			_apply_meta_to_hydrated_midi(midi, json, flat, folder_name)
-	var cover_changed := str(json.get("coverHash", "")) != old_cover_hash \
-			or str(json.get("coverUrl", "")) != old_cover_url
+	var new_cover_hash := str(json.get("coverHash", ""))
+	var new_cover_url := str(json.get("coverUrl", ""))
+	# coverHash 内容寻址：hash 未变说明封面文件未变。仅旧 info.json 缺少 coverUrl 时
+	# 不应触发重新下载封面，避免首次进入谱面产生无谓的网络/写盘卡顿。
+	var cover_changed := new_cover_hash != old_cover_hash
+	if not cover_changed and new_cover_url != old_cover_url and not new_cover_url.is_empty():
+		cover_changed = old_cover_hash.is_empty() and new_cover_hash.is_empty()
 	if cover_changed:
 		invalidate_cover_path_memo()
 		clear_cover_cache()
