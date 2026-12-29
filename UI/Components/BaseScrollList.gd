@@ -78,11 +78,6 @@ var selected_item: int = -1:
 		selected_item = v
 		selection_changed.emit(v)
 
-## 本列表"工作状态"对应的"直接相邻状态"集合
-## 切到不在此集合的状态时，释放所有列表项封面
-## 由子类在 _ready 中通过 set_adjacent_states 设置
-var _adjacent_states: Array[UIStateManager.UIState] = []
-
 ## snap相关
 var need_snap: bool = false # 吸附请求标志
 var snap_offset_y: float = 500 # 吸附偏移量
@@ -284,11 +279,6 @@ func _on_v_scrollbar_changed(_value: float):
 	if work_state in [UIStateManager.UIState.ALBUM_VIEW] and _is_dragging_bar and _is_active_state(UiStatMGR.current_state):
 		call_deferred("reset_selection")
 
-## 设置直接相邻状态（用于判定状态切换时是否释放封面）
-## 子类在 _ready 中调用，传入与本视图直接相邻的所有 UIState
-func set_adjacent_states(states: Array[UIStateManager.UIState]) -> void:
-	_adjacent_states = states
-
 ## 当前状态是否激活本列表（子类可扩展：如歌曲列表在专辑页以独立面板并排显示）
 func _is_active_state(state: UIStateManager.UIState) -> bool:
 	return state == work_state
@@ -310,23 +300,15 @@ func _on_state_changed(_oldState: UIStateManager.UIState, state: UIStateManager.
 		_pointer_pressed = false
 		_pointer_release_observed = false
 
-	# 状态切换封面释放/重载逻辑（仅对设置了邻接状态的列表生效）
-	if work_state != UIStateManager.UIState.NONE and not _adjacent_states.is_empty():
-		if enable:
-			# 回到本视图：触发未加载项的封面加载
+	# 回到本视图时按需补载封面；前台切换页面不再释放已有封面，
+	# 封面内存回收只在后台由 MemoryGC 负责。
+	if enable and work_state != UIStateManager.UIState.NONE:
+		if ServiceHub.memory != null and ServiceHub.memory.is_trimmed():
+			# 后台被 MemoryGC 清过缓存：必须复位各节点的 _cover_loaded 标记再重载，
+			# 否则 start_cover_load 会因标记仍为 true 而跳过加载。
+			invalidate_cover_state()
+		else:
 			_schedule_cover_reload()
-		elif state == UIStateManager.UIState.MIDI_VIEW:
-			# 进入 MIDI_VIEW 只显示选中的单个 MIDI，源列表的整页封面已无用，释放一次省内存
-			_release_all_covers()
-		elif not (state in _adjacent_states):
-			# 切到不直接相邻的状态：立即释放所有封面
-			_release_all_covers()
-
-	# 后台被 MemoryGC 清过缓存：回本视图时把封面状态一并复位并重载。
-	# 只靠上面那一条 _schedule_cover_reload 不够——它走的是视窗对比，
-	# 而节点的 _cover_loaded 仍是 true，会被 start_cover_load 直接挡掉。
-	if enable and ServiceHub.memory.is_trimmed():
-		invalidate_cover_state()
 
 	# 状态未变化时提前返回，避免重复遍历 list_items 和无谓的 set_process 调用
 	if enable == _items_process_enabled:

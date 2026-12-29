@@ -52,12 +52,6 @@ func _ready() -> void:
 		return
 
 	work_state = UIStateManager.UIState.SORTED_VIEW
-	# 设置直接相邻状态：切到不在此集合的状态时释放所有列表项封面
-	set_adjacent_states([
-		UIStateManager.UIState.ALBUM_VIEW,
-		UIStateManager.UIState.MIDI_VIEW,
-	])
-
 	# 池项内容层是滚动容器的唯一子节点：滚动/拖动/惯性全部由滚动容器原生处理
 
 	# 连接事件

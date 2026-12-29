@@ -97,15 +97,6 @@ func _ready() -> void:
 	if not get_viewport().size_changed.is_connected(_on_viewport_size_changed):
 		get_viewport().size_changed.connect(_on_viewport_size_changed)
 	selection_changed.connect(_on_album_selection_changed)
-	# 设置直接相邻状态：切到不在此集合的状态时释放所有列表项封面
-	# ALBUM_VIEW 相邻：SONG_VIEW（点进专辑）、SORTED_VIEW/STORE_VIEW/SETTINGS_VIEW（侧栏切换）
-	set_adjacent_states([
-		UIStateManager.UIState.SONG_VIEW,
-		UIStateManager.UIState.SORTED_VIEW,
-		UIStateManager.UIState.STORE_VIEW,
-		UIStateManager.UIState.SETTINGS_VIEW,
-	])
-
 	# 连接事件
 	data_manager.data_loaded.connect(_load_albums)
 	event_bus.midi_deleted.connect(func(_id): _load_albums())
