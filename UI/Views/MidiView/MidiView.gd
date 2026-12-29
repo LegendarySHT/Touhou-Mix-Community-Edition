@@ -858,6 +858,9 @@ func _on_del_btn_pressed():
 			if vocal_path.is_empty():
 				window.show_message("该谱面没有设置人声音频")
 				return
+			if vocal_path.begins_with("res://"):
+				window.show_message("内置谱面的人声不能删除")
+				return
 			# 人声可能正被播放器持有（Windows 上打开中的文件删不掉，err 1），先释放再删
 			ServiceHub.fs.release_vocal_lock(chart_id)
 			if not ServiceHub.fs.delete_file(vocal_path):
@@ -889,6 +892,9 @@ func _on_del_btn_pressed():
 			GLogger.info("已重置谱面设定: %s" % midi_to_del.name, "MidiView")
 
 		"删除曲包": # 删除曲包：删除整个文件夹，并从内存中移除
+			if ServiceHub.fs.is_builtin_chart(chart_id):
+				window.show_message("内置谱面不能删除")
+				return
 			if not ServiceHub.fs.delete_chart(chart_id):
 				window.show_message("删除曲包文件夹失败")
 				return

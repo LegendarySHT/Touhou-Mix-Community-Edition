@@ -136,6 +136,8 @@ public partial class MeltySynthPlayer
 		ThreadSafeLog.Flush();
 		ConnectUiStatePolicy();
 
+		// 内置谱面 MIDI 在 PCK 内无法由后台线程直接读盘，主线程提前把下一首的字节预取到托管缓存
+		PrefetchNextResMidiIfNeeded();
 
 		TickEndOfSequenceOnMainThread();
 
@@ -700,11 +702,15 @@ public partial class MeltySynthPlayer
 			return "";
 		}
 		var folder = db.GetFolderPath(key);
-		if (string.IsNullOrEmpty(folder))
+		var resFolder = "";
+		if (!string.IsNullOrEmpty(folder) && folder.StartsWith("res://"))
 		{
-			return "";
+			resFolder = folder;
 		}
-		folder = GlobalizeNativePath(folder);
+		else if (string.IsNullOrEmpty(folder))
+		{
+			resFolder = "res://Resources/Charts/" + key;
+		}
 		var candidates = new List<string> { "song.mid", key + ".mid" };
 		int sep = key.IndexOf('_');
 		if (sep > 0)
@@ -719,6 +725,21 @@ public partial class MeltySynthPlayer
 				candidates.Add(s + ".mid");
 			}
 		}
+		if (!string.IsNullOrEmpty(resFolder))
+		{
+			// 内置谱面位于 PCK 内，保留 res:// 前缀交给 Godot FileAccess 判定，不能 globalize 成磁盘路径
+			var trimmed = resFolder.TrimEnd('/');
+			foreach (var name in candidates)
+			{
+				var p = trimmed + "/" + name;
+				if (FileExistsSafe(p))
+				{
+					return p;
+				}
+			}
+			return "";
+		}
+		folder = GlobalizeNativePath(folder);
 		foreach (var name in candidates)
 		{
 			var p = folder.PathJoin(name);
@@ -728,6 +749,73 @@ public partial class MeltySynthPlayer
 			}
 		}
 		return "";
+	}
+
+	/// <summary>
+	/// 主线程预取下一首内置谱面 MIDI 字节到托管缓存：后台换曲线程不能调用 Godot FileAccess
+	/// （引擎全局锁，主线程冻结时会永久阻塞），只能读这份主线程预先加载好的字节。
+	/// 命中缓存后零开销返回；仅当下一首确为内置 res:// 谱面且尚未缓存时才读盘。
+	/// </summary>
+	private void PrefetchNextResMidiIfNeeded()
+	{
+		var core = MidiCore.Instance;
+		var db = GetNodeOrNull<ChartDb>("/root/ChartDB");
+		var snap = core?.GetSnapshot();
+		if (db == null || snap == null || snap.Keys == null || snap.Keys.Length <= 1
+				|| snap.SessionSingle || snap.RepeatMode == MidiCore.REPEAT_ONE)
+		{
+			return;
+		}
+		var cur = _currentKey;
+		if (string.IsNullOrEmpty(cur))
+		{
+			return;
+		}
+		int curIdx = Array.IndexOf(snap.Keys, cur);
+		if (curIdx < 0)
+		{
+			curIdx = snap.Index;
+		}
+		if (curIdx < 0 || curIdx >= snap.Keys.Length)
+		{
+			return;
+		}
+		string nextKey = snap.Keys[(curIdx + 1) % snap.Keys.Length];
+		if (string.IsNullOrEmpty(nextKey))
+		{
+			return;
+		}
+		var folder = db.GetFolderPath(nextKey);
+		if (string.IsNullOrEmpty(folder) || !folder.StartsWith("res://"))
+		{
+			return;
+		}
+		string resPath = ResolveMidiPath(db, nextKey);
+		if (string.IsNullOrEmpty(resPath) || !resPath.StartsWith("res://"))
+		{
+			return;
+		}
+		if (TryGetCachedResMidiBytes(resPath, out _))
+		{
+			return;
+		}
+		if (!Godot.FileAccess.FileExists(resPath))
+		{
+			return;
+		}
+		using var file = Godot.FileAccess.Open(resPath, Godot.FileAccess.ModeFlags.Read);
+		if (file == null)
+		{
+			return;
+		}
+		long len = (long)file.GetLength();
+		if (len <= 0 || len > 64L * 1024 * 1024)
+		{
+			return;
+		}
+		var bytes = file.GetBuffer(len);
+		file.Close();
+		StoreResMidiBytes(resPath, bytes);
 	}
 
 	// ===================== 播放列表投影（转发 MidiCore） =====================
@@ -1587,6 +1675,12 @@ public partial class MeltySynthPlayer
 		{
 			return false;
 		}
+		if (path.StartsWith("res://"))
+		{
+			// miniaudio 只能解码原生文件系统路径；内置 res:// 人声在 PCK 内无法直接读取
+			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] play_vocal_file: builtin res:// vocal not supported: {path}");
+			return false;
+		}
 		string native = GlobalizeNativePath(path);
 		if (_loadedVocalFilePath != native)
 		{
@@ -1637,6 +1731,12 @@ public partial class MeltySynthPlayer
 	{
 		if (string.IsNullOrEmpty(path) || !(_audioOutput is MiniaudioAudioOutputBridge ma))
 		{
+			return false;
+		}
+		if (path.StartsWith("res://"))
+		{
+			// miniaudio 只能解码原生文件系统路径；内置 res:// 人声在 PCK 内无法直接读取
+			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] start_vocal_at: builtin res:// vocal not supported: {path}");
 			return false;
 		}
 		string native = GlobalizeNativePath(path);

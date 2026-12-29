@@ -564,6 +564,9 @@ func _make_song_item(p: Dictionary) -> Dictionary:
 	if title.is_empty():
 		title = key
 	var has_vocal := _vocal_folders.has(key)
+	var is_builtin := bool(p.get("is_builtin", false)) or str(p.get("path", "")).begins_with("res://")
+	if not is_builtin and ServiceHub.fs != null:
+		is_builtin = ServiceHub.fs.is_builtin_chart(key)
 	return {
 		"kind": "song",
 		"key": key,
@@ -572,7 +575,7 @@ func _make_song_item(p: Dictionary) -> Dictionary:
 		"meta": "  ·  ".join(meta_parts),
 		"badge": "有人声" if has_vocal else "纯音乐",
 		"has_vocal": has_vocal,
-		"is_builtin": false,
+		"is_builtin": is_builtin,
 	}
 
 func _refresh_vocal_folders() -> void:
@@ -756,12 +759,18 @@ func _on_delete_vocal_pressed() -> void:
 	var result := _delete_vocals(keys)
 	_set_busy(false)
 	var deleted := int(result.get("deleted", 0))
+	var skipped_builtin := int(result.get("skipped_builtin", 0))
 	if deleted > 0:
 		_clear_pending()
 		_song_loaded = false
 		_load_song_items()
 		_rebuild_tab_cards(Tab.SONGS)
-		await _info("已删除 %d 首歌的人声。" % deleted)
+		var msg := "已删除 %d 首歌的人声。" % deleted
+		if skipped_builtin > 0:
+			msg += "（已跳过 %d 首内置谱面）" % skipped_builtin
+		await _info(msg)
+	elif skipped_builtin > 0:
+		await _info("内置谱面不能删除人声。")
 	else:
 		await _info("没有找到可删除的人声文件。")
 
@@ -770,8 +779,12 @@ func _delete_vocals(keys: Array) -> Dictionary:
 	var deleted := 0
 	var missing := 0
 	var failed := 0
+	var skipped_builtin := 0
 	var fs_mgr := ServiceHub.fs
 	for key in keys:
+		if fs_mgr != null and fs_mgr.is_builtin_chart(str(key)):
+			skipped_builtin += 1
+			continue
 		var files := _find_vocal_files(str(key))
 		if files.is_empty():
 			missing += 1
@@ -784,7 +797,7 @@ func _delete_vocals(keys: Array) -> Dictionary:
 				failed += 1
 		if any:
 			deleted += 1
-	return {"deleted": deleted, "missing": missing, "failed": failed}
+	return {"deleted": deleted, "missing": missing, "failed": failed, "skipped_builtin": skipped_builtin}
 
 
 func _find_vocal_files(chart_key: String) -> Array[String]:
@@ -793,7 +806,7 @@ func _find_vocal_files(chart_key: String) -> Array[String]:
 	if fs_mgr == null:
 		return result
 	var folder := fs_mgr.get_chart_folder_path(chart_key)
-	if folder.is_empty():
+	if folder.is_empty() or folder.begins_with("res://"):
 		return result
 	for file_name in DirAccess.get_files_at(folder):
 		if str(file_name).get_basename().to_lower() != "vocal":
@@ -807,7 +820,18 @@ func _find_vocal_files(chart_key: String) -> Array[String]:
 func _on_delete_song_pressed() -> void:
 	if _busy or _pending.is_empty():
 		return
-	var keys := _pending_order.duplicate()
+	var fs_mgr := ServiceHub.fs
+	var all_keys := _pending_order.duplicate()
+	var keys: Array[String] = []
+	var skipped_builtin := 0
+	for key in all_keys:
+		if fs_mgr != null and fs_mgr.is_builtin_chart(str(key)):
+			skipped_builtin += 1
+		else:
+			keys.append(str(key))
+	if keys.is_empty():
+		await _info("内置谱面不能删除。")
+		return
 	if not await _confirm("确定删除所选 %d 首歌？\n会连同 MIDI、人声和谱面配置一起删除，且不可撤销。" % keys.size()):
 		return
 	_set_busy(true)
@@ -823,7 +847,10 @@ func _on_delete_song_pressed() -> void:
 	_song_loaded = false
 	_load_song_items()
 	_rebuild_tab_cards(Tab.SONGS)
-	await _info("已删除 %d 首歌。" % removed.size())
+	var msg := "已删除 %d 首歌。" % removed.size()
+	if skipped_builtin > 0:
+		msg += "（已跳过 %d 首内置谱面，内置谱面不能删除）" % skipped_builtin
+	await _info(msg)
 
 
 func _on_reset_pressed() -> void:

@@ -519,6 +519,7 @@ public partial class ChartDb : Node
                 "name", "description", "status", "artist_name", "artist_url",
                 "uploader_name", "uploader_id", "uploader_avatar_url", "author_name",
                 "coverHash", "uploaded_date", "approved_date",
+                "path", "json_path", "audio_path", "cover_path",
             })
             {
                 if (!fields.ContainsKey(field)) continue;
@@ -1447,6 +1448,8 @@ public partial class ChartDb : Node
         item["down_count"] = BsonConvert.GetLong(d, "down_count");
         item["file_hash"] = BsonConvert.GetStr(d, "file_hash");
         item["coverHash"] = BsonConvert.GetStr(d, "coverHash");
+        // 内置谱面 path 为 res://；列表/批量删除据此区分只读内置项
+        item["is_builtin"] = BsonConvert.GetStr(d, "path").StartsWith("res://");
         return item;
     }
 

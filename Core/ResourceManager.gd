@@ -152,6 +152,14 @@ func _refresh_chart_cover(hash_key: String, data: Dictionary, updated: Dictionar
 	var chart_dir := str(updated.get("chart_dir", ""))
 	if chart_dir.is_empty():
 		return false
+	if chart_dir.begins_with("res://"):
+		if ServiceHub.fs == null:
+			return false
+		var writable: String = ServiceHub.fs.ensure_writable_chart_folder(chart_dir.get_file())
+		if writable.is_empty():
+			GLogger.error("Cover refresh failed: cannot prepare writable chart dir for %s" % hash_key, "ResMGR")
+			return false
+		chart_dir = writable
 	var cover_url := CoverUrl.from_chart(ServiceHub.net.server_url, hash_key, data)
 	if cover_url.is_empty():
 		return false
@@ -978,7 +986,10 @@ func _probe_local_vocal(chart_hash: String) -> bool:
 	var folder := str(ServiceHub.fs._hash_to_folder.get(chart_hash, ""))
 	if folder.is_empty():
 		return false
-	var dir := DirAccess.open(FileSystemManager.CHARTS_DIR.path_join(folder))
+	var dir_path := ServiceHub.fs.resolve_chart_dir(folder)
+	if dir_path.is_empty():
+		return false
+	var dir := DirAccess.open(dir_path)
 	if dir == null:
 		return false
 	for file_name in dir.get_files():
@@ -1025,7 +1036,13 @@ func download_vocal(target_hash: String) -> Dictionary:
 		folder_name = str(ServiceHub.fs._hash_to_folder[safe_hash])
 	if folder_name.is_empty():
 		return {"ok": false, "error": "chart_not_downloaded"}
-	var chart_dir := FileSystemManager.CHARTS_DIR.path_join(folder_name)
+	# 补人声写入谱面目录：内置谱面先复制到用户 Charts 形成覆盖层，其余路径核对可写目录
+	var chart_dir := ""
+	if ServiceHub.fs != null:
+		chart_dir = ServiceHub.fs.ensure_writable_chart_folder(folder_name)
+	if chart_dir.is_empty():
+		GLogger.error("Vocal download failed: chart dir not writable: %s" % folder_name, "ResMGR")
+		return {"ok": false, "error": "chart_dir_unwritable"}
 
 	# 元数据：hasVocal / vocalFormat / vocalSize（与列表/详情同源）
 	var meta_url := "%s/api/charts/%s" % [ServiceHub.net.server_url, safe_hash]

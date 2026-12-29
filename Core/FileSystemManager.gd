@@ -43,6 +43,14 @@ const COVER_HASH_EXTS = ["jpg", "jpeg", "png", "webp"]
 ## 默认封面路径（兜底用，res:// 中的默认封面资源）
 const DEFAULT_COVER_PATH := "res://Resources/Covers/423be8d161a8a972c9014454921864a9.jpg"
 
+## 内置谱面目录位于只读的 res:// 资源中；写操作前需复制到用户 Charts 目录形成覆盖层
+static func is_res_path(path: String) -> bool:
+	return path.begins_with("res://")
+
+## 路径是否位于内置谱面目录（只读）
+static func is_builtin_chart_path(path: String) -> bool:
+	return path.begins_with(DEFAULT_CHARTS_SRC)
+
 ## 通用加载/导入提示文案（ProcessTip，与 Main.tscn 默认文案一致）
 const LOADING_TIP_TEXT := "加载中，请稍后"
 const COPY_TIP_TEXT := "正在初始化资源，请稍后"
@@ -295,8 +303,8 @@ func _ensure_directory_exists(dir_path: String) -> bool:
 ## 异步复制默认资源（目录为空才复制；带统一进度条 UI）
 ## 仅负责文件复制，导入与数据库扫描由 initialize_directory_structure 串行编排
 func _copy_default_resources_async() -> void:
-	# 统计本次需要执行的操作总数（复制谱面按谱面目录数计，皮肤/背景各计 1 步）
-	var total_steps := _count_default_chart_folders()
+	# 统计本次需要执行的操作总数（皮肤/背景各计 1 步；内置谱面直接读取 res://，不复制）
+	var total_steps := 0
 	if _is_directory_empty(SKINS_DIR):
 		total_steps += 1
 	if _is_directory_empty(BACKGROUND_DIR):
@@ -307,16 +315,8 @@ func _copy_default_resources_async() -> void:
 		bar = show_progress_ui(COPY_TIP_TEXT, total_steps)["bar"]
 
 	var done := 0
-	# 复制谱面（仅当目录为空）
-	# 【为什么不再在启动时判"空壳"】空壳检测要把本地每个谱面目录都 list 一遍
-	# （实测 873 个目录 ≈ 74.5ms，Android FUSE 更慢），而健康状态下 100% 白跑。
-	# 数据事故的自愈改由后台缓存校验的"大面积损坏"信号触发
-	# （见 _maybe_restore_hollow_charts），那里天然知道坏掉了多少。
-	if _is_directory_empty(CHARTS_DIR):
-		GLogger.info("Charts directory is empty, copying default charts...", "FileSystemMGR")
-		done = await _copy_default_charts_async(bar, false)
-		if bar:
-			bar.value = minf(done, bar.max_value)
+	# 内置谱面始终从 res://Resources/Charts 直接读取，不再复制到用户 Charts 目录
+	_ensure_directory_exists(CHARTS_DIR)
 
 	# 复制皮肤（目录为空，或只剩空壳：skin.ini 在、贴图全没了）
 	# 皮肤只有几个目录，判定代价可忽略，仍在启动时直接检查。
@@ -601,6 +601,122 @@ func _copy_chart_files_from_pck_async(source_path: String, dest_path: String) ->
 	return success
 
 
+## 判断目录是否包含可用的谱面核心文件（info.json/{id}.json 与 song.mid/{id}.mid）
+static func _dir_has_chart_files(chart_path: String, folder_name: String) -> bool:
+	if chart_path.is_empty() or folder_name.is_empty():
+		return false
+	var chart_id := folder_name.split("_")[0]
+	var has_json := FileAccess.file_exists(chart_path.path_join("info.json")) \
+		or FileAccess.file_exists(chart_path.path_join(chart_id + ".json"))
+	if not has_json:
+		return false
+	return FileAccess.file_exists(chart_path.path_join("song.mid")) \
+		or FileAccess.file_exists(chart_path.path_join(chart_id + ".mid"))
+
+## 解析谱面可读目录：用户 Charts/<folder> 存在优先，否则内置 res://Resources/Charts/<folder>；都不存在返回空串
+func resolve_chart_dir(folder_name: String) -> String:
+	if folder_name.is_empty():
+		return ""
+	var user_path := CHARTS_DIR.path_join(folder_name)
+	if DirAccess.dir_exists_absolute(user_path):
+		return user_path
+	var builtin_path := DEFAULT_CHARTS_SRC.path_join(folder_name)
+	if DirAccess.dir_exists_absolute(builtin_path):
+		return builtin_path
+	return ""
+
+## 按用户目录优先、内置目录兜底的顺序返回存在的谱面目录候选（worker 线程可用）
+static func _chart_dir_candidates(folder_name: String) -> Array:
+	var result: Array = []
+	if folder_name.is_empty():
+		return result
+	var user_path := CHARTS_DIR.path_join(folder_name)
+	if DirAccess.dir_exists_absolute(user_path):
+		result.append(user_path)
+	var builtin_path := DEFAULT_CHARTS_SRC.path_join(folder_name)
+	if DirAccess.dir_exists_absolute(builtin_path) and not result.has(builtin_path):
+		result.append(builtin_path)
+	return result
+
+## 加载单个谱面：用户目录优先，用户目录损坏/不完整时回落内置目录
+func _scan_chart_folder_metadata(folder_name: String) -> Dictionary:
+	var last_warnings: Array = []
+	for chart_path in _chart_dir_candidates(folder_name):
+		var metadata := _load_chart_metadata(str(chart_path), folder_name)
+		if metadata.has("id"):
+			return metadata
+		for w in metadata.get("_warnings", []):
+			last_warnings.append(w)
+	if last_warnings.is_empty():
+		last_warnings.append("Chart folder not found: %s" % folder_name)
+	return {"_warnings": last_warnings}
+
+## 同步复制内置谱面目录中用户目录缺失的文件（已有文件不覆盖）
+func _copy_missing_chart_files_sync(src_dir: String, dest_dir: String) -> bool:
+	var src := DirAccess.open(src_dir)
+	if src == null:
+		GLogger.error("Failed to open builtin chart dir: %s" % src_dir, "FileSystemMGR")
+		return false
+	src.list_dir_begin()
+	var file_name := src.get_next()
+	while file_name != "":
+		if not src.current_is_dir() and not file_name.begins_with("."):
+			if _is_image_import_file(file_name):
+				var original_name := _strip_import_suffix(file_name)
+				var dest_image := dest_dir.path_join(original_name)
+				if not FileAccess.file_exists(dest_image) \
+						and not _copy_image_via_resource_loader(src_dir.path_join(original_name), dest_image):
+					src.list_dir_end()
+					return false
+			else:
+				var dest_file := dest_dir.path_join(file_name)
+				if not FileAccess.file_exists(dest_file) \
+						and not _copy_file_from_pck(src_dir.path_join(file_name), dest_file):
+					src.list_dir_end()
+					return false
+		file_name = src.get_next()
+	src.list_dir_end()
+	return true
+
+## 确保谱面存在可写的用户目录（内置谱面首次写入前复制到用户 Charts，形成用户覆盖层）。
+## 返回可写目录路径；失败返回空串并记录错误，不静默继续。
+func ensure_writable_chart_folder(folder_name: String) -> String:
+	if folder_name.is_empty():
+		GLogger.error("ensure_writable_chart_folder: empty folder_name", "FileSystemMGR")
+		return ""
+	var target := CHARTS_DIR.path_join(folder_name)
+	var builtin := DEFAULT_CHARTS_SRC.path_join(folder_name)
+	var target_exists := DirAccess.dir_exists_absolute(target)
+	if not target_exists:
+		if not DirAccess.dir_exists_absolute(builtin):
+			GLogger.error("ensure_writable_chart_folder: chart dir not found: %s" % folder_name, "FileSystemMGR")
+			return ""
+		var mk_err := DirAccess.make_dir_recursive_absolute(target)
+		if mk_err != OK:
+			GLogger.error("ensure_writable_chart_folder: create dir failed: %s (err %d)" % [target, mk_err], "FileSystemMGR")
+			return ""
+		if not _copy_missing_chart_files_sync(builtin, target):
+			delete_directory_recursive(target)
+			GLogger.error("ensure_writable_chart_folder: copy builtin chart failed: %s" % folder_name, "FileSystemMGR")
+			return ""
+	elif not _dir_has_chart_files(target, folder_name):
+		if DirAccess.dir_exists_absolute(builtin):
+			if not _copy_missing_chart_files_sync(builtin, target):
+				GLogger.error("ensure_writable_chart_folder: fill user chart dir failed: %s" % target, "FileSystemMGR")
+				return ""
+	if not _dir_has_chart_files(target, folder_name):
+		GLogger.error("ensure_writable_chart_folder: writable dir missing info.json/song.mid: %s" % target, "FileSystemMGR")
+		return ""
+	return target
+
+## 是否为内置谱面条目（索引中 path 为 res://）
+func is_builtin_chart(chart_id: String) -> bool:
+	var found := lookup_chart(chart_id)
+	if found.is_empty():
+		return false
+	var meta: ChartMetadata = found["metadata"]
+	return meta.path.begins_with("res://")
+
 ## 检查文件是否为图片文件（基于扩展名）
 static func _is_image_file(file_path: String) -> bool:
 	var ext = file_path.get_extension().to_lower()
@@ -767,7 +883,7 @@ func _copy_file_from_pck(source_path: String, dest_path: String) -> bool:
 	return true
 
 ## 皮肤目录是否需要"空壳修复"：是否存在**至少一个**内置皮肤同名、但里面一张贴图都没有的目录。
-## 与 _is_charts_dir_hollow 同源（可续跑：只补还没补上的，已补的跳过）。
+## 可续跑：只补还没补上的，已补的跳过。
 ## 只认内置同名目录，玩家自建的空皮肤目录不当作损坏。
 func _is_skins_dir_hollow(dir_path: String) -> bool:
 	var root := DirAccess.open(dir_path)
@@ -836,49 +952,6 @@ func _is_directory_empty(dir_path: String) -> bool:
 	
 	dir.list_dir_end()
 	return true
-
-## 谱面目录是否需要"空壳修复"：是否存在**至少一个**与内置谱面同名、但里面一个文件都没有的目录。
-##
-## 【为什么不是"整个 Charts 都空"】修复会被玩家退出/系统杀进程打断，必须是可续跑的：
-## 只要还剩任意一个没补上的空目录就返回 true，下次接着补。
-## 反过来，如果按"所有子目录都空"判定，部分恢复后整体不再算空壳，
-## 剩下的目录就永远补不回来（实测踩过：873 个目录只补回 292 个，再启动不再继续）。
-##
-## 【为什么只认内置同名目录】玩家自己建的谱面目录可能是合法的空目录（刚建还没放文件），
-## 不能当成损坏去灌默认内容。只处理"内置有、本地是空"的交集，边界清楚。
-##
-## 【调用时机】只在 _maybe_restore_hollow_charts 里、已经确认"大面积损坏"之后才调，
-## 不在启动主线程上盲扫（那样 873 个目录 ≈ 74.5ms，健康状态 100% 白跑）。
-func _is_charts_dir_hollow(dir_path: String) -> bool:
-	var root := DirAccess.open(dir_path)
-	if root == null:
-		return false
-	var builtin := DirAccess.open(DEFAULT_CHARTS_SRC)
-	if builtin == null:
-		return false
-	# 先收集内置谱面目录名（数量固定，几百个，构建一次成本可忽略）
-	var builtin_names := {}
-	builtin.list_dir_begin()
-	var bn := builtin.get_next()
-	while bn != "":
-		if builtin.current_is_dir() and not bn.begins_with("."):
-			builtin_names[bn] = true
-		bn = builtin.get_next()
-	builtin.list_dir_end()
-	if builtin_names.is_empty():
-		return false
-
-	root.list_dir_begin()
-	var entry_name := root.get_next()
-	while entry_name != "":
-		if root.current_is_dir() and not entry_name.begins_with(".") and builtin_names.has(entry_name):
-			# 是内置谱面目录：里面一个文件都没有 → 需要修复
-			if _is_directory_empty(dir_path.path_join(entry_name)):
-				root.list_dir_end()
-				return true
-		entry_name = root.get_next()
-	root.list_dir_end()
-	return false
 
 ## 异步复制目录内容（仅顶层文件）
 func _copy_directory_contents_async(src_dir: String, dest_dir: String, extensions: String, progress_cb: Callable = Callable()) -> void:
@@ -1248,7 +1321,16 @@ func _validate_charts_chunk_worker(folder_names: Array, cached_charts: Dictionar
 	var changed: Array = []
 	for folder_name in folder_names:
 		var meta: Dictionary = cached_charts[folder_name]
-		var chart_path := CHARTS_DIR.path_join(folder_name)
+		var chart_path := str(meta.get("path", ""))
+		if chart_path.is_empty():
+			chart_path = CHARTS_DIR.path_join(folder_name)
+		if chart_path.begins_with("res://"):
+			# 内置谱面只读且 PCK 内 mTime 不可靠：仅当用户新建了完整的同名覆盖目录时判为变化
+			var user_override := CHARTS_DIR.path_join(folder_name)
+			if DirAccess.dir_exists_absolute(user_override) \
+					and _dir_has_chart_files(user_override, folder_name):
+				changed.append(folder_name)
+			continue
 		var chart_id: String = folder_name.split("_")[0]
 		# 只用 get_modified_time（不存在返回 0），不再先 file_exists 再 stat：
 		# 每谱面 stat 从 7 次降到 3 次，Android 上 IO 争用是启动卡顿的主要来源之一
@@ -1338,13 +1420,7 @@ func _await_cache_validation(rw: Dictionary, cached_charts: Dictionary) -> void:
 		GLogger.warning("Pruned %d broken chart folder(s) (json/mid missing after rescan): %s" % [
 			broken_folders.size(), ", ".join(broken_folders)
 		], "FileSystemMGR")
-		# 大面积损坏 = 数据被外部批量抹掉的现场（真实事故：媒体库清理 API 把 Charts/ 下
-		# 789 个谱面目录的文件全部物理删除，只留下空目录）。此时尝试从 PCK 补回内置谱面。
-		# 【为什么在这里触发，而不是启动时盲扫】启动时无从判断"是否发生过事故"，
-		# 只能把 873 个目录挨个 list 一遍 —— 实测桌面 74.5ms、Android FUSE 更慢，
-		# 而健康状态下这次扫描 100% 白跑。这里天然拿得到"损坏了多少"这个精确信号，
-		# 只在真正可疑时付代价。
-		_maybe_restore_hollow_charts(broken_folders.size(), changed_folders.size())
+		# 内置谱面直接读取 res://，用户目录损坏只清理该用户目录的索引，不再自动灌回内置副本
 
 	# 重建 charts_index（主线程）
 	charts_index.clear()
@@ -1385,54 +1461,6 @@ func _await_cache_validation(rw: Dictionary, cached_charts: Dictionary) -> void:
 	if EvtBus:
 		EvtBus.charts_cache_validated.emit(true)
 	GLogger.info("Charts cache validation done: charts=%d (refreshed)" % charts_index.size(), "FileSystemMGR")
-
-## 大面积谱面损坏时尝试从 PCK 补回内置谱面（自愈）。
-##
-## 【判据】只有"绝大多数谱面同时损坏"才当作数据事故处理。正常的零散损坏（玩家删了一半、
-## 人声被播放器占用导致目录删不干净）只该清理索引，不该灌回默认内容 —— 那会把玩家主动
-## 删除的谱面又变出来。这里要求 broken 占比 ≥ 80% 且绝对数量 ≥ 20，两个条件都满足才动手。
-##
-## 【为什么要这么保守】误判的代价是"玩家删掉的谱面自己长回来"，比不修复更糟。
-## 真事故的现场是"几乎全部为空"，与零散损坏的分布差异极大，这个阈值很容易区分。
-##
-## 【为什么不在启动时盲扫】启动时无从判断是否发生过事故，只能把 873 个目录挨个 list
-## 一遍 —— 实测桌面 74.5ms、Android FUSE 更慢，而健康状态下 100% 白跑。
-## 这里天然拿得到"损坏了多少"这个精确信号，只在真正可疑时付代价。
-func _maybe_restore_hollow_charts(broken_count: int, total_count: int) -> void:
-	if broken_count < 20 or total_count <= 0:
-		return
-	var ratio := float(broken_count) / float(total_count)
-	if ratio < 0.8:
-		GLogger.info("Broken charts %d/%d (%.0f%%), looks like normal edits — skip auto-restore"
-			% [broken_count, total_count, ratio * 100.0], "FileSystemMGR")
-		return
-	# 再确认现场形态：必须存在"内置同名且为空"的目录，避免把"玩家批量删谱面"当成事故
-	if not _is_charts_dir_hollow(CHARTS_DIR):
-		GLogger.info("Mass breakage but no hollow builtin dirs — skip auto-restore", "FileSystemMGR")
-		return
-	GLogger.warning("Mass chart loss detected (%d/%d broken, %.0f%%), restoring builtin charts from PCK"
-		% [broken_count, total_count, ratio * 100.0], "FileSystemMGR")
-	_restore_builtin_charts_deferred.call_deferred()
-
-## 补齐内置谱面（只补空目录，可续跑，见 _copy_default_charts_async 的 skip_existing）
-##
-## 【为什么必须等 is_scanning 结束，而不是直接 return】本方法的调用方之一是
-## `_scan_charts_full_sync()`，它本身跑在 `_scan_all_resources()` 的 `is_scanning=true`
-## 区间内。`call_deferred` 排队的回调在同一帧末尾执行，那时 `is_scanning` 通常仍是 true
-## —— 早期写成 `if is_scanning: return` 会让自愈**静默失效**（日志里只有 Mass chart loss
-## 却没有 Restored，看起来像没触发）。正确做法是等扫描收尾后再动手。
-func _restore_builtin_charts_deferred() -> void:
-	while is_scanning or _is_validating:
-		if get_tree() == null:
-			return
-		await get_tree().process_frame
-	var bar: ProgressBar = show_progress_ui(COPY_TIP_TEXT, _count_default_chart_folders())["bar"]
-	var done := await _copy_default_charts_async(bar, true)
-	hide_progress_ui()
-	if done > 0:
-		GLogger.warning("Restored %d builtin chart folder(s) after mass loss" % done, "FileSystemMGR")
-		await rescan_resources()
-
 
 ## 检查所有 simple task（单个 task_id 数组）是否全部完成
 func _all_simple_tasks_completed(task_ids: Array) -> bool:
@@ -1527,15 +1555,7 @@ func _scan_charts_full_sync(progress_cb: Callable = Callable()) -> float:
 	# 不传 dirty：全量重扫变化面过大，增删已由 RemoveCharts / hydrate 覆盖
 	_refresh_vocal_paths()
 
-	# 大面积损坏兜底：全量扫描路径不经过缓存校验，拿不到"坏了多少"的对比信号。
-	# 判据用"目录很多但有效谱面很少"（真事故现场是 800+ 个目录、扫出 0~个位数谱面；
-	# 首次安装时目录数很少，不会误判）。
-	# 【必须用"有目录但扫不出谱面"而不是"charts_index 为空"】修复可能被中断，
-	# 部分恢复后 charts_index 不再为空，但剩下的空目录仍需继续补（可续跑）。
-	if total_folders >= 20:
-		var recovered: int = charts_index.size()
-		if recovered < total_folders:
-			_maybe_restore_hollow_charts(total_folders - recovered, total_folders)
+	# 内置谱面直接从 res:// 读取；用户目录中无法解析的谱面在扫描时已跳过，不再自动回灌内置副本
 
 	var elapsed_ms := (Time.get_ticks_usec() - t_start) / 1000.0
 	GLogger.info("Scanned %d charts in %.0fms" % [
@@ -1543,20 +1563,24 @@ func _scan_charts_full_sync(progress_cb: Callable = Callable()) -> float:
 	], "FileSystemMGR")
 	return elapsed_ms
 
-## 主线程一次性列出所有 chart 文件夹名（避免 worker 并发 DirAccess 同一目录）
+## 主线程一次性列出所有 chart 文件夹名（用户 Charts 优先，合并内置 res://Resources/Charts）
 func _list_chart_folder_names() -> Array:
 	var folder_names: Array = []
-	var dir = DirAccess.open(CHARTS_DIR)
-	if dir == null:
-		GLogger.warning("Failed to open charts directory: %s" % CHARTS_DIR, "FileSystemMGR")
-		return folder_names
-	dir.list_dir_begin()
-	var folder_name = dir.get_next()
-	while folder_name != "":
-		if dir.current_is_dir() and not folder_name.begins_with("."):
-			folder_names.append(folder_name)
-		folder_name = dir.get_next()
-	dir.list_dir_end()
+	var seen: Dictionary = {}
+	for base_dir in [CHARTS_DIR, DEFAULT_CHARTS_SRC]:
+		var dir = DirAccess.open(base_dir)
+		if dir == null:
+			if base_dir == CHARTS_DIR:
+				GLogger.warning("Failed to open charts directory: %s" % base_dir, "FileSystemMGR")
+			continue
+		dir.list_dir_begin()
+		var folder_name = dir.get_next()
+		while folder_name != "":
+			if dir.current_is_dir() and not folder_name.begins_with(".") and not seen.has(folder_name):
+				seen[folder_name] = true
+				folder_names.append(folder_name)
+			folder_name = dir.get_next()
+		dir.list_dir_end()
 	return folder_names
 
 ## ========== charts 扫描缓存 ==========
@@ -1639,12 +1663,22 @@ func detect_chart_folder_changes_fast(cached_charts: Dictionary) -> Dictionary:
 			removed_folders.append(folder_name)
 			continue
 		var meta: Dictionary = cached_charts[folder_name]
+		var cached_path := str(meta.get("path", ""))
+		if cached_path.begins_with("res://"):
+			# 内置谱面只读：用户新建完整同名覆盖目录时视为变化，其余情况不变
+			var user_override := CHARTS_DIR.path_join(folder_name)
+			if DirAccess.dir_exists_absolute(user_override) \
+					and _dir_has_chart_files(user_override, folder_name):
+				changed_folders.append(folder_name)
+			continue
+		if cached_path.is_empty():
+			cached_path = CHARTS_DIR.path_join(folder_name)
 		var cached_folder_mtime: int = int(meta.get("_folder_mtime", 0))
 		if cached_folder_mtime == 0:
 			# 缓存无 mTime（旧数据），保守视为变化，交调用方重扫
 			changed_folders.append(folder_name)
 			continue
-		var cur_folder_mtime := FileAccess.get_modified_time(CHARTS_DIR.path_join(folder_name))
+		var cur_folder_mtime := FileAccess.get_modified_time(cached_path)
 		if cur_folder_mtime != cached_folder_mtime:
 			changed_folders.append(folder_name)
 
@@ -1694,8 +1728,7 @@ func _scan_charts_chunk_worker(folder_names: Array, result_wrapper: Dictionary) 
 	var t_start := Time.get_ticks_usec()
 
 	for folder_name in folder_names:
-		var chart_path = CHARTS_DIR.path_join(folder_name)
-		var metadata = _load_chart_metadata(chart_path, folder_name)
+		var metadata = _scan_chart_folder_metadata(folder_name)
 
 		# _load_chart_metadata 出错时返回 {"_warnings": [...]}，没有 "id" 字段
 		# 只收集有效 metadata（有 id 字段）
@@ -1853,7 +1886,8 @@ func refresh_chart_folders(folders: Array) -> void:
 		var folder_name := str(f)
 		if folder_name.is_empty():
 			continue
-		if DirAccess.dir_exists_absolute(CHARTS_DIR.path_join(folder_name)):
+		if DirAccess.dir_exists_absolute(CHARTS_DIR.path_join(folder_name)) \
+				or DirAccess.dir_exists_absolute(DEFAULT_CHARTS_SRC.path_join(folder_name)):
 			names.append(folder_name)
 	if names.is_empty():
 		return
@@ -2141,15 +2175,38 @@ func update_chart_from_server(chart_id: String, data: Dictionary) -> Dictionary:
 	var meta_changed := apply_chart_meta_to_local_json(json, data) or normalized_changed
 	if not stats_changed and not meta_changed:
 		return result
+	var need_cow := meta.path.begins_with("res://") or json_path.begins_with("res://")
+	var writable_dir := meta.path
+	if need_cow:
+		writable_dir = ensure_writable_chart_folder(folder_name)
+		if writable_dir.is_empty():
+			GLogger.error("刷新谱面失败：无法准备可写目录 %s" % folder_name, "FileSystemMGR")
+			return result
+		json_path = writable_dir.path_join(json_path.get_file())
 	var wf := FileAccess.open(json_path, FileAccess.WRITE)
 	if wf == null:
+		GLogger.error("刷新谱面失败：无法写入 %s" % json_path, "FileSystemMGR")
 		return result
 	wf.store_string(JSON.stringify(json, "	", false))
 	wf.close()
 	var json_mtime := FileAccess.get_modified_time(json_path)
 	var flat := _extract_chart_fields(json)
+	var db_fields := _build_chart_db_update_fields(flat, data)
+	if need_cow:
+		db_fields["path"] = writable_dir
+		db_fields["json_path"] = json_path
+		meta.path = writable_dir
+		meta.json_path = json_path
+		var builtin_dir := DEFAULT_CHARTS_SRC.path_join(folder_name)
+		if meta.cover_path.begins_with(builtin_dir):
+			meta.cover_path = writable_dir.path_join(meta.cover_path.get_file())
+			db_fields["cover_path"] = meta.cover_path
+		if not meta.audio_path.is_empty() and meta.audio_path.begins_with(builtin_dir):
+			meta.audio_path = writable_dir.path_join(meta.audio_path.get_file())
+			db_fields["audio_path"] = meta.audio_path
+		GLogger.info("Chart copied to user dir for write: %s -> %s" % [folder_name, writable_dir], "FileSystemMGR")
 	if ChartDB != null and ChartDB.IsOpen():
-		ChartDB.UpdateChartInfo(folder_name, _build_chart_db_update_fields(flat, data), json_mtime)
+		ChartDB.UpdateChartInfo(folder_name, db_fields, json_mtime)
 	if DataMGR != null and DataMGR.midis.has(folder_name):
 		var midi: MidiData = DataMGR.midis[folder_name]
 		if midi != null:
@@ -2239,12 +2296,6 @@ func _load_chart_metadata(chart_path: String, folder_name: String) -> Dictionary
 				json_path = chart_path.path_join(file_name)
 			elif mid_path.is_empty() and lower_name == mid_name.to_lower():
 				mid_path = chart_path.path_join(file_name)
-			elif cover_path.is_empty() and \
-				 (lower_name.contains("cover") or lower_name.contains("thumbnail")) and \
-				 (lower_name.ends_with(".jpg") or lower_name.ends_with(".jpeg") or \
-				  lower_name.ends_with(".png") or lower_name.ends_with(".webp")):
-				# 封面（标准 cover.jpg 与旧命名均含 cover/thumbnail 关键词）
-				cover_path = chart_path.path_join(file_name)
 			elif lower_name.begins_with("vocal."):
 				# 音频标准命名：vocal.<ext>
 				var vext := lower_name.substr("vocal.".length())
@@ -2255,6 +2306,15 @@ func _load_chart_metadata(chart_path: String, folder_name: String) -> Dictionary
 				var fext: String = fallback_ext_map[lower_name]
 				if not fallback_audio.has(fext):
 					fallback_audio[fext] = {"file_name": file_name, "path": chart_path.path_join(file_name)}
+			else:
+				# 封面（标准 cover.jpg 与旧命名均含 cover/thumbnail 关键词；导出包内图片以 .import 形式存在）
+				var cover_file_name: String = _strip_import_suffix(file_name) if _is_image_import_file(file_name) else str(file_name)
+				var cover_lower := cover_file_name.to_lower()
+				if cover_path.is_empty() \
+						and (cover_lower.contains("cover") or cover_lower.contains("thumbnail")) \
+						and (cover_lower.ends_with(".jpg") or cover_lower.ends_with(".jpeg") \
+						or cover_lower.ends_with(".png") or cover_lower.ends_with(".webp")):
+					cover_path = chart_path.path_join(cover_file_name)
 		file_name = dir.get_next()
 	dir.list_dir_end()
 
@@ -2306,12 +2366,17 @@ func _load_chart_metadata(chart_path: String, folder_name: String) -> Dictionary
 	metadata["folder_name"] = folder_name
 	metadata["audio_entries"] = audio_entries
 	# 记录 json + mid 文件的 mTime（Unix 时间戳），用于后台缓存校验
-	# 校验时对比 mTime，变化则重扫该文件夹
-	metadata["_json_mtime"] = FileAccess.get_modified_time(json_path)
-	metadata["_mid_mtime"] = FileAccess.get_modified_time(mid_path)
-	# 记录文件夹自身 mTime，供 detect_chart_folder_changes_fast 做快速变更检测（一次性 stat 比 2 次文件 stat 便宜）
-	# 注意：Linux/Android 上文件夹 mTime 只随 增/删/改名 变化，不感知"文件内容就地修改"
-	metadata["_folder_mtime"] = FileAccess.get_modified_time(chart_path)
+	# 校验时对比 mTime，变化则重扫该文件夹；res:// 内置资源只读且 PCK 内 mTime 不可靠，统一记 0
+	if chart_path.begins_with("res://"):
+		metadata["_json_mtime"] = 0
+		metadata["_mid_mtime"] = 0
+		metadata["_folder_mtime"] = 0
+	else:
+		metadata["_json_mtime"] = FileAccess.get_modified_time(json_path)
+		metadata["_mid_mtime"] = FileAccess.get_modified_time(mid_path)
+		# 记录文件夹自身 mTime，供 detect_chart_folder_changes_fast 做快速变更检测（一次性 stat 比 2 次文件 stat 便宜）
+		# 注意：Linux/Android 上文件夹 mTime 只随 增/删/改名 变化，不感知"文件内容就地修改"
+		metadata["_folder_mtime"] = FileAccess.get_modified_time(chart_path)
 	if not warnings.is_empty():
 		metadata["_warnings"] = warnings
 	return metadata
@@ -2333,12 +2398,13 @@ func _load_chart_from_json(json_path: String, chart_id: String, warnings: Array 
 		return {}
 	
 	# Normalize JSON format (merge song/album/author + source* into 3 fields)
-	# 仅在值有修改时写回磁盘（on-disk 仍存完整规范化 JSON，白名单只作用于提取路径）
+	# 仅在值有修改时写回磁盘；res:// 内置谱面只读，规范化结果只保留在内存中
 	if ChartNormalizer.normalize_chart_json(json):
-		var wf = FileAccess.open(json_path, FileAccess.WRITE)
-		if wf:
-			wf.store_string(JSON.stringify(json, "\t", false))
-			wf.close()
+		if not json_path.begins_with("res://"):
+			var wf = FileAccess.open(json_path, FileAccess.WRITE)
+			if wf:
+				wf.store_string(JSON.stringify(json, "\t", false))
+				wf.close()
 	
 	var flat := _extract_chart_fields(json)
 	flat["id"] = chart_id
@@ -2692,28 +2758,28 @@ func find_local_chart_folder_by_hash(chart_hash: String) -> String:
 	if not found.is_empty():
 		var folder_name := str(found.get("folder_name", ""))
 		var meta: ChartMetadata = found["metadata"]
-		if not folder_name.is_empty() and meta.path.begins_with(CHARTS_DIR) \
-				and DirAccess.dir_exists_absolute(CHARTS_DIR.path_join(folder_name)):
+		if not folder_name.is_empty() and _dir_has_chart_files(meta.path, folder_name):
 			return folder_name
-	var dir := DirAccess.open(CHARTS_DIR)
-	if dir == null:
-		return ""
-	dir.list_dir_begin()
-	var fn := dir.get_next()
-	while fn != "":
-		if dir.current_is_dir():
-			var fn_low := fn.to_lower()
-			if (fn_low == low or fn_low.begins_with(low + "_")) \
-					and _read_chart_info_hash(fn) == low:
-				dir.list_dir_end()
-				return fn
-		fn = dir.get_next()
-	dir.list_dir_end()
+	for base_dir in [CHARTS_DIR, DEFAULT_CHARTS_SRC]:
+		var dir := DirAccess.open(base_dir)
+		if dir == null:
+			continue
+		dir.list_dir_begin()
+		var fn := dir.get_next()
+		while fn != "":
+			if dir.current_is_dir():
+				var fn_low := fn.to_lower()
+				if (fn_low == low or fn_low.begins_with(low + "_")) \
+						and _read_chart_info_hash(fn, base_dir) == low:
+					dir.list_dir_end()
+					return fn
+			fn = dir.get_next()
+		dir.list_dir_end()
 	return ""
 
 ## 读取谱面目录 info.json（或旧版 {hash}.json）中的 hash，用于目录前缀命中后的二次校验
-func _read_chart_info_hash(folder_name: String) -> String:
-	var chart_dir := CHARTS_DIR.path_join(folder_name)
+func _read_chart_info_hash(folder_name: String, base_dir: String = "") -> String:
+	var chart_dir := (base_dir if not base_dir.is_empty() else CHARTS_DIR).path_join(folder_name)
 	var json_path := chart_dir.path_join("info.json")
 	if not FileAccess.file_exists(json_path):
 		var prefix := folder_name.split("_")[0]
@@ -2848,8 +2914,7 @@ func reinitialize_after_storage_change() -> void:
 	_ensure_media_scanner_guard(false)
 	await _scan_all_resources()
 
-## 重置内置资源：强制重新复制默认谱面、皮肤、背景图到 user:// 目录
-## 与 _copy_default_resources_async 不同，此方法不检查目录是否为空，强制覆盖
+## 重置内置资源：重新复制默认皮肤、背景图到 user:// 目录；内置谱面直接读取 res://，无需复制
 func reload_default_resources() -> void:
 	GLogger.info("Reloading built-in resources...", "FileSystemMGR")
 	await await_busy_done()
@@ -2859,19 +2924,14 @@ func reload_default_resources() -> void:
 	clear_cover_cache()
 
 	# 顶部细条进度：复制阶段按各来源实际项目数推进
-	var chart_total := _count_default_chart_folders()
 	var skins_total := _count_files_recursive(SkinManager.DEFAULT_SKINS_SRC)
 	var bg_total := _count_directory_files(DEFAULT_BACKGROUND_SRC, "jpg,jpeg,png,webp")
-	var copy_total := maxi(chart_total + skins_total + bg_total, 1)
+	var copy_total := maxi(skins_total + bg_total, 1)
 	var progress_state := {"done": 0}
 	var copy_progress := func(count: int) -> void:
 		progress_state["done"] += count
 		_task_progress_set(int(progress_state["done"]))
 	_task_progress_begin(copy_total)
-
-	# 复制默认谱面（强制，不检查空目录）
-	GLogger.info("Copying default charts...", "FileSystemMGR")
-	await _copy_default_charts_async(null, false, copy_progress)
 
 	# 复制默认皮肤（强制）
 	GLogger.info("Copying default skins...", "FileSystemMGR")
@@ -3072,6 +3132,9 @@ func delete_file(absolute_path: String) -> bool:
 	if absolute_path.is_empty():
 		GLogger.warning("delete_file: path is empty", "FileSystemMGR")
 		return false
+	if absolute_path.begins_with("res://"):
+		GLogger.warning("delete_file: refusing to delete read-only builtin resource: %s" % absolute_path, "FileSystemMGR")
+		return false
 	if not FileAccess.file_exists(absolute_path):
 		GLogger.warning("delete_file: file not found: %s" % absolute_path, "FileSystemMGR")
 		return false
@@ -3088,6 +3151,9 @@ func delete_file(absolute_path: String) -> bool:
 func delete_directory_recursive(absolute_path: String) -> bool:
 	if absolute_path.is_empty():
 		GLogger.warning("delete_directory_recursive: path is empty", "FileSystemMGR")
+		return false
+	if absolute_path.begins_with("res://"):
+		GLogger.warning("delete_directory_recursive: refusing to delete read-only builtin directory: %s" % absolute_path, "FileSystemMGR")
 		return false
 
 	# 手动递归删除（不再依赖外部 rm 命令，避免平台/权限依赖；
@@ -3231,7 +3297,10 @@ func _delete_single_chart_files(chart_id: String, persist_audio: bool = true) ->
 
 	var folder_name: String = result["folder_name"]
 	var meta: ChartMetadata = result["metadata"]
-	var folder_path := CHARTS_DIR.path_join(folder_name)
+	if meta.path.begins_with("res://"):
+		GLogger.warning("delete_chart: builtin chart is read-only: %s" % chart_id, "FileSystemMGR")
+		return {}
+	var folder_path := meta.path if not meta.path.is_empty() else CHARTS_DIR.path_join(folder_name)
 
 	# 删除前释放播放器对该谱面人声的占用：Windows 上被 miniaudio decoder 打开中的
 	# vocal.* 无法删除（DirAccess.remove 直接失败），曾导致"删除曲包失败"且目录删一半、
@@ -3338,6 +3407,9 @@ func _release_vocal_lock(chart_keys: Array) -> void:
 
 ## 删除音频文件，并从 audio_files_index 移除；同步清理引用该文件的 MidiData 人声配置
 func delete_audio(file_path: String) -> bool:
+	if file_path.begins_with("res://"):
+		GLogger.warning("delete_audio: refusing to delete read-only builtin audio: %s" % file_path, "FileSystemMGR")
+		return false
 	# 先只读解析引用关系（folder + chart_id），用于删文件前释放播放锁——
 	# 人声正在播放时 Windows 上文件删不掉（err 1），必须先让播放器卸载 decoder。
 	var affected_chart_ids: Array[String] = []

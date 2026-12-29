@@ -94,7 +94,31 @@ public partial class MeltySynthPlayer : Node
 	private string _midiFilePath = "";
 	// 保护 _midiFile 与 _midiFilePath 成对修改，避免并发加载时路径与解析结果串错
 	private readonly object _midiCacheLock = new();
+	// 内置 res:// MIDI 字节的主线程预取缓存（key = res:// 路径）；后台换曲线程只能读这份托管字节
+	private readonly object _resMidiBytesLock = new();
+	private readonly Dictionary<string, byte[]> _resMidiBytesCache = new();
+	private const int ResMidiBytesCacheMax = 4;
 	private SoundFont _soundFont;
+
+	private bool TryGetCachedResMidiBytes(string path, out byte[] bytes)
+	{
+		lock (_resMidiBytesLock)
+		{
+			return _resMidiBytesCache.TryGetValue(path, out bytes);
+		}
+	}
+
+	private void StoreResMidiBytes(string path, byte[] bytes)
+	{
+		lock (_resMidiBytesLock)
+		{
+			if (_resMidiBytesCache.Count >= ResMidiBytesCacheMax)
+			{
+				_resMidiBytesCache.Clear();
+			}
+			_resMidiBytesCache[path] = bytes;
+		}
+	}
 
 	private int _sampleRate;
 	/// <summary>设备原生率模式下探测到的设备实际采样率（0 = 尚未探测）。
@@ -2394,6 +2418,14 @@ public partial class MeltySynthPlayer : Node
 			_loadedVocalFilePath = "";
 			return;
 		}
+		if (path.StartsWith("res://"))
+		{
+			// miniaudio 的 C 解码器只认原生文件系统路径；内置 res:// 人声在 PCK 内无法直接解码
+			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] vocal skipped: builtin res:// audio not supported by miniaudio decoder: {path}");
+			ma.UnloadVocal();
+			_loadedVocalFilePath = "";
+			return;
+		}
 		// miniaudio 的 C 解码器只认原生文件系统路径
 		path = GlobalizeNativePath(path);
 		// 同一人声文件（同一首曲重载，如 TrackView 刷新）不必重建解码器：
@@ -3881,6 +3913,19 @@ public partial class MeltySynthPlayer : Node
 		// 正是要避免的那种死锁。GlobalizeNativePath 只用主线程 _Ready 缓存的前缀做字符串拼接
 		// （任意线程可用），故这里先把 user:// 转成原生路径再读。
 		// res:// 例外：Android 上它在 APK/PCK 内，只能由引擎读。
+		if (path.StartsWith("res://"))
+		{
+			// 内置谱面 MIDI：优先使用主线程预取的托管字节（后台换曲线程也能安全读取）
+			if (TryGetCachedResMidiBytes(path, out var cachedResBytes))
+			{
+				return new MemoryStream(cachedResBytes);
+			}
+			if (preferSystemIo)
+			{
+				// 后台换曲线程不得调用 Godot FileAccess（引擎全局锁）；未预取时安全失败，不阻塞
+				throw new FileNotFoundException($"Builtin res:// file not prefetched on main thread: {path}");
+			}
+		}
 		if (preferSystemIo && !path.StartsWith("res://"))
 		{
 			string nativePath = GlobalizeNativePath(path);

@@ -316,8 +316,14 @@ func upload_chart_draft(midi: MidiData) -> Dictionary:
 	if vocal_path.is_empty() and fs_mgr != null:
 		vocal_path = fs_mgr.get_vocal_path(chart_key)
 	var vocal_bytes := PackedByteArray()
-	if not vocal_path.is_empty() and FileAccess.file_exists(vocal_path):
-		vocal_bytes = FileAccess.get_file_as_bytes(vocal_path)
+	if not vocal_path.is_empty():
+		if vocal_path.begins_with("res://"):
+			if FileAccess.file_exists(vocal_path):
+				vocal_bytes = FileAccess.get_file_as_bytes(vocal_path)
+			else:
+				GLogger.warning("草稿上传：内置人声资源无法通过 FileAccess 读取，已跳过: %s" % vocal_path, "NetMGR")
+		elif FileAccess.file_exists(vocal_path):
+			vocal_bytes = FileAccess.get_file_as_bytes(vocal_path)
 		if vocal_bytes.size() > DRAFT_MAX_VOCAL_BYTES:
 			# 超限不静默丢弃：玩家会以为人声传上去了，网页上却听不到
 			return {"ok": false, "error": "vocal_too_large", "code": "", "status": 0, "data": null}
@@ -329,10 +335,21 @@ func upload_chart_draft(midi: MidiData) -> Dictionary:
 	var cover_ext := ""
 	if fs_mgr != null:
 		var cover_path := fs_mgr.get_cover_path_by_midiData(midi)
-		if not cover_path.is_empty() and cover_path != FileSystemManager.DEFAULT_COVER_PATH \
-				and FileAccess.file_exists(cover_path):
-			cover_bytes = FileAccess.get_file_as_bytes(cover_path)
-			cover_ext = cover_path.get_extension().to_lower()
+		if not cover_path.is_empty() and cover_path != FileSystemManager.DEFAULT_COVER_PATH:
+			if cover_path.begins_with("res://"):
+				# res:// 封面在导出包内是导入后的压缩纹理，只能经 ResourceLoader 取 Image 再编码
+				if ResourceLoader.exists(cover_path):
+					var cover_tex := ResourceLoader.load(cover_path) as Texture2D
+					if cover_tex != null:
+						var cover_img: Image = cover_tex.get_image()
+						if cover_img != null:
+							cover_bytes = cover_img.save_png_to_buffer()
+							cover_ext = "png"
+				if cover_bytes.is_empty():
+					GLogger.warning("草稿上传：内置封面资源无法读取，已跳过: %s" % cover_path, "NetMGR")
+			elif FileAccess.file_exists(cover_path):
+				cover_bytes = FileAccess.get_file_as_bytes(cover_path)
+				cover_ext = cover_path.get_extension().to_lower()
 			if cover_bytes.size() > DRAFT_MAX_COVER_BYTES:
 				cover_bytes = PackedByteArray()
 				cover_ext = ""

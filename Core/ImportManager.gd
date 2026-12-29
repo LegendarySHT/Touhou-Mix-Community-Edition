@@ -1012,8 +1012,10 @@ func _find_chart_folder_by_hash(hash_str: String) -> String:
 	if hash_str.is_empty():
 		return ""
 	var low := hash_str.to_lower()
-	var dir := DirAccess.open(FileSystemManager.CHARTS_DIR)
-	if dir != null:
+	for base_dir in [FileSystemManager.CHARTS_DIR, FileSystemManager.DEFAULT_CHARTS_SRC]:
+		var dir := DirAccess.open(base_dir)
+		if dir == null:
+			continue
 		dir.list_dir_begin()
 		var fn := dir.get_next()
 		while fn != "":
@@ -1035,19 +1037,20 @@ func _find_chart_folder_by_hash(hash_str: String) -> String:
 ## 一次性建立 已存在谱面 hash(小写) → 文件夹名 映射（ZIP 批量导入用，避免逐条扫目录）
 func _collect_existing_chart_hashes() -> Dictionary:
 	var hashes := {}
-	var dir := DirAccess.open(FileSystemManager.CHARTS_DIR)
-	if dir == null:
-		return hashes
-	dir.list_dir_begin()
-	var fn := dir.get_next()
-	while fn != "":
-		if dir.current_is_dir() and not fn.begins_with("."):
-			var idx := fn.find("_")
-			var h := fn if idx < 0 else fn.substr(0, idx)
-			if not h.is_empty():
-				hashes[h.to_lower()] = fn
-		fn = dir.get_next()
-	dir.list_dir_end()
+	for base_dir in [FileSystemManager.CHARTS_DIR, FileSystemManager.DEFAULT_CHARTS_SRC]:
+		var dir := DirAccess.open(base_dir)
+		if dir == null:
+			continue
+		dir.list_dir_begin()
+		var fn := dir.get_next()
+		while fn != "":
+			if dir.current_is_dir() and not fn.begins_with("."):
+				var idx := fn.find("_")
+				var h := fn if idx < 0 else fn.substr(0, idx)
+				if not h.is_empty() and not hashes.has(h.to_lower()):
+					hashes[h.to_lower()] = fn
+			fn = dir.get_next()
+		dir.list_dir_end()
 	return hashes
 
 ## 由 MIDI 文件创建谱面文件夹，返回文件夹名（空串表示失败）

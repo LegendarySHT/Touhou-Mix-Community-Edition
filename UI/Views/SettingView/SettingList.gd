@@ -813,13 +813,13 @@ func _refresh_connection_item() -> void:
 		btn.tooltip_text = tooltip
 
 
-# 重置内置资源：确认后调用 FileSystemManager 重新复制默认资源
+# 重置内置资源：确认后调用 FileSystemManager 重新复制默认皮肤与背景图（内置谱面直接读取 res://）
 func _reload_builtin_resources() -> void:
 	if _reload_builtin_running:
 		return
 	_reload_builtin_running = true
 	var confirmed: bool = await _confirm_action(
-		"确定要重置内置资源吗？\n将重新复制内置谱面、皮肤和背景图，同名文件会被覆盖。")
+		"确定要重置内置资源吗？\n将重新复制内置皮肤和背景图，同名文件会被覆盖；内置谱面直接从应用资源读取，不受影响。")
 	if not confirmed:
 		_reload_builtin_running = false
 		return

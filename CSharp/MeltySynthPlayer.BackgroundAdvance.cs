@@ -434,12 +434,11 @@ public partial class MeltySynthPlayer
 	/// </summary>
 	private string ResolveMidiPathBg(ChartDb db, string key)
 	{
-		var folder = db.GetFolderPath(key);
-		if (string.IsNullOrEmpty(folder))
+		if (db == null || string.IsNullOrEmpty(key))
 		{
 			return "";
 		}
-		folder = GlobalizeNativePath(folder);
+		var rawFolder = db.GetFolderPath(key);
 		var candidates = new System.Collections.Generic.List<string>
 		{
 			"song.mid",
@@ -461,11 +460,35 @@ public partial class MeltySynthPlayer
 				candidates.Add(s + ".mid");
 			}
 		}
+		string resFolder = "";
+		if (!string.IsNullOrEmpty(rawFolder) && rawFolder.StartsWith("res://"))
+		{
+			resFolder = rawFolder;
+		}
+		else if (string.IsNullOrEmpty(rawFolder))
+		{
+			resFolder = "res://Resources/Charts/" + key;
+		}
+		if (!string.IsNullOrEmpty(resFolder))
+		{
+			// 内置谱面位于 PCK 内：后台线程不得调用 Godot FileAccess（引擎全局锁），
+			// 只接受主线程已预取进托管缓存的字节；未预取则返回空，由下次轮询重试。
+			var trimmed = resFolder.TrimEnd('/');
+			foreach (var name in candidates)
+			{
+				var p = trimmed + "/" + name;
+				if (TryGetCachedResMidiBytes(p, out _))
+				{
+					return p;
+				}
+			}
+			return "";
+		}
+		var folder = GlobalizeNativePath(rawFolder);
 		foreach (var name in candidates)
 		{
 			var p = folder.PathJoin(name);
-			// 后台线程：绝对路径走 System.IO（不碰 Godot 文件 API 的全局锁）；
-			// 落到 res:// 时 FileExistsSafe 只在主线程回退引擎，后台一律安全返回 false。
+			// 后台线程：绝对路径走 System.IO（不碰 Godot 文件 API 的全局锁）
 			if (FileExistsSafe(p))
 			{
 				return p;

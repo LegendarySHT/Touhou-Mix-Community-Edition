@@ -60,9 +60,10 @@ func on_vocal_import_btn_pressed() -> void:
 	var chart_id = current_midi_data.file_hash if not current_midi_data.file_hash.is_empty() else current_midi_data.id
 	var chart_folder = filesystem_mgr.get_chart_folder_path(chart_id)
 
-	if chart_folder.is_empty():
-		push_warning("[TrackView] Cannot locate chart folder for MIDI: %s" % chart_id)
-		# 回退到Charts目录
+	if chart_folder.is_empty() or chart_folder.begins_with("res://"):
+		if chart_folder.is_empty():
+			push_warning("[TrackView] Cannot locate chart folder for MIDI: %s" % chart_id)
+		# 回退/内置谱面：文件对话框从用户 Charts 目录开始浏览，导入时再 copy-on-write
 		chart_folder = FileSystemManager.CHARTS_DIR
 
 	# 配置FileDialog
@@ -121,6 +122,14 @@ func on_vocal_file_selected(file_path: String) -> void:
 		push_warning("[TrackView] Cannot locate chart folder for MIDI: %s" % chart_id)
 		GLogger.warning("Cannot locate chart folder for MIDI: %s" % chart_id, "TrackView")
 		return
+
+	# 内置谱面只读，先复制到用户 Charts 目录形成可写覆盖层
+	if chart_folder.begins_with("res://"):
+		var writable_folder: String = filesystem_mgr.ensure_writable_chart_folder(chart_folder.get_file())
+		if writable_folder.is_empty():
+			GLogger.error("Cannot prepare writable chart folder for vocal import: %s" % chart_id, "TrackView")
+			return
+		chart_folder = writable_folder
 
 	# 确保目标文件夹存在
 	if not DirAccess.dir_exists_absolute(chart_folder):
