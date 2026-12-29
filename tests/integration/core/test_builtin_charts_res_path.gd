@@ -114,8 +114,15 @@ func test_列表合并内置目录且_用户同名优先() -> void:
 	var names: Array = _fs._list_chart_folder_names()
 	assert_true(names.has(_builtin_folder), "内置目录应包含在列表里")
 	assert_eq(names.count(_builtin_folder), 1, "同名用户覆盖目录与内置目录只能出现一次")
-	assert_eq(str(names[0]), "zzz_user_only_test", "用户目录应排在列表前面")
 	assert_true(names.has("zzz_user_only_test"))
+	var builtin_only := ""
+	for fn in DirAccess.get_directories_at(FileSystemManager.DEFAULT_CHARTS_SRC):
+		if fn != _builtin_folder and not fn.begins_with("."):
+			builtin_only = fn
+			break
+	assert_false(builtin_only.is_empty(), "res://Resources/Charts 应至少有两个内置谱面")
+	assert_true(names.has(builtin_only), "仅内置目录应包含在列表里")
+	assert_true(names.find("zzz_user_only_test") < names.find(builtin_only), "用户目录应排在仅内置目录前面")
 
 
 func test_扫描直接读取内置_res_资源() -> void:
@@ -264,5 +271,5 @@ func test_封面刷新后写回_cover_path_并刷新查询结果() -> void:
 		f.close()
 	assert_true(_fs.update_chart_cover_path(_builtin_folder, cover_path), "写回封面路径应成功")
 	assert_eq(str((_fs.charts_index[_builtin_folder] as ChartMetadata).cover_path), cover_path, "内存索引应更新 cover_path")
-	assert_eq(str(ChartDB.GetCoverPath(new_hash)), cover_path, "DB 查询应返回新下载的封面路径")
+	assert_eq(str(ChartDB.GetCoverPath(_builtin_folder)), cover_path, "DB 查询应返回新下载的封面路径")
 	assert_eq(_fs.get_cover_path_by_ids(new_hash, midi_id), cover_path, "封面路径缓存已作废并返回新路径")
