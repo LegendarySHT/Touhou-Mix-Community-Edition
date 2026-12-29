@@ -69,6 +69,10 @@ var _pending: Dictionary = {}
 var _pending_order: Array[String] = []
 var _pending_expanded: bool = false
 var _pending_vlist: VirtualListLib = null
+## 虚拟列表延迟到首次进入资源页时创建，避免设置页初始化时同步构建卡片池
+var _vlists_ready: bool = false
+## 主题样式延迟到进入资源页时应用，避免设置页初始化时刷新隐藏的整页样式
+var _theme_dirty: bool = true
 
 var _bind_animate: bool = false
 
@@ -107,8 +111,6 @@ func _ready() -> void:
 		%SongsList, %SkinsList, %EffectsList, %SoundfontsList, %BackgroundsList,
 	]
 	_setup_icons()
-	_setup_song_vlist()
-	_setup_pending_vlist()
 	_connect_ui()
 	_setup_focus_tabs()
 	_select_tab(Tab.SONGS, true)
@@ -125,7 +127,7 @@ func _ready() -> void:
 
 ## 视口尺寸或 UI 缩放变化后重排顶栏与卡片网格
 func _on_viewport_size_changed() -> void:
-	if is_inside_tree():
+	if is_inside_tree() and _entered:
 		_apply_layout()
 
 
@@ -170,6 +172,18 @@ func _setup_pending_vlist() -> void:
 	_pending_vlist.setup(%PendingScroll, %PendingList, PENDING_ROW_SCENE)
 
 
+## 首次进入资源页时再建立歌曲列表与待操作列表
+func _ensure_vlists_ready() -> void:
+	if _vlists_ready:
+		return
+	_vlists_ready = true
+	_setup_song_vlist()
+	_setup_pending_vlist()
+	_layout_sig = ""
+	_apply_layout()
+	_update_pending_ui()
+
+
 func _connect_ui() -> void:
 	for i in _tab_buttons.size():
 		_tab_buttons[i].pressed.connect(_on_tab_pressed.bind(i))
@@ -195,6 +209,9 @@ func _connect_ui() -> void:
 
 func on_entered() -> void:
 	_entered = true
+	_ensure_vlists_ready()
+	if _theme_dirty:
+		apply_theme()
 	ServiceHub.textScroll.resume_page(self)
 	var need_load := _current_tab == Tab.SONGS \
 		and (not _song_loaded or _song_applied_query != _search_text.strip_edges())
@@ -1171,6 +1188,7 @@ func _card_grid_metrics() -> Dictionary:
 
 func _configure_card_vlist(vl: VirtualListLib) -> void:
 	vl.auto_remeasure_on_scale = false
+	vl.grow_budget = 3
 	var m := _card_grid_metrics()
 	var cols := int(m["columns"])
 	vl.columns = cols
@@ -1243,19 +1261,24 @@ func _apply_layout() -> void:
 	var sig := "%d|%s" % [int(metrics["columns"]), str(get_viewport_rect().size.x)]
 	if sig != _layout_sig:
 		_layout_sig = sig
-		_configure_card_vlist(_song_vlist)
-		_song_vlist.remeasure()
-		for vl in _resource_vlists.values():
-			_configure_card_vlist(vl)
-			vl.remeasure()
-		_pending_vlist.row_gap = 2.0
-		_pending_vlist.remeasure()
+		if _vlists_ready:
+			_configure_card_vlist(_song_vlist)
+			_song_vlist.remeasure()
+			for vl in _resource_vlists.values():
+				_configure_card_vlist(vl)
+				vl.remeasure()
+			_pending_vlist.row_gap = 2.0
+			_pending_vlist.remeasure()
 	call_deferred("_update_tab_underline", true)
 
 
 func apply_theme() -> void:
 	if not ThemeMGR:
 		return
+	if not _entered:
+		_theme_dirty = true
+		return
+	_theme_dirty = false
 	var light := GlassStyle.is_light()
 	var primary := GlassStyle.text_primary()
 	var secondary := GlassStyle.text_secondary()

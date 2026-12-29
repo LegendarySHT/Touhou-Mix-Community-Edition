@@ -2,11 +2,14 @@ extends ListItemBase
 class_name SettingItem
 
 const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
+const VALUE_LINE_EDIT_SCENE := preload("res://UI/Views/SettingView/ValueLineEdit.tscn")
+const VALUE_COLOR_SCENE := preload("res://UI/Views/SettingView/ValueColor.tscn")
+const VALUE_OPTION_SCENE := preload("res://UI/Views/SettingView/ValueOption.tscn")
+const VALUE_BUTTON_SCENE := preload("res://UI/Views/SettingView/ValueButton.tscn")
 
-var item_value_line_edit: String = "res://UI/Views/SettingView/ValueLineEdit.tscn"
-var item_value_color: String = "res://UI/Views/SettingView/ValueColor.tscn"
-var item_value_option: String = "res://UI/Views/SettingView/ValueOption.tscn"
-var item_value_button: String = "res://UI/Views/SettingView/ValueButton.tscn"
+# 输入框样式盒按主题与参数缓存，避免每个设置项重复分配
+static var _input_box_cache: Dictionary = {}
+static var _picker_box_cache: Dictionary = {}
 
 var id: String = ""
 
@@ -32,16 +35,55 @@ signal option_popup_about_to_show(id: String)
 
 func _ready() -> void:
 	ThemeMGR.register_theme_applier(self)
-	apply_theme()
+
+
+## 固定字体只应用一次；值控件在 setup_item 中计算
+func _apply_static_fonts() -> void:
+	GlassStyle.apply_font(get_node("Name") as Label, "semibold", 32)
+	GlassStyle.apply_font(get_node("Desc") as Label, "regular", 20)
+	if not is_instance_valid(value_node):
+		return
+	match value_type:
+		ValueType.TYPE_OPTION:
+			var opt := value_node as OptionButton
+			GlassStyle.apply_font(opt, "medium", 26)
+			GlassStyle.apply_popup_font(opt.get_popup(), "medium", 26)
+		ValueType.TYPE_LINE_EDIT:
+			GlassStyle.apply_font(value_node.get_node("LineEdit") as LineEdit, "medium", 24)
+			GlassStyle.apply_font(value_node.get_node("Label") as Label, "medium", 24)
+		ValueType.TYPE_COLOR:
+			GlassStyle.apply_font(value_node.get_node("HexColor") as LineEdit, "medium", 24)
+		ValueType.TYPE_BUTTON:
+			GlassStyle.apply_font(value_node as Button, "medium", 26)
+
+
+## 固定尺寸只计算一次，与主题配色无关
+func _apply_static_layout() -> void:
+	if not is_instance_valid(value_node):
+		return
+	match value_type:
+		ValueType.TYPE_OPTION:
+			var opt := value_node as OptionButton
+			opt.custom_minimum_size = Vector2(maxf(opt.custom_minimum_size.x, 220.0), 56.0)
+		ValueType.TYPE_LINE_EDIT:
+			var edit := value_node.get_node("LineEdit") as LineEdit
+			edit.custom_minimum_size.y = maxf(edit.custom_minimum_size.y, 56.0)
+		ValueType.TYPE_COLOR:
+			var color_btn := value_node.get_node("ColorPickerButton") as ColorPickerButton
+			color_btn.custom_minimum_size = Vector2(maxf(color_btn.custom_minimum_size.x, 60.0), 56.0)
+			var hex_edit := value_node.get_node("HexColor") as LineEdit
+			hex_edit.custom_minimum_size.y = maxf(hex_edit.custom_minimum_size.y, 56.0)
+		ValueType.TYPE_BUTTON:
+			var btn := value_node as Button
+			btn.custom_minimum_size = Vector2(maxf(btn.custom_minimum_size.x, 220.0), 56.0)
+	value_node.custom_minimum_size.y = maxf(value_node.custom_minimum_size.y, 56.0)
 
 
 ## 按当前明暗外观刷新标签与值控件的毛玻璃样式
 func apply_theme() -> void:
 	var name_label := get_node("Name") as Label
-	GlassStyle.apply_font(name_label, "semibold", 32)
 	name_label.add_theme_color_override("font_color", GlassStyle.text_primary())
 	var desc_label := get_node("Desc") as Label
-	GlassStyle.apply_font(desc_label, "regular", 20)
 	desc_label.add_theme_color_override("font_color", GlassStyle.text_secondary())
 	if not is_instance_valid(value_node):
 		return
@@ -51,38 +93,48 @@ func apply_theme() -> void:
 		ValueType.TYPE_LINE_EDIT:
 			_style_line_edit(value_node.get_node("LineEdit") as LineEdit)
 			var unit := value_node.get_node("Label") as Label
-			GlassStyle.apply_font(unit, "medium", 24)
 			unit.add_theme_color_override("font_color", GlassStyle.text_secondary())
 		ValueType.TYPE_COLOR:
 			_style_line_edit(value_node.get_node("HexColor") as LineEdit)
 			_style_color_picker(value_node.get_node("ColorPickerButton") as ColorPickerButton)
 		ValueType.TYPE_BUTTON:
 			_style_value_button(value_node as Button)
-	value_node.custom_minimum_size.y = maxf(value_node.custom_minimum_size.y, 56.0)
+
+
+func _style_cache_key(state: String, radius: int, right_margin: float) -> String:
+	var light := "light" if GlassStyle.is_light() else "dark"
+	return "%s|%s|%d|%.1f|%s" % [light, state, radius, right_margin, GlassStyle.accent_fill("violet").to_html(false)]
 
 
 ## 输入类控件玻璃底样式盒
 func _glass_input_box(state: String = "normal", radius: int = 4, right_margin: float = 12.0) -> StyleBoxFlat:
-	return GlassStyle.input_box(state, float(radius), 16.0, right_margin + 4.0, 8.0)
+	var key := _style_cache_key(state, radius, right_margin)
+	var cached: StyleBoxFlat = _input_box_cache.get(key)
+	if cached != null:
+		return cached
+	var sb := GlassStyle.input_box(state, float(radius), 16.0, right_margin + 4.0, 8.0)
+	_input_box_cache[key] = sb
+	return sb
 
 
 ## 取色按钮只画边框，保留中间色块本身
 func _glass_picker_box(state: String = "normal") -> StyleBoxFlat:
-	var sb := _glass_input_box(state, 4, 0.0)
+	var key := _style_cache_key(state, 4, 0.0)
+	var cached: StyleBoxFlat = _picker_box_cache.get(key)
+	if cached != null:
+		return cached
+	var sb := GlassStyle.input_box(state, 4.0, 16.0, 4.0, 8.0)
 	sb.draw_center = false
 	sb.content_margin_left = 2.0
 	sb.content_margin_right = 2.0
 	sb.content_margin_top = 2.0
 	sb.content_margin_bottom = 2.0
+	_picker_box_cache[key] = sb
 	return sb
-
 
 func _style_option(opt: OptionButton) -> void:
 	var primary := GlassStyle.text_primary()
 	var accent_text := GlassStyle.accent_text("violet")
-	GlassStyle.apply_font(opt, "medium", 26)
-	GlassStyle.apply_popup_font(opt.get_popup(), "medium", 26)
-	opt.custom_minimum_size = Vector2(maxf(opt.custom_minimum_size.x, 220.0), 56.0)
 	opt.add_theme_stylebox_override("normal", _glass_input_box("normal", 4, 34.0))
 	opt.add_theme_stylebox_override("hover", _glass_input_box("hover", 4, 34.0))
 	opt.add_theme_stylebox_override("pressed", _glass_input_box("pressed", 4, 34.0))
@@ -99,8 +151,6 @@ func _style_option(opt: OptionButton) -> void:
 func _style_line_edit(edit: LineEdit) -> void:
 	var primary := GlassStyle.text_primary()
 	var accent := GlassStyle.accent_fill("violet")
-	GlassStyle.apply_font(edit, "medium", 24)
-	edit.custom_minimum_size.y = maxf(edit.custom_minimum_size.y, 56.0)
 	edit.add_theme_stylebox_override("normal", _glass_input_box("normal"))
 	edit.add_theme_stylebox_override("focus", _glass_input_box("focus"))
 	edit.add_theme_stylebox_override("read_only", _glass_input_box("read_only"))
@@ -113,7 +163,6 @@ func _style_line_edit(edit: LineEdit) -> void:
 
 
 func _style_color_picker(btn: ColorPickerButton) -> void:
-	btn.custom_minimum_size = Vector2(maxf(btn.custom_minimum_size.x, 60.0), 56.0)
 	btn.add_theme_stylebox_override("normal", _glass_picker_box("normal"))
 	btn.add_theme_stylebox_override("hover", _glass_picker_box("hover"))
 	btn.add_theme_stylebox_override("pressed", _glass_picker_box("pressed"))
@@ -124,8 +173,6 @@ func _style_color_picker(btn: ColorPickerButton) -> void:
 func _style_value_button(btn: Button) -> void:
 	var primary := GlassStyle.text_primary()
 	var accent_text := GlassStyle.accent_text("violet")
-	GlassStyle.apply_font(btn, "medium", 26)
-	btn.custom_minimum_size = Vector2(maxf(btn.custom_minimum_size.x, 220.0), 56.0)
 	btn.add_theme_stylebox_override("normal", _glass_input_box("normal"))
 	btn.add_theme_stylebox_override("hover", _glass_input_box("hover"))
 	btn.add_theme_stylebox_override("pressed", _glass_input_box("pressed"))
@@ -154,7 +201,7 @@ func setup_item(ID: String, content: String, desc: String, valueType: ValueType,
 	var v_node: Control = null
 	match valueType:
 		ValueType.TYPE_OPTION:
-			v_node = load(item_value_option).instantiate()
+			v_node = VALUE_OPTION_SCENE.instantiate()
 			var option_btn: OptionButton = v_node
 			# 连接拖拽判定后的确认信号，仅在有效点选时通知值变化
 			option_btn.connect("item_confirmed", Callable(self, "_on_option_selected"))
@@ -170,7 +217,7 @@ func setup_item(ID: String, content: String, desc: String, valueType: ValueType,
 				popup_menu.about_to_popup.connect(_on_popup_refresh_provider.bind(provider, option_btn))
 
 		ValueType.TYPE_COLOR:
-			v_node = load(item_value_color).instantiate()
+			v_node = VALUE_COLOR_SCENE.instantiate()
 			var btn: ColorPickerButton = v_node.get_node("ColorPickerButton")
 
 			var color_edit: LineEdit = v_node.get_node("HexColor")
@@ -180,7 +227,7 @@ func setup_item(ID: String, content: String, desc: String, valueType: ValueType,
 			ThemeMGR.setup_color_picker(btn, false)
 
 		ValueType.TYPE_LINE_EDIT:
-			v_node = load(item_value_line_edit).instantiate()
+			v_node = VALUE_LINE_EDIT_SCENE.instantiate()
 			var line_edit: LineEdit = v_node.get_node("LineEdit")
 			if line_edit:
 				line_edit.connect("text_changed", Callable(self, "_on_text_changed"))
@@ -204,6 +251,8 @@ func setup_item(ID: String, content: String, desc: String, valueType: ValueType,
 	# 设置初始值（TYPE_OPTION 已在 _refresh_options_from_provider 内选中，避免覆盖）
 	if initial_value != null and valueType != ValueType.TYPE_OPTION:
 		set_value(initial_value)
+	_apply_static_fonts()
+	_apply_static_layout()
 	apply_theme()
 
 	return v_node

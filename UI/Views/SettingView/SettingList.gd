@@ -12,6 +12,11 @@ const ReplayDiagnosticsLib := preload("res://Game/ReplayDiagnostics.gd")
 const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 const VALUE_BUTTON_SCENE := preload("res://UI/Views/SettingView/ValueButton.tscn")
 var _value_button_instance: Button = null
+# 在线内容缓存与日志目录大小在后台线程统计，避免设置页初始化时扫描磁盘
+var _cache_size_gen: int = 0
+var _cache_size_value: int = -1
+var _log_size_gen: int = 0
+var _log_size_value: int = -1
 
 # 受难度预设控制的生成设置项（难度 != Custom 时锁定）
 const DIFFICULTY_LOCKED_IDS: Array[String] = [
@@ -690,8 +695,14 @@ func _popup_view_background_adjust(view_name: String) -> void:
 func _clear_online_cache() -> void:
 	OnlineCache.clear_all()
 	HttpImageLoader.clear_cache()
+	_cache_size_value = 0
 	_refresh_cache_clear_button()
 	GLogger.info("Online content cache cleared", "SettingList")
+
+
+## 后台线程统计在线内容缓存占用
+static func _worker_online_cache_size() -> int:
+	return OnlineCache.total_size_bytes()
 
 
 ## 把当前缓存占用写进按钮文字，用户清完立刻能看到归零。
@@ -702,9 +713,42 @@ func _refresh_cache_clear_button() -> void:
 	var btn := item.value_node as Button
 	if btn == null:
 		return
-	var size_text := OnlineCache.format_size(OnlineCache.total_size_bytes())
-	btn.text = "清除（%s）" % size_text
 	btn.tooltip_text = "删除本地保存的在线内容缓存，下次进入各页面将重新联网获取"
+	_cache_size_gen += 1
+	var gen := _cache_size_gen
+	if _cache_size_value >= 0:
+		btn.text = "清除（%s）" % OnlineCache.format_size(_cache_size_value)
+	else:
+		btn.text = "清除（计算中…）"
+	if not is_inside_tree():
+		_cache_size_value = _worker_online_cache_size()
+		if gen == _cache_size_gen:
+			btn.text = "清除（%s）" % OnlineCache.format_size(_cache_size_value)
+		return
+	_update_cache_size_async(gen)
+
+
+func _update_cache_size_async(gen: int) -> void:
+	var tree := get_tree()
+	if tree == null:
+		return
+	var box := {"bytes": 0}
+	var task_id := WorkerThreadPool.add_task(
+		func(): box["bytes"] = _worker_online_cache_size(),
+		false, "OnlineCacheSize"
+	)
+	while not WorkerThreadPool.is_task_completed(task_id):
+		await tree.process_frame
+	WorkerThreadPool.wait_for_task_completion(task_id)
+	if gen != _cache_size_gen or not is_inside_tree():
+		return
+	_cache_size_value = int(box.get("bytes", 0))
+	var item: SettingItem = setting_items.get("clear_online_cache")
+	if item == null or item.value_node == null:
+		return
+	var btn := item.value_node as Button
+	if btn != null:
+		btn.text = "清除（%s）" % OnlineCache.format_size(_cache_size_value)
 
 # ===== 日志文件与回放诊断清除入口 =====
 
@@ -717,7 +761,16 @@ func _clear_log_files() -> void:
 	# 先记录一条日志（随后随文件一起删除），避免清完立即又生成新文件
 	GLogger.info("Log files and replay diagnostics cleared from settings", "SettingList")
 	GLogger.clear_log_files(_log_file_directories())
+	_log_size_value = 0
 	_refresh_log_clear_button()
+
+
+## 后台线程统计日志与回放诊断目录占用
+static func _worker_log_dirs_size(dirs: Array) -> int:
+	var total := 0
+	for dir_path in dirs:
+		total += GameLogger.get_directory_size_bytes(str(dir_path))
+	return total
 
 
 ## 把日志文件与回放诊断的占用写进按钮文字，用户清完立刻能看到归零
@@ -728,11 +781,43 @@ func _refresh_log_clear_button() -> void:
 	var btn := item.value_node as Button
 	if btn == null:
 		return
-	var total := 0
-	for dir_path in _log_file_directories():
-		total += GameLogger.get_directory_size_bytes(str(dir_path))
-	btn.text = "清除（%s）" % OnlineCache.format_size(total)
 	btn.tooltip_text = "删除本地日志文件与回放诊断文件"
+	_log_size_gen += 1
+	var gen := _log_size_gen
+	if _log_size_value >= 0:
+		btn.text = "清除（%s）" % OnlineCache.format_size(_log_size_value)
+	else:
+		btn.text = "清除（计算中…）"
+	if not is_inside_tree():
+		_log_size_value = _worker_log_dirs_size(_log_file_directories())
+		if gen == _log_size_gen:
+			btn.text = "清除（%s）" % OnlineCache.format_size(_log_size_value)
+		return
+	_update_log_size_async(gen)
+
+
+func _update_log_size_async(gen: int) -> void:
+	var tree := get_tree()
+	if tree == null:
+		return
+	var box := {"bytes": 0}
+	var dirs := _log_file_directories()
+	var task_id := WorkerThreadPool.add_task(
+		func(): box["bytes"] = _worker_log_dirs_size(dirs),
+		false, "LogDirsSize"
+	)
+	while not WorkerThreadPool.is_task_completed(task_id):
+		await tree.process_frame
+	WorkerThreadPool.wait_for_task_completion(task_id)
+	if gen != _log_size_gen or not is_inside_tree():
+		return
+	_log_size_value = int(box.get("bytes", 0))
+	var item: SettingItem = setting_items.get("clear_log_files")
+	if item == null or item.value_node == null:
+		return
+	var btn := item.value_node as Button
+	if btn != null:
+		btn.text = "清除（%s）" % OnlineCache.format_size(_log_size_value)
 
 
 # ===== 网络连接状态 / 手动重试 =====

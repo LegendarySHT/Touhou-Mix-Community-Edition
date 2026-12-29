@@ -41,6 +41,9 @@ const ORIGINAL_PROJECT_URL := "https://github.com/DotLab/TouhouMix"
 ## 进入「关于」前停留的分组按钮下标，从关于页返回时用它还原位置
 var _last_group_btn_idx: int = 0
 
+## 关于页主题与内容延迟到首次进入时初始化，避免拖慢设置页打开
+var _about_ready: bool = false
+
 ## 检查更新结果里的下载候选（主地址 + 镜像），供「前往下载」按钮按序回退
 var _pending_download_urls: PackedStringArray = PackedStringArray()
 
@@ -72,9 +75,6 @@ func _on_view_ready() -> void:
 
 	# 从 ConfigLoader 加载配置
 	_load_config_from_file()
-
-	# 关于页动态内容绑定（版本号/关于项目/更新历史，版本以 VersionManager / version_history.json 为准）
-	refresh_about_page()
 
 ## 左侧导航栏是设置页的标签栏：Tab / Shift+Tab 切换分组，页内控件交给方向键
 func _setup_focus_tabs() -> void:
@@ -110,7 +110,8 @@ func apply_theme() -> void:
 	%SettingList.apply_button_theme(GlassStyle.accent_fill("violet"))
 	_style_nav_buttons()
 	_style_setting_list()
-	_style_about_page()
+	if _about_ready:
+		_style_about_page_theme()
 
 
 ## 毛玻璃样式盒：用于设置页的导航按钮、面板与输入控件
@@ -196,8 +197,41 @@ func _style_setting_list() -> void:
 	grid.add_theme_constant_override("v_separation", 18)
 
 
-## 关于页：玻璃面板 + 紧凑头部 + 玻璃标签页与按钮
-func _style_about_page() -> void:
+## 关于页首次进入时的一次性初始化：先套固定字体与布局，再填充文本
+func _ensure_about_ready() -> void:
+	if _about_ready:
+		return
+	_about_ready = true
+	_init_about_static()
+	_style_about_page_theme()
+	refresh_about_page()
+
+
+## 关于页固定字体与布局（与主题色无关，只需执行一次）
+func _init_about_static() -> void:
+	var name_label := %AboutPage.get_node("Project/Info/Name") as Label
+	GlassStyle.apply_font(name_label, "semibold", 36)
+	var version_label := %AboutPage.get_node("Project/Info/Version") as Label
+	GlassStyle.apply_font(version_label, "regular", 24)
+	var tabs := %AboutPage.get_node("TabContainer") as TabContainer
+	tabs.add_theme_font_override("font", GlassStyle.font("medium", 20))
+	tabs.add_theme_font_size_override("font_size", 20)
+	for btn in [%AutoUpdateBtn, %ManualUpdateBtn, %DownloadUpdateBtn]:
+		if btn is Button:
+			GlassStyle.apply_font(btn as Button, "medium", 22)
+	GlassStyle.apply_font(%UpdateStatusText, "regular", 20)
+	for rt in [%AboutProjectText, %LicenseText, %VersionHistoryText]:
+		if rt is RichTextLabel:
+			var label := rt as RichTextLabel
+			label.add_theme_font_override("normal_font", GlassStyle.font("regular", 17))
+			label.add_theme_font_override("bold_font", GlassStyle.font("semibold", 18))
+			label.add_theme_font_size_override("normal_font_size", 17)
+			label.add_theme_font_size_override("bold_font_size", 18)
+	_apply_about_scale()
+
+
+## 关于页随主题变化的配色与样式盒
+func _style_about_page_theme() -> void:
 	var light := GlassStyle.is_light()
 	var primary := GlassStyle.text_primary()
 	var secondary := GlassStyle.text_secondary()
@@ -214,10 +248,8 @@ func _style_about_page() -> void:
 
 	# 头部：标题 / 版本
 	var name_label := %AboutPage.get_node("Project/Info/Name") as Label
-	GlassStyle.apply_font(name_label, "semibold", 36)
 	name_label.add_theme_color_override("font_color", primary)
 	var version_label := %AboutPage.get_node("Project/Info/Version") as Label
-	GlassStyle.apply_font(version_label, "regular", 24)
 	version_label.add_theme_color_override("font_color", secondary)
 	var line := %AboutPage.get_node("Line") as PanelContainer
 	var line_sb := StyleBoxFlat.new()
@@ -226,8 +258,6 @@ func _style_about_page() -> void:
 
 	# 标签页
 	var tabs := %AboutPage.get_node("TabContainer") as TabContainer
-	tabs.add_theme_font_override("font", GlassStyle.font("medium", 20))
-	tabs.add_theme_font_size_override("font_size", 20)
 	tabs.add_theme_color_override("font_selected_color", accent_text)
 	tabs.add_theme_color_override("font_unselected_color", secondary)
 	tabs.add_theme_color_override("font_hovered_color", primary)
@@ -242,7 +272,6 @@ func _style_about_page() -> void:
 	for btn in [%AutoUpdateBtn, %ManualUpdateBtn, %DownloadUpdateBtn]:
 		if btn is Button:
 			var b := btn as Button
-			GlassStyle.apply_font(b, "medium", 22)
 			b.add_theme_stylebox_override("normal", _make_glass_box("normal"))
 			b.add_theme_stylebox_override("hover", _make_glass_box("hover"))
 			b.add_theme_stylebox_override("pressed", _make_glass_box("pressed"))
@@ -256,20 +285,11 @@ func _style_about_page() -> void:
 			b.add_theme_color_override("font_focus_color", primary)
 			b.add_theme_color_override("font_disabled_color", GlassStyle.text_dim())
 
-	GlassStyle.apply_font(%UpdateStatusText, "regular", 20)
 	%UpdateStatusText.add_theme_color_override("font_color", secondary)
 
-	var rt_normal := 17
-	var rt_bold := 18
 	for rt in [%AboutProjectText, %LicenseText, %VersionHistoryText]:
 		if rt is RichTextLabel:
-			var label := rt as RichTextLabel
-			label.add_theme_font_override("normal_font", GlassStyle.font("regular", 17))
-			label.add_theme_font_override("bold_font", GlassStyle.font("semibold", 18))
-			label.add_theme_font_size_override("normal_font_size", rt_normal)
-			label.add_theme_font_size_override("bold_font_size", rt_bold)
-			label.add_theme_color_override("default_color", primary)
-	_apply_about_scale()
+			(rt as RichTextLabel).add_theme_color_override("default_color", primary)
 
 
 ## 关于页头部/标签页/富文本边距使用设计基准尺寸
@@ -317,9 +337,6 @@ func _apply_about_scale() -> void:
 	var mv := 8
 	for side in ["margin_left", "margin_top", "margin_right", "margin_bottom"]:
 		hmargin.add_theme_constant_override(side, mv)
-	%AboutProjectText.text = _about_project_bbcode()
-	%LicenseText.text = _license_bbcode()
-	%VersionHistoryText.text = _history_bbcode()
 
 ## 出场：导航栏/设置列表左滑 + 整页淡出。有未保存改动则先落盘。
 ## save_config_to_file 内部已做 soundfont 回退 + 同步应用，磁盘写入与通知推迟到下一帧，
@@ -528,6 +545,7 @@ func _show_about(is_about: bool) -> void:
 func _enter_about() -> void:
 	if %AboutPage.visible:
 		return
+	_ensure_about_ready()
 	_show_about(true)   # setting_list 隐藏、about_page 显示
 	AniMGR.animate_fade_slide_in(%AboutPage, _about_slide_offset(), AniMGR.DURATION_NORMAL, "about_enter")
 	_stagger_about_children()
@@ -848,7 +866,7 @@ func _on_update_check_finished(result: Dictionary) -> void:
 	_set_update_buttons_busy(false)
 	_render_update_result(result)
 	# 检查成功时远端历史可能刚到手（首次进入关于页 / 之前只有缓存或空），需要重渲染
-	if result.get("ok", false) and %VersionHistoryText:
+	if result.get("ok", false) and _about_ready and %VersionHistoryText:
 		%VersionHistoryText.text = _history_bbcode()
 
 ## 把检查结果映射到状态文案与「前往下载」按钮
