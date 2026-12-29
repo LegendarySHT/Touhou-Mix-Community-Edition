@@ -150,7 +150,7 @@ static func invalidate(ns: String, key: String, account_scoped: bool = false) ->
 
 # ============ 清除 / 容量 ============
 
-## 清空所有快照文件（只删三个子目录第一层，保留目录本身）。
+## 清空所有快照文件与图片缓存（只删各子目录第一层，保留目录本身与 .nomedia 标记）。
 static func clear_all() -> void:
 	var root := _root()
 	for ns in NAMESPACES:
@@ -162,6 +162,7 @@ static func clear_all() -> void:
 			continue
 		for file_name in dir.get_files():
 			DirAccess.remove_absolute(dir_path.path_join(file_name))
+	_clear_image_cache()
 	_housekeeping_done = false
 	_write_counter = 0
 
@@ -169,6 +170,8 @@ static func clear_all() -> void:
 static func total_size_bytes() -> int:
 	var total := 0
 	for entry in _collect_files():
+		total += int(entry.get("size", 0))
+	for entry in _collect_image_files():
 		total += int(entry.get("size", 0))
 	return total
 
@@ -240,6 +243,39 @@ static func _collect_files() -> Array[Dictionary]:
 	return out
 
 
+## 图片缓存由 HttpImageLoader 维护（独立容量上限），这里只用于统计与清空。
+static func _collect_image_files() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var dir_path := PathHelper.get_image_cache_dir()
+	if not DirAccess.dir_exists_absolute(dir_path):
+		return out
+	var dir := DirAccess.open(dir_path)
+	if dir == null:
+		return out
+	for file_name in dir.get_files():
+		if file_name.begins_with("."):
+			continue
+		var path := dir_path.path_join(file_name)
+		out.append({
+			"path": path,
+			"size": FileAccess.get_size(path),
+			"mtime": FileAccess.get_modified_time(path),
+		})
+	return out
+
+
+static func _clear_image_cache() -> void:
+	var dir_path := PathHelper.get_image_cache_dir()
+	if not DirAccess.dir_exists_absolute(dir_path):
+		return
+	var dir := DirAccess.open(dir_path)
+	if dir == null:
+		return
+	for file_name in dir.get_files():
+		if not file_name.begins_with("."):
+			DirAccess.remove_absolute(dir_path.path_join(file_name))
+
+
 ## 首次访问时清理 .tmp 残留并做一次容量淘汰；目录尚不存在则等下次再试。
 static func _ensure_housekeeping() -> void:
 	if _housekeeping_done:
@@ -253,7 +289,7 @@ static func _ensure_housekeeping() -> void:
 	_enforce_budget()
 
 
-## 按 mtime 从旧到新淘汰到 90%（与 HttpImageLoader 的 WebCache 策略一致）。
+## 按 mtime 从旧到新淘汰到 90%（与 HttpImageLoader 的图片缓存策略一致）。
 static func _enforce_budget() -> void:
 	var entries := _collect_files()
 	var total := 0

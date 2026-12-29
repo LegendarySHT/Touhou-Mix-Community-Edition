@@ -1,6 +1,6 @@
 ## 收藏夹管理单例
 ## 负责收藏夹的 CRUD 操作和持久化
-## 数据以 JSON 格式存储在 user://files/favorites.json，用户可直接编辑
+## 数据以 JSON 格式存储在 Settings/favorites.json，用户可直接编辑
 extends Node
 
 class_name FavoriteManager
@@ -53,7 +53,7 @@ func _load_favorites() -> void:
 ## 保存收藏夹数据（带缩进，用户可读）
 func _save_favorites() -> bool:
 	var path := _get_favorites_path()
-	PathHelper.ensure_dir_exists(PathHelper.get_files_dir())
+	PathHelper.ensure_dir_exists(path.get_base_dir())
 	var data := {"favorites": []}
 	for fav in favorites:
 		data["favorites"].append(fav.to_dict())
@@ -69,10 +69,10 @@ func _save_favorites() -> bool:
 
 
 func _get_favorites_path() -> String:
-	return PathHelper.get_files_dir() + FAVORITES_FILE
+	return PathHelper.get_user_favorites_path()
 
 
-## 存储根热切换后从新根的 favorites.json 重新加载（内存里的是旧根那份）
+## 存储根热切换后从新根的 Settings/favorites.json 重新加载（内存里的是旧根那份）
 func reload_from_disk() -> void:
 	favorites.clear()
 	_load_favorites()

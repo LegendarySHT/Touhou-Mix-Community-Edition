@@ -992,6 +992,7 @@ func reinitialize_after_storage_migration(new_root: String) -> Dictionary:
 	if ChartDB != null and ChartDB.IsOpen():
 		ChartDB.CloseDb()
 	PathHelper.set_storage_root(target)
+	StorageManager.migrate_legacy_layout(target)
 	var new_db_dir := ProjectSettings.globalize_path(target)
 	DirAccess.make_dir_recursive_absolute(new_db_dir)
 	if ChartDB == null or not ChartDB.OpenDb(new_db_dir.path_join("charts.ldb"), cache_path):
@@ -1001,7 +1002,7 @@ func reinitialize_after_storage_migration(new_root: String) -> Dictionary:
 		GLogger.warning("Storage hot switch aborted: cannot open new chart db", "Main")
 		return {"ok": false, "reason": "无法打开新存储位置的数据索引"}
 
-	# 2. 配置与收藏：settings.ini / favorites.json 已随迁移落到新根，重新加载并记录新根
+	# 2. 配置与收藏：Settings/settings.ini / favorites.json 已随迁移落到新根，重新加载并记录新根
 	ServiceHub.config.clear_cache()
 	ServiceHub.config.load_and_set_current()
 	ServiceHub.config.set_value("custom_storage_path", target)
@@ -1012,7 +1013,7 @@ func reinitialize_after_storage_migration(new_root: String) -> Dictionary:
 	# 3. 日志目录随根切换
 	GLogger.refresh_log_path()
 
-	# 4. 主题与背景（theme.ini 位于存储根；背景图缓存里的纹理来自旧根路径）
+	# 4. 主题与背景（theme.ini 位于 Settings/；背景图缓存里的纹理来自旧根路径）
 	# 先清缓存再重载：load_theme 内部会 apply_preset → save_theme + refresh_theme_only
 	ThemeMGR.invalidate_background_cache()
 	ThemeMGR.load_theme()

@@ -349,7 +349,7 @@ func _sync_from_auth() -> void:
 		var username := str(ServiceHub.auth.current_user.get("username", ""))
 		_player_data.name = username
 		# 先用上次已知的资料（本地缓存）占位：昵称/简介/头像 URL 立刻有值，
-		# 头像可直接命中 WebCache 上屏；网络返回后再覆盖，避免每次都先闪一遍默认头像
+		# 头像可直接命中图片缓存上屏；网络返回后再覆盖，避免每次都先闪一遍默认头像
 		var cached := _load_cached_profile(username)
 		if _player_data.display_name.is_empty() or _player_data.display_name == _player_data.name:
 			var cached_name := str(cached.get("displayName", ""))

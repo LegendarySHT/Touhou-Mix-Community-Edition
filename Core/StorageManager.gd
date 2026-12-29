@@ -6,12 +6,12 @@
 ##     —— 永不迁移，否则启动时无法定位数据根
 ##   - 可移动存储根（PathHelper.get_storage_root() / get_files_dir()）：
 ##     全部用户数据 —— Charts / Soundfont / Skins / BackgroundImage / Particles /
-##     Charas / Logs / Settings + settings.ini / favorites.json /
-##     theme.ini / charts.ldb / charts-log.ldb —— 玩家可自定义
+##     Charas / Logs / Settings（settings.ini、theme.ini、hud_layout.json、favorites.json）/
+##     charts.ldb / charts-log.ldb —— 玩家可自定义
 ##   - 固定引导目录文件（PathHelper.get_auth_file() / get_device_id_file()）：
 ##     auth.json（登录态）/ device_id.txt（设备标识）—— 设备/账号级数据，不随存储根迁移
 ##
-## 引导机制：settings.ini 随存储根迁移后，启动时不能靠读 settings.ini 定位根。
+## 引导机制：settings.ini 位于 Settings/ 且随存储根迁移，启动时不能靠读它定位根。
 ## 因此在引导目录维护 storage_pointer.ini（记录当前存储根），迁移提交时更新，
 ## 启动恢复时优先读迁移日志，其次读指针文件。
 ##
@@ -23,8 +23,8 @@
 ##
 ## 合并语义（目标侧优先，单向补缺）：
 ##   - 资源目录：同名文件保留目标已有版本，目标缺的从当前根补
-##   - 顶层文件（settings.ini / theme.ini 等）：目标已存在则保留目标版本
-##   - favorites.json：两侧按收藏夹 id 取并集（同 id 保留目标那份）
+##   - 配置文件位于 Settings/：同名文件目标已存在则保留目标版本
+##   - Settings/favorites.json：两侧按收藏夹 id 取并集（同 id 保留目标那份）
 ##   - 数据库（charts.ldb）：目标已有库时把当前库缺失的记录补进去，同一 _id 保留目标记录
 ##   charts.ldb 与 charts-log.ldb（LiteDB 日志）必须成对处理：把源侧日志混进目标主库会写坏库
 ##
@@ -42,7 +42,7 @@ static var instance: StorageManager
 
 ## 迁移日志文件名（存于引导目录）
 const JOURNAL_FILE := "storage_migration_journal.json"
-## 引导指针文件名（存于引导目录，记录当前存储根，settings.ini 随根迁移后用于引导）
+## 引导指针文件名（存于引导目录，记录当前存储根，settings.ini 位于 Settings/ 随根迁移）
 const POINTER_FILE := "storage_pointer.ini"
 ## 随存储根迁移的子目录（顺序即复制顺序）
 ## 注意：ChartDB 的 zstd 词典缓存 dicts/ 属可自动重建的缓存，不随根迁移
@@ -51,9 +51,9 @@ const MIGRATABLE_DIRS: Array[String] = [
 	"Logs", "Settings",
 ]
 ## 随存储根迁移的顶层文件（用户数据 / 数据库）
-## 注意：auth.json / device_id.txt 为设备/账号级固定文件（存引导目录），永不随根迁移
+## 注意：auth.json / device_id.txt 为设备/账号级固定文件（存引导目录），永不随根迁移；
+## settings.ini / theme.ini / favorites.json 位于 Settings/ 目录下，随该目录迁移
 const MIGRATABLE_FILES: Array[String] = [
-	"settings.ini", "favorites.json", "theme.ini",
 	"charts.ldb", "charts-log.ldb", "charts.ldb.lock", "charts-log.ldb.lock",
 ]
 ## 主数据库文件名（与 charts-log.ldb 成对：日志是 LiteDB 的 journal，跨库混用会写坏主库）
@@ -235,6 +235,117 @@ static func _is_absolute(normalized: String) -> bool:
 	return false
 
 # ============================================================
+# 旧目录布局迁移
+# ============================================================
+
+## 旧版图片缓存目录名（新代码不再写入，由 migrate_legacy_layout 一次性搬迁）
+const LEGACY_WEB_CACHE_DIR_NAME := "WebCache"
+
+## 一次性迁移旧版目录布局（幂等）：
+##   settings.ini / theme.ini / favorites.json → Settings/
+##   WebCache/ → OnlineCache/images/
+## 必须在 ThemeManager / ConfigManager 等模块读取配置文件前调用；
+## root 为空时使用当前存储根（会自动解析引导指针）。
+static func migrate_legacy_layout(root: String = "") -> void:
+	var base := normalize(root) if not root.is_empty() else PathHelper.get_storage_root()
+	if base.is_empty():
+		return
+	var settings_dir := base + "Settings/"
+	_migrate_legacy_storage_file(base + "settings.ini", settings_dir + "settings.ini")
+	_migrate_legacy_storage_file(base + "theme.ini", settings_dir + "theme.ini")
+	_migrate_legacy_storage_file(base + "favorites.json", settings_dir + "favorites.json")
+	_migrate_legacy_web_cache(base)
+
+
+## 把旧版放在存储根顶层的配置文件搬到 Settings/；目标已有同名文件时保留目标并清理旧文件。
+static func _migrate_legacy_storage_file(legacy_path: String, target_path: String) -> void:
+	if not FileAccess.file_exists(legacy_path):
+		return
+	var target_dir := target_path.get_base_dir()
+	if not PathHelper.ensure_dir_exists(target_dir):
+		GLogger.warning("Legacy file migration failed: cannot create %s" % target_dir, "StorageMGR")
+		return
+	if FileAccess.file_exists(target_path):
+		if DirAccess.remove_absolute(legacy_path) != OK:
+			GLogger.warning("Legacy file cleanup failed: %s" % legacy_path, "StorageMGR")
+		return
+	var err := DirAccess.rename_absolute(legacy_path, target_path)
+	if err == OK:
+		GLogger.info("Legacy file migrated: %s -> %s" % [legacy_path, target_path], "StorageMGR")
+		return
+	# 同一存储根内 rename 通常成功；失败时按字节复制后删除源文件
+	var src := FileAccess.open(legacy_path, FileAccess.READ)
+	if src == null:
+		GLogger.warning("Legacy file migration failed: cannot read %s" % legacy_path, "StorageMGR")
+		return
+	var bytes := src.get_buffer(src.get_length())
+	src.close()
+	var dst := FileAccess.open(target_path, FileAccess.WRITE)
+	if dst == null:
+		GLogger.warning("Legacy file migration failed: cannot write %s" % target_path, "StorageMGR")
+		return
+	dst.store_buffer(bytes)
+	dst.close()
+	if DirAccess.remove_absolute(legacy_path) != OK:
+		GLogger.warning("Legacy file cleanup failed: %s" % legacy_path, "StorageMGR")
+		return
+	GLogger.info("Legacy file migrated: %s -> %s" % [legacy_path, target_path], "StorageMGR")
+
+
+## 把旧版 WebCache 的图片按原文件名搬到 OnlineCache/images/（文件名是 URL 的 md5，
+## 换目录不影响命中），随后移除旧目录；迁移失败的文件留在旧目录，下次启动重试。
+static func _migrate_legacy_web_cache(base: String) -> void:
+	var legacy_dir := base + LEGACY_WEB_CACHE_DIR_NAME + "/"
+	if not DirAccess.dir_exists_absolute(legacy_dir):
+		return
+	var dir := DirAccess.open(legacy_dir)
+	if dir == null:
+		return
+	var new_dir := base + "OnlineCache/images/"
+	var has_files := false
+	dir.list_dir_begin()
+	var file_name := dir.get_next()
+	while file_name != "":
+		if not dir.current_is_dir() and not file_name.begins_with("."):
+			has_files = true
+			break
+		file_name = dir.get_next()
+	dir.list_dir_end()
+	if has_files and not PathHelper.ensure_nomedia_guard_dir(new_dir):
+		GLogger.warning("Legacy WebCache migration failed: cannot prepare %s" % new_dir, "StorageMGR")
+		return
+	var remaining := 0
+	var migrated := 0
+	dir.list_dir_begin()
+	file_name = dir.get_next()
+	while file_name != "":
+		if dir.current_is_dir():
+			remaining += 1
+			file_name = dir.get_next()
+			continue
+		var src := legacy_dir.path_join(file_name)
+		if file_name.begins_with("."):
+			DirAccess.remove_absolute(src)
+			file_name = dir.get_next()
+			continue
+		var dst := new_dir.path_join(file_name)
+		if FileAccess.file_exists(dst):
+			DirAccess.remove_absolute(src)
+		elif DirAccess.rename_absolute(src, dst) != OK:
+			remaining += 1
+		else:
+			migrated += 1
+		file_name = dir.get_next()
+	dir.list_dir_end()
+	if remaining == 0:
+		if DirAccess.remove_absolute(legacy_dir.trim_suffix("/")) != OK:
+			GLogger.warning("Legacy WebCache cleanup failed: %s" % legacy_dir, "StorageMGR")
+			return
+		if migrated > 0:
+			GLogger.info("Legacy WebCache migrated %d file(s) to %s" % [migrated, new_dir], "StorageMGR")
+
+
+# ============================================================
 # 启动恢复
 # ============================================================
 
@@ -243,6 +354,14 @@ static func _is_absolute(normalized: String) -> bool:
 ## 返回 {storage_root, needs_full_rescan, restored, note, needs_config_commit, pending_root}
 ## needs_config_commit=true 时调用方须在配置加载后把 pending_root 补写进 settings.ini
 func recover_and_resolve() -> Dictionary:
+	# 先按引导指针/当前根迁移旧布局，再在最终根确定后再补一次（幂等）
+	migrate_legacy_layout()
+	var res := _recover_and_resolve_inner()
+	migrate_legacy_layout()
+	return res
+
+
+func _recover_and_resolve_inner() -> Dictionary:
 	var journal := _read_journal()
 	if journal.is_empty():
 		return _resolve_without_journal()
@@ -377,10 +496,13 @@ func migrate(old_root: String, new_root: String, ui: Dictionary = {},
 	old_root = normalize(old_root)
 	if old_root == new_root:
 		return {"ok": false, "reason": "目标路径与当前存储路径相同"}
+	# 两侧都先确保配置处于 Settings/ 布局，后续复制与继承判定统一按新路径处理
+	migrate_legacy_layout(old_root)
+	migrate_legacy_layout(new_root)
 	# 最终生效的配置来自哪一侧：
 	#   覆盖目标 → 当前根那份（= 会话内存里的配置，热切换安全）
-	#   保留目标且目标有 settings.ini → 目标那份（与会话内配置不同，必须重启）
-	var inherited_config := not overwrite_target and FileAccess.file_exists(new_root + "settings.ini")
+	#   保留目标且目标有 Settings/settings.ini → 目标那份（与会话内配置不同，必须重启）
+	var inherited_config := not overwrite_target and FileAccess.file_exists(new_root + "Settings/settings.ini")
 
 	# 1. 写迁移日志（in_progress）
 	# 热切换后可以在同一会话内再次迁移，此时上一次迁移的旧根还没被清理，而新日志会
@@ -691,12 +813,12 @@ func _write_pointer(path: String) -> bool:
 	f.close()
 	return true
 
-## 读指针；指针缺失时兼容旧版本（读引导目录 settings.ini 内配置）
+## 读指针；指针缺失时兼容旧版本（读引导目录 Settings/settings.ini 内配置）
 func _read_pointer_or_legacy_config() -> String:
 	var p := _read_pointer()
 	if not p.is_empty():
 		return p
-	var legacy := PathHelper.get_boot_dir() + "settings.ini"
+	var legacy := PathHelper.get_boot_dir() + "Settings/settings.ini"
 	if FileAccess.file_exists(legacy):
 		var parsed: Dictionary = IniParser.parse(FileAccess.get_file_as_string(legacy))
 		var sec: Variant = parsed.get(CFG_SECTION, {})
@@ -754,6 +876,16 @@ func _copy_storage(old_root: String, new_root: String, ui: Dictionary,
 			PathHelper.ensure_nomedia_guard_dir(new_root + d)
 		if not await _copy_dir_async(src, new_root + d, progress_cb, counter):
 			return false
+
+	# 覆盖目标时，Settings/ 下的配置文件需整份覆盖（目录复制按文件粒度只补缺，不覆盖已有文件）
+	if overwrite_target:
+		for cfg_name: String in ["settings.ini", "theme.ini", "favorites.json"]:
+			var src_cfg: String = old_root + "Settings/" + cfg_name
+			if not FileAccess.file_exists(src_cfg):
+				continue
+			var dst_cfg: String = new_root + "Settings/" + cfg_name
+			if not PathHelper.ensure_dir_exists(dst_cfg.get_base_dir()) or not _copy_file(src_cfg, dst_cfg):
+				return false
 
 	# 数据库单独先处理：主库与日志必须成对，且"先主库后日志"
 	var target_has_db := FileAccess.file_exists(new_root + DB_FILE)
@@ -814,7 +946,7 @@ static func _ensure_media_guard_for_target(new_root: String) -> void:
 
 ## 合并两侧用户数据到目标侧（目标优先，只补缺）：
 ##   charts.ldb     —— 目标已有库时逐集合补入缺失 _id（委托 ChartDb.MergeStorageDatabases）
-##   favorites.json —— 两侧收藏夹按 id 取并集，同 id 保留目标那份
+##   Settings/favorites.json —— 两侧收藏夹按 id 取并集，同 id 保留目标那份
 ## 仅在"保留目标"模式下调用；"覆盖目标"模式由 _copy_storage 整份替换，不需要合并
 ## 返回 {ok, reason}；任一环节失败即中止迁移（此时尚未复制任何文件）
 func _merge_side_data(old_root: String, new_root: String) -> Dictionary:
@@ -829,8 +961,8 @@ func _merge_side_data(old_root: String, new_root: String) -> Dictionary:
 			if not bool(r.get("ok", false)):
 				return {"ok": false, "reason": str(r.get("error", "数据库合并失败"))}
 			GLogger.info("Storage DB merged (target wins): %s" % str(r.get("added", {})), "StorageMGR")
-	var src_fav := old_root + "favorites.json"
-	var dst_fav := new_root + "favorites.json"
+	var src_fav := old_root + "Settings/favorites.json"
+	var dst_fav := new_root + "Settings/favorites.json"
 	if FileAccess.file_exists(src_fav) and FileAccess.file_exists(dst_fav):
 		# 收藏夹合并失败不中止迁移：最多是少合并几条旧收藏，没理由让整次搬库失败
 		if not _merge_favorites_file(dst_fav, src_fav):

@@ -40,7 +40,7 @@ static func get_base_dir() -> String:
 ## 获取固定引导目录（永不随玩家自定义存储根迁移）
 ## Android: /storage/emulated/0/Android/data/com.touhoumix.ce/files/
 ## 其他平台: user://files/
-## 仅存放迁移日志 / 引导指针文件；settings.ini / favorites.json / Logs / Settings 等
+## 仅存放迁移日志 / 引导指针文件；Settings 目录 / Logs 等
 ## 用户数据一律位于可移动存储根（get_files_dir() / get_storage_root()）下。
 static func get_boot_dir() -> String:
 	if is_android():
@@ -63,7 +63,7 @@ static var _pointer_probed: bool = false
 ## 【为什么读之前先探一次指针】autoload 的 _ready 全部早于 Main._ready，而存储根由
 ## StorageManager 在 Main._ready 步骤 1.5 才注入 —— 于是"引擎刚起来就按 user:// 路径
 ## 读文件"的 autoload（主题 ThemeMGR）读到的是**默认引导目录下的另一个文件**：
-## 用户切浅色写进 <存储根>/theme.ini，启动却读 Android/data/<pkg>/files/theme.ini，
+## 用户切浅色写进 <存储根>/Settings/theme.ini，启动却读默认引导目录下的另一份，
 ## 外观模式永远回默认深色（桌面端两个路径恰好相同，故只在 Android 自定义存储位置复现）。
 ##
 ## 这里只做**非破坏性**读取（读指针 → 注入 override），不校验、不写、不迁移 ——
@@ -104,7 +104,7 @@ static func set_storage_root(path: String) -> void:
 	# 路径变了：旧的"该目录已有 .nomedia"结论对新根不成立，必须重新判定
 	_nomedia_ready_dirs.clear()
 
-## 获取用户数据根（settings.ini / favorites.json / Logs / Settings / 各资源目录的父目录）
+## 获取用户数据根（Settings 目录 / Logs / 各资源目录的父目录）
 ## 语义为"可移动存储根"，默认与固定引导目录相同（与旧版本行为一致）
 static func get_files_dir() -> String:
 	return get_storage_root()
@@ -157,13 +157,13 @@ static func get_soundfont_dir() -> String:
 static func get_background_dir() -> String:
 	return get_storage_root() + "BackgroundImage/"
 
-## 网络资源缓存目录（头像/远程封面等按内容标识缓存的图片字节，可随时重建）
-## 注意：位于存储根下，与外部文件导入无关
-static func get_web_cache_dir() -> String:
-	return get_storage_root() + "WebCache/"
+## 网络图片磁盘缓存目录（头像/远程封面等按内容标识缓存的图片字节，可随时重建）
+## 位于 OnlineCache 下，由「清除在线内容缓存」统一清理
+static func get_image_cache_dir() -> String:
+	return get_online_cache_dir() + "images/"
 
-## 在线内容缓存目录（排行榜/评论/统计/商店列表/个人资料的 SWR 快照）
-## 与 WebCache 同属「可随时重建的网络派生数据」，随存储根一起迁移。
+## 在线内容缓存目录（排行榜/评论/统计/商店列表/个人资料的 SWR 快照与网络图片）
+## 属于「可随时重建的网络派生数据」。
 static func get_online_cache_dir() -> String:
 	return get_storage_root() + "OnlineCache/"
 
@@ -171,7 +171,7 @@ static func get_online_cache_dir() -> String:
 static func get_logs_dir() -> String:
 	return get_files_dir() + "Logs/"
 
-## 设置目录
+## 设置目录（settings.ini / theme.ini / hud_layout.json / favorites.json 的统一存放目录）
 static func get_settings_dir() -> String:
 	return get_files_dir() + "Settings/"
 
@@ -179,7 +179,15 @@ static func get_settings_dir() -> String:
 
 ## 用户配置文件路径
 static func get_user_config_path() -> String:
-	return get_files_dir() + "settings.ini"
+	return get_settings_dir() + "settings.ini"
+
+## 用户主题配置路径
+static func get_user_theme_path() -> String:
+	return get_settings_dir() + "theme.ini"
+
+## 收藏夹文件路径
+static func get_user_favorites_path() -> String:
+	return get_settings_dir() + "favorites.json"
 
 ## 认证文件路径（固定引导目录，设备/账号级数据，永不随存储根迁移）
 static func get_auth_file() -> String:
@@ -263,7 +271,7 @@ const NOMEDIA_FILE_NAME := ".nomedia"
 
 ## 需要媒体库隔离的目录（相对存储根；顺序无意义）
 const NOMEDIA_GUARD_DIRS: Array[String] = [
-	"Charts", "BackgroundImage", "Skins", "Particles", "Charas", "WebCache",
+	"Charts", "BackgroundImage", "Skins", "Particles", "Charas", "OnlineCache",
 ]
 
 ## 当前存储根是否需要媒体库隔离
@@ -301,7 +309,7 @@ static func has_nomedia_marker(dir_path: String) -> bool:
 
 ## 在指定目录写隔离标记（不判断平台、不创建目录）。已存在则原样保留。
 ## 返回 true 表示该目录现在已受保护。
-## 【为什么不覆盖】已存在时重写会刷新 mtime，而 mtime 是 WebCache 容量淘汰、
+## 【为什么不覆盖】已存在时重写会刷新 mtime，而 mtime 是图片缓存容量淘汰、
 ## 谱面目录变更检测的判据之一；标记只是纯占位，不该制造"内容变了"的噪音。
 static func write_nomedia_marker(dir_path: String) -> bool:
 	var d := normalize_storage_path(dir_path)
@@ -317,7 +325,7 @@ static func write_nomedia_marker(dir_path: String) -> bool:
 	f.close()
 	return true
 
-## 已确认写好标记的目录集合（避免 WebCache 每次写图都 stat 三遍）
+## 已确认写好标记的目录集合（避免图片缓存每次写图都 stat 三遍）
 ## 换根时由 set_storage_root() 清空：路径变了，旧的"已就绪"结论不再成立
 static var _nomedia_ready_dirs: Dictionary = {}
 

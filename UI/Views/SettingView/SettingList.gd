@@ -689,6 +689,7 @@ func _popup_view_background_adjust(view_name: String) -> void:
 ## 删除全部在线内容快照（只删缓存目录下的文件，保留目录本身）。
 func _clear_online_cache() -> void:
 	OnlineCache.clear_all()
+	HttpImageLoader.clear_cache()
 	_refresh_cache_clear_button()
 	GLogger.info("Online content cache cleared", "SettingList")
 

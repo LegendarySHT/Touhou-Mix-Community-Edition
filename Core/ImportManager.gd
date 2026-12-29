@@ -849,7 +849,17 @@ func _build_zip_jobs(plan: Dictionary) -> Array[Dictionary]:
 		var bg_name := _sanitize_filename(str(bg["name"]).get_file())
 		jobs.append({"kind": "file", "orig": bg["orig"], "dest": FileSystemManager.BACKGROUND_DIR.path_join(bg_name)})
 	for cfg in plan.get("configs", []):
-		jobs.append({"kind": "file", "orig": cfg["orig"], "dest": PathHelper.get_files_dir().path_join(str(cfg["name"]))})
+		var cfg_name := str(cfg["name"])
+		var cfg_dest := ""
+		match cfg_name:
+			"settings.ini":
+				cfg_dest = PathHelper.get_user_config_path()
+			"theme.ini":
+				cfg_dest = PathHelper.get_user_theme_path()
+			_:
+				GLogger.error("未知配置文件名: %s" % cfg_name, "ImportMGR")
+				continue
+		jobs.append({"kind": "file", "orig": cfg["orig"], "dest": cfg_dest})
 	return jobs
 
 ## 返回 "ok" / "skipped" / "failed"

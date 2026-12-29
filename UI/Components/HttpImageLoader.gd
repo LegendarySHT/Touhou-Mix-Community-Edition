@@ -2,7 +2,7 @@
 ## 供列表项（头像/远程封面）复用：同一 URL 只发一次请求，
 ## 结果缓存并广播给所有等待方，避免每项新建 HTTPRequest 造成的重复下载（TMX-038）。
 ##
-## 本地磁盘缓存：图片字节按「URL 的 md5」命名存于 PathHelper.get_web_cache_dir()。
+## 本地磁盘缓存：图片字节按「URL 的 md5」命名存于 OnlineCache/images（PathHelper.get_image_cache_dir()）。
 ## 服务端给图片的 URL 一律带内容哈希（{hash}.jpg / {hash}_{userId}.jpg / /api/charts/{hash}/cover），
 ## 内容变了 URL 必然变，所以本地有缓存就直接用，不发条件请求、也不存 ETag；
 ## 请求失败时回退本地缓存，本地文件损坏则丢弃缓存，下次重新下载。
@@ -16,7 +16,7 @@ const MAX_CACHE_SIZE := 128
 ## 磁盘缓存容量上限（字节，2026-11-08 封面去重改造）。
 ## 封面 URL 改成内容寻址后新文件不再重复增长，但历史遗留的旧 URL 缓存
 ## （包括今晚给 URL 加 ?v= 那批）不会自动消失；给目录设上限并按 mtime 淘汰，
-## 让无引用的旧文件自然退场，避免 WebCache 只增不减。
+## 让无引用的旧文件自然退场，避免图片缓存只增不减。
 const MAX_DISK_CACHE_BYTES := 256 * 1024 * 1024
 
 ## 内容哈希前缀长度：与服务端 AvatarImageProcessor.ContentHashLength 约定一致，
@@ -52,7 +52,7 @@ static var _active_requests: int = 0         # 已在途的请求数
 static var _waiting_requests: Array = []     # 超上限时排队：[{url}]
 static var _slots: Array = []                # 复用的连接槽（Slot）
 static var _pump_scheduled: bool = false     # 已排了一次「下一帧放行」，避免重复建计时器
-static var _housekeeping_done: bool = false  # 首次访问 WebCache 时清一次 .etag 残留
+static var _housekeeping_done: bool = false  # 首次访问图片缓存时清一次 .etag 残留
 static var _writes_since_budget_check: int = 0
 
 static func _get_holder() -> Node:
@@ -401,7 +401,7 @@ static func _starts_with_content_hash(seg: String) -> bool:
 
 ## 缓存文件基路径（不含扩展名）
 static func _cache_base(url: String) -> String:
-	return PathHelper.get_web_cache_dir() + _cache_key(url)
+	return PathHelper.get_image_cache_dir() + _cache_key(url)
 
 ## 图片字节缓存文件；扩展名沿用 URL 的，取不到时用 .img（读取按文件内容解码）
 static func _data_file(url: String) -> String:
@@ -432,10 +432,10 @@ static func get_cache_file(url: String) -> String:
 
 ## 写入图片字节缓存
 static func _write_data(url: String, body: PackedByteArray) -> bool:
-	# 用 ensure_nomedia_guard_dir 而不是 ensure_dir_exists：WebCache 里全是从网上下载的
+	# 用 ensure_nomedia_guard_dir 而不是 ensure_dir_exists：图片缓存里全是从网上下载的
 	# 封面/头像字节，存储位置设在公共目录时它们会成批出现在系统相册里（Android 才落标记）。
 	# 目录可能是首次写入时才创建，故标记必须在这里补，不能只靠启动期那一次。
-	if not PathHelper.ensure_nomedia_guard_dir(PathHelper.get_web_cache_dir()):
+	if not PathHelper.ensure_nomedia_guard_dir(PathHelper.get_image_cache_dir()):
 		return false
 	var f := FileAccess.open(_data_file(url), FileAccess.WRITE)
 	if f == null:
@@ -449,14 +449,14 @@ static func _write_data(url: String, body: PackedByteArray) -> bool:
 		_enforce_disk_budget()
 	return true
 
-## 启动后首次访问 WebCache 时做一次目录级维护：
+## 启动后首次访问图片缓存时做一次目录级维护：
 ## ① 删掉 099857e 移除 ETag 机制后残留的 .etag 文件；
 ## ② 按容量上限做一次 LRU 淘汰，让旧 URL 的无引用缓存自然退场。
 ## 目录还不存在时不置 done，等首次真正创建后再跑。
 static func _ensure_disk_housekeeping() -> void:
 	if _housekeeping_done:
 		return
-	var dir_path := PathHelper.get_web_cache_dir()
+	var dir_path := PathHelper.get_image_cache_dir()
 	var dir := DirAccess.open(dir_path)
 	if dir == null:
 		return
@@ -474,7 +474,7 @@ static func _ensure_disk_housekeeping() -> void:
 ## 目录内全是可随时重建的派生数据（PathHelper 注释即如此定义）；刚写入的文件
 ## mtime 最新，不会被误删，也不会打断正在进行的后台解码。
 static func _enforce_disk_budget() -> void:
-	var dir_path := PathHelper.get_web_cache_dir()
+	var dir_path := PathHelper.get_image_cache_dir()
 	var dir := DirAccess.open(dir_path)
 	if dir == null:
 		return

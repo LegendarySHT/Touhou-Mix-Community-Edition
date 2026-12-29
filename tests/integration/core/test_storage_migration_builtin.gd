@@ -34,7 +34,8 @@ func test_Charts为空但配置数据库存在_视为含迁移数据() -> void:
 	if db != null:
 		db.store_string("dummy")
 		db.close()
-	var settings := FileAccess.open(ROOT + "settings.ini", FileAccess.WRITE)
+	DirAccess.make_dir_recursive_absolute(ROOT + "Settings")
+	var settings := FileAccess.open(ROOT + "Settings/settings.ini", FileAccess.WRITE)
 	assert_not_null(settings)
 	if settings != null:
 		settings.store_string("[General]\n")

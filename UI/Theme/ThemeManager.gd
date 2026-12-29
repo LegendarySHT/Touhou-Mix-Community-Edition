@@ -19,6 +19,8 @@ const SUBMENU_ARROW_SRC_COLOR := "#b2b2b2"
 const UI_FALLBACK_FONT := preload("res://Resources/Fonts/UiFallback.ttf")
 
 func _ready() -> void:
+	# autoload 早于 Main 与 StorageManager 服务启动，先一次性迁移旧版顶层配置/缓存目录
+	StorageManager.migrate_legacy_layout()
 	add_to_group("singleton")
 	_install_default_font_fallback()
 	load_theme()
@@ -68,7 +70,7 @@ const SHARED_R12_BTN_THEME_PATH := "res://UI/Theme/BtnTheme/R12NoBorder.tres"
 const MAIN_THEME_PATH := "res://UI/Theme/MainTheme.tres"
 
 static var USER_THEME_PATH: String:
-	get: return PathHelper.get_files_dir() + "theme.ini"
+	get: return PathHelper.get_user_theme_path()
 
 # ============ 内部状态 ============
 

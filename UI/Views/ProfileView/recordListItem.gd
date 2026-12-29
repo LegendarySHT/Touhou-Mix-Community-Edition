@@ -141,7 +141,7 @@ func set_withdraw_state(withdraw: bool) -> void:
 
 ## 从服务端加载曲包封面：优先内容寻址 /media/covers/{封面哈希}.{ext}，
 ## 老服务端回退裸旧端点 /api/charts/{hash}/cover（见 Core/CoverUrl.gd）。
-## 内容寻址 URL 同图同 URL，客户端 WebCache 因此不会再把共用封面存成 N 份。
+## 内容寻址 URL 同图同 URL，客户端图片缓存因此不会再把共用封面存成 N 份。
 func _load_remote_cover(chart_hash: String, data: Dictionary, gen: int) -> void:
 	if ServiceHub.net == null or not ServiceHub.net.is_online:
 		return
