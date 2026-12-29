@@ -169,9 +169,10 @@ func _refresh_chart_cover(hash_key: String, data: Dictionary, updated: Dictionar
 	if not result.get("ok", false):
 		GLogger.warning("Cover refresh failed for %s: %s" % [hash_key, str(result.get("error", ""))], "ResMGR")
 		return false
-	if ServiceHub.fs != null:
-		ServiceHub.fs.invalidate_cover_path_memo()
-		ServiceHub.fs.clear_cover_cache()
+	var chart_key := str(updated.get("chart_key", ""))
+	if ServiceHub.fs == null or not ServiceHub.fs.update_chart_cover_path(chart_key, cover_path):
+		GLogger.error("Cover refresh failed: cannot record cover path for %s" % hash_key, "ResMGR")
+		return false
 	return true
 
 ## 下载 MIDI 到本地

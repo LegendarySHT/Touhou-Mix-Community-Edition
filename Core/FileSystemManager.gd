@@ -1005,7 +1005,28 @@ func _read_chart_status(meta: Dictionary, dir_path: String, folder_name: String)
 		return ""
 	return str((parser.data as Dictionary).get("status", ""))
 
-## 判断同名用户谱面目录是否只是内置谱面的纯副本（内置状态 INCLUDED、无音频/额外文件、MIDI 字节一致）
+## 读取并规范化谱面 info.json 为可比较字符串（键排序、完整浮点精度）；读取/解析失败返回空串
+func _chart_json_canonical(dir_path: String, folder_name: String, meta: Dictionary = {}) -> String:
+	var json_path := str(meta.get("json_path", ""))
+	if json_path.is_empty() or not FileAccess.file_exists(json_path):
+		json_path = dir_path.path_join("info.json")
+		if not FileAccess.file_exists(json_path):
+			var chart_id := folder_name.split("_")[0]
+			json_path = dir_path.path_join(chart_id + ".json")
+	if not FileAccess.file_exists(json_path):
+		return ""
+	var f := FileAccess.open(json_path, FileAccess.READ)
+	if f == null:
+		return ""
+	var parser := JSON.new()
+	var err := parser.parse(f.get_as_text())
+	f.close()
+	if err != OK or not (parser.data is Dictionary):
+		return ""
+	return JSON.stringify(parser.data, "", true, true)
+
+## 判断同名用户谱面目录是否只是内置谱面的纯副本：
+## 内置/用户状态 INCLUDED、无音频/额外文件、MIDI 字节一致且 info.json 语义一致
 func _user_chart_is_redundant_builtin_copy(folder_name: String, user_meta: Dictionary, builtin_meta: Dictionary) -> bool:
 	if str(builtin_meta.get("status", "")) != "INCLUDED":
 		return false
@@ -1023,7 +1044,11 @@ func _user_chart_is_redundant_builtin_copy(folder_name: String, user_meta: Dicti
 		return false
 	var user_bytes := FileAccess.get_file_as_bytes(user_mid)
 	var builtin_bytes := FileAccess.get_file_as_bytes(builtin_mid)
-	return not user_bytes.is_empty() and user_bytes == builtin_bytes
+	if user_bytes.is_empty() or user_bytes != builtin_bytes:
+		return false
+	var user_json := _chart_json_canonical(user_dir, folder_name, user_meta)
+	var builtin_json := _chart_json_canonical(builtin_dir, folder_name, builtin_meta)
+	return not user_json.is_empty() and user_json == builtin_json
 
 ## 检查文件是否为图片文件（基于扩展名）
 static func _is_image_file(file_path: String) -> bool:
@@ -3324,6 +3349,25 @@ func default_cover_if_missing(path: String) -> String:
 	var resolved := DEFAULT_COVER_PATH if not FileAccess.file_exists(path) else path
 	_cover_exists_memo[path] = resolved
 	return resolved
+
+## 在线刷新下载新封面后，把本地封面路径写回内存索引与 ChartDB，并作废封面路径/纹理缓存。
+## 返回是否成功；失败记录错误不静默。
+func update_chart_cover_path(chart_id: String, cover_path: String) -> bool:
+	if chart_id.is_empty() or cover_path.is_empty():
+		GLogger.error("update_chart_cover_path: chart_id/cover_path 为空", "FileSystemMGR")
+		return false
+	var found := lookup_chart(chart_id)
+	if found.is_empty():
+		GLogger.error("update_chart_cover_path: 找不到谱面 %s" % chart_id, "FileSystemMGR")
+		return false
+	var folder_name := str(found.get("folder_name", ""))
+	var meta: ChartMetadata = found["metadata"]
+	meta.cover_path = cover_path
+	if ChartDB != null and ChartDB.IsOpen():
+		ChartDB.UpdateChartInfo(folder_name, {"cover_path": cover_path}, 0)
+	invalidate_cover_path_memo()
+	clear_cover_cache()
+	return true
 
 ## 封面查询公共实现：优先 DB 直查（ChartDB.GetCoverPath 会优先中央目录的已导入压缩纹理），
 ## 回退内存 charts_index。未命中或为空返回默认封面路径；user:// 路径校验文件存在性

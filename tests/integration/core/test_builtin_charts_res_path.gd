@@ -241,3 +241,28 @@ func test_在线刷新内置谱面走_copy_on_write() -> void:
 
 	var items_after: Array = ChartDB.GetSortedMidiListItems("ALL", 0, 0, "")
 	assert_false(bool(items_after[0].get("is_builtin", true)), "覆盖层用户目录不再是内置只读条目")
+
+
+func test_封面刷新后写回_cover_path_并刷新查询结果() -> void:
+	assert_true(ChartDB.OpenDb(ProjectSettings.globalize_path(DB_FILE), ""), "临时 DB 应打开成功")
+	ChartDB.SaveChartsCache({_builtin_folder: _builtin_doc()})
+	_fs._index_chart_metadata(_builtin_folder, _builtin_meta.duplicate(true))
+	var new_hash := "ffffffffffffffffffffffffffffffff"
+	# 模拟服务端元数据更新后 coverHash 变成中央目录不存在的新哈希
+	ChartDB.UpdateChartInfo(_builtin_folder, {"coverHash": new_hash}, 0)
+	_fs.invalidate_cover_path_memo()
+	var midi_id := str(_builtin_meta.get("id", ""))
+	var before := _fs.get_cover_path_by_ids(new_hash, midi_id)
+	assert_eq(before, FileSystemManager.DEFAULT_COVER_PATH, "新封面尚未落盘时应回退默认封面")
+
+	var cover_path := FileSystemManager.CHARTS_DIR.path_join("cover.jpg")
+	DirAccess.make_dir_recursive_absolute(FileSystemManager.CHARTS_DIR)
+	var f := FileAccess.open(cover_path, FileAccess.WRITE)
+	assert_not_null(f, "应能写入测试封面")
+	if f != null:
+		f.store_string("fake-cover")
+		f.close()
+	assert_true(_fs.update_chart_cover_path(_builtin_folder, cover_path), "写回封面路径应成功")
+	assert_eq(str((_fs.charts_index[_builtin_folder] as ChartMetadata).cover_path), cover_path, "内存索引应更新 cover_path")
+	assert_eq(str(ChartDB.GetCoverPath(new_hash)), cover_path, "DB 查询应返回新下载的封面路径")
+	assert_eq(_fs.get_cover_path_by_ids(new_hash, midi_id), cover_path, "封面路径缓存已作废并返回新路径")

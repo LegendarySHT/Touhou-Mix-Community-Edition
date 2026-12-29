@@ -295,3 +295,25 @@ func test_同名用户覆盖带人声或改动_MIDI_时保留() -> void:
 	var result_mutated: Dictionary = _fs._quarantine_invalid_and_duplicates(charts_mutated, {})
 	assert_true((result_mutated.get("replaced", []) as Array).is_empty(), "改过 MIDI 的用户副本不能当作冗余内置副本")
 	assert_true(DirAccess.dir_exists_absolute(mutated_dir), "改过 MIDI 的用户副本应保留")
+	_remove_dir_recursive(mutated_dir)
+
+	# info.json 被在线刷新/用户修改 → 保留用户覆盖层
+	var edited_dir := _make_builtin_copy(folder, false, false)
+	var info_path := edited_dir.path_join("info.json")
+	var rf := FileAccess.open(info_path, FileAccess.READ)
+	var parsed: Variant = JSON.parse_string(rf.get_as_text()) if rf != null else null
+	if rf != null:
+		rf.close()
+	assert_true(parsed is Dictionary)
+	if parsed is Dictionary:
+		(parsed as Dictionary)["desc"] = "server refreshed description"
+		var wf := FileAccess.open(info_path, FileAccess.WRITE)
+		if wf != null:
+			wf.store_string(JSON.stringify(parsed))
+			wf.close()
+	var edited_meta := _fs._scan_chart_folder_metadata(folder)
+	var charts_edited: Dictionary = {folder: edited_meta}
+	var result_edited: Dictionary = _fs._quarantine_invalid_and_duplicates(charts_edited, {})
+	assert_true((result_edited.get("replaced", []) as Array).is_empty(), "info.json 已更新时不能当作冗余内置副本")
+	assert_true(DirAccess.dir_exists_absolute(edited_dir), "更新过元数据的用户副本应保留")
+	assert_eq(str((charts_edited[folder] as Dictionary).get("path", "")), edited_dir)
