@@ -16,6 +16,8 @@ const FONT_FAMILIES: Array[String] = [
 	"Inter", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC",
 	"Microsoft YaHei", "PingFang SC", "sans-serif",
 ]
+## 内置标点回退字体（ASCII、常用符号、全角与 CJK 标点），保证各平台标点字形一致，不依赖系统字体回退
+const UI_FALLBACK_FONT := preload("res://Resources/Fonts/UiFallback.ttf")
 
 static var _font_cache: Dictionary = {}
 static var _base_cache: Dictionary = {}
@@ -219,6 +221,7 @@ static func _base_font(kind: String) -> SystemFont:
 	sf.font_names = names
 	sf.font_weight = weight
 	sf.allow_system_fallback = true
+	sf.fallbacks = [UI_FALLBACK_FONT]
 	_base_cache[kind] = sf
 	return sf
 

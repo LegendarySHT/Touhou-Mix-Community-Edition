@@ -15,9 +15,12 @@ extends Node
 
 # MainTheme.tres 里 PopupMenu/icons/submenu 的 SVG 描线原色（灰）。重着色时按它做 color_map 的键。
 const SUBMENU_ARROW_SRC_COLOR := "#b2b2b2"
+## 内置标点回退字体（与 GlassStyle 共用），挂到引擎默认字体上覆盖使用默认主题字体的控件
+const UI_FALLBACK_FONT := preload("res://Resources/Fonts/UiFallback.ttf")
 
 func _ready() -> void:
 	add_to_group("singleton")
+	_install_default_font_fallback()
 	load_theme()
 	apply_clear_color()
 	_apply_boot_background_color()
@@ -34,6 +37,20 @@ func _ready() -> void:
 		UiStatMGR.state_changed.connect(_on_state_changed_for_bg)
 	# 延迟初始化主背景节点引用，确保 GlobalNodes.main 已就绪
 	call_deferred("_init_main_bg_nodes")
+
+## 给引擎默认字体挂接内置标点回退字体，保证未指定 GlassStyle 字体的控件也能正确显示全角标点
+func _install_default_font_fallback() -> void:
+	var default_font: Font = ThemeDB.fallback_font
+	if default_font == null:
+		push_error("ThemeManager: 引擎默认字体不可用，无法挂接标点回退字体")
+		return
+	if default_font.fallbacks.has(UI_FALLBACK_FONT):
+		return
+	var fallbacks: Array[Font] = []
+	for f in default_font.fallbacks:
+		fallbacks.append(f)
+	fallbacks.append(UI_FALLBACK_FONT)
+	default_font.fallbacks = fallbacks
 
 # ============ 配置路径 ============
 
