@@ -373,15 +373,7 @@ func _refresh_display(expanded: bool, progress: float) -> void:
 	if expand_tween != null and expand_tween.is_valid():
 		expand_tween.kill()
 	expand_tween = null
-	if pulse_tween:
-		pulse_tween.kill()
-		pulse_tween = null
-	if press_tween:
-		press_tween.kill()
-		press_tween = null
-	offset_transform_scale = Vector2.ONE
-	_pass_focus = false
-	clear_mouse_press_state()
+	reset_animation_state()
 
 	button.set_pressed_no_signal(expanded)
 	is_selected = expanded

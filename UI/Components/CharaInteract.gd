@@ -21,6 +21,7 @@ var _chara_key: String = ""
 ## 对话气泡节点（CharaDisplay 下的子节点）
 var _dialog: Label = null
 var _press_tween: Tween = null
+var _is_pressing: bool = false
 var _float_tween: Tween = null
 var _dialog_tween: Tween = null
 
@@ -111,6 +112,7 @@ func _on_pressed() -> void:
 
 ## 按下：y 轴缩放为 0.99
 func _on_button_down() -> void:
+	_is_pressing = true
 	if _press_tween != null:
 		_press_tween.kill()
 	_press_tween = create_tween()
@@ -118,11 +120,40 @@ func _on_button_down() -> void:
 
 ## 松手：弹回 1.02 再恢复 1
 func _on_button_up() -> void:
+	_is_pressing = false
 	if _press_tween != null:
 		_press_tween.kill()
 	_press_tween = create_tween()
 	_press_tween.tween_property(self, "offset_transform_scale:y", 1.02, 0.12).set_ease(Tween.EASE_OUT)
 	_press_tween.tween_property(self, "offset_transform_scale:y", 1.0, 0.2).set_ease(Tween.EASE_OUT)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_SCROLL_BEGIN or what == NOTIFICATION_DRAG_BEGIN:
+		if _is_pressing or _press_tween != null:
+			_is_pressing = false
+			_reset_press_scale()
+	elif what == NOTIFICATION_VISIBILITY_CHANGED:
+		if not is_visible_in_tree() and (_is_pressing or _press_tween != null):
+			_is_pressing = false
+			_reset_press_scale()
+	elif what == NOTIFICATION_EXIT_TREE:
+		if _press_tween != null:
+			_press_tween.kill()
+		_press_tween = null
+		_is_pressing = false
+		offset_transform_scale = Vector2(offset_transform_scale.x, 1.0)
+
+func _reset_press_scale() -> void:
+	if not is_inside_tree() or not is_visible_in_tree():
+		if _press_tween != null:
+			_press_tween.kill()
+		_press_tween = null
+		offset_transform_scale = Vector2(offset_transform_scale.x, 1.0)
+		return
+	if _press_tween != null:
+		_press_tween.kill()
+	_press_tween = create_tween()
+	_press_tween.tween_property(self, "offset_transform_scale:y", 1.0, 0.12).set_ease(Tween.EASE_OUT)
 
 ## 立绘上下浮动无限循环动画（页面转场期间暂停，避免与整体位移互相覆盖）
 func start_floating() -> void:

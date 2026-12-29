@@ -13,17 +13,29 @@ var item_index: int = -1
 ## 列表项类型（"album"、"song"、"midi"等）
 var item_type: String = ""
 
-## 是否被选中
-var is_selected: bool = false
-
 ## 列表项的按钮
 var button
 
 ## 选中动画相关
 var _enable_ani: bool = false
 var _item_btn: Button
-var pulse_tween: Tween
-var press_tween: Tween
+## 列表项动画状态：静止（选中时循环浮动）/ 按压 / 松手回弹
+enum AnimState { RESTING, PRESSED, RELEASING }
+var _anim_state: AnimState = AnimState.RESTING
+var _scale_tween: Tween
+var _float_tween: Tween
+var _is_selected: bool = false
+
+## 是否被选中（赋值时同步静止态动画）
+var is_selected: bool:
+	get:
+		return _is_selected
+	set(value):
+		if _is_selected == value:
+			return
+		_is_selected = value
+		if _enable_ani and _anim_state == AnimState.RESTING and is_inside_tree():
+			_start_resting_animation()
 
 var _mouse_press: bool = false
 var _mouse_press_pos:Vector2 = Vector2.ZERO
@@ -82,37 +94,94 @@ func _on_focus_entered():
 		if is_instance_valid(parent_node):
 			parent_node.select_item(item_index)
 
+func _kill_tween(tween: Tween) -> void:
+	if tween != null and tween.is_valid():
+		tween.kill()
+
 func _on_button_down():
 	_mouse_press_pos = get_global_mouse_position()
 	_mouse_press = true
 	if not _enable_ani:
 		return
-
-	# 按下效果
-	if press_tween:
-		press_tween.kill()
-	if pulse_tween:
-		pulse_tween.kill()
-
-	press_tween = AniMGR.create_managed_tween(self)
-	press_tween.tween_property(self, "offset_transform_scale", Vector2(0.96, 0.96), 0.07).set_ease(Tween.EASE_OUT)
+	_kill_tween(_scale_tween)
+	_kill_tween(_float_tween)
+	_scale_tween = null
+	_float_tween = null
+	_anim_state = AnimState.PRESSED
+	_scale_tween = AniMGR.create_managed_tween(self)
+	_scale_tween.tween_property(self, "offset_transform_scale", Vector2(0.96, 0.96), 0.07).set_ease(Tween.EASE_OUT)
 
 func _on_button_up():
+	clear_mouse_press_state()
 	if not _enable_ani:
 		return
+	_play_release_animation()
 
-	# 松开弹起效果
-	if press_tween:
-		press_tween.kill()
-	
-	press_tween = AniMGR.create_managed_tween(self)
-	press_tween.tween_property(self, "offset_transform_scale", Vector2(1.03, 1.03), 0.06).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BOUNCE)
-	
-	press_tween.tween_property(self, "offset_transform_scale", Vector2(0.98, 0.98), 0.34).set_ease(Tween.EASE_IN_OUT)
-
-	press_tween.finished.connect(func ():
-		_pulse_animation(is_selected)
+## 松开/取消按压时的回弹动画；结束后选中项恢复循环浮动，未选中项回到常态
+func _play_release_animation() -> void:
+	_kill_tween(_scale_tween)
+	_kill_tween(_float_tween)
+	_float_tween = null
+	_anim_state = AnimState.RELEASING
+	_scale_tween = AniMGR.create_managed_tween(self)
+	_scale_tween.tween_property(self, "offset_transform_scale", Vector2(1.03, 1.03), 0.06).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BOUNCE)
+	_scale_tween.tween_property(self, "offset_transform_scale", Vector2(0.98, 0.98), 0.34).set_ease(Tween.EASE_IN_OUT)
+	_scale_tween.finished.connect(func () -> void:
+		_scale_tween = null
+		_anim_state = AnimState.RESTING
+		_start_resting_animation()
 	)
+
+## 进入静止态：选中项循环浮动，未选中项平稳回到原尺寸
+func _start_resting_animation() -> void:
+	_kill_tween(_scale_tween)
+	_kill_tween(_float_tween)
+	_scale_tween = null
+	_float_tween = null
+	if _is_selected:
+		_float_tween = AniMGR.create_managed_tween(self)
+		_float_tween.set_loops()
+		_float_tween.tween_property(self, "offset_transform_scale", Vector2(1.01, 1.01), 0.8).set_ease(Tween.EASE_IN_OUT)
+		_float_tween.tween_property(self, "offset_transform_scale", Vector2(0.99, 0.99), 0.8).set_ease(Tween.EASE_IN_OUT)
+	else:
+		_scale_tween = AniMGR.create_managed_tween(self)
+		_scale_tween.tween_property(self, "offset_transform_scale", Vector2.ONE, 0.2).set_ease(Tween.EASE_IN_OUT)
+
+## 列表滚动或拖拽会清掉按钮内部按压状态但不发 button_up，
+## 需要主动结束按压动画，避免列表项停在缩小态
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_SCROLL_BEGIN or what == NOTIFICATION_DRAG_BEGIN:
+		if _mouse_press:
+			clear_mouse_press_state()
+			_cancel_press_animation()
+	elif what == NOTIFICATION_VISIBILITY_CHANGED:
+		if not is_visible_in_tree() and _mouse_press:
+			clear_mouse_press_state()
+			_cancel_press_animation()
+	elif what == NOTIFICATION_EXIT_TREE:
+		_kill_tween(_scale_tween)
+		_kill_tween(_float_tween)
+		_scale_tween = null
+		_float_tween = null
+		_anim_state = AnimState.RESTING
+		clear_mouse_press_state()
+		offset_transform_scale = Vector2.ONE
+
+func _cancel_press_animation() -> void:
+	if _enable_ani:
+		_play_release_animation()
+
+## 池化复用时彻底复位按压、回弹、浮动动画与选中态
+func reset_animation_state() -> void:
+	_kill_tween(_scale_tween)
+	_kill_tween(_float_tween)
+	_scale_tween = null
+	_float_tween = null
+	_anim_state = AnimState.RESTING
+	_is_selected = false
+	_pass_focus = false
+	clear_mouse_press_state()
+	offset_transform_scale = Vector2.ONE
 
 func _on_toggled(toggled_on: bool):
 	# 切换选中状态
@@ -138,32 +207,7 @@ func _on_toggled(toggled_on: bool):
 	else:
 		btn_toggled.emit(final)
 
-	if _enable_ani:
-		await get_tree().create_timer(0.4).timeout
-		_pulse_animation(final)
-	
-
-	
-func _pulse_animation(enable: bool):
-	if pulse_tween:
-		pulse_tween.kill()
-		pulse_tween = null
-	
-	if enable:
-		pulse_tween = AniMGR.create_managed_tween(self)
-		pulse_tween.set_loops()
-		
-		# 柔和的脉冲
-		pulse_tween.tween_property(self, "offset_transform_scale", Vector2(1.01, 1.01), 0.8).set_ease(Tween.EASE_IN_OUT)
-		
-		pulse_tween.tween_property(self, "offset_transform_scale", Vector2(0.99, 0.99), 0.8).set_ease(Tween.EASE_IN_OUT)
-	else:
-		AniMGR.create_managed_tween(self).tween_property(self, "offset_transform_scale", Vector2.ONE, 0.2).set_ease(Tween.EASE_IN_OUT)
-
 ## 程序化选中前清理残留的鼠标按压标记
-## 拖拽滚动时 Godot 经 SCROLL_BEGIN 清掉按钮内部 press 状态却不会发 button_up，
-## 该列表项的 _mouse_press/_mouse_press_pos 会残留旧按位置，导致随后的吸附选中触发
-## _on_toggled 时把 final 判成 false 而不展开。程序化选中前主动复位，保证展开判定正确。
 func clear_mouse_press_state() -> void:
 	_mouse_press = false
 	_mouse_press_pos = Vector2.ZERO

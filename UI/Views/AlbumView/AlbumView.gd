@@ -512,16 +512,7 @@ func _on_album_row_unbind(node: Control, _idx: int) -> void:
 		return
 	if item.button != null:
 		item.button.set_pressed_no_signal(false)
-	if item.pulse_tween:
-		item.pulse_tween.kill()
-		item.pulse_tween = null
-	if item.press_tween:
-		item.press_tween.kill()
-		item.press_tween = null
-	item.offset_transform_scale = Vector2.ONE
-	item.is_selected = false
-	item._pass_focus = false
-	item.clear_mouse_press_state()
+	item.reset_animation_state()
 
 ## 指定索引的目标展开态（动画中的项取目标布局，否则看逻辑展开项）
 func _album_item_expanded_target(idx: int) -> bool:

@@ -283,16 +283,9 @@ func setup_with_dict(d: Dictionary, index: int, bg:ButtonGroup) -> void:
 
 	if _has_ready:
 		# 复用：清理残留 tween + 重置选中状态 + 刷新显示
-		# pulse_tween 为 infinite loop，必须 kill 避免持续占用 CPU
-		if pulse_tween:
-			pulse_tween.kill()
-			pulse_tween = null
-		if press_tween:
-			press_tween.kill()
-		offset_transform_scale = Vector2.ONE
 		if button:
 			button.set_pressed_no_signal(false)
-		is_selected = false
+		reset_animation_state()
 		_refresh_display()
 	else:
 		# 新建：触发 _ready 中的 await 继续
