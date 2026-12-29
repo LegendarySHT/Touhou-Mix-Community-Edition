@@ -68,3 +68,51 @@ static func maybe_dump(base_dir: String, midi_hash: String, blob: PackedByteArra
 	file.store_buffer(blob)
 	file.close()
 	return path
+
+
+## 中途退出（W）局的本地回放诊断文件路径（服务器作用域 + 成绩 Id）
+static func local_replay_file_path(score_id: int) -> String:
+	if score_id <= 0:
+		return ""
+	return get_dir_path() + "replay_local_%s_%d.thmreplay" % [_local_server_key(), score_id]
+
+
+static func _local_server_key() -> String:
+	var server := ""
+	if ServiceHub.net != null:
+		server = str(ServiceHub.net.server_url)
+	if server.is_empty() and ServiceHub.config != null:
+		server = str(ServiceHub.config.get_string("server_address", ""))
+	server = server.strip_edges()
+	if server.is_empty():
+		return "local"
+	return server.sha256_text().left(8)
+
+
+## 写入本地回放诊断文件（开启保存回放诊断时由中途退出流程调用）
+static func write_local_replay(score_id: int, blob: PackedByteArray) -> String:
+	if blob.is_empty() or score_id <= 0:
+		return ""
+	if not PathHelper.ensure_dir_exists(get_dir_path()):
+		return ""
+	var path := local_replay_file_path(score_id)
+	if path.is_empty():
+		return ""
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		return ""
+	file.store_buffer(blob)
+	file.close()
+	return path
+
+
+static func has_local_replay(score_id: int) -> bool:
+	var path := local_replay_file_path(score_id)
+	return not path.is_empty() and FileAccess.file_exists(path)
+
+
+static func read_local_replay(score_id: int) -> PackedByteArray:
+	var path := local_replay_file_path(score_id)
+	if path.is_empty() or not FileAccess.file_exists(path):
+		return PackedByteArray()
+	return FileAccess.get_file_as_bytes(path)

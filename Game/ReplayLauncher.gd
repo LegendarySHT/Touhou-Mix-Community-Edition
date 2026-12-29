@@ -6,6 +6,8 @@ extends RefCounted
 
 ## 在线内容缓存（回放统计持久化）
 const OnlineCache := preload("res://Core/OnlineContentCache.gd")
+## 本地回放诊断文件（中途退出 W 局的回放来源）
+const ReplayDiagnosticsLib := preload("res://Game/ReplayDiagnostics.gd")
 ## 下载谱面后等待曲库重载完成的最长时间（毫秒）
 const MAX_CHART_WAIT_MS := 8000
 ## 回放统计内存缓存条数上限
@@ -120,15 +122,28 @@ func _load_inner(record: Dictionary, stats_only: bool, cancel_check: Callable = 
 	var score_id := _score_id_of(record)
 	if score_id <= 0:
 		return _fail("该成绩缺少回放标识")
-	if ServiceHub.net == null or not ServiceHub.net.is_online:
-		return _fail("当前未连接在线服务，无法查看回放")
 	if ServiceHub.score == null:
 		GLogger.warning("ReplayLauncher: ScoreManager 不可用", "Replay")
 		return _fail("成绩服务不可用，无法查看回放")
+	if ServiceHub.net == null or not ServiceHub.net.is_online:
+		# 本地回放缓存或本地回放诊断文件（如 W 中途退出局）不依赖网络
+		if not ServiceHub.score.is_replay_data_cached(score_id) \
+				and not ReplayDiagnosticsLib.has_local_replay(score_id):
+			return _fail("当前未连接在线服务，无法查看回放")
 
 	var meta_res: Dictionary = await ServiceHub.score.fetch_replay_meta(score_id)
 	if _is_cancelled(cancel_check):
 		return _fail("已取消")
+	var local_diagnostic_blob := PackedByteArray()
+	var use_local_diagnostic := false
+	if not bool(meta_res.get("ok", false)):
+		# 服务端不存回放（如 W 中途退出）时，回放诊断目录中的本地回放作为来源
+		local_diagnostic_blob = ReplayDiagnosticsLib.read_local_replay(score_id)
+		if not local_diagnostic_blob.is_empty():
+			var local_meta := _build_local_diagnostic_meta(local_diagnostic_blob)
+			if not local_meta.is_empty():
+				meta_res = { "ok": true, "status": 200, "data": local_meta, "result_code": 0, "error": "" }
+				use_local_diagnostic = true
 	if not bool(meta_res.get("ok", false)):
 		return _fail(_map_meta_error(meta_res))
 	var meta_data: Variant = meta_res.get("data", {})
@@ -142,22 +157,26 @@ func _load_inner(record: Dictionary, stats_only: bool, cancel_check: Callable = 
 	if midi_hash.is_empty():
 		return _fail("回放缺少谱面标识")
 
-	var expected_bytes := _meta_int(meta, "payloadBytes")
-	var show_download_progress := false
-	var download_progress := Callable()
-	if not stats_only and not ServiceHub.score.is_replay_data_cached(score_id):
-		show_download_progress = true
-		_download_progress_begin()
-		download_progress = _download_progress_set
-	var dl_res: Dictionary = await ServiceHub.score.download_replay(
-		score_id, download_progress, expected_bytes)
-	if show_download_progress:
-		_download_progress_end()
-	if _is_cancelled(cancel_check):
-		return _fail("已取消")
-	if not bool(dl_res.get("ok", false)):
-		return _fail(_map_download_error(dl_res))
-	var replay_bytes: PackedByteArray = dl_res.get("body", PackedByteArray())
+	var replay_bytes := PackedByteArray()
+	if use_local_diagnostic:
+		replay_bytes = local_diagnostic_blob
+	else:
+		var expected_bytes := _meta_int(meta, "payloadBytes")
+		var show_download_progress := false
+		var download_progress := Callable()
+		if not stats_only and not ServiceHub.score.is_replay_data_cached(score_id):
+			show_download_progress = true
+			_download_progress_begin()
+			download_progress = _download_progress_set
+		var dl_res: Dictionary = await ServiceHub.score.download_replay(
+			score_id, download_progress, expected_bytes)
+		if show_download_progress:
+			_download_progress_end()
+		if _is_cancelled(cancel_check):
+			return _fail("已取消")
+		if not bool(dl_res.get("ok", false)):
+			return _fail(_map_download_error(dl_res))
+		replay_bytes = dl_res.get("body", PackedByteArray())
 	if replay_bytes.is_empty():
 		return _fail("回放数据为空")
 
@@ -239,6 +258,7 @@ func _load_inner(record: Dictionary, stats_only: bool, cancel_check: Callable = 
 		"claim": claim,
 		"verify_diffs": verify_diffs,
 		"judgment_count": viewer.GetJudgmentCount(),
+		"end_time_ms": viewer.GetEndTimeMs(),
 		"chart_fingerprint": viewer.GetChartFingerprint(),
 		"config_fingerprint": viewer.GetConfigFingerprint(),
 		"player_name": player_name,
@@ -612,6 +632,50 @@ func _find_local_midi(midi_hash: String) -> MidiData:
 		if not folder.is_empty():
 			midi = DataMGR.get_midi_by_id(folder)
 	return midi
+
+
+## 从回放诊断目录中的本地回放文件读取并构造元数据；无文件或解码失败返回空字典
+static func peek_local_diagnostic_meta(score_id: int) -> Dictionary:
+	if score_id <= 0:
+		return {}
+	var blob := ReplayDiagnosticsLib.read_local_replay(score_id)
+	if blob.is_empty():
+		return {}
+	return _build_local_diagnostic_meta(blob)
+
+
+static func _build_local_diagnostic_meta(replay_blob: PackedByteArray) -> Dictionary:
+	if replay_blob.is_empty():
+		return {}
+	var viewer := ReplayViewerNative.new()
+	if not viewer.Load(replay_blob):
+		return {}
+	var header: Dictionary = viewer.GetHeader()
+	if header.is_empty():
+		return {}
+	return {
+		"schemaVersion": int(header.get("schemaVersion", 1)),
+		"generatorVersion": int(header.get("generatorVersion", 0)),
+		"judgeVersion": int(header.get("judgeVersion", 0)),
+		"scoreVersion": int(header.get("scoreVersion", 0)),
+		"midiHash": str(header.get("midiHash", "")),
+		"chartFingerprint": str(header.get("chartFingerprint", "")),
+		"configFingerprint": str(header.get("configFingerprint", "")),
+		"generation": header.get("generation", {}),
+		"claim": header.get("claim", {}),
+		"platform": header.get("platform", {}),
+		"payloadBytes": replay_blob.size(),
+		"payloadSha256": _sha256_hex(replay_blob),
+		"verifyStatus": "local",
+		"verifiedAt": int(Time.get_unix_time_from_system() * 1000.0),
+	}
+
+
+static func _sha256_hex(data: PackedByteArray) -> String:
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	ctx.update(data)
+	return ctx.finish().hex_encode()
 
 
 func _score_id_of(record: Dictionary) -> int:

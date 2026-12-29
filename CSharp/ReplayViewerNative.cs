@@ -92,9 +92,17 @@ public partial class ReplayViewerNative : RefCounted
     private int _lateCount;
     private int[] _timingHistogram = Array.Empty<int>();
     private int[] _perfectTimingCounts = Array.Empty<int>();
+    private double _endTimeMs;
     private string _lastError = string.Empty;
 
     public string GetLastError() => _lastError;
+
+    /// <summary>回放事件流中最后一个 Tick 的时间（毫秒），用于限制中途结束回放的播放长度。</summary>
+    public double GetEndTimeMs()
+    {
+        _lastError = string.Empty;
+        return _endTimeMs;
+    }
 
     public bool Load(byte[] compressed)
     {
@@ -335,6 +343,10 @@ public partial class ReplayViewerNative : RefCounted
                 {
                     case ReplayEventKind.Tick:
                         currentClockMs = replayEvent.TimeMs;
+                        if (replayEvent.TimeMs > _endTimeMs)
+                        {
+                            _endTimeMs = replayEvent.TimeMs;
+                        }
                         ProcessOutputs(
                             judge.Tick(replayEvent.TimeMs),
                             score,
@@ -488,6 +500,10 @@ public partial class ReplayViewerNative : RefCounted
                 {
                     case ReplayEventKind.Tick:
                         currentClockMs = replayEvent.TimeMs;
+                        if (replayEvent.TimeMs > _endTimeMs)
+                        {
+                            _endTimeMs = replayEvent.TimeMs;
+                        }
                         hadJudgment = ProcessOutputsForStats(judge.Tick(replayEvent.TimeMs), score);
                         break;
                     case ReplayEventKind.Key:
@@ -1106,6 +1122,7 @@ public partial class ReplayViewerNative : RefCounted
     {
         _hasSimulated = false;
         _resultClaim = null;
+        _endTimeMs = 0.0;
         _judgments.Clear();
         _scoreUpdates.Clear();
         _statAccuracyTimes.Clear();

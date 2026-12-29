@@ -73,7 +73,7 @@ static func get_setting_groups() -> Array:
 				"id": "save_replay_diagnostics",
 				"name_en": "Save Replay Diagnostics",
 				"name_zh": "保存回放诊断",
-				"description": "将本地回放与谱面诊断文件保存到存储目录，并将自己已上传的回放写入本地回放缓存；诊断文件不会上传",
+				"description": "开启后在 ReplayDiagnostics 目录保存本地回放与谱面诊断文件（中途退出局的回放可在最近游玩记录查看）；诊断文件不会上传",
 				"type": "TYPE_OPTION",
 				"advanced": true,
 				"options": [

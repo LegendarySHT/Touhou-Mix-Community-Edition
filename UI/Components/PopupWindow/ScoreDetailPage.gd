@@ -49,6 +49,7 @@ const PERFECT_BIN_COUNT := 5
 
 ## 回放校验状态中文映射（未知值原样显示）
 const VERIFY_STATUS_NAMES: Dictionary = {
+	"local": "本地回放",
 	"verified": "已校验",
 	"pending": "待校验",
 	"mismatch": "校验不一致",

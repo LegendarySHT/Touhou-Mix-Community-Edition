@@ -1687,36 +1687,37 @@ func _on_game_finished() -> void:
 	if not _is_auto_mode_play:
 		GlobalNodes.score_view.request_upload(current_midi, snap, _pending_replay_blob)
 
-## 异步上传成绩（fire-and-forget，失败仅记日志）
-func _upload_score_async(midi: MidiData, snapshot: Dictionary) -> void:
+## 异步上传成绩（失败仅记日志）；未上传时返回空字典
+func _upload_score_async(midi: MidiData, snapshot: Dictionary) -> Dictionary:
 	if midi == null or midi.file_hash.is_empty():
 		GLogger.warning("Score upload skipped: midi is null or file_hash empty (midi=%s hash=%s)" % [str(midi), str(midi.file_hash) if midi else "null"], "PlayView")
-		return
+		return {}
 	if _is_auto_mode_play:
 		GLogger.info("Score upload skipped: auto mode enabled (midi=%s)" % midi.file_hash, "PlayView")
-		return
+		return {}
 	# 本地成绩：无论在线与否都记录（中途退出 W 由 save_local_score 内部过滤）
 	if ServiceHub.score:
 		ServiceHub.score.save_local_score(midi, snapshot)
 	# 手动上传模式：不自动上传（结算页改由玩家手动触发；中途退出不做自动补传）
 	if ServiceHub.config != null and ServiceHub.config.get_int("auto_upload_score", 1) != 1:
 		GLogger.info("Score upload skipped: manual mode enabled (midi=%s)" % midi.file_hash, "PlayView")
-		return
+		return {}
 	if ServiceHub.net == null or not ServiceHub.net.is_online:
 		GLogger.warning("Score upload skipped: offline (NetManager=%s is_online=%s)" % [str(ServiceHub.net), str(ServiceHub.net.is_online) if ServiceHub.net else "null"], "PlayView")
-		return
+		return {}
 	if ServiceHub.score == null:
 		GLogger.warning("Score upload skipped: ScoreManager not ready", "PlayView")
-		return
+		return {}
 	GLogger.info("Score upload starting: midi=%s pp=%s" % [midi.file_hash, str(snapshot.get("pp", 0))], "PlayView")
 	# 完成事件由 ScoreManager.upload_score 统一发出，调用方离场后也能刷新 MidiView。
-	var result = await ServiceHub.score.upload_score(midi, snapshot)
+	var result: Dictionary = await ServiceHub.score.upload_score(midi, snapshot)
 	if result.get("ok", false):
 		GLogger.info("Score uploaded: midi=%s pp=%s" % [midi.file_hash, str(snapshot.get("pp", 0))], "PlayView")
 	elif result.get("skipped", false):
 		GLogger.info("Score upload skipped: chart not found on server (midi=%s)" % midi.file_hash, "PlayView")
 	else:
 		GLogger.warning("Score upload failed: %s (status=%s)" % [result.get("error", "unknown"), str(result.get("status", 0))], "PlayView")
+	return result
 
 ## 外部文件导入开始：打歌中收到导入请求时正常退出打歌页。
 ## 走与中途退出相同的 _on_quit_pressed 流程（W 成绩、播放停止、资源清理都由既有逻辑处理）。
@@ -1734,7 +1735,6 @@ func _on_quit_pressed() -> void:
 		_request_exit_replay()
 		return
 	_is_quitting = true
-	_discard_replay_recording()
 	# 不等待上传：上传要经过「查谱面 + 鉴权续期 + 提交成绩」多次网络往返，
 	# 等待它只会把页面转场推迟数秒；完成后由 EvtBus.score_uploaded 通知排行榜刷新。
 	# 上传协程在首个 await 前已同步取好快照与本地成绩，可安全脱离本函数继续执行。
@@ -1748,19 +1748,47 @@ func _on_quit_pressed() -> void:
 ## 调用方不需要等待；成绩写入后通过 score_uploaded 事件刷新排行榜
 func _upload_score_on_quit() -> void:
 	if current_midi == null or current_midi.file_hash.is_empty():
+		_discard_replay_recording()
 		return
 	if ServiceHub.net == null or not ServiceHub.net.is_online:
+		_discard_replay_recording()
 		return
 	if ServiceHub.score == null:
+		_discard_replay_recording()
 		return
 	if score_calc == null:
+		_discard_replay_recording()
 		return
 	var snap = score_calc.get_snapshot()
-	# 强制评级为 W（中途退出），服务端据此排序到最后并允许完成记录覆盖
-	snap["rank"] = "W"
 	# 记录本次游玩实际耗时（毫秒），W 评级时长仍计入统计
 	snap["play_duration_ms"] = Time.get_ticks_msec() - _play_start_time
-	await _upload_score_async(current_midi, snap)
+	# 中途退出的回放不上传服务器：开启保存回放诊断时按本局实际进度收尾，
+	# 上传成绩拿到成绩 Id 后写入回放诊断目录，供最近游玩记录本地查看；
+	# 回放声明取未强制 W 的统计，保证自检与回放模拟一致
+	var diagnostics_enabled := _is_replay_diagnostics_enabled()
+	var local_replay: PackedByteArray = PackedByteArray()
+	if diagnostics_enabled:
+		_finalize_replay_recording(snap)
+		local_replay = _pending_replay_blob
+	_discard_replay_recording()
+	# 强制评级为 W（中途退出），服务端据此排序到最后并允许完成记录覆盖
+	snap["rank"] = "W"
+	var result: Dictionary = await _upload_score_async(current_midi, snap)
+	if not diagnostics_enabled or not bool(result.get("ok", false)) or local_replay.is_empty():
+		return
+	var data: Variant = result.get("data", null)
+	if not (data is Dictionary):
+		GLogger.warning("Local replay diagnostic skipped: score upload response has no data", "Replay")
+		return
+	var score_id := int((data as Dictionary).get("id", 0))
+	if score_id <= 0:
+		GLogger.warning("Local replay diagnostic skipped: score id missing", "Replay")
+		return
+	var saved_path := ReplayDiagnosticsLib.write_local_replay(score_id, local_replay)
+	if saved_path.is_empty():
+		GLogger.warning("Local replay diagnostic write failed: score=%d" % score_id, "Replay")
+	else:
+		GLogger.info("Local replay diagnostic saved: %s" % saved_path, "Replay")
 
 ## 谱面标识（背景封面烘焙的复用判断）
 func _midi_key(midi: MidiData) -> String:
@@ -1969,6 +1997,10 @@ func _start_replay(payload: Dictionary) -> void:
 
 	var backend_total := playback_mgr.get_backend_duration_ms()
 	_replay_total_ms = backend_total if backend_total > 0.0 else float(midi.duration_ms)
+	# 中途结束的回放按事件流实际结束时间收口，进度条长度与播放终点一致
+	var replay_end_ms := float(payload.get("end_time_ms", 0.0))
+	if is_finite(replay_end_ms) and replay_end_ms > 0.0 and replay_end_ms < _replay_total_ms:
+		_replay_total_ms = replay_end_ms
 	if _replay_total_ms <= 0.0:
 		GLogger.warning("PlayView: 回放总时长无效", "PlayView")
 		_exit_replay_state()
@@ -2142,6 +2174,10 @@ func _process_replay() -> void:
 		return
 	var pos: float = playback_mgr.get_position_ms()
 	if not is_finite(pos):
+		return
+	# 到达回放实际终点即结束并暂停，即使音频本身还没播完
+	if pos >= _replay_total_ms:
+		_on_replay_finished()
 		return
 	var t := clampf(pos, 0.0, _replay_total_ms)
 	_replay_clock_ms = t

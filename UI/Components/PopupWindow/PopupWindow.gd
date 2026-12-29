@@ -997,8 +997,12 @@ func show_score_detail(record: Dictionary, from_rect: Rect2 = Rect2()) -> void:
 	if not %ScoreDetailPage.is_local_best_record():
 		_apply_cached_score_player_profile(record)
 		var score_id := _score_detail_score_id(record)
-		if score_id > 0 and ServiceHub.score != null:
-			var cached_meta: Dictionary = ScoreManager.peek_replay_meta(score_id)
+		if score_id > 0:
+			var cached_meta: Dictionary = {}
+			if ServiceHub.score != null:
+				cached_meta = ScoreManager.peek_replay_meta(score_id)
+			if cached_meta.is_empty():
+				cached_meta = ReplayLauncherLib.peek_local_diagnostic_meta(score_id)
 			if not cached_meta.is_empty():
 				%ScoreDetailPage.set_replay_meta(cached_meta)
 				if %ScoreDetailPage.needs_replay_stats():
@@ -1102,9 +1106,6 @@ func _fetch_score_detail_replay_meta(record: Dictionary, gen: int) -> void:
 	await get_tree().process_frame
 	if not _score_detail_meta_still_current(gen, page):
 		return
-	if ServiceHub.net == null or not ServiceHub.net.is_online:
-		page.set_replay_meta_state("idle")
-		return
 	var score_id := _score_detail_score_id(record)
 	if score_id <= 0:
 		page.set_replay_meta_state("not_found")
@@ -1112,6 +1113,16 @@ func _fetch_score_detail_replay_meta(record: Dictionary, gen: int) -> void:
 	if ServiceHub.score == null:
 		page.set_replay_meta_state("error", "回放信息获取失败")
 		GLogger.warning("PopupWindow._fetch_score_detail_replay_meta: ScoreManager 不可用", "PopupWindow")
+		return
+	if ServiceHub.net == null or not ServiceHub.net.is_online:
+		# 离线时仅本地回放诊断文件（如 W 中途退出局）可展示回放元数据
+		var local_meta: Dictionary = ReplayLauncherLib.peek_local_diagnostic_meta(score_id)
+		if local_meta.is_empty():
+			page.set_replay_meta_state("idle")
+			return
+		page.set_replay_meta(local_meta)
+		if page.needs_replay_stats():
+			_fetch_score_detail_replay_stats(record, gen)
 		return
 	page.set_replay_meta_state("loading")
 	var res: Dictionary = await ServiceHub.score.fetch_replay_meta(score_id)
@@ -1126,6 +1137,13 @@ func _fetch_score_detail_replay_meta(record: Dictionary, gen: int) -> void:
 		else:
 			page.set_replay_meta_state("error", "回放信息获取失败")
 			GLogger.warning("PopupWindow._fetch_score_detail_replay_meta: 回放元数据格式异常", "PopupWindow")
+		return
+	# 服务端无回放或请求失败时，检查本地回放诊断文件（如 W 中途退出局）
+	var local_diag_meta := ReplayLauncherLib.peek_local_diagnostic_meta(score_id)
+	if not local_diag_meta.is_empty():
+		page.set_replay_meta(local_diag_meta)
+		if page.needs_replay_stats():
+			_fetch_score_detail_replay_stats(record, gen)
 		return
 	var error_code := str(res.get("error", ""))
 	if error_code == "replay_not_found" or int(res.get("status", 0)) == 404:
