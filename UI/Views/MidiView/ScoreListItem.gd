@@ -104,6 +104,8 @@ func _make_box(bg: Color, border: Color) -> StyleBoxFlat:
 
 ## 根据当前面板宽度更新各子组件字号与尺寸
 func _update_scale() -> void:
+	if not is_inside_tree():
+		return
 	var k := ThemeMGR.get_design_scale(get_viewport_rect().size)
 	custom_minimum_size = Vector2(500.0 * k, 130.0 * k)
 	var sc := _compute_scale(size.x / k) * k

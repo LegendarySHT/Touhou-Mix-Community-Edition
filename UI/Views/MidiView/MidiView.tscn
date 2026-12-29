@@ -812,18 +812,15 @@ end_padding = 0.0
 [node name="ScoreList" type="ScrollContainer" parent="OptionPanel/OptTabs/RankPanel" unique_id=1921750512]
 unique_name_in_owner = true
 layout_mode = 2
-mouse_filter = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_h1etv")
 script = ExtResource("24_f13vx")
-container_path = NodePath("VBox")
 list_item_class = "res://UI/Views/MidiView/scoreNode.tscn"
 
-[node name="VBox" type="VBoxContainer" parent="OptionPanel/OptTabs/RankPanel/ScoreList" unique_id=374945097]
+[node name="ListContent" type="Control" parent="OptionPanel/OptTabs/RankPanel/ScoreList" unique_id=374945097]
 layout_mode = 2
 size_flags_horizontal = 3
+size_flags_vertical = 3
 mouse_filter = 2
-theme_override_constants/separation = 10
-alignment = 1
 
 [node name="ModePanel" type="PanelContainer" parent="OptionPanel/OptTabs" unique_id=290841234]
 unique_name_in_owner = true

@@ -31,6 +31,7 @@ font_color = Color(0.929, 0.933, 0.949, 1)
 
 [node name="ScoreNode" type="Button" unique_id=487824627]
 custom_minimum_size = Vector2(500, 130)
+mouse_filter = 1
 theme_override_styles/normal = SubResource("StyleBoxFlat_qg2wq")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_qg2wq")
 theme_override_styles/hover = SubResource("StyleBoxFlat_qg2wq")
@@ -78,7 +79,7 @@ custom_minimum_size = Vector2(64, 64)
 propagate_maximum_size = true
 layout_mode = 2
 size_flags_vertical = 4
-mouse_filter = 0
+mouse_filter = 2
 texture = ExtResource("2_uq81t")
 expand_mode = 1
 stretch_mode = 5

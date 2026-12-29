@@ -5,9 +5,13 @@ class_name ScoreList
 ## 新脚本一律 preload 后按常量调用，不依赖 .godot/global_script_class_cache.cfg
 const OnlineCache := preload("res://Core/OnlineContentCache.gd")
 const UploadRefreshGate := preload("res://UI/Views/MidiView/UploadRefreshGate.gd")
+const VirtualListLib := preload("res://UI/Components/VirtualList.gd")
+const SCORE_NODE_SCENE := preload("res://UI/Views/MidiView/scoreNode.tscn")
 
 ## 排行榜单次加载条数
 const LOAD_LIMIT := 50
+## 滚动到距底部多少像素内触发加载下一页
+const LOAD_MORE_MARGIN := 240.0
 
 ## 当前关联的 MIDI（用于刷新）
 var _current_midi: MidiData = null
@@ -38,9 +42,23 @@ var _cached_stats_text: String = ""
 ## 缓存排行榜是否已上屏；为真时跳过会 clear_items() 的 _show_message。
 var _cache_rendered: bool = false
 
+## 排行榜池化列表：池项复用，滚动/惯性/拖动由外层 ScrollContainer 负责
+var _vlist: VirtualListLib = null
+## 当前已加载的榜单条目（服务端原始条目；离线时仅本地最佳一条）
+var _rows: Array = []
+## 服务端返回的总条数（-1 = 响应未提供）
+var _total_count: int = -1
+## 是否还有下一页
+var _has_more: bool = false
+## 下一页请求进行中
+var _loading_more: bool = false
+## 当前展示的是离线本地最佳成绩（单条）
+var _local_best_mode: bool = false
+
 ## Top 汇总行（OptionPanel/OptTabs/RankPanel/Total）是 ScoreList 的兄弟节点。
 ## 用相对路径取，不必给场景节点加 unique_name_in_owner。
 @onready var _stats_label: Label = get_node("../Total") as Label
+@onready var _list_content: Control = get_node("ListContent") as Control
 
 ## 汇总行降级文案：拿不到在线数据时显示一句提示，绝不回落占位假数字。
 const _STATS_LOADING: String = "在线统计加载中..."
@@ -51,15 +69,101 @@ const _STATS_EMPTY: String = "暂无在线成绩统计"
 
 func _ready() -> void:
 	super._ready()
+	_setup_vlist()
+	var bar := get_v_scroll_bar()
+	if not bar.value_changed.is_connected(_on_scroll_value_changed):
+		bar.value_changed.connect(_on_scroll_value_changed)
+	if not resized.is_connected(_schedule_load_more_check):
+		resized.connect(_schedule_load_more_check)
 	EvtBus.online_state_changed.connect(_on_online_state_changed)
 	EvtBus.score_uploaded.connect(_on_score_uploaded)
 	EvtBus.score_upload_failed.connect(_on_score_upload_failed)
 
-## 可见性变化：排行榜标签页切回时把缓存的消息经 FailMessage 展示
+func _setup_vlist() -> void:
+	if _vlist != null or _list_content == null:
+		return
+	_vlist = VirtualListLib.new()
+	_vlist.columns = 1
+	_vlist.row_gap = 10.0
+	_vlist.stretch_width = true
+	_vlist.margin_rows = 3
+	_vlist.on_row_ready = _on_score_row_ready
+	_vlist.on_row_bind = _on_score_row_bind
+	_vlist.setup(self, _list_content, SCORE_NODE_SCENE)
+
+func _on_score_row_ready(node: Control) -> void:
+	var item = node
+	if item == null or not item.has_method("setup_score"):
+		GLogger.warning("ScoreList: 排行榜列表项类型不符", "MidiView")
+		return
+	item.detail_requested.connect(_on_score_detail_requested)
+
+func _on_score_row_bind(node: Control, idx: int) -> void:
+	var item = node
+	if item == null or not item.has_method("setup_score"):
+		GLogger.warning("ScoreList: 排行榜列表项类型不符", "MidiView")
+		return
+	if idx < 0 or idx >= _rows.size():
+		GLogger.warning("ScoreList: 排行榜列表项索引越界 (%d)" % idx, "MidiView")
+		return
+	var raw: Variant = _rows[idx]
+	if not (raw is Dictionary):
+		GLogger.warning("ScoreList: 排行榜列表项数据格式错误 (%d)" % idx, "MidiView")
+		return
+	_apply_score_row(item, raw as Dictionary, idx)
+
+func _apply_score_row(item, s: Dictionary, idx: int) -> void:
+	var is_local := _local_best_mode
+	var rank_pos := 1 if is_local else idx + 1
+	var record: Dictionary = s.duplicate(true)
+	record["_leaderboard_rank"] = rank_pos
+	record["_midi_hash"] = _current_midi.file_hash if _current_midi != null else ""
+	record["_is_local_best"] = is_local
+	item.set_record(record)
+	var rank_str := str(s.get("rank", "F"))
+	item.setup_score(
+		rank_pos,
+		int(s.get("totalScore", 0)),
+		rank_str,
+		float(s.get("accuracy", 0.0)) * 100.0,
+		float(s.get("pp", 0.0)),
+		int(s.get("maxCombo", 0)),
+		int(s.get("perfectCount", 0)),
+		int(s.get("greatCount", 0)),
+		int(s.get("goodCount", 0)),
+		int(s.get("badCount", 0)),
+		int(s.get("missCount", 0))
+	)
+	# W 评级（中途退出）：整体半透明
+	item.set_withdraw_state(rank_str == "W")
+	if is_local:
+		# 本地最佳固定排名第 1，成绩行无头像需求，保持默认头像占位
+		item.setup_avatar("")
+		item.setup_player_name("Offline Score")
+		return
+	# 展示名优先 displayName（昵称），回落登录名 username；username 仍用于账号定位
+	var display_name = s.get("displayName")
+	var username = s.get("username")
+	var shown: String = ""
+	if display_name != null and not str(display_name).is_empty():
+		shown = str(display_name)
+	elif username != null:
+		shown = str(username)
+	item.setup_player_name(shown)
+	# 加载玩家头像（服务端返回 avatarUrl，可能为 null）
+	var avatar_url = s.get("avatarUrl")
+	item.setup_avatar(str(avatar_url) if avatar_url != null else "")
+
+func _focus_default() -> Control:
+	if _vlist == null or _rows.is_empty():
+		return null
+	return _vlist.focus_control(0)
+
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_VISIBILITY_CHANGED and is_visible_in_tree() \
-			and not _pending_message.is_empty():
-		_apply_message()
+	if what == NOTIFICATION_VISIBILITY_CHANGED and is_visible_in_tree():
+		if not _pending_message.is_empty():
+			_apply_message()
+		_schedule_load_more_check()
 
 ## 连接失败提示：带上 NetManager 记录的具体原因（解析失败/超时/握手失败…）。
 ## Android 玩家拿不到应用私有目录里的日志，截图这一句就是最直接可回传的证据。
@@ -237,7 +341,13 @@ func load_scores(midi: MidiData) -> void:
 			_show_message("数据格式错误")
 		return
 
-	var scores = data.get("scores", [])
+	var scores_raw = data.get("scores", [])
+	if not (scores_raw is Array):
+		_fail_stats(_STATS_UNAVAILABLE)
+		if not _cache_rendered:
+			_show_message("数据格式错误")
+		return
+	var scores: Array = scores_raw
 	_has_loaded_online_result = true
 	# 成功响应（含合法空数组）才写回，且在代次校验之后，慢响应不会污染新谱面
 	OnlineCache.write("charts", midi.file_hash + "|leaderboard50", scores)
@@ -247,11 +357,101 @@ func load_scores(midi: MidiData) -> void:
 		_show_message("暂无成绩记录")
 		return
 
-	_render_scores(scores)
+	var total_count := _response_total(data as Dictionary)
+	var has_more := _page_has_more(total_count, scores.size(), LOAD_LIMIT)
+	_render_scores(scores, total_count, has_more)
+	_schedule_load_more_check()
 
 	# 列表渲染完后再取全服聚合统计：只在确实有在线成绩时才请求，
 	# 与列表共用 request_version，切谱面时丢弃过期响应。
 	await _load_stats(midi.file_hash, request_version)
+
+## 服务端响应中的总条数；未提供返回 -1
+func _response_total(data: Dictionary) -> int:
+	var raw = data.get("total", null)
+	if raw is int or raw is float:
+		return int(raw)
+	return -1
+
+## 根据总条数与当前页大小判断是否还有下一页
+func _page_has_more(total_count: int, loaded_after: int, page_size: int) -> bool:
+	if total_count >= 0:
+		return loaded_after < total_count
+	return page_size >= LOAD_LIMIT
+
+func _on_scroll_value_changed(_value: float) -> void:
+	_check_load_more()
+
+## 等一帧布局完成后再检查是否接近底部，避免刚填充列表时滚动范围尚未更新
+func _schedule_load_more_check() -> void:
+	if not is_inside_tree():
+		return
+	await get_tree().process_frame
+	if is_inside_tree():
+		_check_load_more()
+
+## 当前可见列表接近底部时继续加载下一页
+func _check_load_more() -> void:
+	if not is_inside_tree() or not is_visible_in_tree():
+		return
+	if _loading or _loading_more or not _has_more or _local_best_mode:
+		return
+	if _current_midi == null or _current_midi.file_hash.is_empty():
+		return
+	if _rows.is_empty():
+		return
+	if ServiceHub.net == null or not ServiceHub.net.is_online:
+		return
+	if ServiceHub.score == null:
+		return
+	var bar := get_v_scroll_bar()
+	if bar.max_value - (bar.value + bar.page) > LOAD_MORE_MARGIN:
+		return
+	_load_more_page()
+
+## 请求下一页排行榜条目并追加到列表尾部
+func _load_more_page() -> void:
+	if _loading_more or not _has_more or _current_midi == null:
+		return
+	if ServiceHub.score == null:
+		return
+	var request_version := _request_version
+	var midi_hash := _current_midi.file_hash
+	var offset := _rows.size()
+	_loading_more = true
+	var result: Dictionary = await ServiceHub.score.get_leaderboard(
+		midi_hash, LOAD_LIMIT, offset)
+	if request_version != _request_version:
+		return  # 切谱面/刷新后旧请求作废，load_scores 已重置状态
+	_loading_more = false
+	if not result.get("ok", false):
+		GLogger.warning("ScoreList: 加载下一页失败 offset=%d: %s" % [
+			offset, str(result.get("error", ""))], "MidiView")
+		return
+	var data = result.get("data")
+	if not (data is Dictionary):
+		GLogger.warning("ScoreList: 下一页数据格式错误 offset=%d" % offset, "MidiView")
+		return
+	var scores_raw = data.get("scores", [])
+	if not (scores_raw is Array):
+		GLogger.warning("ScoreList: 下一页 scores 字段格式错误 offset=%d" % offset, "MidiView")
+		return
+	var page_scores: Array = scores_raw
+	if page_scores.is_empty():
+		_has_more = false
+		return
+	var loaded_after := _rows.size() + page_scores.size()
+	var total_count := _response_total(data as Dictionary)
+	if total_count >= 0:
+		_total_count = maxi(total_count, loaded_after)
+		_has_more = loaded_after < _total_count
+	else:
+		_total_count = -1
+		_has_more = page_scores.size() >= LOAD_LIMIT
+	_rows.append_array(page_scores)
+	if _vlist != null:
+		_vlist.set_total(_rows.size(), false)
+	_schedule_load_more_check()
 
 ## 拉取 /api/scores/stats 并刷新 RankPanel/Total 汇总行。
 ## 字段口径：totalPlays = 全服非 W（中途退出）游玩次数，avgScore/avgPp/avgAccuracy 为均值；
@@ -298,51 +498,15 @@ func _fail_stats(fallback: String) -> void:
 
 
 ## 排行榜列表渲染（缓存快照与在线响应共用同一套渲染逻辑）。
-func _render_scores(scores: Array) -> void:
+func _render_scores(scores: Array, total_count: int = -1, has_more: bool = false) -> void:
 	_hide_message()
-	clear_items()
-	for i in range(scores.size()):
-		var s = scores[i]
-		if not s is Dictionary:
-			continue
-		var node = create_and_add_item(str(s.get("id", i)), "score")
-		var rank_pos := i + 1  # 排名从 1 开始
-		var record: Dictionary = s.duplicate(true)
-		record["_leaderboard_rank"] = rank_pos
-		record["_midi_hash"] = _current_midi.file_hash if _current_midi != null else ""
-		record["_is_local_best"] = false
-		node.set_record(record)
-		node.detail_requested.connect(_on_score_detail_requested)
-		var accuracy_pct := float(s.get("accuracy", 0.0)) * 100.0
-		var rank_str := str(s.get("rank", "F"))
-		node.setup_score(
-			rank_pos,
-			int(s.get("totalScore", 0)),
-			rank_str,
-			accuracy_pct,
-			float(s.get("pp", 0.0)),
-			int(s.get("maxCombo", 0)),
-			int(s.get("perfectCount", 0)),
-			int(s.get("greatCount", 0)),
-			int(s.get("goodCount", 0)),
-			int(s.get("badCount", 0)),
-			int(s.get("missCount", 0))
-		)
-		# W 评级（中途退出）：整体半透明
-		node.set_withdraw_state(rank_str == "W")
-		# 展示名优先 displayName（昵称），回落登录名 username；username 仍用于账号定位
-		var display_name = s.get("displayName")
-		var username = s.get("username")
-		var shown: String = ""
-		if display_name != null and not str(display_name).is_empty():
-			shown = str(display_name)
-		elif username != null:
-			shown = str(username)
-		node.setup_player_name(shown)
-		# 加载玩家头像（服务端返回 avatarUrl，可能为 null）
-		var avatar_url = s.get("avatarUrl")
-		var avatar_url_str := str(avatar_url) if avatar_url != null else ""
-		node.setup_avatar(avatar_url_str)
+	_rows = scores.duplicate(true)
+	_total_count = total_count
+	_has_more = has_more
+	_loading_more = false
+	_local_best_mode = false
+	if _vlist != null:
+		_vlist.set_total(_rows.size(), true)
 
 ## 只改汇总行文案
 func _set_stats_message(msg: String) -> void:
@@ -366,29 +530,26 @@ func _show_local_best(midi: MidiData) -> void:
 		return
 	_hide_message()
 	clear_items()
-	var node := create_and_add_item("local_best", "score")
-	var record: Dictionary = local.duplicate(true)
-	record["_leaderboard_rank"] = 1
-	record["_midi_hash"] = midi.file_hash
-	record["_is_local_best"] = true
-	node.set_record(record)
-	node.detail_requested.connect(_on_score_detail_requested)
-	# 本地最佳固定排名第 1，成绩行无头像需求，保持默认头像占位
-	node.setup_avatar("")
-	node.setup_player_name("Offline Score")
-	node.setup_score(
-			1,
-			int(local.get("totalScore", 0)),
-			str(local.get("rank", "F")),
-			float(local.get("accuracy", 0.0)) * 100.0,
-			float(local.get("pp", 0.0)),
-			int(local.get("maxCombo", 0)),
-			int(local.get("perfectCount", 0)),
-			int(local.get("greatCount", 0)),
-			int(local.get("goodCount", 0)),
-			int(local.get("badCount", 0)),
-			int(local.get("missCount", 0))
-		)
+	_local_best_mode = true
+	_rows = [local.duplicate(true)]
+	_total_count = 1
+	_has_more = false
+	if _vlist != null:
+		_vlist.set_total(_rows.size(), true)
+
+## 清空排行榜列表（保留池，释放当前绑定）
+func clear_items() -> void:
+	_rows.clear()
+	_total_count = -1
+	_has_more = false
+	_loading_more = false
+	_local_best_mode = false
+	if _vlist != null:
+		_vlist.clear()
+	selected_item = -1
+	need_snap = false
+	_snap_active = false
+	scroll_vertical = 0
 
 ## 点击排行榜条目：从条目矩形展开成绩详情弹窗
 func _on_score_detail_requested(record: Dictionary, source_rect: Rect2) -> void:
