@@ -14,6 +14,7 @@ static var mappings: Dictionary = {
 	"show_advanced_settings": {"key": "show_advanced_settings", "value_type": "int"},
 	"ui_scale_mode": {"key": "ui_scale_mode", "value_type": "int"},
 	"split_song_list": {"key": "split_song_list", "value_type": "int"},
+	"reset_midi_return_path": {"key": "reset_midi_return_path", "value_type": "int"},
 	"enable_log_console": {"key": "enable_log_console", "value_type": "int"},
 	"save_log_file": {"key": "save_log_file", "value_type": "int"},
 	"language": {"key": "language", "value_type": "int"},
@@ -251,7 +252,7 @@ static func validate_value(setting_id: String, value: Variant) -> bool:
 	match setting_id:
 		"ui_scale_mode":
 			return int(value) in [0, 1, 3, 4]
-		"split_song_list":
+		"split_song_list", "reset_midi_return_path":
 			return int(value) in [0, 1]
 		"perfect_time", "great_time", "good_time", "bad_time":
 			return float(value) > 0.0

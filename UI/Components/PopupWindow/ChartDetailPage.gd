@@ -665,8 +665,8 @@ func _on_download_pressed() -> void:
 	download_requested.emit(_item)
 
 ## 按 hash 反查本地曲库后进 MIDI_VIEW。有专辑 / 歌曲归属时走标准导航，
-## 让 MidiView 带出同歌曲的其它谱面并把返回链落在歌曲 / 专辑层级；
-## 归属失效时退回直达路径，保证点击一定有响应。
+## 让 MidiView 带出同歌曲的其它谱面；返回路径由“重置返回路径”设置决定，
+## 默认返回来源页，开启后固定落在歌曲 / 专辑层级；归属失效时退回直达路径，保证点击一定有响应。
 ## 弹窗是全屏层，必须先收起再切视图，否则会盖住新页面。
 func _open_midi_view() -> void:
 	var hash_str := str(_item.get("hash", ""))

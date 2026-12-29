@@ -870,6 +870,19 @@ static func get_setting_groups() -> Array:
 				]
 			},
 			{
+				"id": "reset_midi_return_path",
+				"advanced": true,
+				"name_en": "Reset Return Path",
+				"name_zh": "重置返回路径",
+				"description": "开启后从谱面详情界面返回时固定回到歌曲列表",
+				"type": "TYPE_OPTION",
+				"apply_mode": "immediate",
+				"options": [
+					{"text_en": "Off", "text_zh": "关闭"},
+					{"text_en": "On", "text_zh": "开启"}
+				]
+			},
+			{
 				"id": "main_background",
 				"advanced": true,
 				"name_en": "Main Background",

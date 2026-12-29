@@ -1055,7 +1055,7 @@ func _on_card_download_requested(item: Dictionary) -> void:
 ## 卡片「已下载」按钮：按 hash 反查本地曲库后进 MIDI_VIEW。
 ## 导航调用序列与 PopupWindow/ChartDetailPage._open_midi_view() 保持一致，
 ## 只是不需要收起详情弹窗（从卡片进入时弹窗并未打开），
-## 保证「详情弹窗查看谱面」与「商店卡片已下载」两个入口的返回链行为相同。
+## 保证「详情弹窗查看谱面」与「商店卡片已下载」两个入口的返回链行为相同（受“重置返回路径”设置控制）。
 func _on_card_open_requested(item: Dictionary) -> void:
 	var hash_str := str(item.get("hash", ""))
 	if hash_str.is_empty():

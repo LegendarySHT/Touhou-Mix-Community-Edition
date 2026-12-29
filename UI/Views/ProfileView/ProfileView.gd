@@ -1816,7 +1816,7 @@ func _draft_download_error_text(result: Dictionary) -> String:
 
 ## 跳转到该草稿对应的 MidiView（需求 R7）。
 ## 复用 ChartDetailPage._open_midi_view 的策略：有专辑/歌曲归属走标准导航，
-## 让 MidiView 带出同歌曲的其它谱面并把返回链落在歌曲/专辑层级；否则直达。
+## 让 MidiView 带出同歌曲的其它谱面；返回路径由“重置返回路径”设置决定，默认返回来源页；否则直达。
 func _open_draft_in_midi_view(hash_str: String) -> void:
 	var midi: MidiData = DataMGR.get_midi_by_id(hash_str)
 	if midi == null:

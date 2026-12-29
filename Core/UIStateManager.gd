@@ -154,8 +154,9 @@ func _restore_saved_navigation_impl() -> void:
 
 ## 公共导航：从任意页面进入指定专辑/歌曲
 ## song_id 为空时只到 SongView；非空时进入 MidiView 并由 NavigationState 的 midi_id 预选。
-## 返回链固定为 MIDI_VIEW → SONG_VIEW → ALBUM_VIEW（或 SONG_VIEW → ALBUM_VIEW）。
 ## 启动导航恢复与外部导入跳转共用，避免两处各写一套历史栈处理。
+## 从其它页面进入时默认保留来源页的返回路径；开启“重置返回路径”后改为固定返回链
+## MIDI_VIEW → SONG_VIEW → ALBUM_VIEW（或 SONG_VIEW → ALBUM_VIEW）。
 ## save_navigation=false 时不写 NavigationState（启动恢复失败回退时用）。
 func navigate_to_album_song(album_id: String, song_id: String = "", midi_id: String = "",
 		save_navigation: bool = true) -> void:
@@ -170,14 +171,16 @@ func navigate_to_album_song(album_id: String, song_id: String = "", midi_id: Str
 		midi_id = ""
 	if save_navigation:
 		NavigationState.save(album_id, song_id, midi_id)
+	var reset_return_path := ServiceHub.config.get_int("reset_midi_return_path", 0) == 1
 
-	# 已在 MidiView：只切到目标歌曲并重置返回链，不再走页面转场
+	# 已在 MidiView：只切到目标歌曲，不再走页面转场；开启重置返回路径时回到固定返回链
 	if current_state == UIState.MIDI_VIEW and not song_id.is_empty():
-		state_history.clear()
-		state_history.append(UIState.ALBUM_VIEW)
-		state_history.append(UIState.SONG_VIEW)
-		previous_state = UIState.SONG_VIEW
-		EvtBus.album_selected.emit(album_id)
+		if reset_return_path:
+			state_history.clear()
+			state_history.append(UIState.ALBUM_VIEW)
+			state_history.append(UIState.SONG_VIEW)
+			previous_state = UIState.SONG_VIEW
+			EvtBus.album_selected.emit(album_id)
 		EvtBus.emit_song_selected(song_id)
 		return
 
@@ -193,16 +196,23 @@ func navigate_to_album_song(album_id: String, song_id: String = "", midi_id: Str
 		EvtBus.emit_song_selected(song_id)
 		return
 
-	# 其它页面（设置/商店/音轨/打歌等）：直达目标页，手动构造返回链，避免多级转场叠加
+	# 其它页面（设置/商店/音轨/打歌等）：默认保留来源页压栈，返回可回到原页面
 	if current_state != UIState.ALBUM_VIEW and current_state != UIState.NONE:
-		state_history.clear()
-		state_history.append(UIState.ALBUM_VIEW)
-		EvtBus.album_selected.emit(album_id)
-		if song_id.is_empty():
-			change_state(UIState.SONG_VIEW, false)
+		if reset_return_path:
+			state_history.clear()
+			state_history.append(UIState.ALBUM_VIEW)
+			EvtBus.album_selected.emit(album_id)
+			if song_id.is_empty():
+				change_state(UIState.SONG_VIEW, false)
+				return
+			state_history.append(UIState.SONG_VIEW)
+			change_state(UIState.MIDI_VIEW, false)
+			EvtBus.emit_song_selected(song_id)
 			return
-		state_history.append(UIState.SONG_VIEW)
-		change_state(UIState.MIDI_VIEW, false)
+		if song_id.is_empty():
+			change_state(UIState.SONG_VIEW, true)
+			return
+		change_state(UIState.MIDI_VIEW, true)
 		EvtBus.emit_song_selected(song_id)
 		return
 
