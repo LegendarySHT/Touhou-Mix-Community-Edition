@@ -1004,7 +1004,11 @@ func _force_restart_prompt() -> void:
 		if get_tree() == null:
 			return
 		if confirmed:
-			get_tree().quit()
+			var main := GlobalNodes.main
+			if main != null and main.has_method("shutdown_and_quit"):
+				main.shutdown_and_quit()
+			else:
+				get_tree().quit()
 			return
 		# 其他途径关闭（Android 返回键等）→ 循环重开，直到玩家退出游戏
 

@@ -100,6 +100,10 @@ func _notification(what: int) -> void:
 		# 该通知在引擎挂起前于主线程触发，与 AndroidBridge.onMainPause 同源。
 		if ServiceHub.memory != null:
 			ServiceHub.memory.set_background(true)
+		# 后台主循环会停摆（deferred 不会执行），同步 checkpoint 把 WAL 合并回主库，
+		# 避免进程被系统回收时 charts-log.ldb 长期残留
+		if ChartDB != null:
+			ChartDB.Checkpoint()
 
 ## 应用退出清理：关闭 CoverLoader 线程池并刷写 LiteDB，再退出
 func shutdown_and_quit() -> void:
@@ -155,7 +159,7 @@ func _handle_back_request() -> void:
 	# 主界面 → 显示退出确认
 	if UiStatMGR.current_state == UIStateManager.UIState.ALBUM_VIEW:
 		if await PopupWindow.instance.show_message("确定要退出游戏吗？", true):
-			get_tree().quit()
+			shutdown_and_quit()
 
 	# 打歌界面 → 交由 PlayView 处理（准备阶段切暂停菜单/暂停后继续等逻辑都在其中）
 	elif UiStatMGR.current_state == UIStateManager.UIState.PLAY_VIEW:

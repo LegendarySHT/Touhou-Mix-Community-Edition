@@ -637,7 +637,11 @@ func request_restart() -> bool:
 	var err := OS.create_process(executable, args)
 	if err == OK:
 		if get_tree() != null:
-			get_tree().quit()
+			var main := get_tree().current_scene
+			if main != null and main.has_method("shutdown_and_quit"):
+				main.shutdown_and_quit()
+			else:
+				get_tree().quit()
 		return true
 	GLogger.warning("Auto restart failed (err %d), forcing restart prompt" % err, "StorageMGR")
 	return false

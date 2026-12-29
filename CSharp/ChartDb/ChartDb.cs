@@ -42,6 +42,7 @@ public partial class ChartDb : Node
     private readonly object _lock = new();
     private bool _isOpen;
     private string _oldCachePath = "";
+    private string _dbLogPath = "";
 
     // ========== 简繁日搜索规范化（OpenccNetLib） ==========
     // 链式 jp2t→t2s：日文新字体 → 传统 → 简体，让 简/繁/日 三种写法互搜。
@@ -138,6 +139,9 @@ public partial class ChartDb : Node
                     _mainThreadId = System.Environment.CurrentManagedThreadId;
                     try { _resZstdPath = ProjectSettings.GlobalizePath("res://CSharp/ChartDb/dicts/dictionary_maxlength.zstd"); } catch { }
                     CallDeferred(nameof(_DeferredInitNormalizer));
+                    _dbLogPath = dbPath.EndsWith(".ldb", StringComparison.OrdinalIgnoreCase)
+                        ? dbPath.Substring(0, dbPath.Length - 4) + "-log.ldb"
+                        : dbPath + "-log.ldb";
                     return true;
                 }
                 catch (Exception e)
@@ -213,9 +217,75 @@ public partial class ChartDb : Node
     {
         lock (_lock)
         {
-            _db?.Dispose();
-            _db = null;
-            _isOpen = false;
+            if (_db == null)
+            {
+                _isOpen = false;
+                return;
+            }
+            long before = GetFileSize(_dbLogPath);
+            try
+            {
+                _db.Checkpoint();
+            }
+            catch (Exception e)
+            {
+                ThreadSafeLog.PrintErr($"[ChartDb] Shutdown checkpoint failed: {e.Message}");
+            }
+            try
+            {
+                _db.Dispose();
+            }
+            finally
+            {
+                _db = null;
+                _isOpen = false;
+            }
+            long after = GetFileSize(_dbLogPath);
+            ThreadSafeLog.Print($"[ChartDb] Shutdown checkpoint done, log {before} -> {after} bytes");
+        }
+    }
+
+    public override void _ExitTree()
+    {
+        CloseDb();
+    }
+
+    /// <summary>
+    /// 立即执行一次 LiteDB checkpoint：把尚未合并的事务日志写回主库。
+    /// 供应用切后台时同步调用（后台主循环停摆，不能用 deferred）。
+    /// </summary>
+    public void Checkpoint()
+    {
+        lock (_lock)
+        {
+            if (_db == null || !_isOpen)
+                return;
+            long before = GetFileSize(_dbLogPath);
+            try
+            {
+                _db.Checkpoint();
+            }
+            catch (Exception e)
+            {
+                ThreadSafeLog.PrintErr($"[ChartDb] Checkpoint failed: {e.Message}");
+                return;
+            }
+            long after = GetFileSize(_dbLogPath);
+            if (before > 0 || after > 0)
+                ThreadSafeLog.Print($"[ChartDb] Checkpoint done, log {before} -> {after} bytes");
+        }
+    }
+
+    private static long GetFileSize(string path)
+    {
+        try
+        {
+            var info = new System.IO.FileInfo(path);
+            return info.Exists ? info.Length : 0;
+        }
+        catch
+        {
+            return 0;
         }
     }
 
