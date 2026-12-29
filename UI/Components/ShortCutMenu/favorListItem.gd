@@ -43,6 +43,10 @@ const TAP_MOVE_THRESHOLD := 15.0
 # 名称完整文本（用于重命名交互）
 var _name_full_text: String = ""
 
+# 样式盒按主题缓存（只读共享）；最近一次已应用的视觉状态键
+static var _style_cache: Dictionary = {}
+var _applied_visual_key: String = ""
+
 # 名称触摸追踪状态：用于区分“点击重命名”与“滚动拖拽”
 var _touch_start_pos: Vector2 = Vector2.ZERO
 var _touch_pending: bool = false   # 是否有待释放的触摸
@@ -55,10 +59,12 @@ func _ready() -> void:
 
 ## 设置组件缩放系数（在加入场景树前调用）；按设计尺寸同步压缩内部布局与字号
 func set_design_scale(p_scale: float) -> void:
-	design_scale = maxf(p_scale, 0.01)
+	var next_scale := maxf(p_scale, 0.01)
+	if is_equal_approx(design_scale, next_scale):
+		return
+	design_scale = next_scale
 	if is_node_ready():
 		_apply_design_scale_layout()
-		apply_theme()
 
 func _apply_design_scale_layout() -> void:
 	var s := design_scale
@@ -77,6 +83,33 @@ func _apply_design_scale_layout() -> void:
 	action_icon_wrap.custom_minimum_size = Vector2(40.0 * s, 40.0 * s)
 	action_icon_wrap.offset_left = -50.0 * s
 	action_icon_wrap.offset_top = -50.0 * s
+	GlassStyle.apply_font(name_label, "medium", maxi(1, roundi(20.0 * s)))
+	GlassStyle.apply_font(name_edit, "medium", maxi(1, roundi(18.0 * s)))
+	GlassStyle.apply_font(midi_count_label, "regular", maxi(1, roundi(14.0 * s)))
+
+## 按主题生成并缓存四种状态的样式盒，避免反复修改场景共享样式资源
+static func _theme_styleboxes(light: bool, accent: Color) -> Dictionary:
+	var key := "%s:%s" % [light, accent.to_html()]
+	if _style_cache.has(key):
+		return _style_cache[key]
+	var bg_normal := Color(1, 1, 1, 0.42) if light else Color(1, 1, 1, 0.06)
+	var bg_hover := Color(1, 1, 1, 0.58) if light else Color(1, 1, 1, 0.11)
+	var bg_pressed := Color(accent.r, accent.g, accent.b, 0.18 if light else 0.22)
+	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.15)
+	var bg_map := {"normal": bg_normal, "hover": bg_hover, "pressed": bg_pressed, "focus": bg_hover}
+	var border_map := {"normal": border, "hover": accent, "pressed": accent, "focus": accent}
+	var styles := {}
+	for state in bg_map:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = bg_map[state]
+		sb.border_color = border_map[state]
+		sb.set_border_width_all(1)
+		sb.set_corner_radius_all(4)
+		if state == "focus":
+			sb.draw_center = false
+		styles[state] = sb
+	_style_cache[key] = styles
+	return styles
 
 ## 应用主题色：根按钮四态随主题改色（原本写死的深色在浅色模式下会残留）
 ## normal 用 surface_low：ShortCutMenu 面板是 surface_high、MidiFavorPanel 面板是 surface，
@@ -86,27 +119,17 @@ func apply_theme() -> void:
 		return
 	var light := GlassStyle.is_light()
 	var accent := GlassStyle.accent_fill("violet")
-	var bg_normal := Color(1, 1, 1, 0.42) if light else Color(1, 1, 1, 0.06)
-	var bg_hover := Color(1, 1, 1, 0.58) if light else Color(1, 1, 1, 0.11)
-	var bg_pressed := Color(accent.r, accent.g, accent.b, 0.18 if light else 0.22)
-	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.15)
-	var bg_map := {"normal": bg_normal, "hover": bg_hover, "pressed": bg_pressed, "focus": bg_hover}
-	var border_map := {"normal": border, "hover": accent, "pressed": accent, "focus": accent}
-	for state in bg_map:
-		var raw: StyleBox = get_theme_stylebox(state)
-		if raw is StyleBoxFlat:
-			var sb := raw as StyleBoxFlat
-			sb.bg_color = bg_map[state]
-			sb.border_color = border_map[state]
-			sb.set_border_width_all(1)
-			sb.set_corner_radius_all(4)
+	var visual_key := "%s|%s" % [light, accent.to_html()]
+	if visual_key == _applied_visual_key:
+		return
+	_applied_visual_key = visual_key
+	var styles := _theme_styleboxes(light, accent)
+	for state in styles:
+		add_theme_stylebox_override(state, styles[state])
 	var name_color := GlassStyle.text_primary()
 	var count_color := GlassStyle.text_dim()
 	name_label.add_theme_color_override("font_color", name_color)
 	midi_count_label.add_theme_color_override("font_color", count_color)
-	GlassStyle.apply_font(name_label, "medium", maxi(1, roundi(20.0 * design_scale)))
-	GlassStyle.apply_font(name_edit, "medium", maxi(1, roundi(18.0 * design_scale)))
-	GlassStyle.apply_font(midi_count_label, "regular", maxi(1, roundi(14.0 * design_scale)))
 
 func _exit_tree() -> void:
 	if ThemeMGR:

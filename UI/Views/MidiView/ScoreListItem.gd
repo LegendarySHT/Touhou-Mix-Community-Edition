@@ -56,18 +56,6 @@ func apply_theme() -> void:
 	add_theme_stylebox_override("hover_pressed", pressed.duplicate() as StyleBoxFlat)
 	add_theme_stylebox_override("focus", focus)
 
-	GlassStyle.apply_font(%Rank, "medium", 24)
-	GlassStyle.apply_font(%Name, "semibold", 24)
-	GlassStyle.apply_font(%Perfect, "medium", 16)
-	GlassStyle.apply_font(%Great, "medium", 16)
-	GlassStyle.apply_font(%Good, "medium", 16)
-	GlassStyle.apply_font(%Bad, "medium", 16)
-	GlassStyle.apply_font(%Miss, "medium", 16)
-	GlassStyle.apply_font(%MaxCombo, "medium", 16)
-	GlassStyle.apply_font(%Score, "medium", 24)
-	GlassStyle.apply_font(%Acc, "regular", 15)
-	GlassStyle.apply_font(%PP, "display", 38)
-	GlassStyle.apply_font(%PPUnit, "medium", 16)
 	%Rank.add_theme_color_override("font_color", accent_text)
 	if %Name.has_method("set_locked_color"):
 		%Name.call("set_locked_color", primary)
@@ -82,13 +70,10 @@ func apply_theme() -> void:
 	%PPUnit.add_theme_color_override("font_color", accent_text)
 	var settings: LabelSettings = %ScoreRank.label_settings
 	if settings:
-		settings.font = GlassStyle.font("display", 30)
-		settings.font_size = 30
 		settings.font_color = accent_text
 	%Avatar.set("corner_radius", 4.0)
 	if %Name.has_method("refresh"):
 		%Name.call("refresh")
-	_update_scale()
 
 
 func _make_box(bg: Color, border: Color) -> StyleBoxFlat:
@@ -114,18 +99,23 @@ func _update_scale() -> void:
 	hbox.offset_right = -140.0 * k
 	hbox.add_theme_constant_override("separation", maxi(1, roundi(12.0 * sc)))
 	var font_sizes := {
-		%Rank: 24.0, %Name: 24.0,
-		%Perfect: 16.0, %Great: 16.0, %Good: 16.0, %Bad: 16.0, %Miss: 16.0, %MaxCombo: 16.0,
-		%Score: 24.0, %Acc: 15.0, %PP: 38.0, %PPUnit: 16.0,
+		%Rank: ["medium", 24.0], %Name: ["semibold", 24.0],
+		%Perfect: ["medium", 16.0], %Great: ["medium", 16.0], %Good: ["medium", 16.0],
+		%Bad: ["medium", 16.0], %Miss: ["medium", 16.0], %MaxCombo: ["medium", 16.0],
+		%Score: ["medium", 24.0], %Acc: ["regular", 15.0], %PP: ["display", 38.0], %PPUnit: ["medium", 16.0],
 	}
 	for lbl in font_sizes:
 		var ctrl := lbl as Control
+		var spec: Array = font_sizes[lbl]
 		ctrl.scale = Vector2.ONE
-		ctrl.add_theme_font_size_override("font_size", maxi(1, roundi(float(font_sizes[lbl]) * sc)))
+		GlassStyle.apply_font(ctrl, str(spec[0]), maxi(1, roundi(float(spec[1]) * sc)))
 	%ScoreRank.scale = Vector2.ONE
 	var settings: LabelSettings = %ScoreRank.label_settings
 	if settings:
+		settings.font = GlassStyle.font("display", 30)
 		settings.font_size = maxi(1, roundi(30.0 * sc))
+	if %Name.has_method("refresh"):
+		%Name.call("refresh")
 	%Rank.custom_minimum_size.x = 44.0 * sc
 	%ScoreRank.custom_minimum_size.x = 50.0 * sc
 	%MaxCombo.custom_minimum_size.x = 80.0 * sc

@@ -116,7 +116,7 @@ func apply_responsive_layout(item_width: float) -> void:
 	var h := expanded_height_for_width(item_width) if _expanded else collapsed_height_for_width(item_width)
 	custom_minimum_size = Vector2(custom_minimum_size.x, h)
 	var title_size := maxi(1, roundi((26.0 + 8.0 * (1.0 if _expanded else 0.0)) * _layout_scale))
-	%MidiName.add_theme_font_size_override("font_size", title_size)
+	GlassStyle.apply_font(%MidiName, "title", title_size)
 	if %MidiName.has_method("refresh"):
 		%MidiName.call("refresh")
 
@@ -138,8 +138,6 @@ func apply_theme() -> void:
 		button.add_theme_stylebox_override("pressed", pressed)
 		button.add_theme_stylebox_override("hover_pressed", pressed.duplicate() as StyleBoxFlat)
 		button.add_theme_stylebox_override("focus", focus)
-	GlassStyle.apply_font(%MidiName, "title", maxi(1, roundi((26.0 + 8.0 * (1.0 if _expanded else 0.0)) * _layout_scale)))
-	_apply_font_sizes()
 	var line := get_node("VBoxC/Line") as Panel
 	var line_sb := line.get_theme_stylebox("panel") as StyleBoxFlat
 	if line_sb:

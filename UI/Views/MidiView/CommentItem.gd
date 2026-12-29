@@ -8,18 +8,31 @@ signal interaction_invalidated(result: Dictionary)
 
 @onready var like_btn: Button = $HBox/VBox/Foot/Like
 
+var _card_sb: StyleBoxFlat = null
+
 
 func _ready() -> void:
 	ThemeMGR.register_theme_applier(self)
 	apply_theme()
+	refresh_layout()
 
 
 func _exit_tree() -> void:
 	ThemeMGR.unregister_theme_applier(self)
 
 
-## 按当前界面比例缩放评论卡片最小尺寸、内边距与字号
+## 按当前界面比例缩放评论卡片最小尺寸、内边距与字号（不重刷主题配色）
+func refresh_layout() -> void:
+	_apply_layout_scale(ThemeMGR.get_design_scale(get_viewport_rect().size))
+
 func _apply_layout_scale(k: float) -> void:
+	var card := _card_stylebox()
+	card.content_margin_left = 16.0 * k
+	card.content_margin_top = 12.0 * k
+	card.content_margin_right = 16.0 * k
+	card.content_margin_bottom = 12.0 * k
+	card.shadow_size = roundi(10.0 * k)
+	card.shadow_offset = Vector2(0.0, 3.0 * k)
 	custom_minimum_size = Vector2(540.0 * k, 112.0 * k)
 	var hbox := get_node("HBox") as Control
 	hbox.add_theme_constant_override("separation", roundi(16.0 * k))
@@ -39,33 +52,36 @@ func _apply_layout_scale(k: float) -> void:
 	like_btn.custom_minimum_size = Vector2(64.0 * k, 32.0 * k)
 	like_btn.add_theme_constant_override("h_separation", roundi(8.0 * k))
 	like_btn.add_theme_constant_override("icon_max_width", roundi(18.0 * k))
-	like_btn.add_theme_font_size_override("font_size", maxi(1, roundi(16.0 * k)))
+	_apply_like_font(k)
+	var name_label := get_node("HBox/VBox/Head/Name") as Label
+	var time_label := get_node("HBox/VBox/Head/Time") as Label
+	var content_label := get_node("HBox/VBox/Content") as Label
+	GlassStyle.apply_font(name_label, "medium", maxi(1, roundi(20.0 * k)))
+	GlassStyle.apply_font(time_label, "regular", maxi(1, roundi(15.0 * k)))
+	GlassStyle.apply_font(content_label, "regular", maxi(1, roundi(19.0 * k)))
+
+func _apply_like_font(k: float) -> void:
+	var shrink := maxi(like_btn.text.length() - 3, 0) * 2
+	GlassStyle.apply_font(like_btn, "medium", maxi(1, roundi(maxf(16.0 - shrink, 12.0) * k)))
+
+func _card_stylebox() -> StyleBoxFlat:
+	if _card_sb == null:
+		_card_sb = StyleBoxFlat.new()
+		_card_sb.set_border_width_all(1)
+		_card_sb.set_corner_radius_all(4)
+		add_theme_stylebox_override("panel", _card_sb)
+	return _card_sb
 
 ## 应用 Shader Gradient 毛玻璃卡片样式
 func apply_theme() -> void:
-	var k := ThemeMGR.get_design_scale(get_viewport_rect().size)
-	_apply_layout_scale(k)
 	var light := GlassStyle.is_light()
 	var primary := GlassStyle.text_primary()
 	var secondary := GlassStyle.text_secondary()
 	var accent := GlassStyle.accent_fill("violet")
-	var sb := StyleBoxFlat.new()
+	var sb := _card_stylebox()
 	sb.bg_color = Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.44)
 	sb.border_color = Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.15)
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(4)
-	sb.content_margin_left = 16.0 * k
-	sb.content_margin_top = 12.0 * k
-	sb.content_margin_right = 16.0 * k
-	sb.content_margin_bottom = 12.0 * k
 	sb.shadow_color = Color(0, 0, 0, 0.14) if light else Color(0, 0, 0, 0.32)
-	sb.shadow_size = roundi(10.0 * k)
-	sb.shadow_offset = Vector2(0.0, 3.0 * k)
-	add_theme_stylebox_override("panel", sb)
-	GlassStyle.apply_font(get_node("HBox/VBox/Head/Name") as Label, "medium", maxi(1, roundi(20.0 * k)))
-	GlassStyle.apply_font(get_node("HBox/VBox/Head/Time") as Label, "regular", maxi(1, roundi(15.0 * k)))
-	GlassStyle.apply_font(get_node("HBox/VBox/Content") as Label, "regular", maxi(1, roundi(19.0 * k)))
-	GlassStyle.apply_font(like_btn, "medium", maxi(1, roundi(16.0 * k)))
 	(get_node("HBox/VBox/Head/Name") as Label).add_theme_color_override("font_color", primary)
 	(get_node("HBox/VBox/Head/Time") as Label).add_theme_color_override("font_color", secondary)
 	(get_node("HBox/VBox/Content") as Label).add_theme_color_override("font_color", primary)
@@ -146,11 +162,8 @@ func _on_like_pressed() -> void:
 
 
 func _set_like_count(count: int) -> void:
-	var value := str(maxi(count, 0))
-	like_btn.text = value
-	var k := ThemeMGR.get_design_scale(get_viewport_rect().size)
-	var shrink := maxi(value.length() - 3, 0) * 2
-	GlassStyle.apply_font(like_btn, "medium", maxi(1, roundi(maxf(16.0 - shrink, 12.0) * k)))
+	like_btn.text = str(maxi(count, 0))
+	_apply_like_font(ThemeMGR.get_design_scale(get_viewport_rect().size))
 
 
 ## ASP.NET Core 返回 UTC ISO-8601；按设备本地时区显示到分钟。解析失败时保留原文。

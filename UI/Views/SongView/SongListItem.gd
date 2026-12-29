@@ -20,6 +20,7 @@ func apply_list_layout(target_scale: float = 1.0) -> void:
 	custom_minimum_size = Vector2(0.0, 108.0 * layout_scale)
 	if not is_node_ready():
 		return
+	_pending_list_layout = false
 	_apply_internal_layout()
 
 func _apply_internal_layout() -> void:
@@ -67,8 +68,8 @@ var _badge_sb: StyleBoxFlat = null
 signal _init_fin
 
 func _ready() -> void:
-	if _pending_list_layout:
-		_apply_internal_layout()
+	_pending_list_layout = false
+	_apply_internal_layout()
 	# SongListItem 不使用视差滚动（封面静态显示）
 	_parallax_enabled = false
 	# 给基类 cover_texture 赋值，启用封面加载/释放机制
@@ -163,7 +164,7 @@ func apply_theme() -> void:
 	_badge_sb.border_width_right = 0
 	_badge_sb.border_width_bottom = 0
 	_badge_sb.shadow_size = 0
-	_apply_item_fonts()
+	midi_count_label.add_theme_color_override("font_color", Color("#FFFFFF"))
 	if song_name_label.has_method("set_locked_color"):
 		song_name_label.call("set_locked_color", COVER_TEXT_COLOR)
 	if song_name_label.has_method("refresh"):
@@ -172,7 +173,6 @@ func apply_theme() -> void:
 
 func _apply_item_fonts() -> void:
 	GlassStyle.apply_font(midi_count_label, "semibold", maxi(1, roundi(58.0 * layout_scale)))
-	midi_count_label.add_theme_color_override("font_color", Color("#FFFFFF"))
 	GlassStyle.apply_font(song_name_label, "semibold", maxi(1, roundi(28.0 * layout_scale)))
 
 func _apply_badge_style() -> void:

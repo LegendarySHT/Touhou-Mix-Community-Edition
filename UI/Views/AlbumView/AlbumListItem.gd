@@ -83,6 +83,7 @@ func _ready() -> void:
 	_save_text_layout_baseline()
 	ThemeMGR.register_theme_applier(self)
 	apply_theme()
+	_apply_scale_layout()
 	# 显示填充由宿主调用 fill_display() 驱动，_ready 不再阻塞等待信号
 	if _is_header() and self.button_pressed:
 		on_item_button_toggled(true)
@@ -115,7 +116,7 @@ func apply_list_widths(collapsed_w: float, expanded_w: float, header_w: float, t
 				custom_minimum_size = item_size_collapsed
 			# 仅缩放系数或展开态/头卡需要重排字体与分隔线；纯宽度变化只更新内部偏移
 			if scale_changed or _is_header() or (button != null and button.button_pressed):
-				apply_theme()
+				_apply_scale_layout()
 	else:
 		# 节点尚未 ready 时由 _ready 按缓存的尺寸与缩放系数完成应用
 		pass
@@ -269,22 +270,30 @@ func apply_theme() -> void:
 	_frame_selected.set_border_width_all(2)
 	_frame_selected.shadow_color = Color(accent.r, accent.g, accent.b, 0.38)
 	_frame_focus.border_color = accent
-	# 计数角标：圆形主题色底 + 白色数字
-	var k := layout_scale
-	var count_fs := maxi(1, roundi(44.0 * k))
-	GlassStyle.apply_font(song_count_label, "semibold", count_fs)
+	# 计数角标：白色数字
 	song_count_label.add_theme_color_override("font_color", Color("#FFFFFF"))
 	# 专辑缩写标签：半透明玻璃小标签
 	_abbr_sb.bg_color = Color(0.02, 0.02, 0.03, 0.52) if not light else Color(0.04, 0.04, 0.08, 0.60)
 	_abbr_sb.border_color = Color(1, 1, 1, 0.26)
-	GlassStyle.apply_font(abbr_label, "label", maxi(1, roundi(18.0 * k)))
 	abbr_label.add_theme_color_override("font_color", COVER_TEXT_COLOR)
 	# 展开时底部主题色分隔线
 	var line_sb := line.get_theme_stylebox("panel") as StyleBoxLine
 	if line_sb != null:
 		line_sb.color = Color(accent.r, accent.g, accent.b, 0.85)
+	if album_name_label.has_method("set_locked_color"):
+		album_name_label.call("set_locked_color", COVER_TEXT_COLOR)
+	_apply_badge_style()
+
+## 按缩放系数与展开态刷新字体、分隔线与标题布局（不重刷主题配色）
+func _apply_scale_layout() -> void:
+	if _frame_normal == null:
+		return
+	var k := layout_scale
+	GlassStyle.apply_font(song_count_label, "semibold", maxi(1, roundi(44.0 * k)))
+	GlassStyle.apply_font(abbr_label, "label", maxi(1, roundi(18.0 * k)))
+	var line_sb := line.get_theme_stylebox("panel") as StyleBoxLine
+	if line_sb != null:
 		line_sb.thickness = maxi(1, roundi(3.0 * k))
-	# 专辑标题：字体随当前展开态保持大小，颜色固定为封面上的浅色
 	var title_size := maxi(1, roundi(float(TITLE_FONT_COLLAPSED) * k))
 	var expanded_size := maxi(1, roundi(float(TITLE_FONT_HEADER) * k))
 	if _is_header():
@@ -293,8 +302,6 @@ func apply_theme() -> void:
 		expanded_size = maxi(1, roundi(float(TITLE_FONT_EXPANDED) * k))
 		title_size = expanded_size
 	GlassStyle.apply_font(album_name_label, "semibold", title_size)
-	if album_name_label.has_method("set_locked_color"):
-		album_name_label.call("set_locked_color", COVER_TEXT_COLOR)
 	if album_name_label.has_method("refresh"):
 		album_name_label.call("refresh")
 	if _is_header():
@@ -303,7 +310,6 @@ func apply_theme() -> void:
 		_layout_expanded_title(item_size_expanded.y, expanded_size)
 	else:
 		_restore_text_layout()
-	_apply_badge_style()
 
 func _apply_badge_style() -> void:
 	if _badge_sb == null:
@@ -379,7 +385,7 @@ func _refresh_display(expanded: bool, progress: float) -> void:
 
 	button.set_pressed_no_signal(expanded)
 	is_selected = expanded
-	apply_theme()
+	_apply_scale_layout()
 	apply_expand_visual(progress, expanded)
 	if album_name_label.has_method("refresh"):
 		album_name_label.call("refresh")

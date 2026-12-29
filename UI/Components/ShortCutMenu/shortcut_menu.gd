@@ -53,6 +53,7 @@ const PAGE_GAP := 60.0
 var _layout_k: float = 1.0
 var _ui_scale: float = BASE_UI_SCALE
 var _resize_layout_pending: bool = false
+var _last_resize_width: float = -1.0
 
 func _on_viewport_layout_invalidated() -> void:
 	if not is_inside_tree():
@@ -65,6 +66,9 @@ func refresh_layout() -> void:
 
 ## 菜单自身尺寸更新后再刷新页宽与收藏项，确保缩放变化后立即生效
 func _on_self_resized() -> void:
+	# 展开/收起动画只改高度，宽度未变时无需重排收藏项
+	if is_equal_approx(size.x, _last_resize_width):
+		return
 	if _resize_layout_pending:
 		return
 	_resize_layout_pending = true
@@ -98,7 +102,6 @@ func _apply_responsive_layout() -> void:
 	offset_top = PANEL_TOP_OFFSET * _layout_k
 	_apply_tab_layout()
 	_apply_content_scaling()
-	_apply_favor_item_widths()
 
 func _exit_tree() -> void:
 	ThemeMGR.unregister_theme_applier(self)
@@ -152,8 +155,6 @@ func apply_theme() -> void:
 			tab_btn.add_theme_color_override(state, GlassStyle.text_primary())
 	var line := %SortPage.get_node("Line") as ColorRect
 	line.color = Color(1, 1, 1, 0.12) if not light else Color(0.05, 0.06, 0.1, 0.14)
-	_apply_tab_layout()
-	_apply_content_scaling()
 
 ## 菜单内部文字与搜索/操作控件按基础倍率与设计缩放系数放大
 func _apply_content_scaling() -> void:
@@ -242,8 +243,10 @@ func _apply_favor_item_widths() -> void:
 	for child in %FavorList.get_children():
 		if child is FavorListItem:
 			var item := child as FavorListItem
-			item.set_design_scale(_ui_scale)
-			item.custom_minimum_size.x = inner_w
+			if not is_equal_approx(item.design_scale, _ui_scale):
+				item.set_design_scale(_ui_scale)
+			if not is_equal_approx(item.custom_minimum_size.x, inner_w):
+				item.custom_minimum_size.x = inner_w
 
 func _tab_base(btn: Button) -> Vector2:
 	return SORT_TAB_BASE if btn == %SortTabBtn else FAVOR_TAB_BASE
@@ -298,6 +301,7 @@ func _apply_tab_layout() -> void:
 	page_content.offset_transform_position = Vector2(-(page_w + gap) if %FavorListTabBtn.button_pressed else 0.0, 0.0)
 	var closing: bool = not (%SortTabBtn as Button).button_pressed and not (%FavorListTabBtn as Button).button_pressed
 	offset_bottom = offset_top + (bar_h if closing else open_h)
+	_last_resize_width = size.x
 
 ## 展开状态可能在同一帧里连续变化（互斥标签先取消再按下），合并成一次处理：
 ## 否则中间的「两个标签都没按下」会被当成全部收起，面板缩回只剩标签条

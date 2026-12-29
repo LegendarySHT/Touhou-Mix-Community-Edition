@@ -91,8 +91,8 @@ func _on_viewport_size_changed() -> void:
 		return
 	_apply_fonts()
 	_apply_layout()
-	if %OptionPanel.has_method("apply_theme"):
-		%OptionPanel.call("apply_theme")
+	if %OptionPanel.has_method("refresh_layout"):
+		%OptionPanel.call("refresh_layout")
 	if %CommentPanel.has_method("refresh_layout"):
 		%CommentPanel.call("refresh_layout")
 

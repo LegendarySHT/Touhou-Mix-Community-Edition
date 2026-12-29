@@ -79,10 +79,11 @@ func _ready() -> void:
 	if not get_viewport().size_changed.is_connected(_on_viewport_size_changed):
 		get_viewport().size_changed.connect(_on_viewport_size_changed)
 	apply_theme()
+	_apply_player_scale()
 
 func _on_viewport_size_changed() -> void:
 	if is_inside_tree():
-		apply_theme()
+		_apply_player_scale()
 
 func _exit_tree() -> void:
 	ThemeMGR.unregister_theme_applier(self)
@@ -114,6 +115,7 @@ func _bind_profile_view() -> void:
 
 ## 面板内容当前布局缩放系数（由 PlayerInfoPanel 按面板几何下发）
 var _layout_scale: float = 1.0
+var _summary_card_sb: StyleBoxFlat = null
 
 ## 同步面板几何缩放，使内容尺寸随面板约束等比变化
 func set_layout_scale(target_scale: float) -> void:
@@ -121,18 +123,21 @@ func set_layout_scale(target_scale: float) -> void:
 	if is_equal_approx(next, _layout_scale):
 		return
 	_layout_scale = next
-	_style_player_controls(self)
-	_apply_player_layout()
-	_apply_summary_card_styles()
+	_apply_player_scale()
 
-## 跟随主题色的部分：头像外圈描边、「前往网页注册」链接按钮字色与控件布局。
+## 应用缩放相关布局与字体（不重刷主题样式）
+func _apply_player_scale() -> void:
+	_apply_player_layout()
+	_apply_player_fonts(self)
+	_apply_summary_card_layout()
+
+## 跟随主题色的部分：头像外圈描边、「前往网页注册」链接按钮字色与控件样式。
 ## 圆角本身由 ImgRoundCorner shader 做，与主题无关。
 func apply_theme() -> void:
 	var ring: Color = GlassStyle.accent_fill("violet") if GlassStyle.is_light() else GlassStyle.accent_text("violet")
 	_set_border_keep_alpha(%MiniAvatar, ring)
 	_set_border_keep_alpha(%ProfileAvatarPanel, ring)
 	_style_player_controls(self)
-	_apply_player_layout()
 	_apply_register_link_theme()
 	_apply_summary_card_styles()
 
@@ -188,20 +193,15 @@ func _set_avatar_rect_size(node: TextureRect, rect_size: Vector2) -> void:
 	var mat := node.material as ShaderMaterial
 	mat.set_shader_parameter("rect_size", rect_size)
 
-## 概要页卡片与文字层次：简介与统计项统一为毛玻璃小卡片
+## 概要页卡片：文字层次随主题刷新
 func _apply_summary_card_styles() -> void:
-	var k := _layout_scale
 	var light := GlassStyle.is_light()
 	var bg := Color(1, 1, 1, 0.42) if light else Color(1, 1, 1, 0.06)
-	var card := GlassStyle.glass_box(bg, GlassStyle.border_soft(light), 4.0)
-	card.content_margin_left = 12.0 * k
-	card.content_margin_right = 12.0 * k
-	card.content_margin_top = 4.0 * k
-	card.content_margin_bottom = 4.0 * k
+	var card := _summary_card_stylebox()
+	card.bg_color = bg
+	card.border_color = GlassStyle.border_soft(light)
 	for node in [%ProfileBio, %TotalPlaysLabel, %AccuracyLabel, %MaxComboLabel, %PlayTimeLabel]:
-		var label := node as Label
-		label.add_theme_stylebox_override("normal", card)
-		label.add_theme_color_override("font_color", GlassStyle.text_primary())
+		(node as Label).add_theme_color_override("font_color", GlassStyle.text_primary())
 	%ProfileBio.add_theme_color_override("font_color", GlassStyle.text_secondary())
 	%ProfileRank.add_theme_color_override("font_color", GlassStyle.accent_text("violet"))
 	%ProfileName.add_theme_color_override("font_color", GlassStyle.text_primary())
@@ -209,7 +209,60 @@ func _apply_summary_card_styles() -> void:
 	%MiniLevel.add_theme_color_override("font_color", GlassStyle.accent_text("violet"))
 	%MiniPp.add_theme_color_override("font_color", GlassStyle.text_secondary())
 
-## 统一玩家面板内的字体与玻璃控件样式（幂等）
+## 概要页卡片底盒：按缩放更新内边距
+func _apply_summary_card_layout() -> void:
+	var k := _layout_scale
+	var card := _summary_card_stylebox()
+	card.content_margin_left = 12.0 * k
+	card.content_margin_right = 12.0 * k
+	card.content_margin_top = 4.0 * k
+	card.content_margin_bottom = 4.0 * k
+
+func _summary_card_stylebox() -> StyleBoxFlat:
+	if _summary_card_sb == null:
+		_summary_card_sb = StyleBoxFlat.new()
+		_summary_card_sb.set_corner_radius_all(4)
+		_summary_card_sb.set_border_width_all(1)
+		for node in [%ProfileBio, %TotalPlaysLabel, %AccuracyLabel, %MaxComboLabel, %PlayTimeLabel]:
+			(node as Label).add_theme_stylebox_override("normal", _summary_card_sb)
+	return _summary_card_sb
+
+## 统一玩家面板内的字体（按缩放刷新）
+func _apply_player_fonts(root: Node) -> void:
+	for child in root.get_children():
+		if child is Control:
+			_apply_player_control_font(child as Control)
+		_apply_player_fonts(child)
+
+func _apply_player_control_font(node: Control) -> void:
+	if not (node is Label or node is BaseButton or node is LineEdit):
+		return
+	var orig := 0
+	if node.has_meta("_sg_orig_fs"):
+		orig = int(node.get_meta("_sg_orig_fs"))
+	else:
+		orig = node.get_theme_font_size("font_size")
+		node.set_meta("_sg_orig_fs", orig)
+	var target := orig
+	match orig:
+		36: target = 24
+		32: target = 18
+		30: target = 20
+		28: target = 18
+		26: target = 16
+		24: target = 18
+		22: target = 17
+		20: target = 17
+		_: target = clampi(orig, 14, 22)
+	target = maxi(1, roundi(float(target) * BASE_FONT_SCALE * _layout_scale))
+	var kind := "regular"
+	if node == %MiniName or node == %ProfileName:
+		kind = "semibold"
+	elif node is BaseButton or node is LineEdit:
+		kind = "medium"
+	GlassStyle.apply_font(node, kind, target)
+
+## 统一玩家面板内的玻璃控件样式（幂等）
 func _style_player_controls(root: Node) -> void:
 	for child in root.get_children():
 		if child is Control:
@@ -218,31 +271,6 @@ func _style_player_controls(root: Node) -> void:
 
 func _style_player_control(node: Control) -> void:
 	var light := GlassStyle.is_light()
-	if node is Label or node is BaseButton or node is LineEdit:
-		var orig := 0
-		if node.has_meta("_sg_orig_fs"):
-			orig = int(node.get_meta("_sg_orig_fs"))
-		else:
-			orig = node.get_theme_font_size("font_size")
-			node.set_meta("_sg_orig_fs", orig)
-		var target := orig
-		match orig:
-			36: target = 24
-			32: target = 18
-			30: target = 20
-			28: target = 18
-			26: target = 16
-			24: target = 18
-			22: target = 17
-			20: target = 17
-			_: target = clampi(orig, 14, 22)
-		target = maxi(1, roundi(float(target) * BASE_FONT_SCALE * _layout_scale))
-		var kind := "regular"
-		if node == %MiniName or node == %ProfileName:
-			kind = "semibold"
-		elif node is BaseButton or node is LineEdit:
-			kind = "medium"
-		GlassStyle.apply_font(node, kind, target)
 	if node is LineEdit:
 		var edit := node as LineEdit
 		edit.add_theme_stylebox_override("normal", _player_input_box(light, false))

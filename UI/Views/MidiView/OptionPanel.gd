@@ -38,6 +38,7 @@ func _ready():
 	_sync_limit_from_config()
 	ThemeMGR.register_theme_applier(self)
 	apply_theme()
+	refresh_layout()
 
 
 func _exit_tree() -> void:
@@ -65,16 +66,12 @@ func apply_theme() -> void:
 	sb.shadow_offset = Vector2(0, 4)
 	add_theme_stylebox_override("panel", sb)
 
-	var k := _layout_k()
-	# 汇总行与页签图标按当前布局缩放
+	# 汇总行配色
 	var total_lbl := get_node("OptTabs/RankPanel/Total") as Label
-	GlassStyle.apply_font(total_lbl, "label", maxi(1, roundi(16.0 * k)))
 	if total_lbl.has_method("set_locked_color"):
 		total_lbl.call("set_locked_color", secondary)
 	else:
 		total_lbl.add_theme_color_override("font_color", secondary)
-	if total_lbl.has_method("refresh"):
-		total_lbl.call("refresh")
 	for i in %OptTabBtns.get_children():
 		if not i is Button:
 			continue
@@ -94,18 +91,12 @@ func apply_theme() -> void:
 		btn.add_theme_color_override("icon_hover_pressed_color", accent_text)
 		btn.add_theme_color_override("icon_focus_color", accent_text)
 
-	# 难度/模式选项按钮
-	GlassStyle.apply_font(%DifficultySelect, "medium", maxi(1, roundi(24.0 * k)))
-	for ob in [%LimitSelect, %ModeSelect, %GameModeSelect]:
-		GlassStyle.apply_font(ob as Control, "medium", maxi(1, roundi(18.0 * k)))
+	# 难度/模式选项按钮样式
 	for ob in [%DifficultySelect, %LimitSelect, %ModeSelect, %GameModeSelect]:
 		_style_option_button(ob as OptionButton)
-	_style_option_popups()
 
 	var fail_lbl := get_node("OptTabs/FailMessage") as Label
-	GlassStyle.apply_font(fail_lbl, "medium", maxi(1, roundi(28.0 * k)))
 	fail_lbl.add_theme_color_override("font_color", GlassStyle.text_dim())
-	_apply_layout()
 
 
 ## 当前界面布局缩放基准
@@ -119,6 +110,33 @@ func refresh_layout() -> void:
 ## 应用右侧面板布局：页签条高度、第二页选项按钮高度/宽度与内边距
 func _apply_layout() -> void:
 	var k := _layout_k()
+	# 缩放相关字体与控件内边距
+	var total_lbl_font := get_node("OptTabs/RankPanel/Total") as Label
+	GlassStyle.apply_font(total_lbl_font, "label", maxi(1, roundi(16.0 * k)))
+	if total_lbl_font.has_method("refresh"):
+		total_lbl_font.call("refresh")
+	GlassStyle.apply_font(%DifficultySelect, "medium", maxi(1, roundi(24.0 * k)))
+	for ob in [%LimitSelect, %ModeSelect, %GameModeSelect]:
+		GlassStyle.apply_font(ob as Control, "medium", maxi(1, roundi(18.0 * k)))
+	var fail_font := get_node("OptTabs/FailMessage") as Label
+	GlassStyle.apply_font(fail_font, "medium", maxi(1, roundi(28.0 * k)))
+	for child in %OptTabBtns.get_children():
+		if child is Button:
+			for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+				var tab_sb := (child as Button).get_theme_stylebox(state) as StyleBoxFlat
+				if tab_sb != null:
+					tab_sb.content_margin_left = 10.0 * k
+					tab_sb.content_margin_right = 10.0 * k
+					tab_sb.content_margin_top = 6.0 * k
+					tab_sb.content_margin_bottom = 6.0 * k
+	for ob in [%DifficultySelect, %LimitSelect, %ModeSelect, %GameModeSelect]:
+		for state in ["normal", "hover", "pressed", "focus"]:
+			var opt_sb := (ob as Button).get_theme_stylebox(state) as StyleBoxFlat
+			if opt_sb != null:
+				opt_sb.content_margin_left = 14.0 * k
+				opt_sb.content_margin_right = 14.0 * k
+				opt_sb.content_margin_top = 6.0 * k
+				opt_sb.content_margin_bottom = 6.0 * k
 	var tab_h := 88.0 * k
 	var tab_btns := %OptTabBtns as Control
 	tab_btns.custom_minimum_size.y = tab_h
