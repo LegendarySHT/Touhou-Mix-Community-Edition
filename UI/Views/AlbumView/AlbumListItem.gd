@@ -233,6 +233,9 @@ func _setup_item_styles() -> void:
 	_abbr_sb.content_margin_bottom = 2.0
 	_frame_focus.draw_center = false
 	_frame_focus.set_border_width_all(2)
+	# StyleBoxFlat 在 draw_center 时会把 shadow_color 填充整个内部（见 style_box_flat.cpp draw()）。
+	# 选中态 shadow_color 为主题色，若不关闭中心填充，封面会被整片蓝色覆盖；关闭后只保留描边与外侧辉光。
+	_frame_selected.draw_center = false
 	add_theme_stylebox_override("normal", _frame_normal)
 	add_theme_stylebox_override("hover", _frame_hover)
 	add_theme_stylebox_override("pressed", _frame_selected)
@@ -260,8 +263,8 @@ func apply_theme() -> void:
 	_frame_hover.border_color = Color(accent.r, accent.g, accent.b, 0.72)
 	_frame_hover.set_border_width_all(1)
 	_frame_hover.shadow_color = Color(accent.r, accent.g, accent.b, 0.25)
-	# 选中态：主题色描边 + 柔和辉光
-	_frame_selected.bg_color = fill_glass_hi
+	# 选中态（含选中后鼠标仍停在项上）：只保留主题色描边与外侧辉光，不填充内部，避免封面整体变蓝。
+	_frame_selected.bg_color = fill_glass
 	_frame_selected.border_color = accent
 	_frame_selected.set_border_width_all(2)
 	_frame_selected.shadow_color = Color(accent.r, accent.g, accent.b, 0.38)
