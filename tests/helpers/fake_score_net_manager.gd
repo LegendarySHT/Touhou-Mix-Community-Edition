@@ -8,6 +8,8 @@ var score_posts: int = 0
 var replay_started: bool = false
 var replay_finished: bool = false
 var release_replay: bool = false
+var fail_score: bool = false
+var fail_replay: bool = false
 ## 回放请求期间依次上报的中间进度（0..1），完成时固定补报 1.0
 var replay_progress_steps: Array[float] = []
 var replay_progress_events: Array[float] = []
@@ -28,6 +30,14 @@ func _request(_method: String, _url: String, _body: Variant,
 		chart_checks += 1
 	else:
 		score_posts += 1
+		if fail_score:
+			return {
+				"ok": false,
+				"status": 500,
+				"data": {"error": "score_post_failed"},
+				"result_code": 0,
+				"error": "HTTP 500 (result=0)",
+			}
 	return {
 		"ok": true,
 		"status": 200,
@@ -49,6 +59,14 @@ func _request_binary(_method: String, _url: String, _body: PackedByteArray,
 	while not release_replay:
 		await get_tree().process_frame
 	replay_finished = true
+	if fail_replay:
+		return {
+			"ok": false,
+			"status": 400,
+			"data": {"error": "replay_invalid"},
+			"result_code": 0,
+			"error": "HTTP 400 (result=0)",
+		}
 	if _on_progress.is_valid():
 		replay_progress_events.append(1.0)
 		_on_progress.call(1.0)

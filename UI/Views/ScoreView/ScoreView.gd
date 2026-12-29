@@ -775,8 +775,6 @@ func _do_upload_score() -> void:
 		return
 	var outcome := classify_upload_result(result)
 	if outcome == "success":
-		# 通知个人信息页刷新统计
-		EvtBus.score_uploaded.emit(midi.file_hash)
 		_set_upload_state("成绩上传成功", "success")
 		%RetryBtn.visible = false
 		# 上传成功后再查询并展示当前在线排名
@@ -784,8 +782,7 @@ func _do_upload_score() -> void:
 		# 上传成功后再弹出玩家等级面板
 		_show_level_panel_on_upload_success()
 	elif outcome == "replay_failed":
-		# 成绩已入库：排名/等级/刷新事件与成功一致，仅单独提示回放失败并保留重试
-		EvtBus.score_uploaded.emit(midi.file_hash)
+		# 成绩已入库：排名/等级面板与成功一致，仅单独提示回放失败并保留重试
 		_fetch_score_rank(midi, _upload_snapshot, gen)
 		_show_level_panel_on_upload_success()
 		var replay_err := replay_failure_text(str(result.get("error", "")))
@@ -794,7 +791,6 @@ func _do_upload_score() -> void:
 	elif outcome == "skipped":
 		GLogger.info("Score upload skipped: %s (midi=%s)" % [
 			str(result.get("error", "")), midi.file_hash], "ScoreView")
-		EvtBus.score_upload_failed.emit(midi.file_hash)
 		_hide_rank_info()
 		if str(result.get("error", "")) == "draft_chart":
 			# 草稿谱面的成绩按设计不上传：这是正常行为，不是失败，不给重试按钮
@@ -805,7 +801,6 @@ func _do_upload_score() -> void:
 			_set_upload_state("成绩上传失败：服务端未收录该谱面", "neutral")
 			%RetryBtn.visible = false
 	else:
-		EvtBus.score_upload_failed.emit(midi.file_hash)
 		_hide_rank_info()
 		var err := str(result.get("error", "上传异常"))
 		if err == "not_logged_in":

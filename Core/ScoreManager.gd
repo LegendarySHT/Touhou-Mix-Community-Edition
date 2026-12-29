@@ -248,6 +248,7 @@ static func replay_error_code(result: Dictionary) -> String:
 
 ## 上传成绩（对外入口）：传入回放时等待成绩 POST 与回放 POST 两步都结束才返回；
 ## 回放失败会返回 stage="replay" 的结果供结算页提示并重试。在途标记覆盖整个两步流程。
+## 上传完成事件在这里统一发出，不依赖调用方页面是否仍在场。
 func upload_score(midi: MidiData, snapshot: Dictionary,
 		replay_blob: PackedByteArray = PackedByteArray()) -> Dictionary:
 	if midi.file_hash.is_empty():
@@ -262,7 +263,20 @@ func upload_score(midi: MidiData, snapshot: Dictionary,
 		_uploading_hashes[midi_hash] = left
 	else:
 		_uploading_hashes.erase(midi_hash)
+	# 先清在途标记再发事件：监听方收到事件时已可判定上传结束。
+	if _upload_wrote_score(result):
+		EvtBus.score_uploaded.emit(midi_hash)
+	else:
+		EvtBus.score_upload_failed.emit(midi_hash)
 	return result
+
+
+## 成绩是否已写入服务端：两步成功，或成绩已入库但第 2 步回放上传失败。
+static func _upload_wrote_score(result: Dictionary) -> bool:
+	if result.get("ok", false):
+		return true
+	return str(result.get("stage", "")) == "replay" \
+		and bool(result.get("score_uploaded", false))
 
 
 ## 上传成绩的实际流程：先 POST 成绩，再 POST 回放，两步完成后才返回成功

@@ -26,6 +26,7 @@ func before_each() -> void:
 
 
 func after_each() -> void:
+	clear_signal_watcher()
 	OnlineCache.invalidate(OnlineCache.DIR_REPLAYS, "data|42")
 	ScoreManagerScript._replay_data_cache.erase(ScoreManagerScript._replay_memory_key("data", 42))
 	ScoreManagerScript.instance = _old_score_instance
@@ -100,3 +101,71 @@ func test_上传等待成绩与回放两步都完成() -> void:
 	assert_true(manager.is_replay_data_cached(42), "回放上传成功后应写入本地回放缓存")
 	var cached_blob: PackedByteArray = ScoreManagerScript._peek_cached_replay_data(42)
 	assert_true(cached_blob == replay_blob, "缓存内容应为刚上传的回放字节")
+
+
+func test_上传完成由_ScoreManager_发出成功事件且已清在途标记() -> void:
+	var manager: ScoreManager = ScoreManagerScript.new()
+	add_child_autofree(manager)
+	var midi := MidiData.new()
+	midi.file_hash = "hash-upload-event-success"
+	watch_signals(EvtBus)
+	var in_flight_at_event: Array[bool] = []
+	var on_uploaded := func(_midi_hash: String) -> void:
+		in_flight_at_event.append(manager.is_upload_in_flight(midi.file_hash))
+	EvtBus.score_uploaded.connect(on_uploaded)
+	var holder: Dictionary = {}
+
+	_start_upload(manager, midi, holder, PackedByteArray())
+	for _index in range(5):
+		await get_tree().process_frame
+	EvtBus.score_uploaded.disconnect(on_uploaded)
+
+	assert_false(holder.is_empty(), "上传应已完成")
+	assert_signal_emit_count(EvtBus, "score_uploaded", 1)
+	assert_signal_emitted_with_parameters(EvtBus, "score_uploaded", [midi.file_hash])
+	assert_signal_not_emitted(EvtBus, "score_upload_failed")
+	assert_eq(in_flight_at_event, [false], "事件发出时在途标记应已清除")
+
+
+func test_回放失败但成绩已入库仍发出成功事件() -> void:
+	var manager: ScoreManager = ScoreManagerScript.new()
+	add_child_autofree(manager)
+	var midi := MidiData.new()
+	midi.file_hash = "hash-upload-event-replay-failed"
+	var fake := _fake_net as FakeNetScript
+	fake.release_replay = true
+	fake.fail_replay = true
+	watch_signals(EvtBus)
+	var holder: Dictionary = {}
+
+	_start_upload(manager, midi, holder, PackedByteArray([1, 2, 3]))
+	for _index in range(5):
+		await get_tree().process_frame
+
+	var result: Dictionary = holder.get("result", {})
+	assert_false(result.get("ok", false), "回放失败时整次上传不应返回成功")
+	assert_eq(str(result.get("stage", "")), "replay")
+	assert_signal_emit_count(EvtBus, "score_uploaded", 1)
+	assert_signal_emitted_with_parameters(EvtBus, "score_uploaded", [midi.file_hash])
+	assert_signal_not_emitted(EvtBus, "score_upload_failed")
+
+
+func test_成绩上传失败发出失败事件() -> void:
+	var manager: ScoreManager = ScoreManagerScript.new()
+	add_child_autofree(manager)
+	var midi := MidiData.new()
+	midi.file_hash = "hash-upload-event-score-failed"
+	var fake := _fake_net as FakeNetScript
+	fake.fail_score = true
+	watch_signals(EvtBus)
+	var holder: Dictionary = {}
+
+	_start_upload(manager, midi, holder, PackedByteArray())
+	for _index in range(5):
+		await get_tree().process_frame
+
+	var result: Dictionary = holder.get("result", {})
+	assert_false(result.get("ok", false), "成绩 POST 失败时上传不应返回成功")
+	assert_signal_emit_count(EvtBus, "score_upload_failed", 1)
+	assert_signal_emitted_with_parameters(EvtBus, "score_upload_failed", [midi.file_hash])
+	assert_signal_not_emitted(EvtBus, "score_uploaded")

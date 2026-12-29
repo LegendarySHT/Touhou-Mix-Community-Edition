@@ -1709,17 +1709,14 @@ func _upload_score_async(midi: MidiData, snapshot: Dictionary) -> void:
 		GLogger.warning("Score upload skipped: ScoreManager not ready", "PlayView")
 		return
 	GLogger.info("Score upload starting: midi=%s pp=%s" % [midi.file_hash, str(snapshot.get("pp", 0))], "PlayView")
+	# 完成事件由 ScoreManager.upload_score 统一发出，调用方离场后也能刷新 MidiView。
 	var result = await ServiceHub.score.upload_score(midi, snapshot)
 	if result.get("ok", false):
 		GLogger.info("Score uploaded: midi=%s pp=%s" % [midi.file_hash, str(snapshot.get("pp", 0))], "PlayView")
-		# 通知个人信息页刷新统计
-		EvtBus.score_uploaded.emit(midi.file_hash)
 	elif result.get("skipped", false):
 		GLogger.info("Score upload skipped: chart not found on server (midi=%s)" % midi.file_hash, "PlayView")
-		EvtBus.score_upload_failed.emit(midi.file_hash)
 	else:
 		GLogger.warning("Score upload failed: %s (status=%s)" % [result.get("error", "unknown"), str(result.get("status", 0))], "PlayView")
-		EvtBus.score_upload_failed.emit(midi.file_hash)
 
 ## 外部文件导入开始：打歌中收到导入请求时正常退出打歌页。
 ## 走与中途退出相同的 _on_quit_pressed 流程（W 成绩、播放停止、资源清理都由既有逻辑处理）。
