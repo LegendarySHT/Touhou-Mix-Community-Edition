@@ -7,6 +7,9 @@
 ## ini 里的 section 怎么重排，都跟这张表和业务代码无关。
 class_name SettingsMapper
 
+## 默认语言序号（1=简体中文）
+const DEFAULT_LANGUAGE := 1
+
 ## 配置映射表：setting_id → {section, key, value_type}
 ## value_type: "int", "float", "bool", "string", "color"
 static var mappings: Dictionary = {
@@ -167,7 +170,11 @@ static func ini_to_settings(config: Dictionary) -> Dictionary:
 		if value != null:
 			match value_type:
 				"int":
-					result[setting_id] = str(int(value))
+					# 语言用严格解析，避免非法字符串被 int() 转成 0（英文）
+					if setting_id == "language":
+						result[setting_id] = str(parse_language(value))
+					else:
+						result[setting_id] = str(int(value))
 				"float":
 					result[setting_id] = str(float(value))
 				"bool":
@@ -241,6 +248,9 @@ static var float_bounds: Dictionary = {
 ## @param value 配置值
 ## @return 是否有效
 static func validate_value(setting_id: String, value: Variant) -> bool:
+	if setting_id == "language":
+		var lang: Variant = _parse_strict_int(value)
+		return lang != null and int(lang) >= 0 and int(lang) <= 3
 	if int_bounds.has(setting_id):
 		var int_range: Array = int_bounds[setting_id]
 		return _int_in_range(value, int_range[0], int_range[1])
@@ -262,6 +272,11 @@ static func validate_value(setting_id: String, value: Variant) -> bool:
 
 ## 将数值设置项的超界值钳制到合法区间；无区间约束或非数值项原样返回
 static func clamp_value(setting_id: String, value: Variant) -> Variant:
+	if setting_id == "language":
+		var lang: Variant = _parse_strict_int(value)
+		if lang == null:
+			return DEFAULT_LANGUAGE
+		return clampi(int(lang), 0, 3)
 	if int_bounds.has(setting_id):
 		var int_range: Array = int_bounds[setting_id]
 		return clampi(int(value), int_range[0], int_range[1])
@@ -269,6 +284,26 @@ static func clamp_value(setting_id: String, value: Variant) -> Variant:
 		var float_range: Array = float_bounds[setting_id]
 		return clampf(float(value), float_range[0], float_range[1])
 	return value
+
+## 严格解析语言序号：仅接受 int 或可解析为整数的字符串，越界或非法值回落默认简体中文
+static func parse_language(value: Variant) -> int:
+	var raw: Variant = _parse_strict_int(value)
+	if raw == null:
+		return DEFAULT_LANGUAGE
+	var idx := int(raw)
+	if idx < 0 or idx > 3:
+		return DEFAULT_LANGUAGE
+	return idx
+
+## 严格整数解析：int 原样返回，整数字符串转 int，其余返回 null
+static func _parse_strict_int(value: Variant) -> Variant:
+	if value is int:
+		return value
+	if value is String:
+		var text: String = value.strip_edges()
+		if text.is_valid_int():
+			return int(text)
+	return null
 
 static func _int_in_range(value: Variant, min_value: int, max_value: int) -> bool:
 	var v := int(value)

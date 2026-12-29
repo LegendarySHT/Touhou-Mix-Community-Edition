@@ -26,10 +26,21 @@ func get_focus_button() -> Button:
 	return %Button
 
 func _ready() -> void:
+	# MainInfo 由 _update_main_info 写入格式化后的文本，关闭自动翻译避免二次翻译
+	%MainInfo.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	%Button.pressed.connect(_on_detail_pressed)
 	if ThemeMGR != null:
 		ThemeMGR.register_theme_applier(self)
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 	apply_theme()
+
+
+## 语言切换：刷新格式化后的游玩次数文案
+func _on_language_changed(_language_index: int) -> void:
+	if not is_inside_tree() or _record.is_empty():
+		return
+	_update_main_info(float(_record.get("pp", 0.0)), int(_record.get("playCount", 0)))
 
 
 func _exit_tree() -> void:
@@ -180,7 +191,7 @@ func _update_main_info(pp: float, play_count: int) -> void:
 			# 最多游玩：MainInfo 只显示游玩次数
 			%PP.visible = true
 			%MainInfo.visible = true
-			%MainInfo.text = "%d 次" % play_count
+			%MainInfo.text = I18n.fmt("%d 次", [play_count])
 
 ## 取 data 中第一个存在的键值（Variant）
 func _pick(data: Dictionary, keys: Array, default: Variant) -> Variant:

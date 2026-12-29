@@ -26,14 +26,26 @@ var _press_pos := Vector2.INF
 
 func _ready() -> void:
 	_has_ready = true
+	%Title.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%Sub.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%Meta.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	button_down.connect(func() -> void: _press_pos = get_global_mouse_position())
 	pressed.connect(_on_pressed)
 	%SelectedMark.texture = StoreIconsLib.check()
 	if ThemeMGR:
 		ThemeMGR.register_theme_applier(self)
 		apply_theme()
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 	if not item.is_empty():
 		_apply(false)
+
+
+## 语言切换：刷新滚动标签中的已翻译文案
+func _on_language_changed(_language_index: int) -> void:
+	if not is_inside_tree() or item.is_empty():
+		return
+	_apply_texts()
 
 
 func setup(p_item: Dictionary, selected: bool = false, animate_in: bool = false) -> void:
@@ -53,11 +65,7 @@ func set_selected(on: bool) -> void:
 func _apply(animate_in: bool) -> void:
 	if item.is_empty():
 		return
-	%Title.set_scroll_text(str(item.get("title", "未命名")))
-	%Sub.set_scroll_text(str(item.get("subtitle", "")))
-	%Meta.set_scroll_text(str(item.get("meta", "")))
-	%Badge.text = str(item.get("badge", ""))
-	%Badge.visible = not %Badge.text.is_empty()
+	_apply_texts()
 	_apply_selected()
 	_load_cover()
 	if animate_in:
@@ -68,6 +76,16 @@ func _apply(animate_in: bool) -> void:
 				.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	else:
 		modulate.a = 1.0
+
+
+## 写入已翻译的名称 / 副标题 / 元信息与角标（数据参数在 ResourceView 侧按当前语言生成）
+func _apply_texts() -> void:
+	var title := str(item.get("title", ""))
+	%Title.set_scroll_text(title if not title.is_empty() else I18n.t("未命名"))
+	%Sub.set_scroll_text(str(item.get("subtitle", "")))
+	%Meta.set_scroll_text(str(item.get("meta", "")))
+	%Badge.text = str(item.get("badge", ""))
+	%Badge.visible = not %Badge.text.is_empty()
 
 
 func set_cover_path(path: String) -> void:

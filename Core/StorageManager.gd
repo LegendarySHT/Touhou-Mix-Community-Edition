@@ -84,40 +84,41 @@ static func normalize(path: String) -> String:
 ## 返回 {ok, code, reason, target_not_empty}
 ## code: "ok" | "empty" | "not_absolute" | "same_as_current" | "cycle"（新根是旧根祖先或后代）
 ##       | "cannot_create" | "not_writable"
+## reason 为当前语言的可展示文本（调用方无需再次翻译）
 static func validate_target_path(path: String) -> Dictionary:
 	var normalized := normalize(path)
 	if normalized.is_empty():
-		return _fail("empty", "存储路径不能为空")
+		return _fail("empty", I18n.t("存储路径不能为空"))
 	if not _is_absolute(normalized):
-		return _fail("not_absolute", "请输入绝对路径（如 D:/Games/THMIX 或点击浏览选择），相对路径不受支持")
+		return _fail("not_absolute", I18n.t("请输入绝对路径（如 D:/Games/THMIX 或点击浏览选择），相对路径不受支持"))
 
 	var current := PathHelper.get_storage_root()
 	if normalized == current:
-		return _fail("same_as_current", "目标路径与当前存储路径相同")
+		return _fail("same_as_current", I18n.t("目标路径与当前存储路径相同"))
 
 	# 循环根检测：新根是旧根祖先或后代都拒绝（复制源在目标内部会读到写入中的数据）
 	# normalized / current 均已规范化带尾 "/"，前缀匹配天然按路径边界生效
 	if normalized.begins_with(current):
-		return _fail("cycle", "目标路径位于当前存储路径内部，无法迁移到自身或其子目录")
+		return _fail("cycle", I18n.t("目标路径位于当前存储路径内部，无法迁移到自身或其子目录"))
 	if current.begins_with(normalized):
-		return _fail("cycle", "目标路径是当前存储路径的上级目录，无法迁移")
+		return _fail("cycle", I18n.t("目标路径是当前存储路径的上级目录，无法迁移"))
 
 	# 目录不存在则创建
 	if not DirAccess.dir_exists_absolute(normalized):
 		var err := DirAccess.make_dir_recursive_absolute(normalized)
 		if err != OK:
-			return _fail("cannot_create", "无法创建目标目录（可能无权限或路径非法）")
+			return _fail("cannot_create", I18n.t("无法创建目标目录（可能无权限或路径非法）"))
 
 	# 可写性测试：写入临时文件再删除
 	var test_file := normalized + WRITE_TEST_FILE
 	var f := FileAccess.open(test_file, FileAccess.WRITE)
 	if f == null:
-		return _fail("not_writable", "目标目录不可写（无写入权限）")
+		return _fail("not_writable", I18n.t("目标目录不可写（无写入权限）"))
 	f.store_string("test")
 	f.close()
 	var remove_err := DirAccess.remove_absolute(test_file)
 	if remove_err != OK:
-		return _fail("not_writable", "目标目录不可写（无法删除测试文件）")
+		return _fail("not_writable", I18n.t("目标目录不可写（无法删除测试文件）"))
 
 	# 非空检测（忽略隐藏条目）+ 冲突分类（可合并目录 / 不可合并文件）
 	var target_not_empty := false
@@ -189,7 +190,7 @@ static func _journal_state_machine(journal: Dictionary, validate_fn: Callable) -
 				"path": prev,
 				"needs_full_rescan": false,
 				"restored": true,
-				"reason": "检测到未完成的迁移，已回退到迁移前路径",
+				"reason": I18n.t("检测到未完成的迁移，已回退到迁移前路径"),
 			}
 		"committed", "cleanup_pending":
 			var v: Dictionary = validate_fn.call(new_root)
@@ -200,7 +201,7 @@ static func _journal_state_machine(journal: Dictionary, validate_fn: Callable) -
 					"path": prev,
 					"needs_full_rescan": false,
 					"restored": true,
-					"reason": "新存储路径不可用（%s），已回退到迁移前路径" % str(v.get("reason", "unknown")),
+					"reason": I18n.fmt("新存储路径不可用（%s），已回退到迁移前路径", [str(v.get("reason", "未知原因"))]),
 				}
 			# 新根验证通过 → 采用新根（cleanup 由 recover 在配置同步后执行，幂等可续）
 			# 全量扫描只在"迁移后尚未重建过索引"时执行一次：cleanup 失败会留下
@@ -441,15 +442,16 @@ func _result(needs_full_rescan: bool, restored: bool, note: String) -> Dictionar
 
 ## 恢复期校验回调（不创建、不写测试文件）
 ## 校验：新根可用 + 已包含迁移数据。
+## reason 为当前语言的可展示文本。
 ## 注意：不做旧根逐文件大小对账——迁移后到重启间旧根仍可能有正常写入
 ## （日志追加、DB 重开后的 charts-log.ldb 增长等），size 不一致不代表迁移失败，
 ## 否则会误判 rollback 导致旧数据永不清理。防误删由 _has_migration_data 兜底
 ## （新根无任何数据 → 回退旧根，旧备份不清理）。
 func _validate_for_recovery(path: String) -> Dictionary:
 	if not check_configured_path(path):
-		return {"ok": false, "reason": "path unusable"}
+		return {"ok": false, "reason": I18n.t("路径不可用")}
 	if not _has_migration_data(path):
-		return {"ok": false, "reason": "new root missing migrated data"}
+		return {"ok": false, "reason": I18n.t("新存储路径缺少迁移数据")}
 	return {"ok": true, "reason": ""}
 
 ## 新根是否包含迁移数据（任一可迁移目录非空，或 DB 存在）
@@ -489,13 +491,13 @@ func migrate(old_root: String, new_root: String, ui: Dictionary = {},
 	if not prevalidated:
 		var v := validate_target_path(new_root)
 		if not bool(v.get("ok", false)):
-			return {"ok": false, "reason": str(v.get("reason", "路径无效"))}
+			return {"ok": false, "reason": str(v.get("reason", I18n.t("路径无效")))}
 	elif not DirAccess.dir_exists_absolute(new_root):
-		return {"ok": false, "reason": "目标目录已不可用，请重新选择"}
+		return {"ok": false, "reason": I18n.t("目标目录已不可用，请重新选择")}
 
 	old_root = normalize(old_root)
 	if old_root == new_root:
-		return {"ok": false, "reason": "目标路径与当前存储路径相同"}
+		return {"ok": false, "reason": I18n.t("目标路径与当前存储路径相同")}
 	# 两侧都先确保配置处于 Settings/ 布局，后续复制与继承判定统一按新路径处理
 	migrate_legacy_layout(old_root)
 	migrate_legacy_layout(new_root)
@@ -535,7 +537,7 @@ func migrate(old_root: String, new_root: String, ui: Dictionary = {},
 		"updated_at": Time.get_unix_time_from_system(),
 	}
 	if not _write_journal(journal):
-		return {"ok": false, "reason": "无法写入迁移日志"}
+		return {"ok": false, "reason": I18n.t("无法写入迁移日志")}
 
 	# 2. 停止播放 + 关闭 DB（LiteDB 单文件锁，必须先关再复制/合并 charts.ldb）
 	#    先等后台缓存校验/扫描退出：它会读写 ChartDB，与关库并发会撞上已释放的库
@@ -560,7 +562,7 @@ func migrate(old_root: String, new_root: String, ui: Dictionary = {},
 		if db_closed and ChartDB != null:
 			ChartDB.OpenDb(ProjectSettings.globalize_path(old_root + DB_FILE), old_cache)
 		_delete_journal()
-		return {"ok": false, "reason": "数据合并失败：%s" % str(merge_res.get("reason", "未知错误"))}
+		return {"ok": false, "reason": I18n.fmt("数据合并失败：%s", [I18n.t(str(merge_res.get("reason", "未知错误")))])}
 
 	# 3.5 媒体库隔离标记先于媒体文件落到新根：迁移复制会跳过 "." 开头的隐藏条目，
 	#     新根拿不到旧根已有的 .nomedia，若等复制完再补，复制窗口内落盘的谱面封面
@@ -593,7 +595,7 @@ func migrate(old_root: String, new_root: String, ui: Dictionary = {},
 		if db_closed and ChartDB != null:
 			ChartDB.OpenDb(ProjectSettings.globalize_path(old_root + DB_FILE), old_cache)
 		_delete_journal()
-		return {"ok": false, "reason": "迁移复制或校验失败，数据层已恢复，建议重启游戏"}
+		return {"ok": false, "reason": I18n.t("迁移复制或校验失败，数据层已恢复，建议重启游戏")}
 	if db_closed and ChartDB != null and not keep_db_closed:
 		ChartDB.OpenDb(ProjectSettings.globalize_path(old_root + DB_FILE), old_cache)
 
@@ -603,9 +605,9 @@ func migrate(old_root: String, new_root: String, ui: Dictionary = {},
 	journal["state"] = "committed"
 	journal["updated_at"] = Time.get_unix_time_from_system()
 	if not _write_journal(journal):
-		return {"ok": false, "reason": "迁移已完成但无法写入提交日志，请重启游戏"}
+		return {"ok": false, "reason": I18n.t("迁移已完成但无法写入提交日志，请重启游戏")}
 	if not _write_pointer(new_root):
-		return {"ok": false, "reason": "迁移已完成但无法更新引导指针，请重启游戏"}
+		return {"ok": false, "reason": I18n.t("迁移已完成但无法更新引导指针，请重启游戏")}
 
 	GLogger.info("Storage migration committed: %s -> %s (restart required)" % [old_root, new_root], "StorageMGR")
 	return {"ok": true, "reason": "", "inherited_config": inherited_config}

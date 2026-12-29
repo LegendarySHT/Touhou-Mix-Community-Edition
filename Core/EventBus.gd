@@ -90,8 +90,9 @@ signal chart_drafts_changed
 
 ## ========== 通知事件 ==========
 ## 顶部横幅通知请求（由 Main/NotiBanner 订阅）：外部模块不用知道节点路径
-## 用便利函数 EvtBus.notify(text, on_click) 发出，on_click 在点击横幅时执行
-signal notify_requested(text: String, on_click: Callable)
+## 用便利函数 EvtBus.notify(text, on_click, args) 发出，on_click 在点击横幅时执行
+## text 为原文模板 key，args 为格式化参数，横幅显示时按当前语言格式化，切换语言时重算
+signal notify_requested(text: String, on_click: Callable, args: Array)
 @warning_ignore_restore("unused_signal")
 
 ## 外部文件导入开始（拖入窗口 / 打开方式）。
@@ -114,5 +115,5 @@ func emit_import_started() -> void:
 	import_started.emit()
 
 ## 便利函数：弹一条顶部横幅通知（5 秒后自动收起，显示中再来消息会排队）
-func notify(text: String, on_click: Callable = Callable()) -> void:
-	notify_requested.emit(text, on_click)
+func notify(text: String, on_click: Callable = Callable(), args: Array = []) -> void:
+	notify_requested.emit(text, on_click, args)

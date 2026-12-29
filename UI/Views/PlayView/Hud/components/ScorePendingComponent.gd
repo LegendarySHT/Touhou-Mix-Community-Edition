@@ -33,6 +33,8 @@ func get_param_schema() -> Array:
 func _build_content() -> void:
 	_num = _make_label(_format(0), maxi(1, int(get_param("font_size", 28))),
 		HORIZONTAL_ALIGNMENT_RIGHT)
+	# 文本由 I18n 预翻译，关闭自动翻译避免二次翻译
+	_num.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	add_child(_num)
 	_content = _num
 	_apply_alpha(maxi(_cur, 0))
@@ -43,7 +45,7 @@ func _format(v: int) -> String:
 		1:
 			return "(%d)" % v
 		2:
-			return "未计入 %d" % v
+			return I18n.fmt("未计入 %d", [v])
 		_:
 			return str(v)
 
@@ -55,6 +57,22 @@ func _apply_alpha(v: int) -> void:
 	modulate.a = a * vis_mul()
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_instance_valid(_num):
+		_refresh_display()
+
+
+## 按当前语言与数值刷新文本（语言切换后强制重写）
+func _refresh_display() -> void:
+	if _num == null:
+		return
+	var txt := _format(maxi(_cur, 0))
+	if _num.text != txt:
+		_num.text = txt
+		_last_text_len = -1
+		apply_layout_on_len(txt)
+
+
 func on_state(state: Dictionary) -> void:
 	if _num == null:
 		return
@@ -62,7 +80,5 @@ func on_state(state: Dictionary) -> void:
 	if v == _cur:
 		return
 	_cur = v
-	var txt := _format(maxi(v, 0))
-	_num.text = txt
+	_refresh_display()
 	_apply_alpha(v)
-	apply_layout_on_len(txt)

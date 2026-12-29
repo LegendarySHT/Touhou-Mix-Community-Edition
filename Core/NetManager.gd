@@ -48,9 +48,14 @@ func get_latency_ms() -> int:
 ## 唯一能回传的证据；必须能区分「解析失败 / 连不上 / 证书 / 超时 / 被拒」。
 var _last_fail_reason: String = ""
 var _last_fail_detail: String = ""
+## 最近一次失败的原始结果（result_code/status/error），用于按当前语言重新生成原因
+var _last_fail_result: Dictionary = {}
 
 ## 读取最近一次失败原因（空串 = 当前无失败记录或已连接成功）
+## 每次按当前语言重新生成，避免切换语言后仍显示旧语言
 func get_last_fail_reason() -> String:
+	if not _last_fail_result.is_empty():
+		return _describe_failure(_last_fail_result)
 	return _last_fail_reason
 
 ## 读取最近一次失败的原始诊断码（result 枚举 + HTTP 状态 + 目标地址）
@@ -748,11 +753,13 @@ func _do_connect_attempt(keep_online_on_failure: bool = false) -> bool:
 		is_online = true
 		_last_fail_reason = ""
 		_last_fail_detail = ""
+		_last_fail_result = {}
 		GLogger.info("Connection ok (latency=%dms, url=%s)" % [elapsed, server_url], "NetMGR")
 	else:
 		if not keep_online_on_failure or not is_online:
 			_latency_ms = -1
 			is_online = false
+		_last_fail_result = result.duplicate()
 		_last_fail_reason = _describe_failure(result)
 		_last_fail_detail = "result=%d http=%d err=%s url=%s/api/health" % [
 			int(result.get("result_code", -1)),
@@ -772,30 +779,30 @@ func _describe_failure(result: Dictionary) -> String:
 	var err := str(result.get("error", ""))
 	match code:
 		HTTPRequest.RESULT_CANT_RESOLVE:
-			return "域名解析失败"
+			return I18n.t("域名解析失败")
 		HTTPRequest.RESULT_CANT_CONNECT:
-			return "无法建立连接"
+			return I18n.t("无法建立连接")
 		HTTPRequest.RESULT_TLS_HANDSHAKE_ERROR:
-			return "安全连接握手失败"
+			return I18n.t("安全连接握手失败")
 		HTTPRequest.RESULT_TIMEOUT:
-			return "连接超时"
+			return I18n.t("连接超时")
 		HTTPRequest.RESULT_NO_RESPONSE:
-			return "服务器无响应"
+			return I18n.t("服务器无响应")
 		HTTPRequest.RESULT_CONNECTION_ERROR:
-			return "连接被中断"
+			return I18n.t("连接被中断")
 		HTTPRequest.RESULT_REQUEST_FAILED:
-			return "请求发送失败"
+			return I18n.t("请求发送失败")
 	if err == "invalid_json_response":
-		return "服务器响应异常（HTTP %d）" % status
+		return I18n.fmt("服务器响应异常（HTTP %d）", [status])
 	if status == 403:
-		return "服务器拒绝访问（403）"
+		return I18n.t("服务器拒绝访问（403）")
 	if status == 429:
-		return "请求过于频繁（429）"
+		return I18n.t("请求过于频繁（429）")
 	if status >= 500:
-		return "服务器错误（%d）" % status
+		return I18n.fmt("服务器错误（%d）", [status])
 	if status == 0:
-		return "未知网络错误"
-	return "服务器返回异常（HTTP %d）" % status
+		return I18n.t("未知网络错误")
+	return I18n.fmt("服务器返回异常（HTTP %d）", [status])
 
 
 ## 统一设置连接状态并发射信号

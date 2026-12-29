@@ -11,19 +11,33 @@ const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 @onready var info_label: Label = $Name/Info
 
 var _chara_key: String = ""
+var _chara_data: Dictionary = {}
 var _press_tween: Tween = null
 var _is_pressing: bool = false
 
 
 func _ready() -> void:
+	# 角色名与解锁方式为业务数据，关闭自动翻译原样显示
+	name_label.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	info_label.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 	if ThemeMGR != null:
 		ThemeMGR.register_theme_applier(self)
 	apply_theme()
 
 
 func _exit_tree() -> void:
+	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.disconnect(_on_language_changed)
 	if ThemeMGR != null:
 		ThemeMGR.unregister_theme_applier(self)
+
+
+## 语言切换：内置角色标签按当前语言刷新
+func _on_language_changed(_language_index: int) -> void:
+	if not _chara_data.is_empty() and is_inside_tree():
+		_apply_info_text()
 
 
 func apply_theme() -> void:
@@ -51,15 +65,19 @@ func apply_theme() -> void:
 ## 由 CharaView 构建列表时调用：填充角色图、姓名与解锁方式
 func setup_chara(chara_key: String, data: Dictionary) -> void:
 	_chara_key = chara_key
+	_chara_data = data
 	name_label.text = str(data.get("name", chara_key.replace(ServiceHub.chara.BUILTIN_SUFFIX, "")))
-	# 解锁方式：内置角色为固定文字，用户角色显示解锁条件
-	if data.get("is_builtin", false):
-		info_label.text = "内置角色"
-	else:
-		info_label.text = str(data.get("unlock_condition", str(data.get("author", ""))))
+	_apply_info_text()
 	var tex := ServiceHub.chara.get_portrait(chara_key, 0)
 	if tex:
 		texture_normal = tex
+
+## 解锁方式：内置角色显示本地化固定文字，用户角色显示解锁条件数据
+func _apply_info_text() -> void:
+	if _chara_data.get("is_builtin", false):
+		info_label.text = I18n.t("内置角色")
+	else:
+		info_label.text = str(_chara_data.get("unlock_condition", str(_chara_data.get("author", ""))))
 
 
 func _on_button_down() -> void:

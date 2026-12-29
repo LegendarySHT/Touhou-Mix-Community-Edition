@@ -127,8 +127,8 @@ func clear() -> void:
 ## 导出当前筛选结果为可粘贴的文本（含调用栈，便于贴给开发者）
 func export_filtered() -> String:
 	var lines := PackedStringArray()
-	lines.append("=== Touhou Mix CE · 日志导出 (%s) ===" % Time.get_datetime_string_from_system())
-	lines.append("平台: %s   版本: %s" % [OS.get_name(), str(Engine.get_version_info().get("string", ""))])
+	lines.append(I18n.fmt("=== Touhou Mix CE · 日志导出 (%s) ===", [Time.get_datetime_string_from_system()]))
+	lines.append(I18n.fmt("平台: %s   版本: %s", [OS.get_name(), str(Engine.get_version_info().get("string", ""))]))
 	lines.append("")
 	for entry in filtered_entries():
 		var line := "%s [%s] [%s] %s" % [
@@ -139,7 +139,7 @@ func export_filtered() -> String:
 			line += "  (×%d)" % repeats
 		lines.append(line)
 		if not str(entry.get("file", "")).is_empty():
-			lines.append("    位置: %s:%d" % [entry.get("file", ""), entry.get("line", 0)])
+			lines.append(I18n.fmt("    位置: %s:%d", [entry.get("file", ""), entry.get("line", 0)]))
 		var stack := str(entry.get("stack", ""))
 		if not stack.is_empty():
 			lines.append(stack)
@@ -169,7 +169,7 @@ func export_entry(entry: Dictionary) -> String:
 		short_time(str(entry.get("time", ""))), level_name(int(entry.get("level", 0))),
 		str(entry.get("source", "")), str(entry.get("message", ""))])
 	if not str(entry.get("file", "")).is_empty():
-		lines.append("位置: %s:%d" % [entry.get("file", ""), entry.get("line", 0)])
+		lines.append(I18n.fmt("位置: %s:%d", [entry.get("file", ""), entry.get("line", 0)]))
 	var stack := str(entry.get("stack", ""))
 	if not stack.is_empty():
 		lines.append(stack)

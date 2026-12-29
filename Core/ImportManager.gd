@@ -216,7 +216,7 @@ func _process_files(files: Array, startup: bool) -> Dictionary:
 
 func _import_path(path: String, startup: bool) -> Dictionary:
 	if not FileAccess.file_exists(path):
-		_notify("导入失败：文件不存在（%s）" % path.get_file())
+		_notify("导入失败：文件不存在（%s）", [path.get_file()])
 		return {"ok": false}
 
 	var ext := path.get_extension().to_lower()
@@ -229,7 +229,7 @@ func _import_path(path: String, startup: bool) -> Dictionary:
 	if AUDIO_EXTS.has(ext):
 		return _import_audio_file(path)
 
-	_notify("导入失败：不支持的文件类型（%s）" % path.get_file())
+	_notify("导入失败：不支持的文件类型（%s）", [path.get_file()])
 	return {"ok": false}
 
 # ============================================================
@@ -240,12 +240,12 @@ func _import_path(path: String, startup: bool) -> Dictionary:
 func _import_midi_file(path: String) -> Dictionary:
 	var entry_hash := FileAccess.get_md5(path).to_lower()
 	if entry_hash.is_empty():
-		_notify("导入失败：无法读取 MIDI 文件（%s）" % path.get_file())
+		_notify("导入失败：无法读取 MIDI 文件（%s）", [path.get_file()])
 		return {"ok": false}
 
 	var existing := _find_chart_folder_by_hash(entry_hash)
 	if not existing.is_empty():
-		_notify("导入失败：谱面已存在（%s）" % path.get_file())
+		_notify("导入失败：谱面已存在（%s）", [path.get_file()])
 		# 已存在也算“目标明确”：失败提示照常弹，但仍跳到已有谱面的 MidiView
 		return {
 			"ok": false,
@@ -256,10 +256,10 @@ func _import_midi_file(path: String) -> Dictionary:
 
 	var folder := _create_chart_folder_from_file(path, entry_hash, path.get_file().get_basename())
 	if folder.is_empty():
-		_notify("导入失败：无法创建谱面文件夹（%s）" % path.get_file())
+		_notify("导入失败：无法创建谱面文件夹（%s）", [path.get_file()])
 		return {"ok": false}
 
-	_notify("已导入歌曲：%s" % path.get_file().get_basename())
+	_notify("已导入歌曲：%s", [path.get_file().get_basename()])
 	return {
 		"ok": true,
 		"chart_folders": [folder],
@@ -271,16 +271,16 @@ func _import_soundfont_file(path: String) -> Dictionary:
 	var file_name := path.get_file()
 	var dest := FileSystemManager.SOUNDFONT_DIR.path_join(file_name)
 	if _is_same_path(path, dest):
-		_notify("导入失败：音源已存在（%s）" % file_name)
+		_notify("导入失败：音源已存在（%s）", [file_name])
 		return {"ok": false}
 	if FileAccess.file_exists(dest):
 		if _files_equal(path, dest):
-			_notify("导入失败：音源已存在（%s）" % file_name)
+			_notify("导入失败：音源已存在（%s）", [file_name])
 			return {"ok": false}
 	if DirAccess.copy_absolute(path, dest) != OK:
-		_notify("导入失败：无法写入音源目录（%s）" % file_name)
+		_notify("导入失败：无法写入音源目录（%s）", [file_name])
 		return {"ok": false}
-	_notify("已导入音源：%s" % file_name)
+	_notify("已导入音源：%s", [file_name])
 	return {"ok": true, "soundfonts": [file_name.get_basename()]}
 
 ## 音频：文件名（去扩展名）必须匹配已有谱面的 hash，复制为该谱面的人声文件
@@ -297,7 +297,7 @@ func _import_audio_file(path: String) -> Dictionary:
 	var dest := chart_dir.path_join("vocal." + ext)
 	if FileAccess.file_exists(dest):
 		if _files_equal(path, dest):
-			_notify("导入失败：人声音频已存在（%s）" % path.get_file())
+			_notify("导入失败：人声音频已存在（%s）", [path.get_file()])
 			return {
 				"ok": false,
 				"chart_folders": [folder],
@@ -306,9 +306,9 @@ func _import_audio_file(path: String) -> Dictionary:
 			}
 
 	if DirAccess.copy_absolute(path, dest) != OK:
-		_notify("导入失败：无法写入人声音频（%s）" % path.get_file())
+		_notify("导入失败：无法写入人声音频（%s）", [path.get_file()])
 		return {"ok": false}
-	_notify("已导入人声音频：%s" % path.get_file())
+	_notify("已导入人声音频：%s", [path.get_file()])
 	return {
 		"ok": true,
 		"chart_folders": [folder],
@@ -390,7 +390,7 @@ func _read_chart_nav(folder: String, fallback_hash: String) -> Dictionary:
 func _import_zip(path: String, startup: bool) -> Dictionary:
 	var plan := await _scan_zip_plan(path)
 	if not bool(plan.get("ok", false)):
-		_notify("导入失败：%s" % str(plan.get("error", "压缩包结构异常")))
+		_notify("导入失败：%s", [I18n.t(str(plan.get("error", "压缩包结构异常")))])
 		return {"ok": false}
 
 	if not await _confirm_zip_import(plan, startup):
@@ -399,7 +399,7 @@ func _import_zip(path: String, startup: bool) -> Dictionary:
 
 	var result := await _execute_zip_plan(path, plan)
 	if result.has("error"):
-		_notify("导入失败：%s" % str(result.get("error", "压缩包内容写入失败")))
+		_notify("导入失败：%s", [I18n.t(str(result.get("error", "压缩包内容写入失败")))])
 		return result
 	_notify(_build_zip_result_text(plan, result))
 
@@ -898,15 +898,15 @@ func _confirm_zip_import(plan: Dictionary, _startup: bool) -> bool:
 	for spec in specs:
 		var n := int(counts.get(spec[0], 0))
 		if n > 0:
-			lines.append("· %s：%d" % [spec[1], n])
+			lines.append(I18n.fmt("· %s：%d", [I18n.t(str(spec[1])), n]))
 	if not lines.is_empty():
-		lines.insert(0, "将要导入以下内容：")
+		lines.insert(0, I18n.t("将要导入以下内容："))
 	if bool(plan.get("has_config", false)):
 		if not lines.is_empty():
 			lines.append("")
-		lines.append("压缩包含 settings.ini / theme.ini，导入后配置将被覆盖，需要重启游戏。")
+		lines.append(I18n.t("压缩包含 settings.ini / theme.ini，导入后配置将被覆盖，需要重启游戏。"))
 	lines.append("")
-	lines.append("是否继续导入？")
+	lines.append(I18n.t("是否继续导入？"))
 	return await popup.show_message("\n".join(lines), true)
 
 func _build_zip_result_text(plan: Dictionary, result: Dictionary) -> String:
@@ -923,16 +923,16 @@ func _build_zip_result_text(plan: Dictionary, result: Dictionary) -> String:
 	for spec in specs:
 		var n := int(counts.get(spec[0], 0))
 		if n > 0:
-			parts.append("%s %d" % [spec[1], n])
-	var msg := "导入完成"
+			parts.append(I18n.fmt("%s %d", [I18n.t(str(spec[1])), n]))
+	var msg := I18n.t("导入完成")
 	if not parts.is_empty():
-		msg += "：" + "、".join(parts)
+		msg = I18n.fmt("导入完成：%s", [I18n.t("、").join(parts)])
 	var skipped := int(result.get("skipped", 0))
 	var failed := int(result.get("failed", 0))
 	if skipped > 0:
-		msg += "（跳过 %d 个已存在文件）" % skipped
+		msg += I18n.fmt("（跳过 %d 个已存在文件）", [skipped])
 	if failed > 0:
-		msg += "（失败 %d 个文件）" % failed
+		msg += I18n.fmt("（失败 %d 个文件）", [failed])
 	return msg
 
 ## 配置已覆盖：强制弹窗提示重启，确认后退出游戏
@@ -1320,10 +1320,11 @@ func _plugin_has_java_method(method: String) -> bool:
 	return _android_plugin.has_method(method)
 
 ## 统一提示：顶部横幅 + 日志
-func _notify(text: String) -> void:
-	GLogger.info(text, "ImportMGR")
+## text 为原文模板 key，args 为格式化参数；横幅在显示时按当前语言格式化
+func _notify(text: String, args: Array = []) -> void:
+	GLogger.info(I18n.fmt(text, args), "ImportMGR")
 	if EvtBus != null:
-		EvtBus.notify(text)
+		EvtBus.notify(text, Callable(), args)
 
 func _append_unique(arr: Array, value: String) -> void:
 	if value.is_empty():

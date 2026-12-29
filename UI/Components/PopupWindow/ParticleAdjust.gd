@@ -2,8 +2,8 @@ extends Control
 
 class_name ParticleAdjust
 
-## 判定类型切换时同步窗口标题（标题栏属于窗口，页面内不再自带标题）
-signal title_changed(text: String)
+## 判定类型切换时把当前判定类型回传给窗口（标题栏属于窗口，由窗口按模板和当前语言生成）
+signal title_changed(judge_type: String)
 
 # ===== 粒子设置页 =====
 ## 支持的判定类型（与配置键 {j}_spark_* 及 FlowArea spark 判定名一一对应）
@@ -46,6 +46,15 @@ func _ready() -> void:
 	%ParticlePreview.add_child(_particle_drawer)
 	_init_particle_preview()
 	_init_value_debounce()
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
+
+
+## 语言切换后刷新判定类型切换状态与窗口标题
+func _on_language_changed(_language_index: int) -> void:
+	if is_inside_tree():
+		_update_switch_buttons()
+
 
 ## 初始化数值防抖定时器（one-shot，连续输入只触发一次保存 + 预览）
 func _init_value_debounce() -> void:
@@ -66,7 +75,7 @@ func _init_particle_preview() -> void:
 ## judge_type: 初始选中的判定类型（Perfect / Great / Good / Bad），弹窗内可随时切换
 func init_adjust(judge_type: String = "Perfect") -> void:
 	_judge_type = judge_type
-	title_changed.emit("%s 特效设定" % judge_type)
+	title_changed.emit(judge_type)
 	# 刷新粒子样式选项（动态从 ParticleMGR 读取，支持外部导入的粒子包）
 	_refresh_presets()
 	_update_switch_buttons()
@@ -87,7 +96,7 @@ func _update_switch_buttons() -> void:
 	var judge_btns := [%Perfect, %Great, %Good, %Bad]
 	for i in JUDGE_TYPES.size():
 		judge_btns[i].button_pressed = (JUDGE_TYPES[i] == _judge_type)
-	title_changed.emit("%s 特效设定" % _judge_type)
+	title_changed.emit(_judge_type)
 
 ## 从配置读取当前判定类型的数值填充到控件（临时断开信号避免回环）
 func _load_current_values() -> void:
@@ -125,8 +134,12 @@ func _refresh_presets() -> void:
 ## 用指定选项列表填充一个 OptionButton
 func _fill_btn(btn: OptionButton, list: Array) -> void:
 	btn.clear()
+	var idx := 0
 	for pack_name in list:
-		btn.add_item(pack_name)
+		btn.add_item(I18n.resource_display_name(str(pack_name)))
+		# 粒子包名为数据，不参与自动翻译（内置后缀已按当前语言拼好）
+		btn.set_item_auto_translate_mode(idx, Control.AUTO_TRANSLATE_MODE_DISABLED)
+		idx += 1
 
 ## 读取百分比数值输入（非法回退默认值）
 func _read_pct(edit: LineEdit, default: int) -> int:

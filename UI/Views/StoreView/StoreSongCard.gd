@@ -40,6 +40,12 @@ var _download_btn_styles: Dictionary = {}
 
 func _ready() -> void:
 	_has_ready = true
+	# 这些标签接收数据或 I18n 译文，关闭引擎自动翻译避免原文/译文被二次翻译
+	%Title.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%Author.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%SongLine.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%Uploader.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%Duration.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	_apply_fonts()
 	button_down.connect(_on_button_down)
 	pressed.connect(_on_pressed)
@@ -48,8 +54,19 @@ func _ready() -> void:
 	if ThemeMGR:
 		ThemeMGR.register_theme_applier(self)
 		apply_theme()
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 	if not item.is_empty():
 		_apply_item(false)
+
+
+## 语言切换：刷新格式化/拼接后的文案（完整词条由引擎自动翻译）
+func _on_language_changed(_language_index: int) -> void:
+	if not is_inside_tree():
+		return
+	if item.is_empty():
+		return
+	_apply_item(false, false)
 
 
 func set_item(p_item: Dictionary, animate_in: bool = false) -> void:
@@ -93,16 +110,16 @@ func _apply_item(animate_in: bool, reload_cover: bool = true) -> void:
 	var song := str(item.get("song", ""))
 	var album := str(item.get("album", ""))
 	var uploader := str(item.get("uploader", ""))
-	_set_label_scroll(%Title, &"title", title if not title.is_empty() else "未命名谱面")
-	_set_label_scroll(%Author, &"author", author if not author.is_empty() else "未知作者")
+	_set_label_scroll(%Title, &"title", title if not title.is_empty() else I18n.t("未命名谱面"))
+	_set_label_scroll(%Author, &"author", author if not author.is_empty() else I18n.t("未知作者"))
 	var line := ""
 	if not song.is_empty() and not album.is_empty():
 		line = "%s · %s" % [song, album]
 	else:
 		line = song if not song.is_empty() else album
-	_set_label_scroll(%SongLine, &"song_line", line if not line.is_empty() else "未知专辑")
+	_set_label_scroll(%SongLine, &"song_line", line if not line.is_empty() else I18n.t("未知专辑"))
 	_set_label_scroll(%Uploader, &"uploader",
-		("由 %s 上传" % uploader) if not uploader.is_empty() else "本地谱面")
+		I18n.fmt("由 %s 上传", [uploader]) if not uploader.is_empty() else I18n.t("本地谱面"))
 
 	_apply_duration_label()
 
@@ -139,10 +156,10 @@ func _apply_duration_label() -> void:
 	var has_vocal := bool(item.get("has_vocal", false))
 	var time_text := StoreIconsLib.format_duration(duration_sec)
 	if duration_sec > 0:
-		%Duration.text = ("有人声 " + time_text) if has_vocal else time_text
+		%Duration.text = I18n.fmt("有人声 %s", [time_text]) if has_vocal else time_text
 		%Duration.visible = true
 	elif has_vocal:
-		%Duration.text = "有人声"
+		%Duration.text = I18n.t("有人声")
 		%Duration.visible = true
 	else:
 		%Duration.text = ""

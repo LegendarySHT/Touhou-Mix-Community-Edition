@@ -57,6 +57,12 @@ var accent_color := Color.WHITE:
 const LEVEL_TEXTS := ["DEBUG", "INFO", "WARN", "ERROR"]
 
 func _ready() -> void:
+	# 日志数据与本地化明细文本由 I18n 产出，关闭自动翻译避免二次翻译
+	for node in [_level_label, _time_label, _source_label, _message_label, _count_label,
+			_location_label, _detail_label, _stack_label]:
+		(node as Control).auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	_message_label.tooltip_auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	_expand_btn.tooltip_auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	# 与面板保持同步的整行最小高度由场景决定，这里只保证横向撑满
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_copy_btn.icon = Icons.get_icon("copy")
@@ -78,6 +84,12 @@ func _ready() -> void:
 	# 截断判定必然为 false，此时把按钮 disabled 掉就再也不会启用——
 	# 表现就是「可展开的行点不动」。这里延迟一帧重新判定。
 	_refresh_interactive_deferred()
+
+
+## 语言切换：已绑定行的明细文本按当前语言重算
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready() and not entry.is_empty():
+		_bind_entry()
 
 
 ## 布局完成后再刷新一次可交互状态（宽度为 0 时判定不可靠，见 _is_message_truncated）
@@ -120,7 +132,8 @@ func _bind_entry() -> void:
 	# 详情区：位置 / 说明 / 调用栈，缺哪块就藏哪块，不留空面板
 	var file := str(entry.get("file", ""))
 	if file.is_empty():
-		_location_label.text = "来源：%s" % str(entry.get("source", "未知"))
+		var source := str(entry.get("source", ""))
+		_location_label.text = I18n.fmt("来源：%s", [source if not source.is_empty() else I18n.t("未知")])
 	else:
 		_location_label.text = "%s:%d" % [file, int(entry.get("line", 0))]
 	var detail_text := str(entry.get("detail", ""))

@@ -4,6 +4,7 @@
 ##
 ## 外部调用：
 ##   EvtBus.notify("已保存", func(): print("clicked"))
+##   EvtBus.notify("已导入 %s", Callable(), ["song.mid"])
 extends PanelContainer
 
 const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
@@ -30,7 +31,7 @@ const BTN_STATE_ALPHA := {"hover": 0.06, "pressed": 0.12, "hover_pressed": 0.08}
 
 ## 场景里配置的默认图标
 var _default_icon: Texture2D = null
-## 当前显示中的条目 {text, on_click, icon}
+## 当前显示中的条目 {text, args, on_click, icon}
 var _current: Dictionary = {}
 ## 待显示队列
 var _queue: Array[Dictionary] = []
@@ -49,23 +50,35 @@ func _ready() -> void:
 	%NotiBannerBtn.add_theme_constant_override("icon_max_width", 24)
 	%NotiBannerBtn.expand_icon = true
 	%NotiBannerBtn.mouse_filter = Control.MOUSE_FILTER_STOP
+	# 文本由本控件按当前语言格式化后写入，关闭自动翻译避免二次翻译
+	%NotiBannerBtn.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	%NotiBannerBtn.pressed.connect(_on_btn_pressed)
 	%NotiBannerBtn.mouse_entered.connect(_pause_tween)
 	%NotiBannerBtn.mouse_exited.connect(_resume_tween)
-	EvtBus.notify_requested.connect(_on_notify_requested)
+	if not EvtBus.notify_requested.is_connected(_on_notify_requested):
+		EvtBus.notify_requested.connect(_on_notify_requested)
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 
 func _exit_tree() -> void:
 	ThemeMGR.unregister_theme_applier(self)
+	if EvtBus and EvtBus.notify_requested.is_connected(_on_notify_requested):
+		EvtBus.notify_requested.disconnect(_on_notify_requested)
+	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.disconnect(_on_language_changed)
 
 ## 弹一条通知
+## text: 原文模板 key（args 为空时为纯原文 key）
 ## on_click: 点击横幅后的回调（可选）
 ## icon: 覆盖场景默认图标（可选）
-func notify(text: String, on_click: Callable = Callable(), icon: Texture2D = null) -> void:
+## args: 格式化参数（可选）
+func notify(text: String, on_click: Callable = Callable(), icon: Texture2D = null,
+		args: Array = []) -> void:
 	if text.strip_edges().is_empty():
 		return
-	var item := {"text": text, "on_click": on_click, "icon": icon}
+	var item := {"text": text, "args": args.duplicate(), "on_click": on_click, "icon": icon}
 	if _playing:
 		_queue.append(item)
 	else:
@@ -108,20 +121,40 @@ func apply_theme() -> void:
 
 # ========== 内部 ==========
 
-func _on_notify_requested(text: String, on_click: Callable) -> void:
-	notify(text, on_click)
+## 按当前语言把条目的原文模板与参数格式化为显示文本
+func _format_item_text(item: Dictionary) -> String:
+	var template := str(item.get("text", ""))
+	var args: Array = item.get("args", [])
+	if I18n != null:
+		return I18n.fmt(template, args)
+	if args.is_empty():
+		return template
+	return template % args
+
+## 语言切换后按当前条目重新计算显示文本并重新量宽
+func _on_language_changed(_language_index: int) -> void:
+	if not _playing or not is_instance_valid(%NotiBannerBtn):
+		return
+	var final := _format_item_text(_current)
+	%NotiBannerBtn.text = final
+	_apply_text_layout(final)
+
+
+func _on_notify_requested(text: String, on_click: Callable, args: Array) -> void:
+	notify(text, on_click, null, args)
 
 func _play_item(item: Dictionary) -> void:
 	_playing = true
 	_current = item
-	%NotiBannerBtn.text = str(item["text"])
+	var final := _format_item_text(item)
+	%NotiBannerBtn.text = final
 	var icon: Texture2D = item["icon"]
 	%NotiBannerBtn.icon = icon if icon != null else _default_icon
 	var cb: Variant = item["on_click"]
 	_clickable = cb is Callable and cb.is_valid()
 	%NotiBannerBtn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if _clickable else Control.CURSOR_ARROW
 	visible = true
-	_apply_text_layout(str(item["text"]))
+	_apply_text_layout(final)
 
 	if _tween != null and _tween.is_valid():
 		_tween.kill()
@@ -156,7 +189,7 @@ func _on_closed() -> void:
 		_play_item(_queue.pop_front())
 
 func _on_btn_pressed() -> void:
-	var text := str(_current.get("text", ""))
+	var text := _format_item_text(_current)
 	var cb: Variant = _current.get("on_click", null)
 	clicked.emit(text)
 	# 回调先执行：回调里再 notify 会被排到队尾，随本次收起一起弹出

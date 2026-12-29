@@ -427,7 +427,10 @@ func _rebuild_fav_select() -> void:
 	if fav_mgr != null:
 		for f in fav_mgr.favorites:
 			%FavSelectBtn.add_item(f.name)
-			%FavSelectBtn.set_item_metadata(%FavSelectBtn.item_count - 1, f.id)
+			var item_idx: int = %FavSelectBtn.item_count - 1
+			# 收藏夹名为数据，不参与自动翻译
+			%FavSelectBtn.set_item_auto_translate_mode(item_idx, Control.AUTO_TRANSLATE_MODE_DISABLED)
+			%FavSelectBtn.set_item_metadata(item_idx, f.id)
 	# 恢复当前选择
 	var src := String(MidiCore.GetSourceFavId())
 	if src.is_empty():

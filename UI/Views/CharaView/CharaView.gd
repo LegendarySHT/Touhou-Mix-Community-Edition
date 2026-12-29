@@ -19,7 +19,20 @@ var _bg_pan_tween: Tween = null
 const PAN_HINT_HEIGHT := 400.0
 
 func _on_view_ready() -> void:
+	# 角色名、简介与立绘作者为业务数据，关闭自动翻译；立绘作者文案由语言切换刷新
+	for node in [%CharaName, %CharaDescription, %CharaAuthor]:
+		(node as Control).auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	_build_chara_list()
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
+
+
+## 语言切换：刷新详情页中格式化后的立绘作者文案
+func _on_language_changed(_language_index: int) -> void:
+	if not is_inside_tree() or _detail_key.is_empty():
+		return
+	var data := ServiceHub.chara.get_chara_data(_detail_key)
+	%CharaAuthor.text = I18n.fmt("立绘 %s", [str(data.get("author", ""))])
 
 ## 应用主题：标题玻璃条、详情文字/按钮、角色列表与装饰点均跟随主题色与明暗外观。
 func apply_theme() -> void:
@@ -120,7 +133,7 @@ func _open_chara_detail(chara_key: String) -> void:
 	var data := ServiceHub.chara.get_chara_data(chara_key)
 	%CharaImg.texture = ServiceHub.chara.get_portrait(chara_key, 0)
 	%CharaName.text = str(data.get("name", chara_key))
-	%CharaAuthor.text = "立绘 %s" % str(data.get("author", ""))
+	%CharaAuthor.text = I18n.fmt("立绘 %s", [str(data.get("author", ""))])
 	%CharaDescription.text = str(data.get("description", ""))
 	# 加载角色背景（未配置时保留原默认图）
 	%CharaBGImg.texture = ServiceHub.chara.get_background(chara_key)

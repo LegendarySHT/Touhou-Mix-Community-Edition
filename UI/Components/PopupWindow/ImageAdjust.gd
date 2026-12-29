@@ -117,8 +117,12 @@ func _scan_background_images() -> Array[String]:
 func _refresh_image_options() -> void:
 	var image_files := _scan_background_images()
 	%ImgName.clear()
+	var idx := 0
 	for f in image_files:
 		%ImgName.add_item(f)
+		# 图片文件名为数据，不参与自动翻译
+		%ImgName.set_item_auto_translate_mode(idx, Control.AUTO_TRANSLATE_MODE_DISABLED)
+		idx += 1
 
 ## 切换图片类型：控制相关字段显隐 + 更新预览
 func _on_img_type_selected(_index: int) -> void:

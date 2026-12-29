@@ -27,6 +27,8 @@ var _fail_prev_tab: int = -1
 
 ## 待显示的提示信息：排行榜标签页未激活时先缓存，切回时经 FailMessage 展示
 var _pending_message: String = ""
+## 当前提示是否为连接失败格式化文案（语言切换时需要重新拼接）
+var _pending_message_is_connect_fail: bool = false
 
 ## 「在线模式已开启但尚未连上服务器」的等待标记
 ## 连接成功后据此自动刷新排行榜
@@ -39,6 +41,10 @@ var _has_loaded_online_result: bool = false
 ## 在线内容缓存：统计行当前展示的是缓存数字时非空。
 ## 失败分支据此保留已上屏的缓存数字，不用「暂不可用」盖掉。
 var _cached_stats_text: String = ""
+## 当前统计行对应的原始统计字典，语言切换时据此重算
+var _stats_source_dict: Dictionary = {}
+## 当前占位文案的原文 key（区间内无统计数据时用于语言切换重译）
+var _stats_message_key: String = ""
 ## 缓存排行榜是否已上屏；为真时跳过会 clear_items() 的 _show_message。
 var _cache_rendered: bool = false
 
@@ -61,6 +67,7 @@ var _local_best_mode: bool = false
 @onready var _list_content: Control = get_node("ListContent") as Control
 
 ## 汇总行降级文案：拿不到在线数据时显示一句提示，绝不回落占位假数字。
+# 汇总行占位文案保留原文 key，由 I18n.t 按当前语言翻译
 const _STATS_LOADING: String = "在线统计加载中..."
 const _STATS_OFFLINE: String = "离线模式，暂无在线统计"
 const _STATS_CONNECTING: String = "正在连接在线服务..."
@@ -78,6 +85,34 @@ func _ready() -> void:
 	EvtBus.online_state_changed.connect(_on_online_state_changed)
 	EvtBus.score_uploaded.connect(_on_score_uploaded)
 	EvtBus.score_upload_failed.connect(_on_score_upload_failed)
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
+	# 汇总行文案由本列表按当前语言预翻译，关闭自动翻译避免二次翻译
+	if _stats_label != null:
+		_stats_label.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	# FailMessage 文案由本列表按当前语言预翻译，关闭自动翻译避免二次翻译
+	var fail := get_node_or_null("../../FailMessage") as Label
+	if fail != null:
+		fail.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	_set_stats_placeholder(_STATS_LOADING)
+
+
+## 语言切换：已上屏的格式化文案按当前语言重算
+func _on_language_changed(_language_index: int) -> void:
+	if not is_inside_tree():
+		return
+	# 汇总行占位/统计文字按当前语言重算
+	if not _stats_source_dict.is_empty():
+		_set_stats_line(_stats_source_dict)
+	elif not _stats_message_key.is_empty():
+		_set_stats_placeholder(_stats_message_key)
+	# FailMessage 已关闭自动翻译，连接失败提示需重拼后写回
+	if _pending_message_is_connect_fail and not _pending_message.is_empty():
+		_pending_message = _connect_fail_message()
+	if not _pending_message.is_empty():
+		var fail := get_node_or_null("../../FailMessage") as Label
+		if fail != null and (is_visible_in_tree() or fail.visible):
+			_apply_message()
 
 func _setup_vlist() -> void:
 	if _vlist != null or _list_content == null:
@@ -172,8 +207,8 @@ func _connect_fail_message() -> String:
 	if ServiceHub.net != null:
 		reason = ServiceHub.net.get_last_fail_reason().strip_edges()
 	if reason.is_empty():
-		return "无法连接到在线服务器，请检查网络设置"
-	return "无法连接到在线服务器：%s" % reason
+		return I18n.t("无法连接到在线服务器，请检查网络设置")
+	return I18n.fmt("无法连接到在线服务器：%s", [reason])
 
 ## 连接状态变化：区分在线模式关闭、连接中、连接失败，并在连接成功后补刷。
 ## 不依赖 ScoreList 是否当前显示：排行榜页可能是 TabContainer 的非当前页，
@@ -193,7 +228,7 @@ func _on_online_state_changed(state: int, _latency_ms: int) -> void:
 			# 缓存已上屏时保留内容，但仍要等上线补刷
 			if _cache_rendered:
 				return
-			_set_stats_message(_STATS_CONNECTING)
+			_set_stats_placeholder(_STATS_CONNECTING)
 			_show_message("正在连接在线服务...")
 		NetManager.ConnectState.FAILED:
 			if _has_loaded_online_result:
@@ -201,8 +236,8 @@ func _on_online_state_changed(state: int, _latency_ms: int) -> void:
 			_waiting_online = true
 			if _cache_rendered:
 				return
-			_set_stats_message(_STATS_UNAVAILABLE)
-			_show_message(_connect_fail_message())
+			_set_stats_placeholder(_STATS_UNAVAILABLE)
+			_show_connect_fail_message()
 		NetManager.ConnectState.ONLINE:
 			if _waiting_online:
 				load_scores(_current_midi)
@@ -241,7 +276,7 @@ func load_scores(midi: MidiData) -> void:
 	_cached_stats_text = ""
 	_cache_rendered = false
 	# 每次刷新先清掉上一首谱面的统计，避免过期数值残留
-	_set_stats_message(_STATS_LOADING)
+	_set_stats_placeholder(_STATS_LOADING)
 
 	var midi_hash := midi.file_hash if midi != null else ""
 	var offline_mode := ServiceHub.net != null \
@@ -259,7 +294,7 @@ func load_scores(midi: MidiData) -> void:
 			if cached_stats is Dictionary:
 				var stats_dict: Dictionary = cached_stats
 				_cached_stats_text = _stats_line(stats_dict)
-				_set_stats_message(_cached_stats_text)
+				_set_stats_line(stats_dict)
 		if not scores_entry.is_empty():
 			var cached_scores: Variant = OnlineCache.payload_of(scores_entry, null)
 			if cached_scores is Array:
@@ -278,7 +313,7 @@ func load_scores(midi: MidiData) -> void:
 	if offline_mode:
 		if _cache_rendered and OnlineCache.show_when_offline():
 			return
-		_set_stats_message(_STATS_OFFLINE)
+		_set_stats_placeholder(_STATS_OFFLINE)
 		_show_local_best(midi)
 		return
 
@@ -293,7 +328,7 @@ func load_scores(midi: MidiData) -> void:
 		_waiting_online = true
 		_fail_stats(_STATS_UNAVAILABLE)
 		if not _cache_rendered:
-			_show_message(_connect_fail_message())
+			_show_connect_fail_message()
 		return
 	if not ServiceHub.net.is_online:
 		_waiting_online = true
@@ -353,7 +388,7 @@ func load_scores(midi: MidiData) -> void:
 	OnlineCache.write("charts", midi.file_hash + "|leaderboard50", scores)
 	_cache_rendered = false
 	if scores.is_empty():
-		_set_stats_message(_STATS_EMPTY)
+		_set_stats_placeholder(_STATS_EMPTY)
 		_show_message("暂无成绩记录")
 		return
 
@@ -458,7 +493,7 @@ func _load_more_page() -> void:
 ## avgAccuracy 是 0~1 的比率，与 ScoreListItem / PlayerInfoContent 一致，×100 后显示百分比。
 func _load_stats(midi_hash: String, request_version: int) -> void:
 	if ServiceHub.score == null:
-		_set_stats_message(_STATS_UNAVAILABLE)
+		_set_stats_placeholder(_STATS_UNAVAILABLE)
 		return
 	var result: Dictionary = await ServiceHub.score.get_stats(midi_hash)
 	if request_version != _request_version:
@@ -467,7 +502,7 @@ func _load_stats(midi_hash: String, request_version: int) -> void:
 		# 404：服务端该谱面还没有任何非 W 成绩（权威空结果，可盖掉缓存数字）
 		if int(result.get("status", 0)) == 404:
 			_cached_stats_text = ""
-			_set_stats_message(_STATS_EMPTY)
+			_set_stats_placeholder(_STATS_EMPTY)
 		else:
 			_fail_stats(_STATS_UNAVAILABLE)
 		return
@@ -478,23 +513,30 @@ func _load_stats(midi_hash: String, request_version: int) -> void:
 	var s: Dictionary = data
 	OnlineCache.write("charts", midi_hash + "|stats", s)
 	_cached_stats_text = ""
-	_set_stats_message(_stats_line(s))
+	_set_stats_line(s)
 
 
 ## 全服统计行的统一格式化；缓存路径与在线路径共用，避免两套数字口径。
 func _stats_line(s: Dictionary) -> String:
-	return "游玩次数 %d | 平均成绩 %.0f | 平均PP %.2f | 平均准度 %.2f%%" % [
+	return I18n.fmt("游玩次数 %d | 平均成绩 %.0f | 平均PP %.2f | 平均准度 %.2f%%", [
 		int(s.get("totalPlays", 0)),
 		float(s.get("avgScore", 0.0)),
 		float(s.get("avgPp", 0.0)),
 		float(s.get("avgAccuracy", 0.0)) * 100.0,
-	]
+	])
+
+
+## 显示全服统计行并记录原始数据，供语言切换重算
+func _set_stats_line(s: Dictionary) -> void:
+	_stats_message_key = ""
+	_set_stats_message(_stats_line(s))
+	_stats_source_dict = s
 
 
 ## 在线统计拿不到时：已有缓存数字就保留，否则才显示降级文案。
 func _fail_stats(fallback: String) -> void:
 	if _cached_stats_text.is_empty():
-		_set_stats_message(fallback)
+		_set_stats_placeholder(fallback)
 
 
 ## 排行榜列表渲染（缓存快照与在线响应共用同一套渲染逻辑）。
@@ -508,8 +550,14 @@ func _render_scores(scores: Array, total_count: int = -1, has_more: bool = false
 	if _vlist != null:
 		_vlist.set_total(_rows.size(), true)
 
+## 设置汇总行占位文案；记下原文 key 供语言切换重译
+func _set_stats_placeholder(key: String) -> void:
+	_stats_message_key = key
+	_set_stats_message(I18n.t(key))
+
 ## 只改汇总行文案
 func _set_stats_message(msg: String) -> void:
+	_stats_source_dict = {}
 	if _stats_label.has_method("set_scroll_text"):
 		_stats_label.call("set_scroll_text", msg)
 	else:
@@ -559,11 +607,16 @@ func _on_score_detail_requested(record: Dictionary, source_rect: Rect2) -> void:
 	PopupWindow.instance.show_score_detail(record, source_rect)
 
 
+## 显示连接失败提示：格式化文案需在语言切换时重拼
+func _show_connect_fail_message() -> void:
+	_show_message(_connect_fail_message(), true)
+
 ## 显示提示信息（经 TabView 下 FailMessage 节点，作为独立页展示）
 ## 排行榜标签页未激活时仅缓存，切回时再展示，避免抢占其它标签页
-func _show_message(msg: String) -> void:
+func _show_message(msg: String, connect_fail: bool = false) -> void:
 	clear_items()
 	_pending_message = msg
+	_pending_message_is_connect_fail = connect_fail
 	if is_visible_in_tree():
 		_apply_message()
 	else:
@@ -581,7 +634,7 @@ func _apply_message() -> void:
 		var tab_view := get_parent().get_parent()
 		if tab_view is TabContainer:
 			_fail_prev_tab = tab_view.current_tab
-	fail.text = _pending_message
+	fail.text = _pending_message if _pending_message_is_connect_fail else I18n.t(_pending_message)
 	fail.visible = true
 
 ## 隐藏 FailMessage 并恢复到显示前的标签页。
@@ -589,6 +642,7 @@ func _apply_message() -> void:
 ## _fail_prev_tab 只会在本列表显示消息时设置，可避免干预其它标签页的提示。
 func _hide_message() -> void:
 	_pending_message = ""
+	_pending_message_is_connect_fail = false
 	if _fail_prev_tab < 0:
 		return  # FailMessage 非本列表显示，不干预
 	var fail := get_node_or_null("../../FailMessage") as Label

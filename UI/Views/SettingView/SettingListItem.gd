@@ -190,11 +190,13 @@ func setup_item(ID: String, content: String, desc: String, valueType: ValueType,
 	self.id = ID
 	self.value_type = valueType  # 设置value_type
 
-	# 设置标题和描述
+	# 设置标题和描述（内容已按当前语言翻译，关闭自动翻译避免二次翻译）
 	var name_label := get_node("Name") as Label
+	name_label.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	name_label.text = content
 
 	var desc_label := get_node("Desc") as Label
+	desc_label.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	desc_label.text = desc
 
 	# 创建对应的值控件
@@ -257,34 +259,85 @@ func setup_item(ID: String, content: String, desc: String, valueType: ValueType,
 
 	return v_node
 
-# 从 provider 获取选项列表并填充 OptionButton，同时尝试选中当前值对应的索引
+## 选项匹配用的规范化键：去掉 [内置] 标记与 .sf2 扩展名，大小写敏感
+static func _normalize_option_key(value: String) -> String:
+	var text := value.strip_edges()
+	var bracket := text.find(" [")
+	if bracket >= 0:
+		text = text.substr(0, bracket)
+	if text.to_lower().ends_with(".sf2"):
+		text = text.substr(0, text.length() - 4)
+	return text
+
+## 按字符串在 provider 选项中查找索引：先精确匹配，再按规范化键匹配；未命中返回 -1
+static func _find_provider_option_index(options: Array, value: String) -> int:
+	var text := value.strip_edges()
+	if text.is_empty():
+		return -1
+	for i in range(options.size()):
+		if str(options[i]) == text:
+			return i
+	var normalized := _normalize_option_key(text)
+	if normalized.is_empty():
+		return -1
+	for i in range(options.size()):
+		if _normalize_option_key(str(options[i])) == normalized:
+			return i
+	return -1
+
+## 判断 provider 返回的选项是否为数据文本（音源/主题预设名，不参与自动翻译）
+func _provider_options_are_data(provider: Callable) -> bool:
+	var method_name := String(provider.get_method())
+	match method_name:
+		"_provide_soundfont_options", "_provide_theme_preset_options":
+			return true
+		"_provide_appearance_options":
+			return false
+		_:
+			GLogger.warning("SettingListItem: 未知选项来源 %s，按界面词条处理" % method_name, "SettingListItem")
+			return false
+
 func _refresh_options_from_provider(provider: Callable, option_btn: OptionButton, initial_value: Variant) -> void:
 	var options: Array = provider.call()
+	var options_are_data := _provider_options_are_data(provider)
 	option_btn.clear()
 	for i in range(options.size()):
 		option_btn.add_item(options[i], i)
-	# 尝试选中当前值对应的索引
+		if options_are_data:
+			option_btn.set_item_auto_translate_mode(i, Control.AUTO_TRANSLATE_MODE_DISABLED)
+	# 尝试选中当前值对应的索引（整数当索引，字符串按原文/规范化键匹配）
 	var default_index := 0
-	if initial_value is String and not initial_value.is_empty():
-		for i in range(options.size()):
-			if options[i] == initial_value:
-				default_index = i
-				break
+	if initial_value is int:
+		default_index = clampi(int(initial_value), 0, maxi(options.size() - 1, 0))
+	elif initial_value is String:
+		var found := _find_provider_option_index(options, initial_value)
+		if found >= 0:
+			default_index = found
 	if default_index >= 0 and default_index < options.size():
 		option_btn.select(default_index)
 
 # about_to_popup 时重新从 provider 刷新选项列表，保持当前选中项不变
 func _on_popup_refresh_provider(provider: Callable, option_btn: OptionButton) -> void:
-	var current_text := option_btn.text
+	var prev_idx := option_btn.selected
+	var prev_raw := option_btn.get_item_text(prev_idx) if prev_idx >= 0 and prev_idx < option_btn.item_count else ""
 	var options: Array = provider.call()
+	var options_are_data := _provider_options_are_data(provider)
 	option_btn.clear()
 	for i in range(options.size()):
 		option_btn.add_item(options[i], i)
-	# 尝试恢复选中项
-	var idx := options.find(current_text)
-	if idx >= 0:
+		if options_are_data:
+			option_btn.set_item_auto_translate_mode(i, Control.AUTO_TRANSLATE_MODE_DISABLED)
+	# 尝试恢复选中项：优先按原文/规范化键匹配（列表顺序可能变化），否则保持原索引
+	var idx := -1
+	if not prev_raw.is_empty():
+		idx = options.find(prev_raw)
+		if idx < 0:
+			idx = _find_provider_option_index(options, prev_raw)
+	if idx < 0 and prev_idx >= 0 and prev_idx < options.size():
+		idx = prev_idx
+	if idx >= 0 and idx < options.size():
 		option_btn.select(idx)
-	else:
+	elif options.size() > 0:
 		option_btn.select(0)
 
 # 更新弹出菜单样式

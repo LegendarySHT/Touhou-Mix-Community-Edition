@@ -125,6 +125,11 @@ func _ready() -> void:
 	# 启动时读取设置项初值（Main 会在配置就绪后再同步一次）
 	if ServiceHub.config != null and ServiceHub.config.has_key("enable_log_console"):
 		_enabled = ServiceHub.config.get_int("enable_log_console", 1) == 1
+	# 计数、会话、提示与筛选按钮文本由 I18n 预翻译，关闭自动翻译避免二次翻译
+	for node in [%PendingLabel, %FilterDebug, %FilterInfo, %FilterWarning, %FilterError, %ResultLabel, %SessionLabel]:
+		(node as Control).auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 	_connect_signals()
 	_setup_virtual_list()
 	_cache_colors()
@@ -136,11 +141,22 @@ func _ready() -> void:
 		ThemeMGR.register_theme_applier(self)
 
 func _exit_tree() -> void:
+	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.disconnect(_on_language_changed)
 	if _vlist != null:
 		_vlist.release()
 		_vlist = null
 	if ThemeMGR:
 		ThemeMGR.unregister_theme_applier(self)
+
+
+## 语言切换：重算计数、会话信息、待查看提示与空态文案
+func _on_language_changed(_language_index: int) -> void:
+	if not is_node_ready() or not is_inside_tree():
+		return
+	_rebuild_list()
+	if not _model.following and _model.paused_count > 0:
+		_pending_label.text = I18n.fmt("+%d 条新日志 · 点击「实时跟随」查看", [_model.paused_count])
 
 func _connect_signals() -> void:
 	# 图标在这里注入而不是写进 .tscn：SVG 需要编辑器导入产物，运行时生成则零依赖，
@@ -323,19 +339,19 @@ func _refresh_counts() -> void:
 	if not is_node_ready():
 		return
 	for level in range(4):
-		_filter_buttons[level].text = "%s  %d" % [LEVEL_NAMES[level], _model.level_count(level)]
+		_filter_buttons[level].text = I18n.fmt("%s  %d", [I18n.t(LEVEL_NAMES[level]), _model.level_count(level)])
 	# 筛选后的条数复用列表已算过的那次结果，避免又深拷贝一遍全部条目
 	var shown: int = _rows.size()
 	var total: int = _model.entries.size()
 	if shown == total:
-		_result_label.text = "%d 条日志  ·  %d 个警告  ·  %d 个错误" % [
-			total, _model.level_count(2), _model.level_count(3)]
+		_result_label.text = I18n.fmt("%d 条日志  ·  %d 个警告  ·  %d 个错误", [
+			total, _model.level_count(2), _model.level_count(3)])
 	else:
-		_result_label.text = "显示 %d / %d 条  ·  %d 个警告  ·  %d 个错误" % [
-			shown, total, _model.level_count(2), _model.level_count(3)]
+		_result_label.text = I18n.fmt("显示 %d / %d 条  ·  %d 个警告  ·  %d 个错误", [
+			shown, total, _model.level_count(2), _model.level_count(3)])
 	_copy_btn.disabled = total == 0
 	_clear_btn.disabled = total == 0
-	_session_label.text = "%s · 本会话实时缓冲 · 清空不影响磁盘日志文件" % Time.get_date_string_from_system()
+	_session_label.text = I18n.fmt("%s · 本会话实时缓冲 · 清空不影响磁盘日志文件", [Time.get_date_string_from_system()])
 
 func _on_filter_pressed(level: int) -> void:
 	_model.enabled_levels[level] = _filter_buttons[level].button_pressed
@@ -539,7 +555,7 @@ func _toggle_follow() -> void:
 
 func copy_visible_logs() -> void:
 	DisplayServer.clipboard_set(_model.export_filtered())
-	_show_toast("已复制当前筛选结果 · 共 %d 条" % _model.filtered_entries().size())
+	_show_toast("已复制当前筛选结果 · 共 %d 条", [_model.filtered_entries().size()])
 
 func _copy_entry(entry: Dictionary) -> void:
 	DisplayServer.clipboard_set(_model.export_entry(entry))
@@ -566,8 +582,8 @@ func _reset_clear_mode() -> void:
 	_clear_btn.text = "清空日志"
 	_clear_btn.add_theme_color_override("font_color", _colors.text_secondary)
 
-func _show_toast(text: String) -> void:
-	_result_label.text = text
+func _show_toast(template: String, args: Array = []) -> void:
+	_result_label.text = I18n.fmt(template, args)
 	_result_label.add_theme_color_override("font_color", _colors.success)
 	_clear_reset_ms = Time.get_ticks_msec() + 2600 if not _clear_mode else _clear_reset_ms
 
@@ -594,7 +610,7 @@ func _process(delta: float) -> void:
 	else:
 		# 暂停跟随时不动列表（会打断阅读），只提示有新日志
 		_refresh_counts()
-		_pending_label.text = "+%d 条新日志 · 点击「实时跟随」查看" % _model.paused_count
+		_pending_label.text = I18n.fmt("+%d 条新日志 · 点击「实时跟随」查看", [_model.paused_count])
 
 # ===== 开关与布局 =====
 

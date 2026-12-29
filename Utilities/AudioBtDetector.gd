@@ -9,7 +9,7 @@
 ##   ServiceHub.audioBt.is_bluetooth_output(true)  # 强制重新检测
 ##   ServiceHub.audioBt.get_active_delay_key()      # 当前应使用的延迟预设配置 key
 ##   ServiceHub.audioBt.get_output_name()           # 当前输出端点名称（Android 未取，返回空串）
-##   ServiceHub.audioBt.get_status_text()           # UI 状态文案（延迟校准窗口顶部）
+##   ServiceHub.audioBt.get_status_text()           # 当前语言的 UI 状态文案（延迟校准窗口顶部，调用方不要再翻译）
 class_name AudioBtDetector
 extends Node
 
@@ -67,18 +67,19 @@ func get_output_name(force_refresh: bool = false) -> String:
 	_ensure_detection(force_refresh)
 	return _cached_name
 
-## 状态文案（用于延迟校准窗口顶部的检测提示，调用方自行加前缀）
+## 当前语言的已翻译状态文案（用于延迟校准窗口顶部的检测提示）
+## 调用方直接展示，不要再对返回值调用 I18n.t
 func get_status_text() -> String:
 	_ensure_detection(false)
 	if _cached_is_bt:
 		var dev := _cached_name.strip_edges()
-		return "蓝牙（%s）" % dev if not dev.is_empty() else "蓝牙"
+		return I18n.fmt("蓝牙（%s）", [dev]) if not dev.is_empty() else I18n.t("蓝牙")
 	# 未检测到蓝牙时，检测能力不可用的平台给出提示（其余正常显示有线）
 	match _cached_source:
 		"unsupported_platform", "no_detector", "no_audio_manager", "detect_error":
-			return "有线/扬声器（本平台不支持蓝牙检测）"
+			return I18n.t("有线/扬声器（本平台不支持蓝牙检测）")
 		_:
-			return "有线/扬声器"
+			return I18n.t("有线/扬声器")
 
 # ===== 内部实现 =====
 

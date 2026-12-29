@@ -33,6 +33,12 @@ var _mode: int = Mode.STORE
 var _from_score_record: Dictionary = {}
 var _cover_version := 0
 var _req_version := 0
+## 排行榜已渲染的数据快照：语言切换时据此原地重渲染，不重新请求网络
+var _rank_scores: Array = []
+## 排行榜是否已渲染过分数列表（含空列表）
+var _rank_has_render := false
+## 排行榜当前占位提示的原文 key（无分数时用于语言切换重译）
+var _rank_message_key := ""
 
 # ── 评价状态 ──────────────────────────────────────────
 ## 本轮评价请求的代号：换谱面 / 重新拉汇总 / 提交写入都会 +1，用来丢弃迟到的响应
@@ -46,6 +52,11 @@ var _reaction_loading := false
 var _reaction_was_online := false
 
 func _ready() -> void:
+	# 这些节点直接接收 I18n 译文或原始数据，关闭引擎自动翻译避免二次翻译
+	%Sub.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%Desc.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%Date.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%SizeLabel.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	%DownloadBtn.pressed.connect(_on_download_pressed)
 	%ScoreBtn.pressed.connect(_on_score_pressed)
 	%LikeBtn.pressed.connect(_on_like_pressed)
@@ -60,10 +71,14 @@ func _ready() -> void:
 	if ThemeMGR:
 		ThemeMGR.register_theme_applier(self)
 		apply_theme()
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 
 func _exit_tree() -> void:
 	if ThemeMGR:
 		ThemeMGR.unregister_theme_applier(self)
+	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.disconnect(_on_language_changed)
 
 ## 换一份数据重填（每次打开详情页调用）
 ## from_score_record：从成绩详情跳转时传入的成绩记录，非空时显示「查看成绩」按钮
@@ -91,14 +106,77 @@ func refresh_download_state() -> void:
 
 # ── 内容 ──────────────────────────────────────────────
 
-func _fill_content() -> void:
+func _on_language_changed(_language_index: int) -> void:
+	if not is_inside_tree() or _item.is_empty():
+		return
+	_refresh_localized_content()
+	_rerender_rank_localized()
+	_apply_download_state()
+	_update_reaction_controls()
+
+
+## 刷新随语言变化的本地文本（副标题、简介、上传时间、文件大小与标签）
+func _refresh_localized_content() -> void:
 	%Sub.set_scroll_text(_subtitle())
 
+	%Desc.text = ""
+	%Desc.add_text(_localized_desc())
+
+	var uploaded := str(_item.get("uploaded_at", ""))
+	if uploaded.is_empty():
+		%Date.text = ""
+	else:
+		var uploaded_unix := TimeFormat.parse_iso8601(uploaded)
+		if uploaded_unix >= 0:
+			%Date.text = I18n.fmt("上传于 %s", [TimeFormat.format_local(uploaded_unix, false)])
+		else:
+			%Date.text = I18n.fmt("上传于 %s", [uploaded.replace("T", " ").substr(0, 16)])
+
+	var size_bytes := int(_item.get("size_bytes", 0))
+	var extra: Array[String] = []
+	var duration_sec := int(_item.get("duration_sec", 0))
+	if duration_sec > 0:
+		extra.append(StoreIconsLib.format_duration(duration_sec))
+	if bool(_item.get("has_vocal", false)):
+		extra.append(I18n.t("含人声"))
+	if str(_item.get("difficulty", "")) != "":
+		extra.append(I18n.fmt("难度 %s", [str(_item.get("difficulty"))]))
+	# 歌曲显示「文件 6.2 MB」，本地分类显示按当前语言重建的尺寸描述（如「10 张贴图」）
+	%SizeLabel.text = I18n.fmt("文件 %s", [StoreIconsLib.format_size(size_bytes)]) if size_bytes > 0 else _localized_size_text()
+	if not extra.is_empty():
+		%SizeLabel.text += "  ·  " + "  ·  ".join(extra)
+
+
+## 简介：带原始 key/参数的条目按当前语言格式化，其余按数据原文展示，空值回退默认文案
+func _localized_desc() -> String:
+	var desc_key := str(_item.get("desc_key", ""))
+	if not desc_key.is_empty():
+		var args: Array = _item.get("desc_args", []).duplicate()
+		var roles_key: Variant = _item.get("desc_role_keys", null)
+		if roles_key is Array:
+			var role_keys: Array = roles_key
+			var roles: Array[String] = []
+			for role_key in role_keys:
+				roles.append(I18n.t(str(role_key)))
+			args = [" / ".join(roles) if not roles.is_empty() else I18n.t("未声明角色"), args[0], args[1]]
+		return I18n.fmt(desc_key, args)
 	var desc := str(_item.get("desc", "")).strip_edges()
 	if desc.is_empty():
-		desc = _desc_fallback()
-	%Desc.text = ""
-	%Desc.add_text(desc)
+		return I18n.t(_desc_fallback())
+	return desc
+
+
+## 非歌曲条目的尺寸描述按当前语言格式化
+func _localized_size_text() -> String:
+	var size_key := str(_item.get("size_text_key", ""))
+	if not size_key.is_empty():
+		return I18n.fmt(size_key, _item.get("size_text_args", []))
+	var size_text := str(_item.get("size_text", "—"))
+	return size_text if not size_text.is_empty() else "—"
+
+
+func _fill_content() -> void:
+	_refresh_localized_content()
 
 	var downloads := int(_item.get("downloads", -1))
 	var plays := int(_item.get("plays", -1))
@@ -116,31 +194,6 @@ func _fill_content() -> void:
 	# 未拿到服务端 canInteract 之前一律不可点（含未游玩 / 未登录 / 离线）
 	_update_reaction_controls()
 
-	var uploaded := str(_item.get("uploaded_at", ""))
-	if uploaded.is_empty():
-		%Date.text = ""
-	else:
-		var uploaded_unix := TimeFormat.parse_iso8601(uploaded)
-		if uploaded_unix >= 0:
-			%Date.text = "上传于 " + TimeFormat.format_local(uploaded_unix, false)
-		else:
-			%Date.text = "上传于 " + uploaded.replace("T", " ").substr(0, 16)
-
-	var size_bytes := int(_item.get("size_bytes", 0))
-	var size_text := StoreIconsLib.format_size(size_bytes) if size_bytes > 0 else str(_item.get("size_text", "—"))
-	var extra: Array[String] = []
-	var duration_sec := int(_item.get("duration_sec", 0))
-	if duration_sec > 0:
-		extra.append(StoreIconsLib.format_duration(duration_sec))
-	if bool(_item.get("has_vocal", false)):
-		extra.append("含人声")
-	if str(_item.get("difficulty", "")) != "":
-		extra.append("难度 " + str(_item.get("difficulty")))
-	# 歌曲显示「文件 6.2 MB」，本地分类直接显示其自带的尺寸描述（如「10 张贴图」）
-	%SizeLabel.text = ("文件 " + size_text) if size_bytes > 0 else size_text
-	if not extra.is_empty():
-		%SizeLabel.text += "  ·  " + "  ·  ".join(extra)
-
 	_apply_download_state()
 	%ScoreBtn.visible = not _from_score_record.is_empty()
 
@@ -154,14 +207,19 @@ func _kind_text() -> String:
 
 func _subtitle() -> String:
 	var parts: Array[String] = []
+	var author_key := str(_item.get("author_key", ""))
+	if not author_key.is_empty():
+		parts.append(I18n.t(author_key))
 	for key in ["author", "album", "song"]:
+		if key == "author" and not author_key.is_empty():
+			continue
 		var v := str(_item.get(key, ""))
 		if not v.is_empty():
 			parts.append(v)
 	if parts.is_empty():
 		var uploader := str(_item.get("uploader", ""))
 		if not uploader.is_empty():
-			parts.append("由 %s 上传" % uploader)
+			parts.append(I18n.fmt("由 %s 上传", [uploader]))
 	return "  ·  ".join(parts)
 
 func _desc_fallback() -> String:
@@ -213,16 +271,45 @@ func _kind_icon() -> Texture2D:
 		"soundfont": return StoreIconsLib.soundfont()
 	return StoreIconsLib.download_cloud()
 
+## 语言切换时按已缓存的数据原地重渲染排行榜/资源信息，不再重新请求网络
+func _rerender_rank_localized() -> void:
+	if str(_item.get("kind", "")) != "song":
+		_render_resource_info()
+		return
+	if _rank_has_render:
+		_render_rank_scores(_rank_scores)
+	elif not _rank_message_key.is_empty():
+		_set_rank_message(_rank_message_key)
+
+
+## 非歌曲资源的「资源信息」行（类型/大小/来源）
+func _render_resource_info() -> void:
+	_clear_rank_list()
+	%RankTitle.text = "资源信息"
+	_add_info_row("类型", _kind_text())
+	_add_info_row("大小", StoreIconsLib.format_size(int(_item.get("size_bytes", 0))) \
+		if int(_item.get("size_bytes", 0)) > 0 else _localized_size_text(), true)
+	_add_info_row("来源", "本地已安装" if bool(_item.get("is_builtin", false)) else "本地资源")
+
+
+## 记录并显示排行榜占位提示，供语言切换时重译
+func _set_rank_message(key: String) -> void:
+	_rank_scores = []
+	_rank_has_render = false
+	_rank_message_key = key
+	_clear_rank_list()
+	_add_rank_message(key)
+
+
 func _load_rank() -> void:
 	_clear_rank_list()
+	_rank_scores = []
+	_rank_has_render = false
+	_rank_message_key = ""
 	var version := _req_version
 	var kind := str(_item.get("kind", ""))
 	if kind != "song":
-		%RankTitle.text = "资源信息"
-		_add_info_row("类型", _kind_text())
-		_add_info_row("大小", StoreIconsLib.format_size(int(_item.get("size_bytes", 0))) \
-			if int(_item.get("size_bytes", 0)) > 0 else str(_item.get("size_text", "—")))
-		_add_info_row("来源", "本地已安装" if bool(_item.get("is_builtin", false)) else "本地资源")
+		_render_resource_info()
 		return
 
 	%RankTitle.text = "排行榜"
@@ -244,21 +331,21 @@ func _load_rank() -> void:
 	if hash_str.is_empty() or ServiceHub.net == null or not ServiceHub.net.is_online \
 			or ServiceHub.score == null:
 		if not cache_rendered:
-			_add_rank_message("暂无排行数据")
+			_set_rank_message("暂无排行数据")
 		return
 	if not cache_rendered:
-		_add_rank_message("加载中…")
+		_set_rank_message("加载中…")
 	var result: Dictionary = await ServiceHub.score.get_leaderboard(hash_str, 5, 0)
 	if not is_inside_tree() or version != _req_version:
 		return
 	if not result.get("ok", false):
 		if not cache_rendered:
-			_add_rank_message("排行榜加载失败")
+			_set_rank_message("排行榜加载失败")
 		return
 	var data = result.get("data")
 	if not data is Dictionary:
 		if not cache_rendered:
-			_add_rank_message("暂无排行数据")
+			_set_rank_message("暂无排行数据")
 		return
 	var scores: Array = data.get("scores", [])
 	OnlineCache.write("charts", hash_str + "|leaderboard5", scores)
@@ -268,6 +355,9 @@ func _load_rank() -> void:
 
 ## 排行榜行渲染（缓存快照与在线响应共用）。
 func _render_rank_scores(scores: Array) -> void:
+	_rank_scores = scores
+	_rank_has_render = true
+	_rank_message_key = ""
 	_clear_rank_list()
 	if scores.is_empty():
 		_add_rank_message("暂无排行数据")
@@ -279,7 +369,7 @@ func _render_rank_scores(scores: Array) -> void:
 			continue
 		# 展示名优先 displayName（昵称），回落登录名 username
 		var display_name = s.get("displayName")
-		var player_name: String = "Anonymous"
+		var player_name: String = I18n.t("未知玩家")
 		if display_name != null and not str(display_name).is_empty():
 			player_name = str(display_name)
 		else:
@@ -494,7 +584,9 @@ func _clear_rank_list() -> void:
 
 func _add_rank_message(text: String) -> void:
 	var label := Label.new()
-	label.text = text
+	# 提示文案由本页按当前语言翻译后写入，关闭自动翻译避免二次翻译
+	label.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	label.text = I18n.t(text)
 	GlassStyle.apply_font(label, "regular", 17)
 	var is_light := ThemeMGR != null and ThemeMGR.get_appearance() == "light"
 	label.add_theme_color_override("font_color",
@@ -506,6 +598,7 @@ func _add_rank_row(rank: int, player: String, score: int, grade: String) -> void
 	row.add_theme_constant_override("separation", 10)
 
 	var rank_label := Label.new()
+	rank_label.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	rank_label.text = "%d" % rank
 	rank_label.custom_minimum_size = Vector2(22, 0)
 	GlassStyle.apply_font(rank_label, "medium", 17)
@@ -522,6 +615,7 @@ func _add_rank_row(rank: int, player: String, score: int, grade: String) -> void
 	row.add_child(rank_label)
 
 	var name_label := Label.new()
+	name_label.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	name_label.text = player
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.clip_text = true
@@ -531,6 +625,7 @@ func _add_rank_row(rank: int, player: String, score: int, grade: String) -> void
 	row.add_child(name_label)
 
 	var score_label := Label.new()
+	score_label.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	score_label.text = StoreIconsLib.format_score(score)
 	GlassStyle.apply_font(score_label, "medium", 17)
 	score_label.add_theme_color_override("font_color",
@@ -539,6 +634,7 @@ func _add_rank_row(rank: int, player: String, score: int, grade: String) -> void
 
 	if not grade.is_empty():
 		var grade_label := Label.new()
+		grade_label.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 		grade_label.text = grade
 		GlassStyle.apply_font(grade_label, "medium", 17)
 		grade_label.add_theme_color_override("font_color", rank_color)
@@ -546,11 +642,13 @@ func _add_rank_row(rank: int, player: String, score: int, grade: String) -> void
 
 	%RankList.add_child(row)
 
-func _add_info_row(key: String, value: String) -> void:
+func _add_info_row(key: String, value: String, value_translated: bool = false) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
+	# 信息行标签统一由 I18n 管：key/value 传原文 key 或已翻译文本都按当前语言显示
 	var key_label := Label.new()
-	key_label.text = key
+	key_label.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	key_label.text = I18n.t(key)
 	key_label.custom_minimum_size = Vector2(56, 0)
 	GlassStyle.apply_font(key_label, "regular", 17)
 	var is_light := ThemeMGR != null and ThemeMGR.get_appearance() == "light"
@@ -558,7 +656,8 @@ func _add_info_row(key: String, value: String) -> void:
 		ThemeMGR.get_color("text_secondary") if is_light else (ThemeMGR.get_color("text_dim") if ThemeMGR else Color(0.6, 0.65, 0.72)))
 	row.add_child(key_label)
 	var value_label := Label.new()
-	value_label.text = value
+	value_label.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	value_label.text = value if value_translated else I18n.t(value)
 	value_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	value_label.clip_text = true
 	GlassStyle.apply_font(value_label, "regular", 17)

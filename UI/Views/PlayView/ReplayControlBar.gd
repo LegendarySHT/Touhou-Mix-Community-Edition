@@ -77,6 +77,15 @@ var _claim_text: String = ""
 var _verify_ok: bool = true
 var _verify_text: String = ""
 var _verify_badge_enabled: bool = false
+## 本地化所需的原始数据（语言切换时据此重算文本）
+var _claim_raw: Dictionary = {}
+var _subtitle_midi_name: String = ""
+var _subtitle_claim_rank: String = ""
+var _subtitle_player_name: String = ""
+var _verify_diff_count: int = 0
+## setup 直接传入的已成品文案（旧调用方兼容，非空时优先使用）
+var _subtitle_override: String = ""
+var _verify_text_override: String = ""
 
 var _total_ms: float = 0.0
 var _current_shown_sec: int = -1
@@ -113,6 +122,8 @@ func _init() -> void:
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 	_apply_bottom_anchor_layout()
 	if ThemeMGR != null:
 		ThemeMGR.register_theme_applier(self)
@@ -129,6 +140,21 @@ func _exit_tree() -> void:
 		ThemeMGR.unregister_theme_applier(self)
 	else:
 		GLogger.warning("ThemeMGR 未就绪，跳过主题注销", "ReplayControlBar")
+	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.disconnect(_on_language_changed)
+
+
+## 语言切换：重算已缓存的本地化文本并刷新元信息、校验徽章与按钮
+func _on_language_changed(_language_index: int) -> void:
+	if not is_inside_tree():
+		return
+	_rebuild_localized_texts()
+	_refresh_meta_labels()
+	_refresh_verify_badge()
+	_update_play_button_text()
+	_update_speed_button_text()
+	_update_touch_button_text()
+	_refresh_stats_labels()
 
 
 func _process(delta: float) -> void:
@@ -169,7 +195,13 @@ func _gui_input(event: InputEvent) -> void:
 func setup(info: Dictionary) -> void:
 	_dragging = false
 	_title_text = String(info.get("title", ""))
-	_subtitle_text = String(info.get("subtitle", ""))
+	_subtitle_midi_name = String(info.get("midi_name", ""))
+	_subtitle_claim_rank = String(info.get("claim_rank", ""))
+	_subtitle_player_name = String(info.get("player_name", ""))
+	_subtitle_override = String(info.get("subtitle", ""))
+	_verify_text_override = String(info.get("verify_text", ""))
+	_verify_diff_count = int(info.get("verify_diff_count", 0))
+	_subtitle_text = _build_subtitle_text()
 	var total_ms := float(info.get("total_ms", 0.0))
 	if not is_finite(total_ms) or total_ms < 0.0:
 		GLogger.warning("setup: total_ms 无效（%s），按 0 处理" % str(total_ms), "ReplayControlBar")
@@ -188,25 +220,24 @@ func setup(info: Dictionary) -> void:
 	_touch_points_enabled = bool(info.get("touch_points", true))
 	_update_touch_button_text()
 	set_playing(bool(info.get("playing", false)))
-	if info.has("verify_text") or info.has("verify_ok"):
+	if info.has("verify_text") or info.has("verify_ok") or info.has("verify_diff_count"):
 		_verify_badge_enabled = true
-		_verify_text = String(info.get("verify_text", ""))
 		_verify_ok = bool(info.get("verify_ok", true))
+		_verify_text = _build_verify_text()
 	else:
 		_verify_badge_enabled = false
 		_verify_text = ""
 		_verify_ok = true
 	_refresh_verify_badge()
 	var claim_variant: Variant = info.get("score_claim", {})
-	var claim: Dictionary = {}
 	if claim_variant == null:
-		claim = {}
+		_claim_raw = {}
 	elif typeof(claim_variant) == TYPE_DICTIONARY:
-		claim = claim_variant
+		_claim_raw = (claim_variant as Dictionary).duplicate(true)
 	else:
 		GLogger.warning("setup: score_claim 不是 Dictionary，已忽略", "ReplayControlBar")
-		claim = {}
-	_apply_claim(claim)
+		_claim_raw = {}
+	_apply_claim(_claim_raw)
 	_refresh_meta_labels()
 	wake()
 
@@ -561,6 +592,9 @@ func _build_ui() -> void:
 func _make_label(node_name: String, font_kind: String, font_size: int, ellipsis: bool) -> Label:
 	var lbl := Label.new()
 	lbl.name = node_name
+	# 文本与 tooltip 由 I18n 预翻译，关闭自动翻译避免二次翻译
+	lbl.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	lbl.tooltip_auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -766,23 +800,59 @@ func _is_activity_event(event: InputEvent) -> bool:
 func _apply_claim(claim: Dictionary) -> void:
 	_reset_stats_fields()
 	_refresh_stats_labels()
+	_claim_text = _build_claim_text(claim)
+
+
+## 按当前语言生成回放成绩摘要（原文模板 + 数值）
+func _build_claim_text(claim: Dictionary) -> String:
 	var parts := PackedStringArray()
 	if not claim.is_empty():
 		var total_variant: Variant = _claim_pick(claim, ["total_score", "totalScore"], null)
 		if total_variant != null:
-			parts.append("回放成绩 %s" % _format_score(int(total_variant)))
+			parts.append(I18n.fmt("回放成绩 %s", [_format_score(int(total_variant))]))
 		var combo_variant: Variant = _claim_pick(claim, ["max_combo", "maxCombo"], null)
 		if combo_variant != null:
-			parts.append("最大连击 %d" % int(combo_variant))
+			parts.append(I18n.fmt("最大连击 %d", [int(combo_variant)]))
 		var rank_variant: Variant = _claim_pick(claim, ["rank"], null)
 		if rank_variant != null:
 			var rank_text := String(rank_variant)
 			if not rank_text.is_empty():
-				parts.append("评级 %s" % rank_text)
+				parts.append(I18n.fmt("评级 %s", [rank_text]))
 		var notes_variant: Variant = _claim_pick(claim, ["total_notes", "totalNotes"], null)
 		if notes_variant != null:
-			parts.append("音符 %d" % int(notes_variant))
-	_claim_text = " · ".join(parts)
+			parts.append(I18n.fmt("音符 %d", [int(notes_variant)]))
+	return " · ".join(parts)
+
+
+## 按当前语言生成副标题（MIDI 名 · 评级 · 玩家名）
+func _build_subtitle_text() -> String:
+	if not _subtitle_override.is_empty():
+		return _subtitle_override
+	var parts := PackedStringArray()
+	if not _subtitle_midi_name.is_empty():
+		parts.append(_subtitle_midi_name)
+	if not _subtitle_claim_rank.is_empty():
+		parts.append(I18n.fmt("评级 %s", [_subtitle_claim_rank]))
+	if not _subtitle_player_name.is_empty():
+		parts.append(_subtitle_player_name)
+	return " · ".join(parts)
+
+
+## 按当前语言生成校验徽章文本
+func _build_verify_text() -> String:
+	if not _verify_text_override.is_empty():
+		return _verify_text_override
+	if _verify_ok:
+		return I18n.t("回放一致")
+	if _verify_diff_count > 0:
+		return I18n.fmt("校验差异 %d 项", [_verify_diff_count])
+	return I18n.t("回放自检异常")
+
+
+func _rebuild_localized_texts() -> void:
+	_subtitle_text = _build_subtitle_text()
+	_claim_text = _build_claim_text(_claim_raw)
+	_verify_text = _build_verify_text()
 
 
 func _claim_pick(claim: Dictionary, keys: Array, default_value: Variant = null) -> Variant:
@@ -812,7 +882,7 @@ func _refresh_stats_labels() -> void:
 func _refresh_meta_labels() -> void:
 	var title := _title_text
 	if title.is_empty():
-		title = "回放"
+		title = I18n.t("回放")
 	_write_label_text(_title_label, title)
 	_write_label_text(_subtitle_label, _subtitle_text)
 	_write_label_text(_claim_label, _claim_text)
@@ -830,7 +900,7 @@ func _refresh_verify_badge() -> void:
 		return
 	var badge_text := _verify_text
 	if badge_text.is_empty():
-		badge_text = "回放一致" if _verify_ok else "存在差异"
+		badge_text = I18n.t("回放一致") if _verify_ok else I18n.t("存在差异")
 	_write_label_text(_verify_badge, badge_text)
 	_update_verify_badge_width(badge_text)
 	_verify_badge.tooltip_text = badge_text

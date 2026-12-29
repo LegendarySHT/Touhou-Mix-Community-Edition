@@ -37,6 +37,11 @@ func _ready() -> void:
 
 	# 在线状态显示
 	EvtBus.online_state_changed.connect(_on_online_state_changed)
+	# 延迟文本与失败诊断均已由 I18n 翻译，关闭自动翻译避免二次翻译
+	%NetConnLag.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	tooltip_auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 	_update_lag_display()
 
 
@@ -95,6 +100,12 @@ func _on_online_state_changed(state: int, latency_ms: int) -> void:
 	_update_lag_display(state, latency_ms)
 
 
+## 语言切换后重算延迟标签与失败诊断提示
+func _on_language_changed(_language_index: int) -> void:
+	if is_inside_tree():
+		_update_lag_display()
+
+
 ## 根据 NetManager 连接状态更新 Lag 显示
 ## state == -1 时从 NetManager 读取当前状态（初始化时使用）
 func _update_lag_display(state: int = -1, latency_ms: int = -1) -> void:
@@ -109,13 +120,13 @@ func _update_lag_display(state: int = -1, latency_ms: int = -1) -> void:
 	%NetConnLag.visible = state != NetManager.ConnectState.OFFLINE_MODE
 	match state:
 		NetManager.ConnectState.CONNECTING:
-			%NetConnLag.text = "正在\n连接"
+			%NetConnLag.text = I18n.t("正在\n连接")
 			tooltip_text = ""
 		NetManager.ConnectState.ONLINE:
-			%NetConnLag.text = "%d\nms" % latency_ms
+			%NetConnLag.text = "%d\nms" % [latency_ms]
 			tooltip_text = ""
 		NetManager.ConnectState.FAILED:
-			%NetConnLag.text = "连接\n失败"
+			%NetConnLag.text = I18n.t("连接\n失败")
 			# 桌面端悬停可看完整诊断码；Android 无悬停，靠排行榜页的失败文案
 			tooltip_text = _fail_tooltip()
 
@@ -127,7 +138,7 @@ func _fail_tooltip() -> String:
 	var detail: String = ServiceHub.net.get_last_fail_detail()
 	if reason.is_empty():
 		return detail
-	return "%s\n%s" % [reason, detail]
+	return I18n.fmt("%s\n%s", [reason, detail])
 
 func _on_state_change(_old_state, new_state: UIStateManager.UIState):
 	if new_state in [UiStatMGR.UIState.SETTINGS_VIEW]:

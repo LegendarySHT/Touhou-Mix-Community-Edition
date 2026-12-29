@@ -176,6 +176,27 @@ var _drafts_loaded: bool = false
 var _draft_busy_hash: String = ""
 
 func _on_view_ready() -> void:
+	# 这些标签直接接收 I18n 译文或等级/排名格式化文本，关闭引擎自动翻译避免二次翻译
+	%ProfileLevelText.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%RankTotalCount.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%RankPastYear.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%RankPast2Year.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%GradeRingCount.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%JudgmentTotal.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%DraftCount.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%ProfileDescription.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	# 数据标签关闭自动翻译，避免用户名/作者名等数据被词典误翻译
+	for data_node in [%ProfileNameText, %ProfilePPText, %HistoryPp, %CharaInfoName,
+			%CharaInfoAuthor, %RankTotalValue, %RankPastValue, %RankPast2Value,
+			%GradeRingDominant, %GradeCountS, %GradeCountA, %GradeCountB,
+			%GradeCountC, %GradeCountD, %GradeCountF, %StatPlays, %StatCharts,
+			%StatAccuracy, %StatScore, %StatAvgPp, %StatBestPp, %StatCombo, %StatTime]:
+		data_node.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	var collect_progress := %CharaInfoPanel.find_child("CollectProgress", true, false) as Label
+	if collect_progress != null:
+		collect_progress.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	else:
+		GLogger.warning("ProfileView: 收集进度节点不存在", "ProfileView")
 	if not %HistoryPanel.resized.is_connected(_update_history_tabs_offset):
 		%HistoryPanel.resized.connect(_update_history_tabs_offset)
 	%ProfileBtn.pressed.connect(_on_navi_profile_pressed)
@@ -237,6 +258,8 @@ func _on_view_ready() -> void:
 	if not EvtBus.chart_draft_uploaded.is_connected(_on_chart_draft_uploaded):
 		EvtBus.chart_draft_uploaded.connect(_on_chart_draft_uploaded)
 	_init_rank_year_labels()
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 	# FileSystemManager 由 Main._ready 创建（晚于本节点 _ready），故延迟一帧再连扫描完成信号，
 	# 保证启动扫描完成后能按最终选中的角色加载一次
 	call_deferred("_connect_scan_ready")
@@ -298,7 +321,7 @@ func _load_chara_display() -> void:
 		%CharaBackground.texture = bg
 	# 名字与作者
 	%CharaInfoName.text = str(data.get("name", key))
-	%CharaInfoAuthor.text = "by %s" % str(data.get("author", ""))
+	%CharaInfoAuthor.text = "%s: %s" % [I18n.t("作者"), str(data.get("author", ""))]
 
 ## 头像卡点击：进入 CHARA_VIEW（标准视图导航，返回键经 UiState 栈回 PROFILE_VIEW）
 func _on_card_border_gui_input(event: InputEvent) -> void:
@@ -345,6 +368,28 @@ func _play_enter() -> Tween:
 	return tw
 
 # ========== 主题色应用 ==========
+
+## 语言切换：刷新格式化文案与草稿列表，并按当前展示模式重渲资料/公开页
+func _on_language_changed(_language_index: int) -> void:
+	if not is_inside_tree():
+		return
+	apply_theme()
+	_init_rank_year_labels()
+	_load_chara_display()
+	if _viewing_other:
+		_render_public_display()
+	else:
+		if not _ranks_cache.is_empty():
+			_apply_yearly_ranks(_ranks_cache)
+		elif not _last_yearly_ranks.is_empty():
+			_apply_yearly_ranks(_last_yearly_ranks)
+		if not _self_data.is_empty():
+			%ProfileNameText.text = _display_name_text(_self_data)
+			_refresh_pp_texts(_self_data)
+			_update_level(_self_data)
+			_update_total_rank(_self_data)
+			_refresh_description_text(_self_data)
+
 
 func apply_theme() -> void:
 	%Background.color = ThemeMGR.get_color("surface")
@@ -1099,21 +1144,12 @@ func update_display(data: Dictionary) -> void:
 
 ## 把一套玩家展示数据渲染到 Profile 页
 func _apply_display_data(data: Dictionary) -> void:
-	var display_name_raw = data.get("display_name", "")
-	var display_name := str(display_name_raw) if display_name_raw != null else ""
-	if display_name.is_empty() or display_name == "<null>":
-		var name_raw = data.get("name", "Anonymous Player")
-		display_name = str(name_raw) if name_raw != null else "Anonymous Player"
+	var display_name := _display_name_text(data)
 	%ProfileNameText.text = display_name
-	%ProfilePPText.text = "%.2f pp" % float(data.get("pp", 0.0))
-	var bio_raw = data.get("bio", "")
-	var bio := str(bio_raw) if bio_raw != null else ""
-	if bio == "<null>":
-		bio = ""
-	%ProfileDescription.text = bio if not bio.is_empty() else BIO_PLACEHOLDER
+	_refresh_pp_texts(data)
+	_refresh_description_text(data)
 	_update_stats(data)
-	# 同步 History 页统计：总 pp + 各评级数量
-	%HistoryPp.text = "%.2f pp" % float(data.get("pp", 0.0))
+	# 同步 History 页统计：各评级数量
 	var grades: Dictionary = _dict_field(data, "grades")
 	%GradeCountS.text = str(int(grades.get("S", 0)))
 	%GradeCountA.text = str(int(grades.get("A", 0)))
@@ -1129,13 +1165,62 @@ func _apply_display_data(data: Dictionary) -> void:
 	# 简介正在编辑时跳过：资料刷新带的是服务端旧值（刚保存完那次也不例外），
 	# 直接写回会把用户没保存的草稿冲掉。
 	if not _viewing_other:
-		%NicknameEdit.text = display_name
+		%NicknameEdit.text = _raw_display_name(data)
 		if not _desc_dirty:
-			_write_multiline(%DescEdit, bio)
+			_write_multiline(%DescEdit, _raw_bio(data))
 	_update_level(data)
 	_update_total_rank(data)
 	_last_pp = float(data.get("pp", 0.0))
 	_refresh_yearly_ranks()
+
+## 原始展示名：优先 display_name，其次 name；用于编辑框等不应写入占位译文的场景
+func _raw_display_name(data: Dictionary) -> String:
+	var display_name_raw = data.get("display_name", "")
+	var display_name := str(display_name_raw) if display_name_raw != null else ""
+	if display_name.is_empty() or display_name == "<null>":
+		var name_raw = data.get("name", "")
+		display_name = str(name_raw) if name_raw != null else ""
+	if display_name.is_empty() or display_name == "Anonymous Player":
+		return ""
+	return display_name
+
+
+## 展示名：缺失或默认占位时显示本地化未知玩家
+func _display_name_text(data: Dictionary) -> String:
+	var display_name := _raw_display_name(data)
+	return display_name if not display_name.is_empty() else I18n.t("未知玩家")
+
+
+## 展示名是否为默认占位（未登录未知玩家）
+func _is_placeholder_player_name(display_name: String) -> bool:
+	return display_name.is_empty() or display_name == "Anonymous Player" \
+		or display_name == I18n.t("未知玩家")
+
+
+## PP 数值格式；单位走词典，统一关闭标签自动翻译后由此处输出当前语言译文
+func _pp_text(pp: float) -> String:
+	return I18n.fmt("%.2f pp", [pp])
+
+
+func _refresh_pp_texts(data: Dictionary) -> void:
+	var pp := float(data.get("pp", 0.0))
+	%ProfilePPText.text = _pp_text(pp)
+	%HistoryPp.text = _pp_text(pp)
+
+
+## 简介文本：原始简介数据不翻译，空简介与残留占位文案按当前语言显示占位词条
+func _raw_bio(data: Dictionary) -> String:
+	var bio_raw = data.get("bio", "")
+	var bio := str(bio_raw) if bio_raw != null else ""
+	if bio == "<null>" or bio == BIO_PLACEHOLDER or bio == I18n.t(BIO_PLACEHOLDER):
+		return ""
+	return bio
+
+
+func _refresh_description_text(data: Dictionary) -> void:
+	var bio := _raw_bio(data)
+	%ProfileDescription.text = bio if not bio.is_empty() else I18n.t(BIO_PLACEHOLDER)
+
 
 # ========== 等级进度条与排名卡片 ==========
 
@@ -1146,7 +1231,7 @@ func _update_level(data: Dictionary) -> void:
 	var threshold := float(lvl) * float(lvl)
 	var span := float(lvl + 1) * float(lvl + 1) - threshold
 	var progress := clampf((pp - threshold) / span, 0.0, 1.0) if span > 0.0 else 0.0
-	%ProfileLevelText.text = "Level %d" % lvl
+	%ProfileLevelText.text = I18n.fmt("Level %d", [lvl])
 	var bar: ProgressBar = %ProfileLevelingBar
 	bar.min_value = 0.0
 	bar.max_value = 100.0
@@ -1160,9 +1245,9 @@ func _update_total_rank(data: Dictionary) -> void:
 	%RankTotalValue.text = _format_rank(rank_val)
 	var ranked := int(data.get("ranked_players", 0))
 	if rank_val != null and int(rank_val) > 0 and ranked > 0:
-		%RankTotalCount.text = "共 %s 人" % StoreIcons.format_score(ranked)
+		%RankTotalCount.text = I18n.fmt("共 %s 人", [StoreIcons.format_score(ranked)])
 	else:
-		%RankTotalCount.text = "完成谱面后参与排名"
+		%RankTotalCount.text = I18n.t("完成谱面后参与排名")
 
 ## 未上榜（null / 0 / 非正数）统一显示「-」
 func _format_rank(value: Variant) -> String:
@@ -1175,8 +1260,8 @@ func _format_rank(value: Variant) -> String:
 ## 接口返回后再用响应里的年份覆盖（服务端才是年份真相）。
 func _init_rank_year_labels() -> void:
 	var y := _current_utc8_year()
-	%RankPastYear.text = "%d 年度" % y
-	%RankPast2Year.text = "%d 年度" % (y - 1)
+	%RankPastYear.text = I18n.fmt("%d 年度", [y])
+	%RankPast2Year.text = I18n.fmt("%d 年度", [y - 1])
 
 func _current_utc8_year() -> int:
 	# get_datetime_dict_from_unix_time 没有 utc 形参（4.7）：时间戳本身按 UTC 解释，
@@ -1190,7 +1275,9 @@ func _on_rank_score_uploaded(_midi_hash: String) -> void:
 
 func _on_rank_auth_changed(_user_data: Variant) -> void:
 	_ranks_cache_key = ""
+	_ranks_cache = []
 	_last_yearly_ranks = []
+	_ranks_from_cache = false
 
 ## 登录态变化：草稿列表整体作废并重拉。
 ## 登出时必须清空，否则会残留上一个账号的草稿清单（DraftManager 已清空内存，
@@ -1235,7 +1322,8 @@ func _refresh_yearly_ranks(force: bool = false) -> void:
 			var payload: Variant = OnlineCache.payload_of(entry, null)
 			if payload is Array:
 				var cached_ranks: Array = payload
-				_apply_yearly_ranks(cached_ranks)
+				_ranks_cache = cached_ranks.duplicate(true)
+				_apply_yearly_ranks(_ranks_cache)
 				_ranks_from_cache = true
 
 	if not logged_in or not online:
@@ -1294,9 +1382,9 @@ func _apply_yearly_ranks(ranks: Array) -> void:
 	if ranks.size() > 1 and ranks[1] is Dictionary:
 		second = ranks[1]
 	if not first.is_empty():
-		%RankPastYear.text = "%d 年度" % int(first.get("year", 0))
+		%RankPastYear.text = I18n.fmt("%d 年度", [int(first.get("year", 0))])
 	if not second.is_empty():
-		%RankPast2Year.text = "%d 年度" % int(second.get("year", 0))
+		%RankPast2Year.text = I18n.fmt("%d 年度", [int(second.get("year", 0))])
 	_set_yearly_rank_values(_format_rank(first.get("rank", null)),
 		_format_rank(second.get("rank", null)))
 
@@ -1420,7 +1508,7 @@ func _render_grade_mix() -> void:
 			dominant_count = count
 			dominant = grade
 	_grade_ring.set_segments(segments)
-	%GradeRingCount.text = "%s 次记录" % StoreIcons.format_score(total)
+	%GradeRingCount.text = I18n.fmt("%s 次记录", [StoreIcons.format_score(total)])
 	%GradeRingDominant.text = dominant if not dominant.is_empty() else "-"
 	# 图例按数据重建：出现的评级随记录变化，不适合写死在场景里
 	var legend: VBoxContainer = %GradeLegend
@@ -1450,7 +1538,7 @@ func _render_judgment_mix() -> void:
 	var total := 0
 	for key in JUDGE_ORDER:
 		total += maxi(0, int(_judgments.get(key, 0)))
-	%JudgmentTotal.text = "%s 个音符" % StoreIcons.format_score(total)
+	%JudgmentTotal.text = I18n.fmt("%s 个音符", [StoreIcons.format_score(total)])
 	# 条带：每段宽度按记录数占比分配，0 的段不占位
 	var stack: HBoxContainer = %JudgmentStack
 	_clear_children(stack)
@@ -1505,6 +1593,8 @@ func _grade_color(grade: String) -> Color:
 ## 图例文字：字号与配色统一在这里收口
 func _make_text(text: String, font_size: int, color: Color, min_width: float) -> Label:
 	var label := Label.new()
+	# 图例数值与提示由调用方翻译后传入，关闭自动翻译避免二次翻译
+	label.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	label.text = text
 	var kind := "label" if font_size <= 15 else "medium"
 	GlassStyle.apply_font(label, kind, maxi(font_size, 14))
@@ -1515,7 +1605,7 @@ func _make_text(text: String, font_size: int, color: Color, min_width: float) ->
 
 ## 无数据时的提示行
 func _make_hint(text: String) -> Label:
-	var label := _make_text(text, 16, ThemeMGR.get_color("text_dim"), 0.0)
+	var label := _make_text(I18n.t(text), 16, ThemeMGR.get_color("text_dim"), 0.0)
 	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	return label
 
@@ -1580,7 +1670,7 @@ func _load_drafts(force: bool = false) -> void:
 ##   本地已有 → 「删除」= 撤销服务端草稿（**不动本地文件**），点行跳 MidiView
 ##   本地没有 → 「下载」= 把草稿下载到曲库，点行同样走下载
 func _render_drafts() -> void:
-	%DraftCount.text = "%d 首" % _drafts.size()
+	%DraftCount.text = I18n.fmt("%d 首", [_drafts.size()])
 	# 文案随登录态/是否有草稿变化（需求 R5：有草稿时提示可到网页修改并上传）
 	%Hint.text = _draft_hint_text()
 	var list: VBoxContainer = %DraftList
@@ -1631,6 +1721,8 @@ func _make_draft_row(draft: Dictionary, index: int) -> PanelContainer:
 	title_btn.theme_type_variation = &"ButtonFlat"
 	title_btn.flat = true
 	title_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	# 标题可能是译文占位文案，关闭自动翻译避免二次翻译
+	title_btn.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	title_btn.text = _draft_title(draft)
 	GlassStyle.apply_font(title_btn, "semibold", 20)
 	title_btn.add_theme_color_override("font_color", GlassStyle.text_primary())
@@ -1639,11 +1731,14 @@ func _make_draft_row(draft: Dictionary, index: int) -> PanelContainer:
 	title_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	title_btn.clip_text = true
 	title_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	title_btn.tooltip_text = "打开该谱面" if on_disk else "下载该草稿到本地"
+	title_btn.tooltip_auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	title_btn.tooltip_text = I18n.t("打开该谱面" if on_disk else "下载该草稿到本地")
 	title_btn.pressed.connect(_on_draft_open_pressed.bind(index))
 	text.add_child(title_btn)
-	text.add_child(_make_text(_draft_subtitle(draft, on_disk), 15,
-		GlassStyle.text_dim(), 0.0))
+	var subtitle_label := _make_text(_draft_subtitle(draft, on_disk), 15,
+		GlassStyle.text_dim(), 0.0)
+	subtitle_label.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	text.add_child(subtitle_label)
 	box.add_child(text)
 
 	var action := Button.new()
@@ -1697,19 +1792,19 @@ func _draft_title(draft: Dictionary) -> String:
 	if not title.is_empty():
 		return title
 	var h := str(draft.get("hash", ""))
-	return "未命名曲目" if h.is_empty() else "未命名曲目 (%s)" % h.substr(0, 8)
+	return I18n.t("未命名曲目") if h.is_empty() else I18n.fmt("未命名曲目 (%s)", [h.substr(0, 8)])
 
 ## 副标题：更新时间 + 本地状态 + 人声/封面标记
 func _draft_subtitle(draft: Dictionary, on_disk: bool) -> String:
 	var parts: Array[String] = []
 	var updated := str(draft.get("updatedAt", draft.get("uploadedAt", "")))
 	if not updated.is_empty():
-		parts.append("更新于 %s" % _format_datetime_short(updated))
-	parts.append("已在本地" if on_disk else "未下载")
+		parts.append(I18n.fmt("更新于 %s", [_format_datetime_short(updated)]))
+	parts.append(I18n.t("已在本地" if on_disk else "未下载"))
 	if bool(draft.get("hasVocal", false)):
-		parts.append("含人声")
+		parts.append(I18n.t("含人声"))
 	if bool(draft.get("hasCover", false)):
-		parts.append("含封面")
+		parts.append(I18n.t("含封面"))
 	return " · ".join(parts)
 
 ## ISO 时间戳 → 按设备本地时区显示 "YYYY-MM-DD HH:MM"
@@ -1784,7 +1879,7 @@ func _undo_draft(hash_str: String) -> void:
 		await _load_drafts(true)
 		EvtBus.notify("已撤销草稿")
 	else:
-		EvtBus.notify("撤销失败：%s" % str(result.get("error", "")))
+		EvtBus.notify("撤销失败：%s", Callable(), [_draft_download_error_text(result)])
 		_render_drafts()
 
 ## 下载自己的草稿到本地曲库
@@ -1798,21 +1893,76 @@ func _download_draft(hash_str: String) -> void:
 	if result.get("ok", false):
 		EvtBus.notify("草稿已下载到本地曲库")
 	else:
-		EvtBus.notify("下载失败：%s" % _draft_download_error_text(result))
+		EvtBus.notify("下载失败：%s", Callable(), [_draft_download_error_text(result)])
 	await _load_drafts(true)
 
-## 下载失败文案
+## 下载/撤销失败文案：按当前语言返回可读文本，未知错误码保留原值便于排查
 func _draft_download_error_text(result: Dictionary) -> String:
 	var err := str(result.get("error", ""))
 	if err.begins_with("metadata_fetch_failed"):
-		return "无法获取草稿信息（请检查登录状态）"
+		return I18n.t("无法获取草稿信息（请检查登录状态）")
 	if err.begins_with("midi_download_failed"):
-		return "草稿 MIDI 下载失败"
-	if err == "not_logged_in":
-		return "请先登录账号"
-	if err == "offline":
-		return "当前离线"
-	return err
+		return I18n.t("草稿 MIDI 下载失败")
+	if err.begins_with("request_failed"):
+		return I18n.t("网络请求发送失败")
+	if err.begins_with("download_failed"):
+		return I18n.t("下载失败")
+	if err.begins_with("http_"):
+		var status_code := err.substr(5).to_int()
+		if status_code == 416:
+			return I18n.t("下载失败")
+		if status_code == 403:
+			return I18n.t("服务器拒绝访问（403）")
+		if status_code == 429:
+			return I18n.t("请求过于频繁（429）")
+		return I18n.fmt("服务器返回异常（HTTP %d）", [status_code])
+	if err.begins_with("HTTP "):
+		var http_token := err.substr(5).get_slice(" ", 0)
+		if http_token.is_valid_int():
+			return I18n.fmt("服务器返回异常（HTTP %d）", [http_token.to_int()])
+	match err:
+		"not_logged_in":
+			return I18n.t("请先登录账号")
+		"offline":
+			return I18n.t("当前离线")
+		"token_expired":
+			return I18n.t("登录已过期，请重新登录")
+		"resource_manager_missing":
+			return I18n.t("资源管理器不可用，无法下载谱面")
+		"hash_empty", "invalid_hash":
+			return I18n.t("路径无效")
+		"metadata_invalid":
+			return I18n.t("请求发送失败")
+		"mkdir_failed":
+			return I18n.t("无法创建目标目录（可能无权限或路径非法）")
+		"json_write_failed":
+			return I18n.t("保存失败，请检查存储目录是否可写")
+		"empty_response":
+			return I18n.t("服务器无响应")
+		"rename_failed", "part_open_failed", "tmp_read_failed", "size_mismatch":
+			return I18n.t("保存失败，请检查存储目录是否可写")
+		"chart_not_downloaded":
+			return I18n.t("找不到对应谱面，且下载失败")
+		"no_vocal":
+			return I18n.t("该谱面没有设置人声音频")
+		"not_implemented":
+			return I18n.t("操作失败")
+		"net_unavailable":
+			return I18n.t("无法连接到服务器")
+		"invalid_response", "invalid_json_response":
+			return I18n.t("请求发送失败")
+		"network_error", "timeout", "server_unavailable":
+			return I18n.t("网络错误，请重试")
+		"vocal_format_missing":
+			return I18n.t("该谱面没有设置人声音频")
+		"not_started":
+			return I18n.t("下载失败")
+		"pool_unavailable", "invalid_binary_response":
+			return I18n.t("网络错误，请重试")
+		_:
+			if err.is_empty():
+				return I18n.t("操作失败")
+			return err
 
 ## 跳转到该草稿对应的 MidiView（需求 R7）。
 ## 复用 ChartDetailPage._open_midi_view 的策略：有专辑/歌曲归属走标准导航，
@@ -1884,10 +2034,10 @@ func _on_save_desc_btn_pressed() -> void:
 		return
 	var new_bio := _read_multiline(%DescEdit).strip_edges()
 	# 输入框里可能残留展示用的占位文案，不能当成用户简介存进服务端
-	if new_bio == BIO_PLACEHOLDER:
+	if new_bio == BIO_PLACEHOLDER or new_bio == I18n.t(BIO_PLACEHOLDER):
 		new_bio = ""
 	if new_bio.length() > BIO_MAX_LENGTH:
-		EvtBus.notify("简介最多 %d 个字符" % BIO_MAX_LENGTH)
+		EvtBus.notify("简介最多 %d 个字符", Callable(), [BIO_MAX_LENGTH])
 		return
 	_busy = true
 	%DescConfirmBtn.disabled = true
@@ -1926,7 +2076,7 @@ func _read_multiline(node: Control) -> String:
 ## TextEdit 没有 max_length 属性，长度上限在保存时校验。
 func _write_multiline(node: Control, text: String) -> void:
 	var value := text
-	if value == BIO_PLACEHOLDER or value == "<null>":
+	if value == BIO_PLACEHOLDER or value == I18n.t(BIO_PLACEHOLDER) or value == "<null>":
 		value = ""
 	if node is TextEdit:
 		(node as TextEdit).text = value
@@ -2019,7 +2169,7 @@ func _on_save_avatar_btn_pressed() -> void:
 	%AvatarSaveBtn.disabled = false
 	if not result.get("ok", false):
 		GLogger.warning("Avatar upload failed: %s" % str(result.get("error", "")), "ProfileView")
-		EvtBus.notify(_avatar_upload_error_text(result))
+		_notify_avatar_upload_error(result)
 		return
 	GLogger.info("Avatar uploaded", "ProfileView")
 	# 上传响应里的新头像 URL 交给 PlayerInfoContent 统一加载，避免等一次资料拉取
@@ -2064,21 +2214,25 @@ func _build_avatar_square() -> Image:
 	return region
 
 ## 上传失败提示：按状态码区分登录失效、文件被拒与网络故障
-func _avatar_upload_error_text(result: Dictionary) -> String:
+func _notify_avatar_upload_error(result: Dictionary) -> void:
 	var status := int(result.get("status", 0))
 	if status == 401 or status == 403 or str(result.get("error", "")) == "token_expired":
-		return "登录状态已失效，请重新登录后再上传头像"
+		EvtBus.notify("登录状态已失效，请重新登录后再上传头像")
+		return
 	if status == 413:
-		return "头像文件过大，服务器拒绝接收"
+		EvtBus.notify("头像文件过大，服务器拒绝接收")
+		return
 	if status >= 400:
 		# 服务端会带上拒绝原因（如「无法解析图片文件头」），直接透给用户
 		var detail := ""
 		if result.data is Dictionary:
 			detail = str((result.data as Dictionary).get("error", "")).strip_edges()
 		if not detail.is_empty():
-			return "头像上传失败：%s" % detail
-		return "头像上传被服务器拒绝（HTTP %d）" % status
-	return "头像上传失败，请检查网络后重试"
+			EvtBus.notify("头像上传失败：%s", Callable(), [detail])
+			return
+		EvtBus.notify("头像上传被服务器拒绝（HTTP %d）", Callable(), [status])
+		return
+	EvtBus.notify("头像上传失败，请检查网络后重试")
 
 ## FileDialog 选择图片后：解码载入预览（保存时再裁剪上传）
 func _on_avatar_file_selected(path: String) -> void:
@@ -2094,7 +2248,8 @@ func _on_avatar_file_selected(path: String) -> void:
 	# 源图过大时直接拒绝（解码占用内存）
 	if bytes.size() > AVATAR_MAX_FILE_BYTES:
 		@warning_ignore("integer_division")
-		EvtBus.notify("图片超过 %d MB，请换一张" % (AVATAR_MAX_FILE_BYTES / (1024 * 1024)))
+		EvtBus.notify("图片超过 %d MB，请换一张", Callable(),
+			[AVATAR_MAX_FILE_BYTES / (1024 * 1024)])
 		return
 	# 按文件头选择解码器：扩展名与内容不符时也不会用错解码器，
 	# 同时避免「用 PNG 解码器试 JPEG」在日志里刷引擎错误
@@ -2427,7 +2582,7 @@ func _on_record_detail_requested(record: Dictionary, source_rect: Rect2, _source
 	if _is_public_mode():
 		if str(detail_record.get("displayName", "")).strip_edges().is_empty():
 			var public_name: String = str(%ProfileNameText.text).strip_edges()
-			if public_name.is_empty() or public_name == "Anonymous Player":
+			if _is_placeholder_player_name(public_name):
 				public_name = _target_username
 			detail_record["displayName"] = public_name
 		if str(detail_record.get("username", "")).strip_edges().is_empty():
@@ -2435,7 +2590,7 @@ func _on_record_detail_requested(record: Dictionary, source_rect: Rect2, _source
 	else:
 		if str(detail_record.get("displayName", "")).strip_edges().is_empty():
 			var profile_name: String = str(%ProfileNameText.text).strip_edges()
-			if not profile_name.is_empty() and profile_name != "Anonymous Player":
+			if not _is_placeholder_player_name(profile_name):
 				detail_record["displayName"] = profile_name
 		if str(detail_record.get("username", "")).strip_edges().is_empty():
 			var user: Variant = ServiceHub.auth.current_user if ServiceHub.auth != null else null

@@ -97,6 +97,9 @@ var _resource_scrolls: Array[ScrollContainer] = []
 var _resource_lists: Array[Control] = []
 
 func _ready() -> void:
+	%CountText.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%PendingCount.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%PageEmpty.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	_tab_buttons = [
 		%SongsTabBtn,
 		%SkinsTabBtn,
@@ -121,6 +124,8 @@ func _ready() -> void:
 	if ThemeMGR:
 		ThemeMGR.register_theme_applier(self)
 		apply_theme()
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 	if not get_viewport().size_changed.is_connected(_on_viewport_size_changed):
 		get_viewport().size_changed.connect(_on_viewport_size_changed)
 	call_deferred("_update_tab_underline", true)
@@ -139,6 +144,8 @@ func _exit_tree() -> void:
 	for vl in _resource_vlists.values():
 		if vl:
 			vl.release()
+	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.disconnect(_on_language_changed)
 	if ThemeMGR:
 		ThemeMGR.unregister_theme_applier(self)
 
@@ -369,7 +376,7 @@ func _set_empty(tab: int, text: String) -> void:
 ## 把共享空状态标签刷成当前标签页的文案
 func _sync_empty() -> void:
 	var text := str(_empty_text.get(_current_tab, ""))
-	%PageEmpty.text = text
+	%PageEmpty.text = I18n.t(text) if not text.is_empty() else ""
 	%PageEmpty.visible = not text.is_empty()
 
 
@@ -485,10 +492,51 @@ func _animate_page_in(page: Control) -> void:
 
 func _update_count_for_current() -> void:
 	if _current_tab == Tab.SONGS:
-		%CountText.text = "%d 首" % _song_items.size()
+		%CountText.text = I18n.fmt("%d 首", [_song_items.size()])
 	else:
 		var arr: Array = _resource_view.get(_current_tab, [])
-		%CountText.text = "%d 项" % arr.size()
+		%CountText.text = I18n.fmt("%d 项", [arr.size()])
+
+
+## 语言切换：作废各标签页含文案的缓存并按当前语言重建当前页
+func _on_language_changed(_language_index: int) -> void:
+	if not is_inside_tree():
+		return
+	var tab := _current_tab
+	var was_song_loaded := _song_loaded
+	var was_resource_loaded := bool(_resource_loaded.get(tab, false))
+	_song_items.clear()
+	_song_loaded = false
+	_song_applied_query = ""
+	_resource_items.clear()
+	_resource_loaded.clear()
+	_resource_view.clear()
+	_bound_sig.clear()
+	_sync_empty()
+	_update_pending_ui()
+	if not _entered:
+		_update_count_for_loading()
+		return
+	if tab == Tab.SONGS:
+		if was_song_loaded:
+			_load_song_items()
+			_rebuild_tab_cards(Tab.SONGS)
+		else:
+			_update_count_for_loading()
+	elif was_resource_loaded:
+		_build_resource_items(tab)
+		_resource_loaded[tab] = true
+		_rebuild_tab_cards(tab)
+	else:
+		_update_count_for_loading()
+
+
+## 加载态计数保持占位省略号（语言切换时不要被刷新成 0）
+func _update_count_for_loading() -> void:
+	if _empty_text.get(_current_tab, "") == "正在加载…":
+		%CountText.text = "…"
+	else:
+		_update_count_for_current()
 
 
 # ══════════════════════════════════════════════════════
@@ -588,7 +636,7 @@ func _make_song_item(p: Dictionary) -> Dictionary:
 		"kind": "song",
 		"key": key,
 		"title": title,
-		"subtitle": author if not author.is_empty() else "未知作者",
+		"subtitle": author if not author.is_empty() else I18n.t("未知作者"),
 		"meta": "  ·  ".join(meta_parts),
 		"badge": "有人声" if has_vocal else "纯音乐",
 		"has_vocal": has_vocal,
@@ -709,17 +757,17 @@ func _clear_pending() -> void:
 func _update_pending_ui() -> void:
 	var count := _pending_order.size()
 	%PendingTitle.text = "待操作列表"
-	%PendingCount.text = "%d 首" % count
+	%PendingCount.text = I18n.fmt("%d 首", [count])
 	%PendingEmpty.visible = _pending_expanded and count == 0
+	if _pending_vlist:
+		_pending_vlist.set_total(count, false)
+		if _pending_expanded:
+			_sync_pending_vlist()
 	var can_act := count > 0 and not _busy
 	for btn in [%DeleteVocalBtn, %DeleteSongBtn, %ResetBtn, %FavBtn]:
 		btn.disabled = not can_act
 	%ClearBtn.disabled = count == 0 or _busy
 	%SelectAllBtn.disabled = _song_items.is_empty() or _busy
-	if _pending_vlist:
-		_pending_vlist.set_total(count, false)
-		if _pending_expanded:
-			_sync_pending_vlist()
 
 
 func _sync_pending_vlist() -> void:
@@ -770,7 +818,7 @@ func _on_delete_vocal_pressed() -> void:
 	if _busy or _pending.is_empty():
 		return
 	var keys := _pending_order.duplicate()
-	if not await _confirm("确定删除所选 %d 首歌的人声？\n只删除 vocal.*，不会删除 MIDI 本体。" % keys.size()):
+	if not await _confirm("确定删除所选 %d 首歌的人声？\n只删除 vocal.*，不会删除 MIDI 本体。", [keys.size()]):
 		return
 	_set_busy(true)
 	var result := _delete_vocals(keys)
@@ -782,9 +830,9 @@ func _on_delete_vocal_pressed() -> void:
 		_song_loaded = false
 		_load_song_items()
 		_rebuild_tab_cards(Tab.SONGS)
-		var msg := "已删除 %d 首歌的人声。" % deleted
+		var msg := I18n.fmt("已删除 %d 首歌的人声。", [deleted])
 		if skipped_builtin > 0:
-			msg += "（已跳过 %d 首内置谱面）" % skipped_builtin
+			msg += I18n.fmt("（已跳过 %d 首内置谱面）", [skipped_builtin])
 		await _info(msg)
 	elif skipped_builtin > 0:
 		await _info("内置谱面不能删除人声。")
@@ -849,7 +897,7 @@ func _on_delete_song_pressed() -> void:
 	if keys.is_empty():
 		await _info("内置谱面不能删除。")
 		return
-	if not await _confirm("确定删除所选 %d 首歌？\n会连同 MIDI、人声和谱面配置一起删除，且不可撤销。" % keys.size()):
+	if not await _confirm("确定删除所选 %d 首歌？\n会连同 MIDI、人声和谱面配置一起删除，且不可撤销。", [keys.size()]):
 		return
 	_set_busy(true)
 	var removed: Array = await ServiceHub.fs.delete_charts_batch(keys)
@@ -864,9 +912,9 @@ func _on_delete_song_pressed() -> void:
 	_song_loaded = false
 	_load_song_items()
 	_rebuild_tab_cards(Tab.SONGS)
-	var msg := "已删除 %d 首歌。" % removed.size()
+	var msg := I18n.fmt("已删除 %d 首歌。", [removed.size()])
 	if skipped_builtin > 0:
-		msg += "（已跳过 %d 首内置谱面，内置谱面不能删除）" % skipped_builtin
+		msg += I18n.fmt("（已跳过 %d 首内置谱面，内置谱面不能删除）", [skipped_builtin])
 	await _info(msg)
 
 
@@ -874,7 +922,7 @@ func _on_reset_pressed() -> void:
 	if _busy or _pending.is_empty():
 		return
 	var keys := _pending_order.duplicate()
-	if not await _confirm("确定重置所选 %d 首歌的配置？\n会清除音轨选择/音量/静音/独奏等设置。" % keys.size()):
+	if not await _confirm("确定重置所选 %d 首歌的配置？\n会清除音轨选择/音量/静音/独奏等设置。", [keys.size()]):
 		return
 	_set_busy(true)
 	var count := 0
@@ -887,7 +935,7 @@ func _on_reset_pressed() -> void:
 	_set_busy(false)
 	if count > 0:
 		_clear_pending()
-	await _info("已重置 %d 首歌的配置。" % count)
+	await _info("已重置 %d 首歌的配置。", [count])
 
 
 func _reset_midi_config(midi: MidiData) -> void:
@@ -917,7 +965,7 @@ func _on_favorite_pressed() -> void:
 	var popup := PopupWindow.instance
 	if popup == null:
 		return
-	if not await popup.show_message("加入收藏夹", true, names):
+	if not await popup.show_message("加入收藏夹", true, names, false, "", [], true):
 		return
 	var selected_name := popup.get_selected()
 	var target_id := ""
@@ -928,7 +976,7 @@ func _on_favorite_pressed() -> void:
 	if target_id.is_empty():
 		return
 	fav_mgr.add_ids_to_favorite(target_id, _pending_order.duplicate())
-	await _info("已加入收藏夹：%s" % selected_name)
+	await _info("已加入收藏夹：%s", [selected_name])
 
 
 func _set_busy(busy: bool) -> void:
@@ -936,17 +984,17 @@ func _set_busy(busy: bool) -> void:
 	_update_pending_ui()
 
 
-func _confirm(text: String) -> bool:
+func _confirm(text: String, args: Array = []) -> bool:
 	var popup := PopupWindow.instance
 	if popup == null:
 		return false
-	return await popup.show_message(text, true)
+	return await popup.show_message(text, true, [], false, "", args)
 
 
-func _info(text: String) -> void:
+func _info(text: String, args: Array = []) -> void:
 	var popup := PopupWindow.instance
 	if popup != null:
-		await popup.show_message(text, false)
+		await popup.show_message(text, false, [], false, "", args)
 
 
 # ══════════════════════════════════════════════════════
@@ -988,8 +1036,8 @@ func _build_resource_items(tab: int) -> void:
 						"kind": "skin",
 						"key": str(key),
 						"title": str(key).replace(" [内置]", ""),
-						"subtitle": "内置皮肤" if builtin else "本地皮肤",
-						"meta": "%d 张贴图" % _count_image_files(skin_path),
+						"subtitle": I18n.t("内置皮肤") if builtin else I18n.t("本地皮肤"),
+						"meta": I18n.fmt("%d 张贴图", [_count_image_files(skin_path)]),
 						"badge": "内置" if builtin else "用户",
 						"is_builtin": builtin,
 						"path": skin_path,
@@ -1005,8 +1053,8 @@ func _build_resource_items(tab: int) -> void:
 						"kind": "effect",
 						"key": str(key),
 						"title": str(key).replace(" [内置]", ""),
-						"subtitle": "判定特效",
-						"meta": "%d 帧 · %d FPS" % [frame, int(fps)],
+						"subtitle": I18n.t("判定特效"),
+						"meta": I18n.fmt("%d 帧 · %d FPS", [frame, int(fps)]),
 						"badge": "内置" if builtin else "用户",
 						"cover_tex": _particle_preview_texture(key, data),
 						"is_builtin": builtin,
@@ -1024,7 +1072,7 @@ func _build_resource_items(tab: int) -> void:
 						"kind": "soundfont",
 						"key": str(key),
 						"title": str(key),
-						"subtitle": "音源库",
+						"subtitle": I18n.t("音源库"),
 						"meta": "%.1f MB" % float(data.get("size_mb", 0.0)),
 						"badge": "内置" if builtin else "用户",
 						"is_builtin": builtin,
@@ -1042,7 +1090,7 @@ func _build_resource_items(tab: int) -> void:
 						"kind": "background",
 						"key": str(key),
 						"title": str(key),
-						"subtitle": "背景图",
+						"subtitle": I18n.t("背景图"),
 						"meta": path.get_extension().to_upper(),
 						"badge": "内置" if builtin else "用户",
 						"is_builtin": builtin,
@@ -1096,8 +1144,10 @@ func _confirm_delete_resource(item: Dictionary) -> void:
 	if bool(item.get("is_builtin", false)):
 		await _info("内置资源不能删除。")
 		return
-	var title := str(item.get("title", "该资源"))
-	if not await _confirm("确定删除「%s」？\n该操作不可撤销。" % title):
+	var title := str(item.get("title", ""))
+	if title.is_empty():
+		title = I18n.t("该资源")
+	if not await _confirm("确定删除「%s」？\n该操作不可撤销。", [title]):
 		return
 	_set_busy(true)
 	var ok := false

@@ -65,6 +65,16 @@ func _ready() -> void:
 	_hint.text = HINT_IDLE
 	# 光标是否离开按键框只在拖拽期间需要，平时关掉逐帧轮询
 	set_process(false)
+	# KeyName 接收 I18n 译文或原文 key 的翻译结果，关闭自动翻译避免二次翻译
+	%KeyName.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
+
+
+## 语言切换后重算按键名称提示（录入中的静态提示由控件自动翻译）
+func _on_language_changed(_language_index: int) -> void:
+	if is_inside_tree() and not _recording:
+		_refresh_detail_panel()
 
 
 ## 由 PopupWindow.show_kb_mode_adjust 调用：解析配置字符串并重建 UI
@@ -91,7 +101,7 @@ func init_adjust(current_keys: String, current_display_names: String,
 
 	_rebuild_items()
 	_refresh_detail_panel()
-	%KeyName.text = "当前按键： -"
+	%KeyName.text = I18n.t("当前按键： -")
 
 	# 键盘模式开关
 	%EnableMode.button_pressed = bool(kb_mode)
@@ -248,13 +258,13 @@ func _on_item_selected(item: KeySequenceItem) -> void:
 
 func _refresh_detail_panel() -> void:
 	if _selected_index < 0 or _selected_index >= _items.size():
-		%KeyName.text = "当前按键： -"
+		%KeyName.text = I18n.t("当前按键： -")
 		_suppress_display_name_signal = true
 		%KeyDisplayNameEdit.text = ""
 		_suppress_display_name_signal = false
 		return
 	var item: Dictionary = _items[_selected_index]
-	%KeyName.text = "当前按键： " + _binding_label(item)
+	%KeyName.text = I18n.fmt("当前按键： %s", [I18n.t(_binding_label(item))])
 	_suppress_display_name_signal = true
 	%KeyDisplayNameEdit.text = item.get("display_name", "")
 	_suppress_display_name_signal = false
@@ -305,7 +315,7 @@ func _start_recording() -> void:
 	if FocusMGR:
 		FocusMGR.set_capture_disabled(true)
 	# 实体键盘、MIDI 键盘、鼠标键、手柄都能录入，提示里点明，避免玩家以为只认实体按键
-	%KeyName.text = "请按下按键、鼠标键、手柄按钮或扳机，或弹奏 MIDI 音符"
+	%KeyName.text = I18n.t("请按下按键、鼠标键、手柄按钮或扳机，或弹奏 MIDI 音符")
 	# 释放 LineEdit 焦点，避免按键被吞
 	%KeyDisplayNameEdit.release_focus()
 
@@ -395,7 +405,7 @@ func _handle_recording_event(event: InputEvent) -> void:
 	# 鼠标左键保留给界面点击：只给提示，事件照常放行，否则录制期间按钮点不动
 	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed \
 			and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-		%KeyName.text = "不可用： 鼠标左键（保留给界面）"
+		%KeyName.text = I18n.t("不可用： 鼠标左键（保留给界面）")
 		return
 
 	var token := ConfigParser.binding_token_from_event(event)
@@ -410,7 +420,7 @@ func _handle_recording_event(event: InputEvent) -> void:
 	accept_event()
 	if _is_blacklisted(token):
 		var blocked := ConfigParser.binding_to_display_name(token)
-		%KeyName.text = "不可用： " + blocked
+		%KeyName.text = I18n.fmt("不可用： %s", [I18n.t(blocked)])
 		GLogger.warning("Binding '%s' is blacklisted" % blocked, "KBModeAdjust")
 		return
 	_apply_recorded_token(token)
@@ -436,7 +446,7 @@ func _apply_recorded_token(token: int) -> void:
 		if i == _selected_index:
 			continue
 		if int(_items[i].get("token", ConfigParser.BINDING_NONE)) == token:
-			%KeyName.text = "已绑定到第 %d 个按键" % (i + 1)
+			%KeyName.text = I18n.fmt("已绑定到第 %d 个按键", [i + 1])
 			GLogger.warning("Binding '%s' is already bound to item %d" % [label, i],
 				"KBModeAdjust")
 			_cancel_recording()
@@ -445,7 +455,7 @@ func _apply_recorded_token(token: int) -> void:
 	_items[_selected_index]["token"] = token
 	_sync_display_name(_selected_index, old_token)
 	# 刷新 UI
-	%KeyName.text = "当前按键： " + label
+	%KeyName.text = I18n.fmt("当前按键： %s", [I18n.t(label)])
 	var item_node := _find_item_node_by_index(_selected_index)
 	if item_node:
 		item_node.binding_token = token
@@ -489,7 +499,7 @@ func _delete_selected() -> void:
 	_selected_index = -1
 	_rebuild_items()
 	_refresh_detail_panel()
-	%KeyName.text = "当前按键： -"
+	%KeyName.text = I18n.t("当前按键： -")
 
 
 # ===== 拖拽 =====

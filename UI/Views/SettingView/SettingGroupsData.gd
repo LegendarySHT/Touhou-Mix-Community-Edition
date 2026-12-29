@@ -31,6 +31,20 @@ static func get_setting_groups() -> Array:
 		"name": "常规设置",
 		"settings": [
 			{
+				"id": "language",
+				"name_en": "Language",
+				"name_zh": "语言",
+				"description": "选择界面语言 / Select interface language / 選擇介面語言 / インターフェース言語を選択",
+				"type": "TYPE_OPTION",
+				"apply_mode": "immediate",
+				"options": [
+					{"text_en": "English", "text_zh": "English"},
+					{"text_en": "简体中文", "text_zh": "简体中文"},
+					{"text_en": "繁體中文", "text_zh": "繁體中文"},
+					{"text_en": "日本語", "text_zh": "日本語"}
+				]
+			},
+			{
 				"id": "show_advanced_settings",
 				"name_en": "Show Advanced Settings",
 				"name_zh": "显示高级选项",
@@ -79,18 +93,6 @@ static func get_setting_groups() -> Array:
 				"options": [
 					{"text_en": "Off", "text_zh": "关闭"},
 					{"text_en": "On", "text_zh": "开启"}
-				]
-			},
-			{
-				"id": "language",
-				"name_en": "Language",
-				"name_zh": "语言",
-				"description": "选择界面语言",
-				"type": "TYPE_OPTION",
-				"not_implemented": true,
-				"options": [
-					{"text_en": "English", "text_zh": "英文"},
-					{"text_en": "Chinese", "text_zh": "中文"}
 				]
 			},
 			{

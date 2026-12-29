@@ -12,11 +12,14 @@ var _has_ready := false
 
 func _ready() -> void:
 	_has_ready = true
+	%Name.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	%RemoveBtn.icon = StoreIconsLib.close()
 	%RemoveBtn.pressed.connect(func() -> void: remove_requested.emit(item))
 	if ThemeMGR:
 		ThemeMGR.register_theme_applier(self)
 		apply_theme()
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 	if not item.is_empty():
 		_apply()
 
@@ -28,7 +31,15 @@ func setup(p_item: Dictionary) -> void:
 
 
 func _apply() -> void:
-	%Name.set_scroll_text(str(item.get("title", "未命名")))
+	var title := str(item.get("title", ""))
+	%Name.set_scroll_text(title if not title.is_empty() else I18n.t("未命名"))
+
+
+## 语言切换：刷新标题缺省占位文案
+func _on_language_changed(_language_index: int) -> void:
+	if not is_inside_tree() or item.is_empty():
+		return
+	_apply()
 
 
 func apply_theme() -> void:

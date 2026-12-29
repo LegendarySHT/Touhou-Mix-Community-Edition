@@ -58,6 +58,12 @@ var _redirect_gen: int = 0
 var _draft_uploading: bool = false
 
 func _on_view_ready() -> void:
+	# 简介与详情数值为业务数据，关闭自动翻译原样显示；固定标签显式本地化并随语言切换刷新
+	for node in [%MidiDescription, %Duration, %NoteTotal, %NotePerMinute, %TrackCtn, %MidiHash, %VocalState]:
+		(node as Control).auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	I18n.set_text(%Duration.get_node("Label") as Label, "时长")
+	I18n.set_text(%NoteTotal.get_node("Label") as Label, "总音符数")
+	I18n.set_text(%NotePerMinute.get_node("Label") as Label, "每分钟音符数")
 	# 供跨场景读取的谱面列表
 	GlobalNodes.midi_list = %MidiList
 	# 连接事件
@@ -814,7 +820,7 @@ func _on_click_upload_song_btn() -> void:
 		"draft_conflict":
 			EvtBus.notify("草稿正在被另一个请求写入，请稍后重试")
 		_:
-			EvtBus.notify("上传失败：%s" % _draft_upload_error_text(result))
+			EvtBus.notify("上传失败：%s", Callable(), [I18n.t(_draft_upload_error_text(result))])
 
 ## 上传失败文案：把 NetManager 的错误码翻成玩家看得懂的话
 func _draft_upload_error_text(result: Dictionary) -> String:

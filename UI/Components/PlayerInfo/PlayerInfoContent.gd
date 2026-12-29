@@ -78,12 +78,30 @@ func _ready() -> void:
 	ThemeMGR.register_theme_applier(self)
 	if not get_viewport().size_changed.is_connected(_on_viewport_size_changed):
 		get_viewport().size_changed.connect(_on_viewport_size_changed)
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
+	# 资料/概要/提示文本由 I18n 预翻译，关闭自动翻译避免二次翻译
+	for node in [%ProfileLevel, %ProfilePp, %ProfileRank, %ProfileBio,
+			%TotalPlaysLabel, %AccuracyLabel, %MaxComboLabel, %PlayTimeLabel,
+			%MiniLevel, %MiniPp, %ErrorText]:
+		(node as Control).auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	apply_theme()
 	_apply_player_scale()
 
 func _on_viewport_size_changed() -> void:
 	if is_inside_tree():
 		_apply_player_scale()
+
+## 语言切换后重算个人资料/概要中的格式化文本
+func _on_language_changed(_language_index: int) -> void:
+	if not is_inside_tree():
+		return
+	populate_profile()
+	populate_mini_info()
+	if not _hint_template.is_empty():
+		_show_hint_key(_hint_template, _hint_args, _hint_is_error)
+	elif not _hint_data.is_empty():
+		_show_hint_data(_hint_data, _hint_is_error)
 
 func _exit_tree() -> void:
 	ThemeMGR.unregister_theme_applier(self)
@@ -647,23 +665,50 @@ const WEBSITE_URL := "https://thmixce.org"
 const REGISTER_URL := WEBSITE_URL + "/register"
 ## ErrorText 兼作提示条：错误为红（场景里定义），提示为蓝。
 const HINT_COLOR := Color(0.45, 0.75, 1.0, 1.0)
+## 当前提示：界面词条模板+参数（_hint_template 非空）或服务端原文（_hint_data 非空）
+var _hint_template: String = ""
+var _hint_args: Array = []
+var _hint_data: String = ""
+var _hint_is_error: bool = false
 
 ## 「前往网页注册」：打开系统浏览器，登录表单保持原样。
 func _on_register_btn_pressed() -> void:
 	var err := OS.shell_open(REGISTER_URL)
 	if err != OK:
 		GLogger.warning("打开注册页失败(%d): %s" % [err, REGISTER_URL], "PlayerInfo")
-		_show_hint("无法打开浏览器，请手动访问 %s" % REGISTER_URL, true)
+		_show_hint_key("无法打开浏览器，请手动访问 %s", [REGISTER_URL], true)
 		return
-	_show_hint("已在浏览器打开注册页，注册完成后回到这里登录即可", false)
+	_show_hint_key("已在浏览器打开注册页，注册完成后回到这里登录即可", [], false)
 
 func _reset_login_form() -> void:
 	%SubmitBtn.text = "登录"
-	_show_hint("", false)
+	_clear_hint()
 
-## 统一写 ErrorText：红色表示失败，蓝色表示提示。两处都不是"错误"的场景别再各写一套。
-func _show_hint(text: String, is_error: bool) -> void:
+## 清空提示文本与记录状态
+func _clear_hint() -> void:
+	_hint_template = ""
+	_hint_args = []
+	_hint_data = ""
+	_hint_is_error = false
+	%ErrorText.text = ""
+
+## 统一写 ErrorText：红色表示失败，蓝色表示提示；text 为服务端原文，原样显示不翻译
+func _show_hint_data(text: String, is_error: bool) -> void:
+	_hint_template = ""
+	_hint_args = []
+	_hint_data = text
+	_hint_is_error = is_error
 	%ErrorText.text = text
+	var hint_color := ThemeMGR.get_color("danger") if is_error else GlassStyle.accent_text("cyan")
+	%ErrorText.add_theme_color_override("font_color", hint_color)
+
+## 按当前语言翻译提示模板并写入 ErrorText，记录模板供语言切换重算
+func _show_hint_key(template: String, args: Array, is_error: bool) -> void:
+	_hint_template = template
+	_hint_args = args.duplicate()
+	_hint_data = ""
+	_hint_is_error = is_error
+	%ErrorText.text = I18n.fmt(template, args)
 	var hint_color := ThemeMGR.get_color("danger") if is_error else GlassStyle.accent_text("cyan")
 	%ErrorText.add_theme_color_override("font_color", hint_color)
 
@@ -671,20 +716,20 @@ func _on_submit_btn_pressed() -> void:
 	if _submitting:
 		return
 	if ServiceHub.auth == null:
-		_show_hint("认证服务未就绪", true)
+		_show_hint_key("认证服务未就绪", [], true)
 		return
 	if ServiceHub.net == null or not ServiceHub.net.is_online:
-		_show_hint("未连接服务器", true)
+		_show_hint_key("未连接服务器", [], true)
 		return
 	var account: String = %AccountEdit.text.strip_edges()
 	var pwd: String = %PwdEdit.text
 	if account.is_empty() or pwd.is_empty():
-		_show_hint("帐号和密码不能为空", true)
+		_show_hint_key("帐号和密码不能为空", [], true)
 		return
 
 	_submitting = true
 	%SubmitBtn.disabled = true
-	_show_hint("处理中...", false)
+	_show_hint_key("处理中...", [], false)
 
 	var result: Dictionary = await ServiceHub.auth.login(account, pwd)
 	var ok: bool = result.ok
@@ -701,12 +746,13 @@ func _on_submit_btn_pressed() -> void:
 		if code == "login_requires_web":
 			# 连续失败被人机验证挡住：客户端过不了验证码，只能引导去网页登录一次。
 			# 网页登录成功后该账号的失败计数清零，回来即可正常登录。
-			_show_hint("此账号需要安全验证，请用浏览器打开 %s 登录一次后再回来" % WEBSITE_URL, true)
+			_show_hint_key("此账号需要安全验证，请用浏览器打开 %s 登录一次后再回来", [WEBSITE_URL], true)
 		elif not message.is_empty():
-			# 服务端的中文提示比"HTTP 401"有用得多
-			_show_hint(message, true)
+			# 服务端的中文提示比"HTTP 401"有用得多，原样显示
+			_show_hint_data(message, true)
 		else:
-			_show_hint(_format_error(str(result.get("error", ""))), true)
+			var err_info := _format_error(str(result.get("error", "")))
+			_show_hint_key(str(err_info["template"]), err_info["args"], true)
 
 ## 登出按钮
 func _on_logout_btn_pressed() -> void:
@@ -715,22 +761,24 @@ func _on_logout_btn_pressed() -> void:
 	ServiceHub.auth.logout()
 	logout_submitted.emit()
 
-## 将服务端错误码转为中文提示
-func _format_error(err: String) -> String:
+## 将服务端错误码转为界面词条模板与参数（错误码本身作为参数原样保留）
+func _format_error(err: String) -> Dictionary:
 	match err:
 		"username_taken":
-			return "用户名已被占用"
+			return {"template": "用户名已被占用", "args": []}
 		"invalid_credentials":
-			return "用户名或密码错误"
+			return {"template": "用户名或密码错误", "args": []}
 		"network_error", "timeout":
-			return "网络错误，请重试"
+			return {"template": "网络错误，请重试", "args": []}
 		_:
-			return "操作失败: %s" % err if not err.is_empty() else "操作失败"
+			if not err.is_empty():
+				return {"template": "操作失败: %s", "args": [err]}
+			return {"template": "操作失败", "args": []}
 
 func _clear_login_form() -> void:
 	%AccountEdit.text = ""
 	%PwdEdit.text = ""
-	%ErrorText.text = ""
+	_clear_hint()
 
 # ========== 个人信息页面 ==========
 
@@ -742,19 +790,19 @@ func populate_profile() -> void:
 	var lvl_progress := calc_level_progress(_player_data.pp, lvl)
 	_player_data.level = lvl
 	_player_data.level_progress = lvl_progress
-	%ProfileLevel.text = "Level %d" % lvl
-	%ProfilePp.text = "%.2f pp" % _player_data.pp
+	%ProfileLevel.text = I18n.fmt("Level %d", [lvl])
+	%ProfilePp.text = I18n.fmt("%.2f pp", [_player_data.pp])
 	if _player_data.rank > 0:
-		%ProfileRank.text = "Rank: #%d" % _player_data.rank
+		%ProfileRank.text = I18n.fmt("Rank: #%d", [_player_data.rank])
 	else:
-		%ProfileRank.text = "Unranked"
+		%ProfileRank.text = I18n.t("未上榜")
 	%ProfileProgress.value = lvl_progress * 100.0
 	# 个人简介
-	%ProfileBio.text = _player_data.bio if not _player_data.bio.is_empty() else "还没有填写简介..."
-	%TotalPlaysLabel.text = "Total Plays: %d" % _player_data.total_plays
-	%AccuracyLabel.text = "Accuracy: %.2f%%" % _player_data.accuracy
-	%MaxComboLabel.text = "Max Combo: %d" % _player_data.max_combo
-	%PlayTimeLabel.text = "Play Time: %s" % _format_play_time(_player_data.play_duration_ms)
+	%ProfileBio.text = _player_data.bio if not _player_data.bio.is_empty() else I18n.t("还没有填写简介...")
+	%TotalPlaysLabel.text = I18n.fmt("Total Plays: %d", [_player_data.total_plays])
+	%AccuracyLabel.text = I18n.fmt("Accuracy: %.2f%%", [_player_data.accuracy])
+	%MaxComboLabel.text = I18n.fmt("Max Combo: %d", [_player_data.max_combo])
+	%PlayTimeLabel.text = I18n.fmt("Play Time: %s", [_format_play_time(_player_data.play_duration_ms)])
 
 ## 从 _player_data 填充 MiniData 的 label（收起状态显示）
 func populate_mini_info() -> void:
@@ -762,8 +810,8 @@ func populate_mini_info() -> void:
 	# 等级与进度条同步
 	var lvl := calc_level(_player_data.pp)
 	var lvl_progress := calc_level_progress(_player_data.pp, lvl)
-	%MiniLevel.text = "Lv%d" % lvl
-	%MiniPp.text = "%.2f pp" % _player_data.pp
+	%MiniLevel.text = I18n.fmt("Lv%d", [lvl])
+	%MiniPp.text = I18n.fmt("%.2f pp", [_player_data.pp])
 	%MiniProgress.value = lvl_progress * 100.0
 
 ## 计算等级：level = floor(sqrt(pp))

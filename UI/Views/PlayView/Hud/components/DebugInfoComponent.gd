@@ -6,10 +6,7 @@ extends HudComponent
 
 ## 预留宽度用的样例文本（按最宽数值估算，避免数值位数变化导致布局抖动）
 const SAMPLE_FPS := "FPS: 999 (99.99 ms)"
-const SAMPLE_RENDER := "渲染: DrawCalls 99999 | Objects 99999"
-const SAMPLE_MEMORY := "内存: 9999.9 MB / 峰值 9999.9 MB"
 const SAMPLE_RENDER_COMPACT := "DC 99999 | Obj 99999"
-const SAMPLE_MEMORY_COMPACT := "内存 9999.9/9999.9 MB"
 
 var _label: Label = null
 var _elapsed: float = 0.0
@@ -60,6 +57,8 @@ func _align() -> int:
 func _build_content() -> void:
 	var fs := maxi(1, int(get_param("font_size", 20)))
 	_label = _make_label("", fs, _align())
+	# 文本由 I18n 预翻译，关闭自动翻译避免二次翻译
+	_label.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	_label.add_theme_color_override("font_color",
 		Color.from_string(String(get_param("color", "#D8DCE6")), HUD_TEXT))
 	add_child(_label)
@@ -68,6 +67,14 @@ func _build_content() -> void:
 	_reserve_width(fs)
 	_elapsed = 0.0
 	_refresh_text()
+
+
+## 语言切换后按新译文重算预留宽度与当前文本
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_instance_valid(_label):
+		_reserve_width(maxi(1, int(get_param("font_size", 20))))
+		_elapsed = maxf(0.1, float(get_param("refresh_interval", 0.5)))
+		_refresh_text()
 
 
 ## 按当前变体与开关最宽的样例文本预留宽度，避免数字位数变化时重排
@@ -82,13 +89,13 @@ func _reserve_width(fs: int) -> void:
 		if show_render:
 			samples.append(SAMPLE_RENDER_COMPACT)
 		if show_memory:
-			samples.append(SAMPLE_MEMORY_COMPACT)
+			samples.append(I18n.fmt("内存 %.1f/%.1f MB", [9999.9, 9999.9]))
 		samples = PackedStringArray([" | ".join(samples)])
 	else:
 		if show_render:
-			samples.append(SAMPLE_RENDER)
+			samples.append(I18n.fmt("渲染: DrawCalls %d | Objects %d", [99999, 99999]))
 		if show_memory:
-			samples.append(SAMPLE_MEMORY)
+			samples.append(I18n.fmt("内存: %.1f MB / 峰值 %.1f MB", [9999.9, 9999.9]))
 	var w := 0.0
 	for t in samples:
 		w = maxf(w, font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
@@ -134,15 +141,15 @@ func _refresh_text() -> void:
 		if show_render:
 			parts.append("DC %d | Obj %d" % [draw_calls, objects_in_frame])
 		if show_memory:
-			parts.append("内存 %.1f/%.1f MB" % [memory_static_mb, memory_static_max_mb])
+			parts.append(I18n.fmt("内存 %.1f/%.1f MB", [memory_static_mb, memory_static_max_mb]))
 		txt = " | ".join(parts)
 	else:
 		var lines := PackedStringArray()
 		lines.append("FPS: %d (%.2f ms)" % [fps, frame_ms])
 		if show_render:
-			lines.append("渲染: DrawCalls %d | Objects %d" % [draw_calls, objects_in_frame])
+			lines.append(I18n.fmt("渲染: DrawCalls %d | Objects %d", [draw_calls, objects_in_frame]))
 		if show_memory:
-			lines.append("内存: %.1f MB / 峰值 %.1f MB" % [memory_static_mb, memory_static_max_mb])
+			lines.append(I18n.fmt("内存: %.1f MB / 峰值 %.1f MB", [memory_static_mb, memory_static_max_mb]))
 		txt = "\n".join(lines)
 	if _label.text == txt:
 		return

@@ -8,6 +8,14 @@ signal cancelled()
 const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 
 var _max_length: int = 200
+## 标题/正文/占位/提示均保存模板与参数，语言切换时重算
+var _title_template: String = ""
+var _title_args: Array = []
+var _message_template: String = ""
+var _message_args: Array = []
+var _placeholder_template: String = ""
+var _hint_template: String = ""
+var _hint_args: Array = []
 
 @onready var _dim: ColorRect = %Dim
 @onready var _panel: PanelContainer = %Panel
@@ -19,6 +27,12 @@ var _max_length: int = 200
 @onready var _submit_btn: Button = %SubmitButton
 
 func _ready() -> void:
+	# 标题/说明/占位/提示均来自 I18n 译文，关闭自动翻译避免二次翻译
+	for node in [_title_label, _message_label, _hint_label]:
+		(node as Control).auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	_input_edit.set_auto_translate_mode(Control.AUTO_TRANSLATE_MODE_DISABLED)
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 	if ThemeMGR:
 		ThemeMGR.register_theme_applier(self)
 	else:
@@ -26,19 +40,25 @@ func _ready() -> void:
 	apply_theme()
 
 func _exit_tree() -> void:
+	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.disconnect(_on_language_changed)
 	if ThemeMGR:
 		ThemeMGR.unregister_theme_applier(self)
 	else:
 		push_warning("ScoreReportDialog: ThemeMGR 不可用，跳过主题注销")
 
-## 打开举报弹窗：重置输入与提示，键盘模式下聚焦输入框
+## 打开举报弹窗：title/message/placeholder 为界面词条模板（raw key），message_args 为格式化参数；重置输入与提示
 func open(title: String = "举报成绩",
-		message: String = "请填写举报原因，确认后将提交举报。",
-		placeholder: String = "请输入举报原因", max_length: int = 200) -> void:
+		message: String = "请填写举报原因，确认后将提交举报",
+		placeholder: String = "请输入举报原因", max_length: int = 200,
+		message_args: Array = []) -> void:
 	_max_length = maxi(max_length, 1)
-	_title_label.text = title
-	_message_label.text = message
-	_input_edit.placeholder_text = placeholder
+	_title_template = title
+	_title_args = []
+	_message_template = message
+	_message_args = message_args.duplicate()
+	_placeholder_template = placeholder
+	_refresh_texts()
 	_input_edit.text = ""
 	_set_hint("")
 	visible = true
@@ -46,6 +66,19 @@ func open(title: String = "举报成绩",
 		push_warning("ScoreReportDialog: FocusMGR 不可用，跳过焦点设置")
 	elif FocusMGR.is_keyboard_mode():
 		call_deferred(&"_focus_input")
+
+## 按当前语言刷新标题/正文/输入框占位
+func _refresh_texts() -> void:
+	_title_label.text = I18n.fmt(_title_template, _title_args)
+	_message_label.text = I18n.fmt(_message_template, _message_args)
+	_input_edit.placeholder_text = I18n.t(_placeholder_template)
+
+func _on_language_changed(_language_index: int) -> void:
+	if not visible:
+		return
+	_refresh_texts()
+	if not _hint_template.is_empty():
+		_hint_label.text = I18n.fmt(_hint_template, _hint_args)
 
 ## 当前是否处于打开状态
 func is_open() -> bool:
@@ -114,8 +147,10 @@ func _focus_input() -> void:
 		return
 	_input_edit.grab_focus()
 
-func _set_hint(text: String) -> void:
-	_hint_label.text = text
+func _set_hint(template: String, args: Array = []) -> void:
+	_hint_template = template
+	_hint_args = args.duplicate()
+	_hint_label.text = I18n.fmt(template, args) if not template.is_empty() else ""
 
 func _on_text_changed() -> void:
 	_set_hint("")
@@ -127,7 +162,7 @@ func _on_submit_pressed() -> void:
 		_focus_input()
 		return
 	if reason.length() > _max_length:
-		_set_hint("举报原因不能超过 %d 字" % _max_length)
+		_set_hint("举报原因不能超过 %d 字", [_max_length])
 		_focus_input()
 		return
 	_set_hint("")

@@ -204,13 +204,13 @@ func _load_inner(record: Dictionary, stats_only: bool, cancel_check: Callable = 
 	var viewer := ReplayViewerNative.new()
 	if not viewer.Load(replay_bytes):
 		GLogger.warning("ReplayLauncher: 回放解析失败: %s" % viewer.GetLastError(), "Replay")
-		return _fail("回放数据解析失败：%s" % viewer.GetLastError())
+		return _fail(I18n.fmt("回放数据解析失败：%s", [viewer.GetLastError()]))
 	var header: Dictionary = viewer.GetHeader()
 	if header.is_empty():
 		return _fail("回放头部信息缺失")
 	if not viewer.GenerateChart(midi_bytes):
 		GLogger.warning("ReplayLauncher: 谱面重建失败: %s" % viewer.GetLastError(), "Replay")
-		return _fail("回放谱面重建失败：%s" % viewer.GetLastError())
+		return _fail(I18n.fmt("回放谱面重建失败：%s", [viewer.GetLastError()]))
 	var chart: Dictionary = {}
 	if not stats_only:
 		chart = viewer.GetChartArrays()
@@ -219,7 +219,7 @@ func _load_inner(record: Dictionary, stats_only: bool, cancel_check: Callable = 
 	var simulated: bool = viewer.SimulateForStats() if stats_only else viewer.Simulate()
 	if not simulated:
 		GLogger.warning("ReplayLauncher: 回放模拟失败: %s" % viewer.GetLastError(), "Replay")
-		return _fail("回放模拟失败：%s" % viewer.GetLastError())
+		return _fail(I18n.fmt("回放模拟失败：%s", [viewer.GetLastError()]))
 	var claim: Dictionary = viewer.GetResultClaim()
 	if claim.is_empty():
 		GLogger.warning("ReplayLauncher: 回放结果缺失", "Replay")

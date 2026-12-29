@@ -83,10 +83,21 @@ const PAGE_TITLES := {
 	12: "发现新版本",
 }
 
+## 窗口标题记录：区分界面词条模板与数据标题，语言切换时只重算界面词条
+enum WindowTitleMode { RAW_KEY, DATA }
+var _window_title_mode: WindowTitleMode = WindowTitleMode.RAW_KEY
+var _window_title_template: String = ""
+var _window_title_args: Array = []
+var _message_template: String = ""
+var _message_args: Array = []
+
 ## title 为空时取 PAGE_TITLES；closable=false 时隐藏右上角关闭按钮（强制提示不给绕过入口）
 ## from_rect：全局矩形，给了就从那里飞出（卡片详情）；默认从中心放大
+## window_title_is_data=true 时 window_title 是歌曲/谱面等数据标题，原样显示不翻译
+## window_title_args：界面词条模板的格式化参数（参数本身不翻译）
 func _pop_up_window(page: int = 0, window_title: String = "", closable: bool = true,
-		from_rect: Rect2 = Rect2()) -> void:
+		from_rect: Rect2 = Rect2(), window_title_is_data: bool = false,
+		window_title_args: Array = []) -> void:
 	_entry_rect = from_rect
 	# 每次开新页前无条件解除模态：exclusive 只在 show_message(force=true) 期间为 true，
 	# 由那个协程自己复位。一旦协程在 await window_close 处被丢弃（节点释放、切场景、
@@ -98,7 +109,11 @@ func _pop_up_window(page: int = 0, window_title: String = "", closable: bool = t
 	%CloseBtn.visible = closable
 	# 先切页再设标题：切页会触发 tab_changed 把标题重置成本页默认标题
 	%Tabs.current_tab = page
-	%WindowTitle.text = window_title if not window_title.is_empty() else PAGE_TITLES.get(page, "")
+	if window_title_is_data and not window_title.is_empty():
+		_set_window_title_data(window_title)
+	else:
+		var title_template: String = window_title if not window_title.is_empty() else String(PAGE_TITLES.get(page, ""))
+		_set_window_title_key(title_template, window_title_args)
 	var panel_size: Vector2
 	if page in [2, 3, 4, 5]:
 		panel_size = _WINDOW_SIZE[1]
@@ -245,7 +260,12 @@ func _input(event: InputEvent) -> void:
 func _ready() -> void:
 	instance = self
 	_setup_fullscreen_layer()
-	%WindowTitle.text = PAGE_TITLES.get(%Tabs.current_tab, "")
+	# 标题与消息文本均由代码产出最终译文，关闭自动翻译避免二次翻译
+	%WindowTitle.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%MessageText.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	set_window_title(PAGE_TITLES.get(%Tabs.current_tab, ""))
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 	# 默认窗口按钮
 	%MessageCancelBtn.pressed.connect(_on_cancel_pressed)
 	%MessageConfirmBtn.pressed.connect(_on_confirm_pressed)
@@ -270,8 +290,8 @@ func _ready() -> void:
 	%StorageLocationAdjust.finish_requested.connect(_request_close)
 	# StorageConflictAdjust 选择 → 隐藏窗口
 	%StorageConflictAdjust.finish_requested.connect(_request_close)
-	# 判定类型切换时页面把新标题回传给窗口，标题栏始终只有一处来源
-	%ParticleAdjust.title_changed.connect(set_window_title)
+	# 判定类型切换时页面把判定类型回传给窗口，标题栏始终只有一处来源
+	%ParticleAdjust.title_changed.connect(_on_particle_judge_changed)
 	# 页面之间直接跳转（例如存储路径校验失败后切回列表）时标题跟随页签
 	%Tabs.tab_changed.connect(_on_tab_changed)
 	# 详情页的下载请求转给宿主
@@ -316,9 +336,40 @@ func _ready() -> void:
 		ThemeMGR.register_theme_applier(self)
 		apply_theme()
 
-## 改标题栏文字（子页需要动态改标题时用，例如切换判定类型）
+## 设置界面词条标题（raw key，按当前语言翻译并可随语言切换刷新）
 func set_window_title(text: String) -> void:
+	_set_window_title_key(text, [])
+
+## 设置数据标题（歌曲/谱面等名称，原样显示不翻译）
+func set_window_title_data(text: String) -> void:
+	_set_window_title_data(text)
+
+func _set_window_title_key(template: String, args: Array = []) -> void:
+	_window_title_mode = WindowTitleMode.RAW_KEY
+	_window_title_template = template
+	_window_title_args = args.duplicate()
+	_display_window_title(I18n.fmt(template, _window_title_args))
+
+func _set_window_title_data(text: String) -> void:
+	_window_title_mode = WindowTitleMode.DATA
+	_window_title_template = text
+	_window_title_args = []
+	_display_window_title(text)
+
+func _display_window_title(text: String) -> void:
 	%WindowTitle.text = text
+
+func _on_particle_judge_changed(judge_type: String) -> void:
+	# 粒子页未显示时忽略判定类型回传，避免覆盖其它页标题
+	if %Tabs.current_tab != 3:
+		return
+	_set_window_title_key("%s 特效设定", [judge_type])
+
+func _on_language_changed(_language_index: int) -> void:
+	if _window_title_mode == WindowTitleMode.RAW_KEY:
+		_display_window_title(I18n.fmt(_window_title_template, _window_title_args))
+	if visible and %Tabs.current_tab == 0 and not _message_template.is_empty():
+		%MessageText.text = I18n.fmt(_message_template, _message_args)
 
 func _on_tab_changed(tab: int) -> void:
 	set_window_title(PAGE_TITLES.get(tab, ""))
@@ -721,6 +772,8 @@ func _apply_popup_ghost_button(button: Button, light: bool) -> void:
 func _exit_tree() -> void:
 	if ThemeMGR:
 		ThemeMGR.unregister_theme_applier(self)
+	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.disconnect(_on_language_changed)
 
 func _on_cancel_pressed() -> void:
 	_confirm = false
@@ -780,11 +833,13 @@ func _entry_transform() -> Array:
 		return [_entry_rect.get_center() - panel_center, _entry_rect.size / %WindowBG.size]
 	return [Vector2.ZERO, _ENTRY_SCALE]
 
-func _set_option(options: Array):
+func _set_option(options: Array, options_are_data: bool = false):
 	%MessageOption.clear()
 	var idx: int = 0
 	for i in options:
 		%MessageOption.add_item(i, idx)
+		if options_are_data:
+			%MessageOption.set_item_auto_translate_mode(idx, Control.AUTO_TRANSLATE_MODE_DISABLED)
 		idx += 1
 
 	%MessageOption.visible = true if idx else false
@@ -799,11 +854,15 @@ func get_selected() -> String:
 ## force=true 时弹窗为强制模态（exclusive）：无法点击外部关闭，只能通过按钮/返回键处理，
 ## 用于"迁移后必须重启"等不可跳过的提示（这种情况下不显示标题栏的关闭按钮）
 ## title 留空时标题栏显示"提示"
+## message 为界面词条模板（raw key），args 为格式化参数（参数本身按传入内容原样显示）
+## options_are_data=true 时选项文本为收藏夹名等数据，原样显示不翻译
 func show_message(message: String, cancel_visible: bool = false, options: Array = [], force: bool = false,
-		window_title: String = "") -> bool:
-	%MessageText.text = message
+		window_title: String = "", args: Array = [], options_are_data: bool = false) -> bool:
+	_message_template = message
+	_message_args = args.duplicate()
+	%MessageText.text = I18n.fmt(message, args)
 	%MessageCancelBtn.modulate.a = 0 if not cancel_visible else 1
-	_set_option(options)
+	_set_option(options, options_are_data)
 
 	_pop_up_window(0, window_title, not force)
 	if force:
@@ -848,7 +907,7 @@ func show_note_skin_adjust() -> String:
 func show_particle_adjust(judge_type: String = "Perfect") -> Dictionary:
 	%ParticleAdjust.init_adjust(judge_type)
 	
-	_pop_up_window(3, "%s 特效设定" % judge_type)
+	_pop_up_window(3, "%s 特效设定", true, Rect2(), false, [judge_type])
 	await get_tree().create_timer(_POPUP_ANIM_DURATION).timeout
 	%ParticleAdjust.start_preview()
 	await window_close
@@ -967,7 +1026,8 @@ func show_chart_detail(item: Dictionary, origin_mode: int = 0, from_rect: Rect2 
 		from_score_record: Dictionary = {}) -> void:
 	%ChartDetailPage.setup(item, origin_mode, from_score_record)
 	var window_title := str(item.get("title", "")).strip_edges()
-	_pop_up_window(10, window_title if not window_title.is_empty() else "谱面详情", true, from_rect)
+	var has_window_title := not window_title.is_empty()
+	_pop_up_window(10, window_title if has_window_title else "谱面详情", true, from_rect, has_window_title)
 	await window_close
 
 ## 当前是否停在谱面详情页
@@ -1210,10 +1270,12 @@ func _on_score_report_requested(record: Dictionary) -> void:
 	var player_name := str(record.get("displayName", record.get("display_name", ""))).strip_edges()
 	if player_name.is_empty() or player_name == "<null>":
 		player_name = str(record.get("username", "")).strip_edges()
-	var message := "请填写举报原因，确认后将提交举报"
+	var message_template := "请填写举报原因，确认后将提交举报"
+	var message_args: Array = []
 	if not player_name.is_empty() and player_name != "<null>":
-		message = "举报玩家「%s」的这条成绩。请填写举报原因，确认后将提交举报" % player_name
-	dialog.call("open", "举报成绩", message, "请输入举报原因", 200)
+		message_template = "举报玩家「%s」的这条成绩。请填写举报原因，确认后将提交举报"
+		message_args = [player_name]
+	dialog.call("open", "举报成绩", message_template, "请输入举报原因", 200, message_args)
 
 
 ## 惰性创建举报确认弹窗并连接信号

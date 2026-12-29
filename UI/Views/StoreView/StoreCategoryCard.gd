@@ -22,6 +22,10 @@ var _press_pos := Vector2.INF
 
 func _ready() -> void:
 	_has_ready = true
+	# Title/Meta 为滚动标签、Desc 直接赋 I18n 译文：关闭引擎自动翻译避免二次翻译
+	%Title.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%Meta.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%Desc.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	_apply_fonts()
 
 	button_down.connect(func() -> void: _press_pos = get_global_mouse_position())
@@ -31,8 +35,19 @@ func _ready() -> void:
 	if ThemeMGR:
 		ThemeMGR.register_theme_applier(self)
 		apply_theme()
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 	if not item.is_empty():
 		_apply_item(false)
+
+
+## 语言切换：刷新格式化后的元信息（完整词条由引擎自动翻译）
+func _on_language_changed(_language_index: int) -> void:
+	if not is_inside_tree():
+		return
+	if item.is_empty():
+		return
+	_apply_item(false, false)
 
 
 func set_item(p_item: Dictionary, animate_in: bool = false) -> void:
@@ -48,23 +63,24 @@ func refresh_download_state() -> void:
 	_apply_state()
 
 
-func _apply_item(animate_in: bool) -> void:
+func _apply_item(animate_in: bool, reload_cover: bool = true) -> void:
 	if item.is_empty():
 		return
 	var kind := str(item.get("kind", ""))
 	%Type.text = str(item.get("type_label", _type_label_text(kind)))
-	%Title.set_scroll_text(str(item.get("title", "未命名")))
-	var desc := str(item.get("desc", ""))
-	%Desc.text = desc if not desc.is_empty() else _default_desc(kind)
-	var meta := str(item.get("author", ""))
-	var size_text := str(item.get("size_text", ""))
+	var title_text := str(item.get("title", ""))
+	%Title.set_scroll_text(title_text if not title_text.is_empty() else I18n.t("未命名"))
+	%Desc.text = _localized_desc(kind)
+	var meta := _localized_author()
+	var size_text := _localized_size_text()
 	if not size_text.is_empty():
-		meta = ("%s · %s" % [meta, size_text]) if not meta.is_empty() else size_text
+		meta = I18n.fmt("%s · %s", [meta, size_text]) if not meta.is_empty() else size_text
 	%Meta.set_scroll_text(meta)
 	%KindChip.text = "内置" if bool(item.get("is_builtin", false)) else "本地"
 	%KindChip.visible = true
 
-	_load_cover(kind)
+	if reload_cover:
+		_load_cover(kind)
 	_apply_state()
 
 	if animate_in:
@@ -75,6 +91,39 @@ func _apply_item(animate_in: bool) -> void:
 				.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	else:
 		modulate.a = 1.0
+
+
+## 简介按当前语言重建：带原始 key/参数的条目优先，其次数据原文，最后按类型给默认文案
+func _localized_desc(kind: String) -> String:
+	var desc_key := str(item.get("desc_key", ""))
+	if not desc_key.is_empty():
+		var args: Array = item.get("desc_args", []).duplicate()
+		var roles_key: Variant = item.get("desc_role_keys", null)
+		if roles_key is Array:
+			var role_keys: Array = roles_key
+			var roles: Array[String] = []
+			for role_key in role_keys:
+				roles.append(I18n.t(str(role_key)))
+			args = [" / ".join(roles) if not roles.is_empty() else I18n.t("未声明角色"), args[0], args[1]]
+		return I18n.fmt(desc_key, args)
+	var desc := str(item.get("desc", ""))
+	return desc if not desc.is_empty() else I18n.t(_default_desc(kind))
+
+
+## 来源按当前语言重建：author_key 为词条 key，否则按数据原文展示
+func _localized_author() -> String:
+	var author_key := str(item.get("author_key", ""))
+	if not author_key.is_empty():
+		return I18n.t(author_key)
+	return str(item.get("author", ""))
+
+
+## 尺寸摘要按当前语言重建：带模板 key 的停用旧字段，直接格式化
+func _localized_size_text() -> String:
+	var size_key := str(item.get("size_text_key", ""))
+	if not size_key.is_empty():
+		return I18n.fmt(size_key, item.get("size_text_args", []))
+	return str(item.get("size_text", ""))
 
 
 func _type_label_text(kind: String) -> String:

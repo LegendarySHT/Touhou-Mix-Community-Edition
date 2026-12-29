@@ -142,6 +142,19 @@ func _on_view_ready() -> void:
 		null, %SkinsListContent, %EffectsListContent, %SoundfontsListContent, null,
 	]
 
+	# 这些节点直接接收 I18n 译文或排序/状态格式化文本，关闭引擎自动翻译避免二次翻译
+	%TitleText.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%MetaText.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%StageText.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%DetailText.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%PercentText.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%PageEmpty.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%TabDownloadBtn.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%VocalBtn.tooltip_auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%FilterDataBtn.tooltip_auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%SortOrderBtn.tooltip_auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%DownloadRetryBtn.tooltip_auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%DownloadsClearDoneBtn.tooltip_auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	_apply_fonts()
 	_connect_ui()
 	_init_vocal_toggle()
@@ -160,6 +173,8 @@ func _on_view_ready() -> void:
 	call_deferred("_update_tab_underline", true)
 	if not get_viewport().size_changed.is_connected(_apply_layout):
 		get_viewport().size_changed.connect(_apply_layout)
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 
 ## 出场：整页淡出
 func _play_exit() -> Tween:
@@ -266,7 +281,8 @@ func _drop_pending_vocal_tasks() -> void:
 func _update_vocal_visual() -> void:
 	var on: bool = %VocalBtn.button_pressed
 	%VocalBtn.icon = StoreIconsLib.mic() if on else StoreIconsLib.mic_off()
-	%VocalBtn.tooltip_text = "下载谱面时一并下载人声：%s（点击切换）" % ("开" if on else "关")
+	%VocalBtn.tooltip_text = I18n.fmt("下载谱面时一并下载人声：%s（点击切换）",
+		[I18n.t("开" if on else "关")])
 
 
 # ══════════════════════════════════════════════════════
@@ -333,8 +349,18 @@ func _show_page(tab: int) -> void:
 	if text.is_empty():
 		_tabs.current_tab = _page_index(tab)
 		return
-	%PageEmpty.text = text
+	%PageEmpty.text = _localized_empty_text(text)
 	_tabs.current_tab = EMPTY_TAB_INDEX
+
+
+## 空状态文案：原始 key 或当前语言格式化结果统一翻到当前语言
+func _localized_empty_text(text: String) -> String:
+	if text.is_empty():
+		return ""
+	var key := I18n.retranslate(text)
+	if key != text:
+		return I18n.t(key)
+	return I18n.t(text)
 
 
 ## 设置列表页空状态（text 为空 = 有内容）。非当前标签页只记状态，不动显示
@@ -347,13 +373,15 @@ func _set_empty(tab: int, text: String) -> void:
 func _apply_toolbar_for_tab() -> void:
 	var is_songs := _current_tab == Tab.SONGS
 	%FilterDataBtn.disabled = not is_songs
-	%FilterDataBtn.tooltip_text = ("排序字段：%s（点击切换）" % SORT_LABELS[_sort_index]) if is_songs \
-		else "排序字段仅对歌曲页生效"
+	%FilterDataBtn.tooltip_text = I18n.fmt("排序字段：%s（点击切换）",
+		[I18n.t(SORT_LABELS[_sort_index])]) if is_songs \
+		else I18n.t("排序字段仅对歌曲页生效")
 	# 下载记录固定「状态分组 + 入队顺序」，这个开关对它无效
 	var is_downloads := _current_tab == Tab.DOWNLOADS
 	%SortOrderBtn.disabled = is_downloads
-	%SortOrderBtn.tooltip_text = "下载记录固定按状态与入队顺序排列" if is_downloads \
-		else "当前%s（点击切换）" % ("升序" if _sort_order == "asc" else "降序")
+	%SortOrderBtn.tooltip_text = I18n.t("下载记录固定按状态与入队顺序排列") if is_downloads \
+		else I18n.fmt("当前%s（点击切换）",
+			[I18n.t("升序" if _sort_order == "asc" else "降序")])
 
 
 func _update_tab_underline(instant: bool) -> void:
@@ -601,7 +629,7 @@ func _make_song_item(chart: Dictionary) -> Dictionary:
 		"kind": "song",
 		"hash": hash_str,
 		"key": hash_str,
-		"title": str(chart.get("title", chart.get("name", "未命名谱面"))),
+		"title": str(chart.get("title", chart.get("name", ""))),
 		"author": str(chart.get("midiAuthor", chart.get("artistName", ""))),
 		"album": str(chart.get("albumName", "")),
 		"song": str(chart.get("songName", "")),
@@ -775,7 +803,7 @@ func _update_pager() -> void:
 ## 分页信息文本：非输入态一律显示「当前页 / 总页数」
 func _apply_pager_text() -> void:
 	if _songs_loading:
-		%PagerText.text = "加载中…"
+		%PagerText.text = I18n.t("加载中…")
 		return
 	if _song_total <= 0:
 		%PagerText.text = "—"
@@ -856,14 +884,21 @@ func _build_category_items(tab: int) -> Array:
 					# 只解码一张代表贴图（整包十张贴图全读既慢又会把用户的损坏文件一路报错）
 					var preview := _skin_preview_texture(skin_path)
 					var texture_count := _count_image_files(skin_path)
+					var desc_key := "音符皮肤包，包含 %d 张贴图，可替换演奏界面的音符、长条与判定光效外观。"
+					var size_key := "%d 张贴图"
 					items.append({
 						"kind": "skin",
 						"key": str(key),
 						"hash": "",
 						"title": title,
-						"author": "内置资源" if builtin else "本地导入",
-						"desc": "音符皮肤包，包含 %d 张贴图，可替换演奏界面的音符、长条与判定光效外观。" % texture_count,
-						"size_text": "%d 张贴图" % texture_count,
+						"author_key": "内置资源" if builtin else "本地导入",
+						"author": I18n.t("内置资源" if builtin else "本地导入"),
+						"desc_key": desc_key,
+						"desc_args": [texture_count],
+						"desc": I18n.fmt(desc_key, [texture_count]),
+						"size_text_key": size_key,
+						"size_text_args": [texture_count],
+						"size_text": I18n.fmt(size_key, [texture_count]),
 						"cover_tex": preview,
 						"is_builtin": builtin,
 						"downloads": -1,
@@ -894,20 +929,34 @@ func _build_category_items(tab: int) -> Array:
 							preview = frame_atlas
 					var frame := int(data.get("frame", 0))
 					var fps := float(data.get("fps", 0.0))
-					var roles: Array[String] = []
+					var role_keys: Array[String] = []
 					if not data.get("base_files", []).is_empty():
-						roles.append("基础粒子")
+						role_keys.append("基础粒子")
 					if not data.get("emitter_files", []).is_empty():
-						roles.append("散射粒子")
+						role_keys.append("散射粒子")
+					var roles: Array[String] = []
+					for role_key in role_keys:
+						roles.append(I18n.t(role_key))
+					var desc_key := "判定特效包（%s），%d 帧 @ %.0f FPS，可替换 Perfect / Great / Good / Bad 的粒子表现。"
+					var desc_args: Array = [frame, fps]
+					var size_key := "%d 帧 · %d FPS"
+					var desc := I18n.fmt(desc_key, [
+						" / ".join(roles) if not roles.is_empty() else I18n.t("未声明角色"),
+						frame, fps])
 					items.append({
 						"kind": "effect",
 						"key": str(key),
 						"hash": "",
 						"title": str(key).replace(" [内置]", ""),
-						"author": "内置资源" if builtin else "本地导入",
-						"desc": "判定特效包（%s），%d 帧 @ %.0f FPS，可替换 Perfect / Great / Good / Bad 的粒子表现。" % [
-							" / ".join(roles) if not roles.is_empty() else "未声明角色", frame, fps],
-						"size_text": "%d 帧 · %d FPS" % [frame, int(fps)],
+						"author_key": "内置资源" if builtin else "本地导入",
+						"author": I18n.t("内置资源" if builtin else "本地导入"),
+						"desc_key": desc_key,
+						"desc_args": desc_args,
+						"desc_role_keys": role_keys,
+						"desc": desc,
+						"size_text_key": size_key,
+						"size_text_args": [frame, int(fps)],
+						"size_text": I18n.fmt(size_key, [frame, int(fps)]),
 						"cover_tex": preview,
 						"is_builtin": builtin,
 						"downloads": -1,
@@ -930,8 +979,11 @@ func _build_category_items(tab: int) -> Array:
 						"key": str(key),
 						"hash": "",
 						"title": str(key),
-						"author": "内置音源" if builtin else "本地导入",
-						"desc": "音源库（.sf2），用于演奏与音乐播放时的音色合成。",
+						"author_key": "内置音源" if builtin else "本地导入",
+						"author": I18n.t("内置音源" if builtin else "本地导入"),
+						"desc_key": "音源库（.sf2），用于演奏与音乐播放时的音色合成。",
+						"desc_args": [],
+						"desc": I18n.t("音源库（.sf2），用于演奏与音乐播放时的音色合成。"),
 						"size_text": "%.1f MB" % size_mb,
 						"cover_tex": null,
 						"is_builtin": builtin,
@@ -982,7 +1034,8 @@ func _rebuild_category(tab: int) -> void:
 	_category_view[tab] = view
 	var vl: VirtualListLib = _category_vlists.get(tab)
 	_set_empty(tab, "" if not view.is_empty() \
-		else "没有找到%s" % ["皮肤", "特效", "音源"][clampi(tab - Tab.SKINS, 0, 2)])
+		else I18n.fmt("没有找到%s",
+			[I18n.t(["皮肤", "特效", "音源"][clampi(tab - Tab.SKINS, 0, 2)])]))
 	if vl == null:
 		return
 	# 数据没变（切回同一标签页是最常见的路径）：复用已绑定的池。
@@ -1451,7 +1504,7 @@ func _update_task_badges() -> void:
 	# 队列自然跑空后自动解除暂停态，避免「继续」按钮空挂着
 	if _download_paused and pending <= 0:
 		_download_paused = false
-	var badge_text := "下载管理" if pending <= 0 else "下载管理 (%d)" % pending
+	var badge_text := I18n.t("下载管理") if pending <= 0 else I18n.fmt("下载管理 (%d)", [pending])
 	if %TabDownloadBtn.text != badge_text:
 		%TabDownloadBtn.text = badge_text
 		# 文字变宽/变窄会挤动整条标签栏，下划线要跟着挪（等布局落地后再挪，见 realign）
@@ -1464,14 +1517,14 @@ func _update_task_badges() -> void:
 
 	var failed := _count_entries(ResourceManager.DownloadState.FAILED)
 	%DownloadRetryBtn.icon = StoreIconsLib.retry()
-	%DownloadRetryBtn.tooltip_text = ("把 %d 个失败的谱面重新排队" % failed) if failed > 0 \
-		else "没有失败的下载"
+	%DownloadRetryBtn.tooltip_text = I18n.fmt("把 %d 个失败的谱面重新排队", [failed]) \
+		if failed > 0 else I18n.t("没有失败的下载")
 	%DownloadRetryBtn.disabled = failed <= 0
 
 	var done := _count_entries(ResourceManager.DownloadState.DOWNLOADED)
 	%DownloadsClearDoneBtn.icon = StoreIconsLib.check()
-	%DownloadsClearDoneBtn.tooltip_text = ("清空 %d 条已完成记录" % done) if done > 0 \
-		else "没有已完成的记录"
+	%DownloadsClearDoneBtn.tooltip_text = I18n.fmt("清空 %d 条已完成记录", [done]) \
+		if done > 0 else I18n.t("没有已完成的记录")
 	%DownloadsClearDoneBtn.disabled = done <= 0
 	%DownloadsClearBtn.icon = StoreIconsLib.trash()
 	%DownloadsClearBtn.tooltip_text = "清空整个下载列表（正在下载的谱面不受影响）"
@@ -1669,8 +1722,10 @@ func _refresh_hero() -> void:
 
 	var percent := float(active.get("percent", -1.0))
 	var stage := int(active.get("stage", -1))
-	%TitleText.set_scroll_text(str(item.get("title", "未命名谱面")))
-	%StageText.text = _stage_text(stage) + (" %d%%" % int(round(percent * 100.0)) if percent >= 0.0 else "")
+	var title_text := str(item.get("title", ""))
+	%TitleText.set_scroll_text(title_text if not title_text.is_empty() else I18n.t("未命名谱面"))
+	%StageText.text = I18n.fmt("%s %d%%", [I18n.t(_stage_text(stage)),
+		int(round(percent * 100.0))]) if percent >= 0.0 else I18n.t(_stage_text(stage))
 	%HeroProgress.value = clampf(percent * 100.0, 0.0, 100.0) if percent >= 0.0 else 0.0
 	%PercentText.text = ("%d%%" % int(round(percent * 100.0))) if percent >= 0.0 else "…"
 	var author := str(item.get("author", ""))
@@ -1694,15 +1749,15 @@ func _transfer_size_text(item: Dictionary, stage: int) -> String:
 	match stage:
 		ResourceManager.DownloadStage.VOCAL:
 			if vocal_size > 0:
-				return "人声 %s" % StoreIconsLib.format_size(vocal_size)
+				return I18n.fmt("人声 %s", [StoreIconsLib.format_size(vocal_size)])
 		ResourceManager.DownloadStage.MIDI:
 			if midi_size > 0:
-				return "MIDI %s" % StoreIconsLib.format_size(midi_size)
+				return I18n.fmt("MIDI %s", [StoreIconsLib.format_size(midi_size)])
 		ResourceManager.DownloadStage.COVER:
-			return "封面"
+			return I18n.t("封面")
 	if midi_size <= 0:
 		return "—"
-	return "文件 %s" % StoreIconsLib.format_size(midi_size)
+	return I18n.fmt("文件 %s", [StoreIconsLib.format_size(midi_size)])
 
 
 func _load_hero_cover(item: Dictionary) -> void:
@@ -2095,6 +2150,25 @@ func _apply_layout() -> void:
 	(%DownloadsEmpty as Control).offset_bottom = -40.0
 	if is_inside_tree():
 		call_deferred("_request_underline_realign")
+
+
+## 语言切换：重建带格式化/拼接文案的缓存与卡片，并刷新工具提示
+func _on_language_changed(_language_index: int) -> void:
+	if not is_inside_tree():
+		return
+	_apply_toolbar_for_tab()
+	_update_vocal_visual()
+	_update_task_badges()
+	_update_pager()
+	_refresh_bound_song_cards()
+	if _current_tab >= Tab.SKINS and _current_tab <= Tab.SOUNDFONTS:
+		for tab in [Tab.SKINS, Tab.EFFECTS, Tab.SOUNDFONTS]:
+			_category_loaded[tab] = false
+		_rebuild_category(_current_tab)
+	elif _current_tab == Tab.DOWNLOADS:
+		_refresh_downloads_page(false)
+	_show_page(_current_tab)
+	_refresh_hero()
 
 
 func apply_theme() -> void:

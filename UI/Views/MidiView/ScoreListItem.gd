@@ -19,16 +19,28 @@ var player_uid
 var _record: Dictionary = {}
 ## 头像加载代次：重新绑定头像时丢弃旧的异步回调
 var _avatar_gen: int = 0
+## 原始玩家名（空值回落为本地化占位文案）
+var _player_name: String = ""
 
 func _ready() -> void:
 	resized.connect(_update_scale)
 	call_deferred("_update_scale")
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 
 
 func _exit_tree() -> void:
+	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.disconnect(_on_language_changed)
 	ThemeMGR.unregister_theme_applier(self)
+
+
+## 语言切换：空玩家名的占位文案按当前语言刷新
+func _on_language_changed(_language_index: int) -> void:
+	if is_inside_tree():
+		_apply_player_name()
 
 
 ## 应用 Shader Gradient 毛玻璃成绩卡片样式
@@ -197,9 +209,13 @@ func setup_avatar(avatar_url: String) -> void:
 func set_withdraw_state(withdraw: bool) -> void:
 	modulate.a = 0.4 if withdraw else 1.0
 
-## 设置行内显示的玩家名（空值回落为默认文案）
+## 设置行内显示的玩家名（空值回落为当前语言的占位文案）
 func setup_player_name(player_name: String) -> void:
-	var name_text := player_name if not player_name.is_empty() else "Anonymous"
+	_player_name = player_name
+	_apply_player_name()
+
+func _apply_player_name() -> void:
+	var name_text := _player_name if not _player_name.is_empty() else I18n.t("未知玩家")
 	if %Name.has_method("set_scroll_text"):
 		%Name.call("set_scroll_text", name_text)
 	else:

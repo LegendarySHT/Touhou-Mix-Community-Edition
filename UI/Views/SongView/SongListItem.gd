@@ -77,9 +77,17 @@ func _ready() -> void:
 	_setup_item_styles()
 	ThemeMGR.register_theme_applier(self)
 	apply_theme()
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 	await _init_fin
+	_refresh_labels()
 
-	var name_str: String =" %s" % String(item_dict.get("name", "")) if item_dict.get("name", "") else "Unknown"
+func _on_language_changed(_language_index: int) -> void:
+	if is_node_ready() and not item_dict.is_empty():
+		_refresh_labels()
+
+func _refresh_labels() -> void:
+	var name_str: String = " %s" % String(item_dict.get("name", "")) if item_dict.get("name", "") else I18n.t("未知")
 	# track 兼容 int/float（旧 JSON 可能被存为 1.0，roundi 确保 0.6→1、1.0→1 一致）
 	var track_raw = item_dict.get("track", 0)
 	var track_val: int = track_raw if typeof(track_raw) == TYPE_INT else int(roundf(float(track_raw)))

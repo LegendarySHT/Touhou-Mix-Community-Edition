@@ -56,14 +56,28 @@ func _ready() -> void:
 	cover_texture = %Cover
 	_layout_scale = _resolve_item_width() / DESIGN_WIDTH
 	_apply_visual_scale()
+	# 状态、作者与上传信息为业务数据，关闭自动翻译原样显示
+	for node in [%State, %Author, %UploadInfo, %MidiName]:
+		(node as Control).auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	if EvtBus:
 		EvtBus.config_changed.connect(_on_config_changed)
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 
 
 func _exit_tree() -> void:
 	ThemeMGR.unregister_theme_applier(self)
+	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.disconnect(_on_language_changed)
+
+
+## 语言切换：刷新作者为空时的占位文案与选中项的数据面板
+func _on_language_changed(_language_index: int) -> void:
+	if midi_data != null and is_inside_tree():
+		_update_display()
+		_apply_display()
 
 
 ## 当前项可用宽度：优先取宿主列表宽，尚未完成布局时回退到设计基准宽度
@@ -157,7 +171,7 @@ func _make_card_box(bg: Color, border: Color) -> StyleBoxFlat:
 func _update_display() -> void:
 	%State.text = midi_data.status
 	%MidiName.set_scroll_text(midi_data.name)
-	%Author.text = midi_data.artist_name if not midi_data.artist_name.is_empty() else "Unknown"
+	%Author.text = midi_data.artist_name if not midi_data.artist_name.is_empty() else I18n.t("未知作者")
 	%UploadInfo.text = "%s ● %s" % [_format_upload_date(midi_data.uploaded_date), midi_data.uploader_name]
 
 ## 在线元数据刷新后更新本项展示；选中项同时刷新右侧详情简介
@@ -320,16 +334,16 @@ func _format_track_count(midi: MidiData) -> String:
 				count += 1
 	if count <= 0:
 		return "—"
-	return "%d TRACK%s" % [count, "" if count == 1 else "S"]
+	return I18n.fmt("%d 轨", [count])
 
 
-## 计算人声状态文案：No Vocal File / Vocal Disabled / Vocal Enabled
+## 计算人声状态文案（按当前语言显示）
 func _get_vocal_state_text() -> String:
 	# 复用 TrackView 的人声路径检测逻辑（检测已移至 MidiView）
 	var resolved := VocalTrackController.resolve_vocal_path(midi_data)
 	if resolved.is_empty():
-		return "No Vocal File"
-	return "Vocal Enabled" if midi_data.vocal_enabled else "Vocal Disabled"
+		return I18n.t("无人声文件")
+	return I18n.t("人声已启用") if midi_data.vocal_enabled else I18n.t("人声已禁用")
 
 
 ## 触发后台计算（若已有解析结果则仅重算 Note，否则先解析再算）

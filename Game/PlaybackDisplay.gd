@@ -616,10 +616,10 @@ func _notify_output_switched(is_bt: bool) -> void:
 	var dev := ServiceHub.audioBt.get_output_name().strip_edges()
 	if dev.is_empty():
 		# Android 未取端点名，按输出类型给个通称
-		dev = "蓝牙设备" if is_bt else "有线/扬声器"
-	var text := "已切换到 %s，音频延迟切换为 %dms" % [dev, int(round(audio_delay_ms))]
-	GLogger.info(text, "PlaybackDisplay")
-	EvtBus.notify(text)
+		dev = I18n.t("蓝牙设备" if is_bt else "有线/扬声器")
+	var args := [dev, int(round(audio_delay_ms))]
+	GLogger.info(I18n.fmt("已切换到 %s，音频延迟切换为 %dms", args), "PlaybackDisplay")
+	EvtBus.notify("已切换到 %s，音频延迟切换为 %dms", Callable(), args)
 
 # ===================== 传输门面（转发 C# MeltySynth，保持旧调用点） =====================
 

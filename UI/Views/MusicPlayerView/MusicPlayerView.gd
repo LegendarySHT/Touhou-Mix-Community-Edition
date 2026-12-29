@@ -32,6 +32,8 @@ func _on_view_ready() -> void:
 	UiStatMGR.state_changed.connect(_on_ui_state_changed)
 	# _process 只在播放器页启用，进入/离开由 state_changed 驱动，避免常驻每帧空转
 	set_process(false)
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 
 	%ProgressSlider.drag_started.connect(func(): _progress_dragging = true)
 
@@ -60,6 +62,10 @@ func _on_view_ready() -> void:
 	# 懒加载视图的 _ready 可能晚于 state_changed，两处都调 _activate_page（幂等）
 	if UiStatMGR.current_state == WORK_STATE:
 		_activate_page()
+
+func _on_language_changed(_language_index: int) -> void:
+	if is_inside_tree():
+		_refresh_song_info()
 
 func _on_current_song_changed(data) -> void:
 	_refresh_song_info()
@@ -531,13 +537,13 @@ func _refresh_song_info() -> void:
 		mgr.sync_display_if_needed()
 	var data: MidiData = mgr.current_midi_data if mgr != null else null
 	if data == null:
-		%SongTitleText.set_scroll_text("未在播放")
+		%SongTitleText.set_scroll_text(I18n.t("未在播放"))
 		%SongArtistText.set_scroll_text("")
 		_set_play_pause_pressed(false)
 	else:
 		%SongTitleText.set_scroll_text(data.song_name if not data.song_name.is_empty() else data.name)
 		# 与 PlayView 的显示逻辑一致：第二行显示作曲（author_name），不是 MIDI 作者
-		%SongArtistText.set_scroll_text(data.author_name if not data.author_name.is_empty() else "Unknow")
+		%SongArtistText.set_scroll_text(data.author_name if not data.author_name.is_empty() else I18n.t("未知作者"))
 		# 正在播放 → 按下态（暂停图标）；已暂停 → 默认态（播放图标）
 		_set_play_pause_pressed(mgr != null and mgr.is_playing)
 	_sync_repeat_btn()

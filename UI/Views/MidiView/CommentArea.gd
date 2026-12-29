@@ -27,6 +27,9 @@ var _was_online_ready: bool = false
 var _retry_on_online_heartbeat: bool = false
 ## 缓存评论正文是否已上屏：在线请求失败时据此保留缓存，不清空列表
 var _cache_rendered_comments: bool = false
+## 输入框状态提示的模板与参数，语言切换时据此重算
+var _input_status_template: String = ""
+var _input_status_args: Array = []
 
 
 func _ready() -> void:
@@ -34,18 +37,54 @@ func _ready() -> void:
 	EvtBus.auth_changed.connect(_on_auth_changed)
 	EvtBus.score_uploaded.connect(_on_score_uploaded)
 	EvtBus.score_upload_failed.connect(_on_score_upload_failed)
-	input.placeholder_text = DEFAULT_INPUT_HINT
+	# 输入框占位与提示由 I18n 产出译文，关闭自动翻译避免二次翻译
+	input.set_auto_translate_mode(Control.AUTO_TRANSLATE_MODE_DISABLED)
+	input.tooltip_auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	input.max_length = MAX_COMMENT_LENGTH
+	_reset_input_status()
 	_was_online_ready = _is_online_ready()
 	_set_interaction_enabled(false)
 	_set_counts(0, 0)
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 	refresh_layout()
 
 
 func _exit_tree() -> void:
+	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.disconnect(_on_language_changed)
 	ThemeMGR.unregister_theme_applier(self)
+
+
+## 语言切换：重设输入框占位与已显示的格式化提示
+func _on_language_changed(_language_index: int) -> void:
+	if not is_inside_tree():
+		return
+	if _input_status_template.is_empty():
+		input.placeholder_text = I18n.t(DEFAULT_INPUT_HINT)
+		return
+	if input.tooltip_text.is_empty():
+		input.placeholder_text = I18n.t(DEFAULT_INPUT_HINT)
+		return
+	_apply_input_status_text()
+
+
+## 恢复输入框默认占位并清空状态提示
+func _reset_input_status() -> void:
+	_input_status_template = ""
+	_input_status_args = []
+	input.placeholder_text = I18n.t(DEFAULT_INPUT_HINT)
+	input.tooltip_text = ""
+
+
+## 把当前输入框状态提示按当前语言写回占位与提示
+func _apply_input_status_text() -> void:
+	var text := I18n.fmt(_input_status_template, _input_status_args) \
+		if not _input_status_args.is_empty() else I18n.t(_input_status_template)
+	input.placeholder_text = text
+	input.tooltip_text = text
 
 
 ## 应用 Shader Gradient 毛玻璃主题
@@ -203,8 +242,7 @@ func load_comments(midi: MidiData) -> void:
 	_cache_rendered_comments = false
 	_set_reaction_visual("")
 	_set_interaction_enabled(false)
-	input.placeholder_text = DEFAULT_INPUT_HINT
-	input.tooltip_text = ""
+	_reset_input_status()
 
 	if midi == null or midi.file_hash.is_empty():
 		_set_counts(0, 0)
@@ -285,6 +323,8 @@ func _request_comments(midi_hash: String, version: int) -> void:
 		comments_list.clear_items()
 		_comments_data.clear()
 		_cache_rendered_comments = false
+		_input_status_template = ""
+		_input_status_args = []
 		input.tooltip_text = ""
 		if int(result.get("status", 0)) == 404:
 			_set_counts(0, 0)
@@ -302,6 +342,8 @@ func _request_comments(midi_hash: String, version: int) -> void:
 		return
 	OnlineCache.write("charts", midi_hash + "|comments50", comments)
 	_cache_rendered_comments = false
+	_input_status_template = ""
+	_input_status_args = []
 	input.tooltip_text = ""
 	_comments_data.clear()
 	for value in comments:
@@ -330,7 +372,7 @@ func _on_send_pressed(_text: String = "") -> void:
 		_set_input_status("评论内容不能为空")
 		return
 	if content.length() > MAX_COMMENT_LENGTH:
-		_set_input_status("评论不能超过 %d 字" % MAX_COMMENT_LENGTH)
+		_set_input_status("评论不能超过 %d 字", [MAX_COMMENT_LENGTH])
 		return
 	_submit_comment(content)
 
@@ -352,8 +394,7 @@ func _submit_comment(content: String) -> void:
 	if data is Dictionary:
 		_comments_data.push_front(data)
 		input.clear()
-		input.placeholder_text = DEFAULT_INPUT_HINT
-		input.tooltip_text = ""
+		_reset_input_status()
 		_render_comments()
 	else:
 		_handle_write_failure({
@@ -542,9 +583,10 @@ func _handle_write_failure(result: Dictionary) -> void:
 		_schedule_online_retry(result)
 
 
-func _set_input_status(message: String) -> void:
-	input.placeholder_text = message
-	input.tooltip_text = message
+func _set_input_status(message: String, args: Array = []) -> void:
+	_input_status_template = message
+	_input_status_args = args
+	_apply_input_status_text()
 
 
 func _on_comment_interaction_invalidated(result: Dictionary) -> void:

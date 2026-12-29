@@ -20,6 +20,9 @@ var _style_key: String = ""
 
 func _ready() -> void:
 	_has_ready = true
+	# Name/Status 接收数据或 I18n 译文，关闭引擎自动翻译避免二次翻译
+	%Name.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%Status.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	GlassStyle.apply_font(%Name, "medium", 22)
 	GlassStyle.apply_font(%Status, "medium", 18)
 	button_down.connect(func() -> void: _press_pos = get_global_mouse_position())
@@ -27,8 +30,17 @@ func _ready() -> void:
 	if ThemeMGR:
 		ThemeMGR.register_theme_applier(self)
 		apply_theme()
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 	if not item.is_empty():
 		apply_theme()
+
+
+## 语言切换：刷新格式化后的下载状态文案
+func _on_language_changed(_language_index: int) -> void:
+	if not is_inside_tree():
+		return
+	apply_theme()
 
 
 func set_entry(p_item: Dictionary, state: int, stage: int = -1, percent: float = -1.0) -> void:
@@ -82,31 +94,33 @@ func apply_theme() -> void:
 		_apply_row_style()
 	%Name.call("set_locked_color", GlassStyle.text_primary())
 
-	%Name.set_scroll_text(str(item.get("title", "未命名")))
+	var title_text := str(item.get("title", ""))
+	%Name.set_scroll_text(title_text if not title_text.is_empty() else I18n.t("未命名"))
 	var state := int(item.get("_row_state", STATE_QUEUED))
 	var stage := int(item.get("_row_stage", -1))
 	var percent := float(item.get("_row_percent", -1.0))
 	var muted := GlassStyle.text_secondary() if GlassStyle.is_light() else GlassStyle.text_dim()
 	var color := muted
 	var status_icon_tex: Texture2D = StoreIconsLib.download_cloud()
-	var status_text := "等待中"
+	var status_text := I18n.t("等待中")
 	match state:
 		STATE_QUEUED:
-			status_text = "等待中"
+			status_text = I18n.t("等待中")
 			color = muted
 			status_icon_tex = StoreIconsLib.download_cloud()
 		ResourceManager.DownloadState.DOWNLOADING:
-			status_text = _stage_text(stage)
+			status_text = I18n.t(_stage_text(stage))
 			if percent >= 0.0:
-				status_text = "%s %d%%" % [status_text, int(round(percent * 100.0))]
+				status_text = I18n.fmt("%s %d%%",
+					[status_text, int(round(percent * 100.0))])
 			color = ThemeMGR.get_color("warning") if ThemeMGR else color
 			status_icon_tex = StoreIconsLib.download_cloud()
 		ResourceManager.DownloadState.DOWNLOADED:
-			status_text = "已完成"
+			status_text = I18n.t("已完成")
 			color = ThemeMGR.get_color("success") if ThemeMGR else color
 			status_icon_tex = StoreIconsLib.check()
 		ResourceManager.DownloadState.FAILED:
-			status_text = "下载失败"
+			status_text = I18n.t("下载失败")
 			color = ThemeMGR.get_color("danger") if ThemeMGR else color
 			status_icon_tex = StoreIconsLib.close()
 		_:

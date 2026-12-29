@@ -25,6 +25,8 @@ const _LONG_MODE_UI_ORDER := {
 var _working_config: Dictionary = {}
 # 当前选中的皮肤名（含 [内置] 后缀）
 var _current_skin_name: String = ""
+# 皮肤选项原始键列表（下拉项展示名经过翻译，索引与原始键一一对应）
+var _skin_list: Array = []
 # 长条预览当前使用的音符颜色（容器尺寸变化时需按同一颜色重绘）
 var _long_preview_color: Color = Color.WHITE
 
@@ -111,7 +113,10 @@ func init_adjust() -> void:
 
 ## 返回当前选中的皮肤名（供 PopupWindow.show_note_skin_adjust 返回）
 func get_selected_skin() -> String:
-	return %NoteSkinOption.get_item_text(%NoteSkinOption.selected)
+	var idx: int = %NoteSkinOption.selected
+	if idx >= 0 and idx < _skin_list.size():
+		return str(_skin_list[idx])
+	return ""
 
 ## 持久化工作副本到 skin.ini 并触发 FlowArea 重载
 ## 由 PopupWindow 在 window_close 后调用
@@ -507,11 +512,16 @@ func _refresh_skin_options() -> void:
 	var skin_list: Array = ServiceHub.skin.get_available_skins()
 	if skin_list.is_empty():
 		skin_list = [SkinManager.DEFAULT_SKIN_PRESET]
+	_skin_list = skin_list.duplicate()
 	var current := ServiceHub.config.get_string("block_skin_preset", SkinManager.DEFAULT_SKIN_PRESET)
 	%NoteSkinOption.clear()
+	var item_idx := 0
 	for skin in skin_list:
-		%NoteSkinOption.add_item(skin)
-	var idx := skin_list.find(current)
+		%NoteSkinOption.add_item(I18n.resource_display_name(str(skin)))
+		# 皮肤名为数据，不参与自动翻译（内置后缀已按当前语言拼好）
+		%NoteSkinOption.set_item_auto_translate_mode(item_idx, Control.AUTO_TRANSLATE_MODE_DISABLED)
+		item_idx += 1
+	var idx: int = _skin_list.find(current)
 	%NoteSkinOption.select(maxi(0, idx))
 
 # 选项切换：播放上移+淡出→换皮肤→从下方上移+淡入动画，并即时应用皮肤到 PlayView
@@ -519,7 +529,10 @@ func _refresh_skin_options() -> void:
 # 和 modulate.a=0（fade_in 开头），会导致第二段动画期间节点不可见。
 # 改用 create_sequence + tween_property 直接 tween modulate:a，避免 visible 副作用。
 func _on_skin_option_selected(_index: int) -> void:
-	var skin_name: String = %NoteSkinOption.get_item_text(%NoteSkinOption.selected)
+	var selected_idx: int = %NoteSkinOption.selected
+	if selected_idx < 0 or selected_idx >= _skin_list.size():
+		return
+	var skin_name: String = str(_skin_list[selected_idx])
 	# 若有动画在跑，先 kill
 	AniMGR.stop_tween("popup_skin_switch_up")
 	AniMGR.stop_tween("popup_skin_switch_down")

@@ -187,6 +187,11 @@ func _on_view_ready() -> void:
 	# 打歌期间背景改用静态同色调渐变，省掉全屏实时渐变着色开销
 	bg.set_realtime_motion(false)
 	# 从配置加载键盘和轨道相关的参数
+	# 歌曲/谱面名称、作者与难度为业务数据，关闭自动翻译原样显示
+	for node in [%Album, %Song, %Artist, %MidiName, %MidiAuthor, %Difficulty]:
+		(node as Control).auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 	_load_lane_parameters()
 	_load_note_skin_setting()
 
@@ -1797,6 +1802,18 @@ func _midi_key(midi: MidiData) -> String:
 	return midi.chart_key if not midi.chart_key.is_empty() else midi.file_hash
 
 # 初始化分数等内容的显示
+## 语言切换：刷新作者为空时显示的本地化占位文案
+func _on_language_changed(_language_index: int) -> void:
+	if is_inside_tree() and current_midi != null:
+		_refresh_artist_label()
+
+## 作者为空时使用当前语言的占位文案，作者数据原样显示
+func _refresh_artist_label() -> void:
+	if current_midi == null:
+		return
+	%Artist.set_scroll_text(current_midi.author_name if not current_midi.author_name.is_empty() else I18n.t("未知作者"))
+
+
 func _init_display(show_ready_animation: bool = true, same_chart: bool = false):
 	_is_finishing_game = false
 	%Hud.init_display()
@@ -1812,7 +1829,7 @@ func _init_display(show_ready_animation: bool = true, same_chart: bool = false):
 
 	%Album.set_scroll_text(current_midi.album_name if not current_midi.album_name.is_empty() else current_midi.artist_name)
 	%Song.set_scroll_text(current_midi.song_name)
-	%Artist.set_scroll_text(current_midi.author_name if current_midi.author_name else "Unknow")
+	_refresh_artist_label()
 	var s := int(current_midi.duration_ms / 1000.0)
 	@warning_ignore("integer_division")
 	%MidiDuration.text = "%02d:%02d" % [s / 60, s % 60]
@@ -2045,25 +2062,17 @@ func _start_replay(payload: Dictionary) -> void:
 	_ensure_replay_bar()
 	var title := midi.song_name if not midi.song_name.is_empty() else midi.name
 	var player_name := str(payload.get("player_name", "")).strip_edges()
-	var subtitle_parts: Array[String] = []
-	if not midi.name.is_empty():
-		subtitle_parts.append(midi.name)
 	var claim_rank := str(_replay_claim.get("rank", ""))
-	if not claim_rank.is_empty():
-		subtitle_parts.append("评级 %s" % claim_rank)
-	if not player_name.is_empty():
-		subtitle_parts.append(player_name)
-	var verify_text := "回放一致" if _replay_verify_ok else (
-		"校验差异 %d 项" % _replay_verify_diffs.size()
-		if not _replay_verify_diffs.is_empty() else "回放自检异常")
 	_replay_bar.setup({
 		"title": title,
-		"subtitle": " · ".join(subtitle_parts),
+		"midi_name": midi.name,
+		"claim_rank": claim_rank,
+		"player_name": player_name,
 		"total_ms": _replay_total_ms,
 		"speed": _replay_speed,
 		"playing": true,
-		"verify_text": verify_text,
 		"verify_ok": _replay_verify_ok,
+		"verify_diff_count": _replay_verify_diffs.size(),
 		"score_claim": _replay_claim,
 		"touch_points": _replay_touch_points_visible,
 	})

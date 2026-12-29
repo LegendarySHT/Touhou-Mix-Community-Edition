@@ -323,6 +323,9 @@ func _initialize_core_systems() -> void:
 				[ThemeMGR.get_theme_name(), ThemeMGR.get_appearance()], "Main")
 			# UI 缩放档位需在读配置后应用；ThemeMGR 是早于 core 段的 autoload，不能在 _ready 里读配置
 			ThemeMGR.apply_configured_ui_scale()
+		# 界面语言需在 UI 构建前按配置应用（I18n 是早于 core 段的 autoload，提示文本已注册好绑定）
+		if I18n:
+			I18n.apply_language(SettingsMapper.parse_language(cfg.get_value("language", I18n.DEFAULT_LANGUAGE)))
 	hub.register(config_def)
 
 	# ---- 轻量内容管理器（原薄 autoload）：改为 core 阶段实例化，经静态 instance 访问 ----
@@ -810,7 +813,7 @@ func _prompt_startup_update(result: Dictionary) -> void:
 		"ignore":
 			if ServiceHub.version.ignore_version(latest):
 				GLogger.info("已忽略更新版本：v%s" % latest, "Main")
-				EvtBus.notify("已忽略版本 v%s，出现新版本时会再次提示" % latest)
+				EvtBus.notify("已忽略版本 v%s，出现新版本时会再次提示", Callable(), [latest])
 		_:
 			GLogger.info("启动更新提示稍后处理：v%s" % latest, "Main")
 

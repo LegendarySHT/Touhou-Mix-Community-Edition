@@ -93,12 +93,81 @@ func _ready() -> void:
 	if EvtBus and not EvtBus.online_state_changed.is_connected(_on_net_state_changed):
 		EvtBus.online_state_changed.connect(_on_net_state_changed)
 
+	# 语言切换后重建设置列表（名称/描述/选项全部按新语言重算）
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
+
 	# 即时型设置应用器：与设置数据里的 "applier" 字段对应（"何时/如何生效"随数据声明，而非硬编 if id==）
 	APPLIERS = {
 		"theme_preset": func(_id: String, v: Variant) -> void: _apply_theme_preset(v),
 		"appearance": func(_id: String, v: Variant) -> void: _apply_appearance(v),
 		"advanced_visibility": func(_id: String, _v: Variant) -> void: _apply_advanced_visibility(),
 	}
+
+## 语言切换回调：按新的语言文本重建列表，保留当前待保存值与初始快照
+func _on_language_changed(_language_index: int) -> void:
+	if not is_inside_tree():
+		return
+	call_deferred("_reload_for_language")
+
+
+## 记录当前焦点所属设置项与相对路径，重建列表后据此恢复焦点
+func _capture_setting_focus() -> Dictionary:
+	var viewport := get_viewport()
+	if viewport == null:
+		return {}
+	var focus_owner := viewport.gui_get_focus_owner()
+	if focus_owner == null:
+		return {}
+	for setting_id in setting_items:
+		var item: SettingItem = setting_items[setting_id]
+		if item == null or not is_instance_valid(item):
+			continue
+		if focus_owner == item or item.is_ancestor_of(focus_owner):
+			return {"id": setting_id, "root": "item", "path": item.get_path_to(focus_owner)}
+		var value_node: Control = item.value_node
+		if value_node != null and is_instance_valid(value_node) \
+				and (focus_owner == value_node or value_node.is_ancestor_of(focus_owner)):
+			return {"id": setting_id, "root": "value_node", "path": value_node.get_path_to(focus_owner)}
+	return {}
+
+## 按记录恢复重建后的焦点；节点不存在、不可见或不可聚焦时跳过
+func _restore_setting_focus(state: Dictionary) -> void:
+	if state.is_empty():
+		return
+	var setting_id := str(state.get("id", ""))
+	var item: SettingItem = setting_items.get(setting_id)
+	if item == null or not is_instance_valid(item):
+		return
+	var root: Node = item if str(state.get("root", "")) == "item" else item.value_node
+	if root == null or not is_instance_valid(root):
+		return
+	var target: Node = root
+	var path: NodePath = state.get("path", NodePath())
+	if not path.is_empty():
+		target = root.get_node_or_null(path)
+	if target is Control:
+		var control := target as Control
+		if control.is_visible_in_tree() and control.focus_mode != Control.FOCUS_NONE:
+			control.grab_focus()
+
+func _reload_for_language() -> void:
+	if not is_inside_tree():
+		return
+	var initial := _initial_config.duplicate(true)
+	var pending := _pending_config.duplicate(true)
+	var scroll := get_v_scroll_bar().value
+	var focus_state := _capture_setting_focus()
+	load_settings(pending)
+	_initial_config = initial
+	# 重建后的布局与滚动范围到下一帧才更新，先等布局完成再恢复滚动与焦点
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
+	var bar := get_v_scroll_bar()
+	bar.value = clampf(scroll, 0.0, maxf(bar.max_value - bar.page, 0.0))
+	_restore_setting_focus(focus_state)
+
 
 # 传入配置字典加载界面
 func load_settings(setting: Dictionary = {}):
@@ -204,10 +273,9 @@ func add_setting_item(setting_data: Dictionary, init_value: Variant = ""):
 		"TYPE_BUTTON":
 			value_type = SettingItem.ValueType.TYPE_BUTTON
 
-	# 设置界面语言（这里假设使用中文，可以根据需要调整）
-	var language = "zh"  # 可以改为从全局设置获取
-	var display_name = setting_data["name_%s" % language] if language in ["en", "zh"] else setting_data.name_en
-	var description = setting_data.description
+	# 按当前界面语言取名称与简短双语描述（当前语言 + 英文）
+	var display_name = _setting_display_name(setting_data)
+	var description = _setting_description(setting_data)
 
 	# 设置初始值：默认值只来自 config.ini（经 SettingsMapper 转成 _pending_config），
 	# 数据表不再声明 default_value。不持久化到 INI 的项（主题/外观/背景图）在下面各自兜底。
@@ -215,9 +283,9 @@ func add_setting_item(setting_data: Dictionary, init_value: Variant = ""):
 	# theme_preset 不持久化到 INI，从 ThemeManager 读取当前主题名作为初始值，确保下拉框选中当前主题
 	if setting_data.id == "theme_preset" and (initial_value == null or str(initial_value) == "") and ThemeMGR:
 		initial_value = ThemeMGR.get_theme_name()
-	# appearance 同样从 ThemeManager 读取当前外观模式，并映射为中文选项文本以匹配 provider 返回值
+	# appearance 同样从 ThemeManager 读取当前外观模式，映射为选项索引（0=深色 / 1=浅色）
 	if setting_data.id == "appearance" and ThemeMGR:
-		initial_value = "浅色" if ThemeMGR.get_appearance() == "light" else "深色"
+		initial_value = 1 if ThemeMGR.get_appearance() == "light" else 0
 
 	# 读取 JSON 中声明的回调方法名
 	var on_click_method := String(setting_data.get("on_click", ""))
@@ -236,7 +304,7 @@ func add_setting_item(setting_data: Dictionary, init_value: Variant = ""):
 
 	# 处理未声明 options_provider 的 TYPE_OPTION（静态 options / dynamic_options 空列表 / 自定义缓动）
 	if value_type == SettingItem.ValueType.TYPE_OPTION and options_provider_method == "":
-		_setup_static_options(setting_item, setting_data, initial_value, language)
+		_setup_static_options(setting_item, setting_data, initial_value)
 	elif value_type == SettingItem.ValueType.TYPE_COLOR:
 		var enable_alpha = setting_data.get("edit_alpha", false)
 		setting_item.set_color_picker_options(enable_alpha, false, false)
@@ -255,8 +323,27 @@ func add_setting_item(setting_data: Dictionary, init_value: Variant = ""):
 	setting_items[setting_data.id] = setting_item
 
 
+## 设置项显示名称：英文用 name_en，其余语言按当前 locale 翻译 name_zh
+func _setting_display_name(setting_data: Dictionary) -> String:
+	var zh := String(setting_data.get("name_zh", setting_data.get("name_en", "")))
+	if I18n == null:
+		return String(setting_data.get("name_en", zh))
+	if I18n.get_locale_code() == "en":
+		var en := String(setting_data.get("name_en", ""))
+		return en if not en.is_empty() else I18n.t(zh)
+	return I18n.t(zh)
+
+
+## 设置项描述：按当前界面语言显示单语言文本
+func _setting_description(setting_data: Dictionary) -> String:
+	var zh := String(setting_data.get("description", ""))
+	if I18n == null:
+		return zh
+	return I18n.t(zh)
+
+
 # 为未声明 options_provider 的 TYPE_OPTION 设置静态选项
-func _setup_static_options(setting_item: SettingItem, setting_data: Dictionary, initial_value: Variant, language: String) -> void:
+func _setup_static_options(setting_item: SettingItem, setting_data: Dictionary, initial_value: Variant) -> void:
 	var option_texts = []
 
 	if setting_data.get("dynamic_options", false) and setting_data.get("options", []).is_empty():
@@ -273,44 +360,47 @@ func _setup_static_options(setting_item: SettingItem, setting_data: Dictionary, 
 		for easing_opt in easing_options:
 			option_texts.append(easing_opt.display_name)
 	else:
-		# 静态 options
+		# 静态 options：保留中文原文作为翻译 key，由控件自动翻译显示
 		for option in setting_data.options:
-			var option_text = option["text_%s" % language] if language in ["en", "zh"] else option.text_en
-			option_texts.append(option_text)
+			option_texts.append(String(option.get("text_zh", option.get("text_en", ""))))
 
-	# 选中初始值对应的索引
+	# 选中初始值对应的索引：声明 option_values 的项先按实际值匹配，
+	# 仅未声明 option_values 的项才把整数/数字字符串当选项索引（如 language / appearance）
 	var default_index = 0
-	if setting_data.get("is_custom_easing", false) and initial_value is String:
-		var easing_type = setting_data.get("easing_type", "func")
-		var easing_options = []
-		if easing_type == "func":
-			easing_options = EasingMapper.get_func_options()
-		elif easing_type == "phase":
-			easing_options = EasingMapper.get_phase_options()
-		for i in range(easing_options.size()):
-			if easing_options[i].name.to_upper() == initial_value.to_upper():
-				default_index = i
-				break
-	elif initial_value is String:
-		var matched_index = -1
-		var option_values: Array = setting_data.get("option_values", [])
-		for i in range(option_values.size()):
-			if str(option_values[i]).to_lower() == initial_value.to_lower():
-				matched_index = i
-				break
-		if matched_index < 0:
-			for i in range(setting_data.get("options", []).size()):
-				var option_data = setting_data.get("options", [])[i]
-				if option_data.has("value") and str(option_data["value"]).to_lower() == initial_value.to_lower():
+	var option_values: Array = setting_data.get("option_values", [])
+	if setting_data.get("is_custom_easing", false):
+		if initial_value is String:
+			var easing_type = setting_data.get("easing_type", "func")
+			var easing_options = []
+			if easing_type == "func":
+				easing_options = EasingMapper.get_func_options()
+			elif easing_type == "phase":
+				easing_options = EasingMapper.get_phase_options()
+			for i in range(easing_options.size()):
+				if easing_options[i].name.to_upper() == initial_value.to_upper():
+					default_index = i
+					break
+	elif initial_value != null:
+		var matched_index := -1
+		if not option_values.is_empty():
+			for i in range(option_values.size()):
+				if str(option_values[i]).to_lower() == str(initial_value).to_lower():
 					matched_index = i
 					break
+			if matched_index < 0:
+				for i in range(setting_data.get("options", []).size()):
+					var option_data = setting_data.get("options", [])[i]
+					if option_data.has("value") and str(option_data["value"]).to_lower() == str(initial_value).to_lower():
+						matched_index = i
+						break
 		if matched_index >= 0:
 			default_index = matched_index
-		elif initial_value.is_valid_int():
-			default_index = int(initial_value)
-		else:
+		elif option_values.is_empty() and (initial_value is int or (initial_value is String and initial_value.is_valid_int())):
+			default_index = clampi(int(initial_value), 0, maxi(option_texts.size() - 1, 0))
+		elif initial_value is String:
 			var idx = option_texts.find(initial_value)
-			default_index = idx if idx >= 0 else 0
+			if idx >= 0:
+				default_index = idx
 
 	setting_item.set_options(option_texts, default_index)
 
@@ -349,6 +439,9 @@ func _on_setting_value_changed(id: String, value: Variant):
 	var data: Dictionary = _find_setting_data(id)
 	if data.get("apply_mode", "on_exit") == "immediate":
 		_apply_setting_runtime(id, data, converted_value)
+		# 语言切换立即落盘，避免退出设置页前进程被终止导致设置丢失
+		if id == "language":
+			_persist_language_immediate(converted_value)
 
 ## 行编辑结束（失焦/回车）后按钳制并规范化后的待保存值回填显示文本
 func _on_setting_value_committed(id: String) -> void:
@@ -368,6 +461,34 @@ func _apply_setting_runtime(id: String, data: Dictionary, converted: Variant) ->
 	if SettingsMapper.mappings.has(id):
 		var m: Dictionary = SettingsMapper.mappings[id]
 		ServiceHub.config.set_value_and_notify(m["key"], converted)
+
+## 语言切换立即写入 settings.ini，避免退出设置页前进程退出丢失；
+## 仅同步语言的初始快照，避免退出设置页时重复比较/通知，其它待保存项保持不变
+func _persist_language_immediate(converted: Variant) -> void:
+	var cm := ServiceHub.config
+	if cm == null:
+		GLogger.warning("Language immediate persist skipped: ConfigManager unavailable", "SettingList")
+		return
+	var key := "language"
+	var section := cm.get_section_of(key)
+	if section.is_empty():
+		GLogger.warning("Language immediate persist skipped: section not found for %s" % key, "SettingList")
+		return
+	var user_path := ConfigManager.USER_CONFIG_PATH
+	var base_config: Dictionary = {}
+	if FileAccess.file_exists(user_path):
+		# 已有用户配置只改语言键，保留磁盘上的其他值
+		var existing: Dictionary = cm.load_config(user_path)
+		if existing.is_empty():
+			GLogger.warning("Language immediate persist skipped: failed to load %s" % user_path, "SettingList")
+			return
+		base_config = existing.duplicate(true)
+	# 用户配置不存在时只写语言键，其余项继续由默认配置补齐
+	cm.set_value(key, converted, section, base_config)
+	if cm.save_config(user_path, base_config, true):
+		_initial_config["language"] = converted
+	else:
+		GLogger.warning("Language immediate persist failed: %s" % user_path, "SettingList")
 
 ## theme_preset 即时应用到 ThemeManager（不持久化到 INI，持久化由 ThemeMGR 自身处理）
 func _apply_theme_preset(v: Variant) -> void:
@@ -400,11 +521,11 @@ func _convert_setting_value(id: String, value: Variant) -> Variant:
 			return easing_options[value].name
 		return null
 
-	# soundfont_select: 索引→文件名（去 .sf2 和 [内置] 标签）
+	# soundfont_select: 索引→文件名（取选项原文，去掉 [内置] 标记；翻译后的显示文本不能当文件名）
 	if id == "soundfont_select" and value is int:
-		var display_text = get_option_text(id, value)
+		var display_text = _raw_option_text(id, value)
 		var actual_name = display_text.split(" [")[0] if " [" in display_text else display_text
-		if actual_name.ends_with(".sf2"):
+		if actual_name.to_lower().ends_with(".sf2"):
 			actual_name = actual_name.get_basename()
 		return actual_name
 	# 声明了 option_values 的选项：索引→配置实际值
@@ -713,17 +834,17 @@ func _refresh_cache_clear_button() -> void:
 	var btn := item.value_node as Button
 	if btn == null:
 		return
-	btn.tooltip_text = "删除本地保存的在线内容缓存，下次进入各页面将重新联网获取"
+	I18n.set_tooltip(btn, "删除本地保存的在线内容缓存，下次进入各页面将重新联网获取")
 	_cache_size_gen += 1
 	var gen := _cache_size_gen
 	if _cache_size_value >= 0:
-		btn.text = "清除（%s）" % OnlineCache.format_size(_cache_size_value)
+		I18n.set_text(btn, "清除（%s）", [OnlineCache.format_size(_cache_size_value)])
 	else:
-		btn.text = "清除（计算中…）"
+		I18n.set_text(btn, "清除（计算中…）")
 	if not is_inside_tree():
 		_cache_size_value = _worker_online_cache_size()
 		if gen == _cache_size_gen:
-			btn.text = "清除（%s）" % OnlineCache.format_size(_cache_size_value)
+			I18n.set_text(btn, "清除（%s）", [OnlineCache.format_size(_cache_size_value)])
 		return
 	_update_cache_size_async(gen)
 
@@ -748,7 +869,7 @@ func _update_cache_size_async(gen: int) -> void:
 		return
 	var btn := item.value_node as Button
 	if btn != null:
-		btn.text = "清除（%s）" % OnlineCache.format_size(_cache_size_value)
+		I18n.set_text(btn, "清除（%s）", [OnlineCache.format_size(_cache_size_value)])
 
 # ===== 日志文件与回放诊断清除入口 =====
 
@@ -781,17 +902,17 @@ func _refresh_log_clear_button() -> void:
 	var btn := item.value_node as Button
 	if btn == null:
 		return
-	btn.tooltip_text = "删除本地日志文件与回放诊断文件"
+	I18n.set_tooltip(btn, "删除本地日志文件与回放诊断文件")
 	_log_size_gen += 1
 	var gen := _log_size_gen
 	if _log_size_value >= 0:
-		btn.text = "清除（%s）" % OnlineCache.format_size(_log_size_value)
+		I18n.set_text(btn, "清除（%s）", [OnlineCache.format_size(_log_size_value)])
 	else:
-		btn.text = "清除（计算中…）"
+		I18n.set_text(btn, "清除（计算中…）")
 	if not is_inside_tree():
 		_log_size_value = _worker_log_dirs_size(_log_file_directories())
 		if gen == _log_size_gen:
-			btn.text = "清除（%s）" % OnlineCache.format_size(_log_size_value)
+			I18n.set_text(btn, "清除（%s）", [OnlineCache.format_size(_log_size_value)])
 		return
 	_update_log_size_async(gen)
 
@@ -817,7 +938,7 @@ func _update_log_size_async(gen: int) -> void:
 		return
 	var btn := item.value_node as Button
 	if btn != null:
-		btn.text = "清除（%s）" % OnlineCache.format_size(_log_size_value)
+		I18n.set_text(btn, "清除（%s）", [OnlineCache.format_size(_log_size_value)])
 
 
 # ===== 网络连接状态 / 手动重试 =====
@@ -862,40 +983,44 @@ func _refresh_connection_item() -> void:
 
 	match state:
 		NetManager.ConnectState.OFFLINE_MODE:
-			status_text = "线上模式已关闭，当前不会连接服务器。"
+			status_text = I18n.t("线上模式已关闭，当前不会连接服务器。")
 			button_text = "未启用"
 			button_enabled = false
 		NetManager.ConnectState.CONNECTING:
-			status_text = "正在连接服务器…\n服务器：%s" % host
+			status_text = I18n.fmt("正在连接服务器…\n服务器：%s", [host])
 			button_text = "连接中…"
 			button_enabled = false
 		NetManager.ConnectState.ONLINE:
-			var head := "已连接"
+			var head := I18n.t("已连接")
 			if latency >= 0:
-				head = "已连接　延迟 %d ms" % latency
-			status_text = "%s\n服务器：%s" % [head, host]
+				head = I18n.fmt("已连接　延迟 %d ms", [latency])
+			status_text = I18n.fmt("%s\n服务器：%s", [head, host])
 			button_text = "重新检测"
-			tooltip = "服务器：%s" % host
+			tooltip = I18n.fmt("服务器：%s", [host])
 		NetManager.ConnectState.FAILED:
-			var reason := "未知原因"
+			var reason := I18n.t("未知原因")
 			if net != null and not net.get_last_fail_reason().is_empty():
 				reason = net.get_last_fail_reason()
-			status_text = "连接失败：%s\n服务器：%s　可点击右侧按钮立即重试" % [reason, host]
+			status_text = I18n.fmt("连接失败：%s\n服务器：%s　可点击右侧按钮立即重试", [reason, host])
 			# 原始诊断码（result / http / url）只放 tooltip：玩家看原因，排查看这里
 			if net != null:
-				tooltip = "%s\n%s" % [reason, net.get_last_fail_detail()]
+				tooltip = I18n.fmt("%s\n%s", [reason, net.get_last_fail_detail()])
 			else:
 				tooltip = reason
 		_:
-			status_text = "连接状态未知"
+			status_text = I18n.t("连接状态未知")
 
 	var desc := item.get_node_or_null("Desc") as Label
 	if desc != null:
+		# status_text 已由 I18n 翻译，关闭自动翻译避免二次翻译
+		desc.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 		desc.text = status_text
 	var btn := item.value_node as Button
 	if btn != null:
+		# button_text 是原文 key，交由 Button 自动翻译；tooltip 已由 I18n 翻译，关闭自动翻译避免二次翻译
 		btn.text = button_text
 		btn.disabled = not button_enabled
+		btn.tooltip_auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 		btn.tooltip_text = tooltip
 
 
@@ -1014,7 +1139,7 @@ func _popup_storage_location_adjust() -> void:
 	# 路径校验
 	var v := StorageManager.validate_target_path(new_path)
 	if not bool(v.get("ok", false)):
-		await PopupWindow.instance.show_message(str(v.get("reason", "路径无效")))
+		await PopupWindow.instance.show_message(str(v.get("reason", I18n.t("路径无效"))))
 		return
 
 	# 目标目录已有游戏数据 → 让玩家决定听哪一侧（默认推荐"保留目标"，但可以翻过来）
@@ -1031,8 +1156,7 @@ func _popup_storage_location_adjust() -> void:
 	elif bool(v.get("target_not_empty", false)):
 		# 目标有其它文件（非游戏资源）→ 现有非空警告
 		var proceed := await PopupWindow.instance.show_message(
-			"目标目录中已存在其他文件/文件夹。\n迁移只会在其中创建游戏资源目录"
-			+ "（Charts/Soundfont/Skins/BackgroundImage/Particles/Charas），不会删除其中任何内容。\n是否继续？", true)
+			"目标目录中已存在其他文件/文件夹。\n迁移只会在其中创建游戏资源目录（Charts/Soundfont/Skins/BackgroundImage/Particles/Charas），不会删除其中任何内容。\n是否继续？", true)
 		if not proceed:
 			return
 
@@ -1041,13 +1165,14 @@ func _popup_storage_location_adjust() -> void:
 	var fs := ServiceHub.fs
 	var ui := {}
 	if fs and fs.has_method("show_progress_ui"):
-		ui = fs.show_progress_ui("正在迁移资源，请勿关闭游戏", 1)
+		ui = fs.show_progress_ui(I18n.t("正在迁移资源，请勿关闭游戏"), 1)
 	var mig: Dictionary = await ServiceHub.storage.migrate(
 		PathHelper.get_storage_root(), new_path, ui, true, overwrite_target)
 	if not bool(mig.get("ok", false)):
 		if fs and fs.has_method("hide_progress_ui"):
 			fs.hide_progress_ui()
-		await PopupWindow.instance.show_message("迁移失败：%s" % str(mig.get("reason", "未知错误")))
+		var reason := str(mig.get("reason", I18n.t("未知错误")))
+		await PopupWindow.instance.show_message("迁移失败：%s", false, [], false, "", [reason])
 		return
 
 	# 迁移提交成功：缓存 pending（退出设置页时幂等写回配置）
@@ -1112,7 +1237,7 @@ func _pick_storage_dir(current: String) -> String:
 		_storage_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_DIR
 		_storage_file_dialog.access = FileDialog.ACCESS_FILESYSTEM
 		_storage_file_dialog.use_native_dialog = true
-		_storage_file_dialog.title = "选择资源存储目录"
+		_storage_file_dialog.title = I18n.t("选择资源存储目录")
 		get_tree().root.add_child(_storage_file_dialog)
 	var fd: FileDialog = _storage_file_dialog
 	if not current.is_empty() and DirAccess.dir_exists_absolute(current):
@@ -1161,16 +1286,22 @@ func _provide_theme_preset_options() -> Array:
 		texts.append(p)
 	return texts
 
+## appearance 选项原文（0=深色 / 1=浅色；显示时按当前语言翻译）
+const APPEARANCE_OPTION_TEXTS: Array[String] = ["深色", "浅色"]
+
 # 提供 appearance 选项（与 SettingList 中映射逻辑保持一致：0=深色 / 1=浅色）
 func _provide_appearance_options() -> Array:
-	return ["深色", "浅色"]
+	return APPEARANCE_OPTION_TEXTS.duplicate()
 
-# 提供 soundfont_select 选项
+# 提供 soundfont_select 选项（内部键仍用于配置匹配，仅展示时翻译内置后缀）
 func _provide_soundfont_options() -> Array:
 	var sf_list = _scan_all_soundfonts()
 	if sf_list.is_empty():
 		sf_list = ["GeneralUser-GS [内置]"]
-	return sf_list
+	var options: Array = []
+	for entry in sf_list:
+		options.append(I18n.resource_display_name(str(entry)))
+	return options
 
 ## ========== 文件扫描方法（从 SettingView 移入） ==========
 
@@ -1343,6 +1474,11 @@ func get_option_text(setting_id: String, index: int) -> String:
 	if index < 0 or index >= option_btn.item_count:
 		return ""
 	return option_btn.get_item_text(index)
+
+## 获取指定选项的原文（未翻译；用于音源文件名等需要写回配置的值）
+func _raw_option_text(setting_id: String, index: int) -> String:
+	return get_option_text(setting_id, index)
+
 
 ## ========== 可见性控制 ==========
 

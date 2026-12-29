@@ -73,6 +73,12 @@ func refresh() -> void:
 	_measure_and_scroll()
 
 
+## 实际显示文本：默认按原文显示，避免歌曲/谱面/玩家等业务数据名被词典误翻译；
+## 界面词条由调用方经 I18n.set_text() 翻译并绑定刷新
+func _display_text() -> String:
+	return _text
+
+
 ## 外部锁定并更新文字颜色（供不使用主题令牌的自定义配色使用）
 func set_locked_color(color: Color) -> void:
 	_locked_color = true
@@ -148,6 +154,12 @@ func _notification(what: int) -> void:
 		# 静止裁剪窗口 = 节点自身矩形
 		RenderingServer.canvas_item_set_clip(get_canvas_item(), true)
 		_draw_scroll_text()
+	elif what == NOTIFICATION_TRANSLATION_CHANGED:
+		if is_node_ready():
+			_measure_and_scroll()
+		else:
+			call_deferred("_measure_and_scroll")
+		queue_redraw()
 	elif what == NOTIFICATION_VISIBILITY_CHANGED:
 		# 显隐变化时同步活跃集，滚动管理器每帧只遍历当前可见项
 		var scroll_mgr := ServiceHub.textScroll
@@ -157,11 +169,13 @@ func _notification(what: int) -> void:
 
 ## 测量文本宽度并更新滚动注册
 func _measure_and_scroll() -> void:
+	if not is_node_ready():
+		return
 	_absorb_engine_text()
 	_scroll_offset = 0.0
 	var font := get_theme_font("font")
 	var font_size := get_theme_font_size("font_size")
-	_text_width = font.get_string_size(_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	_text_width = font.get_string_size(_display_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 
 	# 文字未溢出（含两端填充）：不滚动，避免刚好能塞下却顶着左边
 	if _text_width + 2 * end_padding <= size.x:
@@ -195,7 +209,8 @@ func _is_in_viewport() -> bool:
 ## 自绘单行文本（含滚动偏移、阴影、描边）
 func _draw_scroll_text() -> void:
 	_absorb_engine_text()
-	if _text.is_empty():
+	var shown_text := _display_text()
+	if shown_text.is_empty():
 		return
 	var font := get_theme_font("font")
 	var font_size := get_theme_font_size("font_size")
@@ -228,11 +243,11 @@ func _draw_scroll_text() -> void:
 
 	# 先画阴影（偏移重绘一层）
 	if shadow_color.a > 0.0:
-		draw_string(font, pos + shadow_offset, _text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, shadow_color)
+		draw_string(font, pos + shadow_offset, shown_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, shadow_color)
 
 	# 再画描边
 	if outline_size > 0:
-		draw_string_outline(font, pos, _text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, outline_size, outline_color)
+		draw_string_outline(font, pos, shown_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, outline_size, outline_color)
 
 	# 最后画主文本
-	draw_string(font, pos, _text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, text_color)
+	draw_string(font, pos, shown_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, text_color)

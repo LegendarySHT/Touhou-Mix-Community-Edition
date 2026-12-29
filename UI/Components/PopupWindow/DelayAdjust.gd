@@ -58,6 +58,18 @@ var _beat_off_timers: Array = []
 # 避免校准期间修改的全局音量污染后续 PlayView 播放
 var _saved_volume_db: float = NAN
 
+func _ready() -> void:
+	%BtStatus.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
+
+
+## 语言切换后刷新顶部蓝牙输出状态提示
+func _on_language_changed(_language_index: int) -> void:
+	if is_inside_tree():
+		_update_bt_status()
+
+
 # 启动校准：重置数据 + 启动 AdjustLine 单向循环动画
 func start_calibration(current_delay: int = 0) -> void:
 	_calib_active = true
@@ -187,9 +199,9 @@ func get_result() -> Dictionary:
 func _update_bt_status() -> void:
 	var is_bt := ServiceHub.audioBt.is_bluetooth_output()
 	var status := ServiceHub.audioBt.get_status_text()
-	%BtStatus.text = "当前音频输出：%s" % status
+	%BtStatus.text = I18n.fmt("当前音频输出：%s", [status])
 	if is_bt:
-		%BtStatus.text += "｜正在校准蓝牙延迟预设"
+		%BtStatus.text += I18n.t("｜正在校准蓝牙延迟预设")
 	# 开关初始状态从配置读取（默认开启）
 	var auto_off := ServiceHub.config.get_int("bt_auto_disable_performing_mode") == 1
 	_setting_bt_toggle = true

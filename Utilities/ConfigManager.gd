@@ -403,7 +403,9 @@ func set_value(key: String, value: Variant, section_hint: String = "", config: V
 	config[section][key] = value
 
 ## 保存配置到INI文件
-func save_config(file_path: String, config: Variant = null) -> bool:
+## preserve_runtime=true 时只写文件并刷新该文件缓存，不把传入配置合并替换当前活跃配置，
+## 用于局部落盘（如即时保存语言），避免用磁盘内容覆盖内存里尚未保存的运行时设置
+func save_config(file_path: String, config: Variant = null, preserve_runtime: bool = false) -> bool:
 	if config == null:
 		config = _current_config
 	
@@ -424,7 +426,7 @@ func save_config(file_path: String, config: Variant = null) -> bool:
 	# 清除该文件的缓存，避免后续加载读到旧缓存
 	# 同时更新为最新的配置
 	configs[file_path] = config
-	if file_path == USER_CONFIG_PATH:
+	if file_path == USER_CONFIG_PATH and not preserve_runtime:
 		# 用户配置可能只包含部分 section：先与默认配置合并再作为当前活跃配置，
 		# 避免部分写入后默认 section/key 从内存配置中丢失
 		var default_config = load_config(DEFAULT_CONFIG_PATH)

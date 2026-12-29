@@ -49,6 +49,11 @@ func _ready() -> void:
 	_setup_item_styles()
 	ThemeMGR.register_theme_applier(self)
 	apply_theme()
+	# 状态、名称、作者与统计行为业务数据或 I18n 译文，关闭自动翻译避免二次翻译
+	for node in [status_label, midi_name_label, author_label, data_label]:
+		(node as Control).auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 	await _init_fin
 	# 先置位 _has_ready 再刷新：_refresh_display 里据此走"复用"分支（含播放入场动画），
 	# 否则首次构建恒跳过动画（必须在 _play_refresh_slide_in / switch_cover_data 判断之前置位）
@@ -56,7 +61,17 @@ func _ready() -> void:
 	_refresh_display()
 
 func _exit_tree() -> void:
+	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.disconnect(_on_language_changed)
 	ThemeMGR.unregister_theme_applier(self)
+
+
+## 语言切换：刷新数据行中的格式化统计文案
+func _on_language_changed(_language_index: int) -> void:
+	if not is_inside_tree() or not _has_ready:
+		return
+	_update_data_text()
+	_refresh_author_text()
 
 ## 创建列表项边框、数据标签与状态标签的本地样式盒
 func _setup_item_styles() -> void:
@@ -188,19 +203,29 @@ func _apply_text_layout() -> void:
 ## 注:新建项若 path 暂不可用,start_cover_load 直接 return,由列表 trigger_cover_chain 统一重试
 func _refresh_display() -> void:
 	# 显示MIDI信息：下载/游玩/赞/踩，数字右对齐留六位
-	get_node("Data").text = "下载 %6d | 游玩 %6d | 赞 %6d | 踩 %6d" % [
-		item_dict.get("download_count", 0),
-		item_dict.get("trial_count", 0),
-		item_dict.get("up_count", 0),
-		item_dict.get("down_count", 0)]
+	_update_data_text()
 	status_label.text = String(item_dict.get("status", ""))
 	midi_name_label.text = String(item_dict.get("name", "")).strip_edges()
-	var artist := String(item_dict.get("artist_name", ""))
-	author_label.text = artist if not artist.is_empty() else "Unknown"
+	_refresh_author_text()
 
 	if _has_ready:
 		switch_cover_data()
 		_play_refresh_slide_in()
+
+
+## 作者为空时显示当前语言占位文案，作者名本身原样显示
+func _refresh_author_text() -> void:
+	var artist := String(item_dict.get("artist_name", ""))
+	author_label.text = artist if not artist.is_empty() else I18n.t("未知")
+
+
+## 数据行只依赖当前条目，语言切换与刷新共用
+func _update_data_text() -> void:
+	get_node("Data").text = I18n.fmt("下载 %6d | 游玩 %6d | 赞 %6d | 踩 %6d", [
+		item_dict.get("download_count", 0),
+		item_dict.get("trial_count", 0),
+		item_dict.get("up_count", 0),
+		item_dict.get("down_count", 0)])
 
 ## 复用刷新时的滑入动画：offset_transform_position_ratio.x 从 -2 回到 0
 ## 仅当项自然位置（ratio=0）与父级可见区域重合时播放；不可见则直接归零

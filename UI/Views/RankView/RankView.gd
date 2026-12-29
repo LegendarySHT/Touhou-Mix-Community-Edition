@@ -43,8 +43,17 @@ var _loading: bool = false
 var _gen: int = 0
 var _pending_center_scroll: bool = false
 var _state_error: bool = false
+## 当前状态文案的原文模板与参数：切语言时按新语言重算
+var _state_text_key: String = ""
+var _state_text_args: Array = []
+## 当前加载提示的原文 key
+var _loading_text_key: String = ""
 
 func _on_view_ready() -> void:
+	# 状态/副标题/加载提示统一由 I18n 产出译文，关闭自动翻译避免二次翻译
+	%SubtitleLabel.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%StateLabel.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%LoadingLabel.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	_setup_vlist()
 	%YearOption.item_confirmed.connect(_on_year_selected)
 	%RefreshBtn.pressed.connect(_on_refresh_pressed)
@@ -57,16 +66,34 @@ func _on_view_ready() -> void:
 		EvtBus.auth_changed.connect(_on_auth_changed)
 	if not get_viewport().size_changed.is_connected(_apply_design_scale):
 		get_viewport().size_changed.connect(_apply_design_scale)
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 	_apply_design_scale.call_deferred()
 	_populate_year_options()
+	_update_subtitle()
 	_apply_pending_request()
 
 func _on_view_exit() -> void:
+	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.disconnect(_on_language_changed)
 	if get_viewport() != null and get_viewport().size_changed.is_connected(_apply_design_scale):
 		get_viewport().size_changed.disconnect(_apply_design_scale)
 	if _vlist != null:
 		_vlist.release()
 		_vlist = null
+
+## 语言切换：刷新周期下拉、副标题、状态/加载提示与可见行提示
+func _on_language_changed(_language_index: int) -> void:
+	if not is_inside_tree():
+		return
+	_populate_year_options()
+	_update_subtitle()
+	if %StatePanel.visible and not _state_text_key.is_empty():
+		_apply_state_text()
+	if not _loading_text_key.is_empty():
+		%LoadingLabel.text = I18n.t(_loading_text_key)
+	if _vlist != null:
+		_vlist.refresh_all()
 
 func _focus_default() -> Control:
 	if %RetryBtn.visible:
@@ -256,9 +283,11 @@ func _populate_year_options() -> void:
 	for i in entries.size():
 		var y := int(entries[i])
 		if y == 0:
-			option.add_item("累计总榜")
+			option.add_item(I18n.t("累计总榜"))
 		else:
-			option.add_item("%d 年度" % y)
+			option.add_item(I18n.fmt("%d 年度", [y]))
+		# 文本已是当前语言译文，关闭自动翻译避免二次翻译
+		option.set_item_auto_translate_mode(i, Control.AUTO_TRANSLATE_MODE_DISABLED)
 		option.set_item_metadata(i, y)
 		if y == _year:
 			selected = i
@@ -337,7 +366,8 @@ func _reload() -> void:
 		offset = maxi(target_rank - 1 - INITIAL_ROWS_BEFORE, 0)
 	_loading = true
 	%LoadingLabel.visible = true
-	%LoadingLabel.text = "正在加载…"
+	_loading_text_key = "正在加载…"
+	%LoadingLabel.text = I18n.t(_loading_text_key)
 	_show_state("正在加载排行榜…", false)
 	_request_initial(gen, offset, target_rank > 0)
 
@@ -353,7 +383,8 @@ func _request_initial(gen: int, offset: int, retry_tail: bool) -> void:
 		%LoadingLabel.visible = false
 		_state_error = true
 		if _entries.is_empty():
-			_show_state(_error_text(result), true)
+			var error: Array = _error_text(result)
+			_show_state(str(error[0]), true, error[1])
 		return
 	var entries: Array = data["entries"]
 	var total := int(data["total"])
@@ -426,7 +457,8 @@ func _start_edge_load(up: bool) -> void:
 			return
 	_loading = true
 	%LoadingLabel.visible = true
-	%LoadingLabel.text = "加载中…"
+	_loading_text_key = "加载中…"
+	%LoadingLabel.text = I18n.t(_loading_text_key)
 	_request_edge(_gen, offset, limit, up)
 
 func _request_edge(gen: int, offset: int, limit: int, up: bool) -> void:
@@ -498,16 +530,17 @@ func _extract_page(result: Dictionary) -> Dictionary:
 		"available_years": years,
 	}
 
-func _error_text(result: Dictionary) -> String:
+## 返回 [原文模板, 参数]：错误文案随语言切换重算
+func _error_text(result: Dictionary) -> Array:
 	var status := int(result.get("status", 0))
 	if status == 429:
-		return "请求过于频繁，请稍后再试"
+		return ["请求过于频繁，请稍后再试", []]
 	if status >= 400:
-		return "排行榜加载失败（HTTP %d）" % status
+		return ["排行榜加载失败（HTTP %d）", [status]]
 	var detail := str(result.get("error", "")).strip_edges()
 	if not detail.is_empty():
-		return "排行榜加载失败：%s" % detail
-	return "排行榜加载失败，请检查网络后重试"
+		return ["排行榜加载失败：%s", [detail]]
+	return ["排行榜加载失败，请检查网络后重试", []]
 
 # ========== 定位与状态显示 ==========
 
@@ -541,18 +574,26 @@ func _try_center_scroll() -> void:
 	_pending_center_scroll = false
 
 func _update_subtitle() -> void:
-	var period_text := "累计所有年份的完整演奏成绩"
+	var period_text := I18n.t("累计所有年份的完整演奏成绩")
 	if _year > 0:
-		period_text = "%d 年度完整演奏成绩（按 UTC+8 自然年）" % _year
+		period_text = I18n.fmt("%d 年度完整演奏成绩（按 UTC+8 自然年）", [_year])
 	if _total > 0:
-		%SubtitleLabel.text = "共 %s 位玩家 · %s" % [StoreIcons.format_score(_total), period_text]
+		%SubtitleLabel.text = I18n.fmt("共 %s 位玩家 · %s", [StoreIcons.format_score(_total), period_text])
 	else:
 		%SubtitleLabel.text = period_text
 
-func _show_state(text: String, show_retry: bool) -> void:
-	%StateLabel.text = text
+func _show_state(text_key: String, show_retry: bool, args: Array = []) -> void:
+	_state_text_key = text_key
+	_state_text_args = args
 	%RetryBtn.visible = show_retry
 	%StatePanel.visible = true
+	_apply_state_text()
+
+func _apply_state_text() -> void:
+	%StateLabel.text = I18n.t(_state_text_key) if _state_text_args.is_empty() \
+		else I18n.fmt(_state_text_key, _state_text_args)
 
 func _hide_state() -> void:
+	_state_text_key = ""
+	_state_text_args = []
 	%StatePanel.visible = false

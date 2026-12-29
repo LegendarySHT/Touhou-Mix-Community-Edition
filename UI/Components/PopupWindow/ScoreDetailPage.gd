@@ -207,15 +207,48 @@ func _ready() -> void:
 		_judge_color_labels.append({"label": judge_names[i], "color": JUDGE_COLORS[i]})
 		_judge_color_labels.append({"label": judge_values[i], "color": JUDGE_COLORS[i]})
 	_replay_row_value = %ExtraReplayValue
+	# 这些节点接收 I18n 译文、格式化结果或原始数据，关闭引擎自动翻译避免二次翻译
+	for node in [%NameLabel, %HandleLabel, %MetaLabel, %ScoreLabel, %AccLabel, %RankLabel,
+			%PpLabel, %GradeLabel, %PerfectValue, %GreatValue, %GoodValue, %BadValue, %MissValue,
+			%StatComboValue, %StatNotesValue, %StatDurationValue, %StatSamplesValue,
+			%AccuracyHint, %EarlyLabel, %LateLabel, %TimingMeanValue, %TimingStddevValue,
+			%TimingHistogramHint, %ExtraPlatformValue, %ExtraTimeCaption, %ExtraTimeValue,
+			%ExtraDurationValue, %ExtraScoreIdValue, %ExtraMidiHashValue, %ExtraReplayValue,
+			%ReplaySchemaVersionValue, %ReplayGeneratorVersionValue, %ReplayJudgeVersionValue,
+			%ReplayScoreVersionValue, %ReplayVerifierVersionValue, %ReplayVerifyStatusValue,
+			%ReplayVerifiedAtValue, %ReplayPayloadBytesValue, %ReplayPayloadShaValue, %HandleHint]:
+		node.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	# 底部操作按钮 tooltip 由 I18n 产出或为数据，关闭自动翻译避免二次翻译
+	for btn in [%ChartBtn, %ProfileBtn, %ReplayBtn, %ReportBtn]:
+		btn.tooltip_auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%ExtraReplayValue.tooltip_auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	_select_tab(0)
 	if ThemeMGR:
 		ThemeMGR.register_theme_applier(self)
 	apply_theme()
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 
 
 func _exit_tree() -> void:
 	if ThemeMGR:
 		ThemeMGR.unregister_theme_applier(self)
+
+## 语言切换后按新语言重建动态文本，保留当前页签与滚动位置
+func _on_language_changed(_language_index: int) -> void:
+	if not is_inside_tree() or _record.is_empty():
+		return
+	var scroll_value: int = %Scroll.scroll_vertical if is_instance_valid(%Scroll) else 0
+	_fill_player_card()
+	_build_stats_pane()
+	_build_config_pane()
+	_build_extra_pane()
+	_update_action_hint()
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
+	if is_instance_valid(%Scroll):
+		%Scroll.scroll_vertical = scroll_value
 
 
 func apply_theme() -> void:
@@ -343,15 +376,16 @@ func set_replay_stats_state(state: String) -> void:
 func apply_replay_stats(stats: Dictionary) -> void:
 	_replay_stats = stats.duplicate(true) if not stats.is_empty() else {}
 	_replay_stats_state = ""
-	var scroll_value: int = %Scroll.scroll_vertical
+	var scroll_value: int = %Scroll.scroll_vertical if is_instance_valid(%Scroll) else 0
 	_build_stats_pane()
 	_build_config_pane()
 	_build_extra_pane()
 	_refresh_player_header_texts()
-	if is_inside_tree():
-		await get_tree().process_frame
-		if is_instance_valid(%Scroll):
-			%Scroll.scroll_vertical = scroll_value
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
+	if is_instance_valid(%Scroll):
+		%Scroll.scroll_vertical = scroll_value
 
 
 ## 注入公开玩家资料/统计（成绩详情页打开时由宿主补全头像、昵称、简介与总 PP）
@@ -364,12 +398,13 @@ func apply_player_profile(profile: Dictionary, stats: Dictionary = {}) -> void:
 		_apply_stats_fields(stats)
 	_avatar_version += 1
 	_fill_player_card()
-	var scroll_value: int = %Scroll.scroll_vertical
+	var scroll_value: int = %Scroll.scroll_vertical if is_instance_valid(%Scroll) else 0
 	_build_extra_pane()
-	if is_inside_tree():
-		await get_tree().process_frame
-		if is_instance_valid(%Scroll):
-			%Scroll.scroll_vertical = scroll_value
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
+	if is_instance_valid(%Scroll):
+		%Scroll.scroll_vertical = scroll_value
 
 
 ## 把公开资料字段合并进当前成绩记录
@@ -428,18 +463,21 @@ func _refresh_player_header_texts() -> void:
 
 ## 重建成绩数据页与配置页（加载状态变化会影响配置页的音轨配置提示）并保持滚动位置
 func _refresh_stats_pane() -> void:
+	if not is_inside_tree() or not is_instance_valid(%Scroll):
+		return
 	var scroll_value: int = %Scroll.scroll_vertical
 	_build_stats_pane()
 	_build_config_pane()
-	if is_inside_tree():
-		await get_tree().process_frame
-		if is_instance_valid(%Scroll):
-			%Scroll.scroll_vertical = scroll_value
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
+	if is_instance_valid(%Scroll):
+		%Scroll.scroll_vertical = scroll_value
 
 
 ## 在当前页底部提示行显示操作结果（供 PopupWindow 在未接入后端时反馈）
 func show_hint(text: String) -> void:
-	%HandleHint.text = text if not text.is_empty() else _default_hint()
+	%HandleHint.text = I18n.t(text) if not text.is_empty() else I18n.t(_default_hint())
 
 
 # ── 页签切换 ──────────────────────────────────────────
@@ -481,30 +519,30 @@ func _fill_player_card() -> void:
 	var rank_keys: Array = ["_leaderboard_rank", "leaderboardRank", "rankPosition", "position"]
 	var rank_pos_raw := _record_int_opt(rank_keys)
 	if rank_pos_raw["found"] and int(rank_pos_raw["value"]) > 0:
-		%RankLabel.text = "第 %d 名" % int(rank_pos_raw["value"])
+		%RankLabel.text = I18n.fmt("第 %d 名", [int(rank_pos_raw["value"])])
 		%RankLabel.visible = true
 	elif _record_value(rank_keys)["found"]:
-		%RankLabel.text = "未上榜"
+		%RankLabel.text = I18n.t("未上榜")
 		%RankLabel.visible = true
 	else:
 		# 游玩记录等数据源不带名次字段，隐藏而非显示占位横线
 		%RankLabel.text = ""
 		%RankLabel.visible = false
 	var pp_raw := _record_float_opt(["pp", "performancePoint", "performance_point"])
-	%PpLabel.text = "%.2f pp" % float(pp_raw["value"]) if pp_raw["found"] else "—"
+	%PpLabel.text = I18n.fmt("%.2f pp", [float(pp_raw["value"])]) if pp_raw["found"] else "—"
 	%GradeLabel.text = _record_str_or_missing(["rank", "grade"])
 	_load_avatar()
 
 
 func _display_name() -> String:
 	if _is_local_best():
-		return "本机最佳成绩"
-	return _pick_str(["displayName", "display_name", "nickname", "username"], "Anonymous")
+		return I18n.t("本机最佳成绩")
+	return _pick_str(["displayName", "display_name", "nickname", "username"], I18n.t("未知玩家"))
 
 
 func _player_subline_text() -> String:
 	if _is_local_best():
-		return "离线本地记录"
+		return I18n.t("离线本地记录")
 	var level_raw := _record_int_opt(["level", "playerLevel", "userLevel"])
 	var total_pp_raw := _record_float_opt([
 		"totalPp", "totalPP", "total_pp", "playerPp", "player_pp", "playerTotalPp",
@@ -516,21 +554,21 @@ func _player_subline_text() -> String:
 		level = int(floor(sqrt(max(0.0, float(total_pp_raw["value"])))))
 	var parts: Array[String] = []
 	if level >= 0:
-		parts.append("Lv.%d" % level)
+		parts.append(I18n.fmt("Lv.%d", [level]))
 	if total_pp_raw["found"]:
-		parts.append("总 PP %.2f" % float(total_pp_raw["value"]))
-	return " · ".join(parts) if not parts.is_empty() else "总 PP 与等级未提供"
+		parts.append(I18n.fmt("总 PP %.2f", [float(total_pp_raw["value"])]))
+	return " · ".join(parts) if not parts.is_empty() else I18n.t("总 PP 与等级未提供")
 
 
 func _meta_text() -> String:
 	var parts: Array[String] = []
 	var platform := _platform_text()
-	if platform != NOT_PROVIDED:
+	if platform != I18n.t(NOT_PROVIDED):
 		parts.append(platform)
 	var time_text := _time_text()
-	if time_text != NOT_PROVIDED:
-		parts.append("%s %s" % [_time_caption(), time_text])
-	return " · ".join(parts) if not parts.is_empty() else "设备平台与上传时间未提供"
+	if time_text != I18n.t(NOT_PROVIDED):
+		parts.append(I18n.fmt("%s %s", [I18n.t(_time_caption()), time_text]))
+	return " · ".join(parts) if not parts.is_empty() else I18n.t("设备平台与上传时间未提供")
 
 
 func _load_avatar() -> void:
@@ -559,7 +597,7 @@ func _accuracy_text() -> String:
 		return "—"
 	var acc := float(raw["value"])
 	var pct := acc * 100.0 if acc <= 1.5 else acc
-	return "%.2f%%" % pct
+	return I18n.fmt("%.2f%%", [pct])
 
 
 # ── 成绩数据页 ────────────────────────────────────────
@@ -585,7 +623,7 @@ func _build_stats_pane() -> void:
 			acc_hint = "正在从回放计算准度曲线…"
 		elif _replay_stats_state == "unavailable":
 			acc_hint = "该成绩未附带准度数据，且无法从回放计算准度曲线。"
-		%AccuracyHint.text = acc_hint
+		%AccuracyHint.text = I18n.t(acc_hint)
 		%AccuracyHint.visible = true
 		%AccuracyHistoryChart.visible = false
 	else:
@@ -595,10 +633,10 @@ func _build_stats_pane() -> void:
 
 	var early_raw := _record_int_opt(["earlyCount", "early_count"])
 	var late_raw := _record_int_opt(["lateCount", "late_count"])
-	%EarlyLabel.text = "EARLY %s" % (
-		str(int(early_raw["value"])) if early_raw["found"] else "—")
-	%LateLabel.text = "LATE %s" % (
-		str(int(late_raw["value"])) if late_raw["found"] else "—")
+	%EarlyLabel.text = I18n.fmt("EARLY %s", [
+		str(int(early_raw["value"])) if early_raw["found"] else "—"])
+	%LateLabel.text = I18n.fmt("LATE %s", [
+		str(int(late_raw["value"])) if late_raw["found"] else "—"])
 	if early_raw["found"] or late_raw["found"]:
 		%MeterBar.visible = true
 		%TimingNoSplitHint.visible = false
@@ -622,12 +660,12 @@ func _build_stats_pane() -> void:
 		%HistogramTitle.visible = false
 		%TimingHistogramChart.visible = false
 		%TimingHistogramHint.visible = true
-		%TimingHistogramHint.text = "正在从回放计算偏移分布…"
+		%TimingHistogramHint.text = I18n.t("正在从回放计算偏移分布…")
 	else:
 		%HistogramTitle.visible = false
 		%TimingHistogramChart.visible = false
 		%TimingHistogramHint.visible = true
-		%TimingHistogramHint.text = "该成绩未附带偏移分布数据"
+		%TimingHistogramHint.text = I18n.t("该成绩未附带偏移分布数据")
 
 
 func _accuracy_history() -> Dictionary:
@@ -788,7 +826,7 @@ func _histogram_has_data(histogram: PackedInt32Array) -> bool:
 
 func _format_combo() -> String:
 	var raw := _record_int_opt(["maxCombo", "max_combo"])
-	return str(int(raw["value"])) if raw["found"] else NOT_PROVIDED
+	return str(int(raw["value"])) if raw["found"] else I18n.t(NOT_PROVIDED)
 
 
 func _format_total_notes() -> String:
@@ -800,20 +838,20 @@ func _format_total_notes() -> String:
 		for v in _judge_counts():
 			total += v
 		return str(total)
-	return NOT_PROVIDED
+	return I18n.t(NOT_PROVIDED)
 
 
 func _format_play_duration() -> String:
 	var raw := _record_float_opt(["playDurationMs", "play_duration_ms"])
 	if not raw["found"]:
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	var ms := float(raw["value"])
 	if ms <= 0.0:
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	var seconds := int(round(ms / 1000.0))
 	var formatted := StoreIconsLib.format_duration(seconds)
 	if formatted.is_empty():
-		return "%.1f 秒" % (ms / 1000.0)
+		return I18n.fmt("%.1f 秒", [ms / 1000.0])
 	return formatted
 
 
@@ -825,22 +863,22 @@ func _format_timing_sample_count() -> String:
 	var late_raw := _record_int_opt(["lateCount", "late_count"])
 	if early_raw["found"] or late_raw["found"]:
 		return str(int(early_raw["value"]) + int(late_raw["value"]))
-	return NOT_PROVIDED
+	return I18n.t(NOT_PROVIDED)
 
 
 func _format_timing_mean() -> String:
 	var raw := _record_float_opt(["timingMeanMs", "timing_mean_ms"])
 	if not raw["found"]:
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	var v := float(raw["value"])
-	return "0.00 ms" if absf(v) < 0.005 else "%+.2f ms" % v
+	return I18n.t("0.00 ms") if absf(v) < 0.005 else I18n.fmt("%+.2f ms", [v])
 
 
 func _format_timing_stddev() -> String:
 	var raw := _record_float_opt(["timingStddevMs", "timing_stddev_ms"])
 	if not raw["found"]:
-		return NOT_PROVIDED
-	return "%.2f ms" % float(raw["value"])
+		return I18n.t(NOT_PROVIDED)
+	return I18n.fmt("%.2f ms", [float(raw["value"])])
 
 
 # ── 用户配置页 ────────────────────────────────────────
@@ -1034,13 +1072,13 @@ func _track_raw(keys: Array) -> Dictionary:
 func _fmt_input_mode() -> String:
 	var mode := _config_mode_keyboard()
 	if mode == 1:
-		return "键盘模式"
+		return I18n.t("键盘模式")
 	if mode == 0:
-		return "触屏模式"
+		return I18n.t("触屏模式")
 	var raw := _cfg_raw("keyboard_mode")
 	if raw["found"]:
 		return str(raw["value"])
-	return NOT_PROVIDED
+	return I18n.t(NOT_PROVIDED)
 
 
 func _config_mode_keyboard() -> int:
@@ -1067,7 +1105,7 @@ func _config_mode_keyboard() -> int:
 func _fmt_difficulty() -> String:
 	var raw := _cfg_raw("difficulty")
 	if not raw["found"]:
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	var value = raw["value"]
 	var id := -1
 	if value is int or value is float:
@@ -1075,9 +1113,9 @@ func _fmt_difficulty() -> String:
 	elif value is String and value.strip_edges().is_valid_int():
 		id = value.strip_edges().to_int()
 	if id >= 0 and id < DIFFICULTY_NAMES.size():
-		return "%s（%d）" % [DIFFICULTY_NAMES[id], id]
+		return I18n.fmt("%s（%d）", [DIFFICULTY_NAMES[id], id])
 	var text := str(value).strip_edges()
-	return text if not text.is_empty() else NOT_PROVIDED
+	return text if not text.is_empty() else I18n.t(NOT_PROVIDED)
 
 
 func _lane_count_raw() -> Dictionary:
@@ -1125,10 +1163,10 @@ func _fmt_keyboard_keys() -> String:
 			return keys_text
 	var mode := _config_mode_keyboard()
 	if mode == 1:
-		return NOT_RECORDED
+		return I18n.t(NOT_RECORDED)
 	if mode == 0:
-		return "触屏模式不使用"
-	return NOT_PROVIDED
+		return I18n.t("触屏模式不使用")
+	return I18n.t(NOT_PROVIDED)
 
 
 ## 有效轨道数：两种模式统一显示为同一行，优先用回放头记录的实际生效轨道数
@@ -1138,27 +1176,27 @@ func _fmt_effective_lanes() -> String:
 		"effectiveLaneCount", "effective_lane_count", "judgeLaneCount",
 	])
 	if effective["found"]:
-		return "%d 轨" % int(effective["value"])
+		return I18n.fmt("%d 轨", [int(effective["value"])])
 	if mode == 1:
 		var kb := _keyboard_lane_count_raw()
-		return "%d 轨" % int(kb["value"]) if kb["found"] else NOT_PROVIDED
+		return I18n.fmt("%d 轨", [int(kb["value"])]) if kb["found"] else I18n.t(NOT_PROVIDED)
 	if mode == 0:
 		var touch := _lane_count_raw()
-		return "%d 轨" % int(touch["value"]) if touch["found"] else NOT_PROVIDED
+		return I18n.fmt("%d 轨", [int(touch["value"])]) if touch["found"] else I18n.t(NOT_PROVIDED)
 	if _cfg_raw("keyboard_mode_keys")["found"]:
 		var kb_fallback := _keyboard_lane_count_raw()
 		if kb_fallback["found"]:
-			return "%d 轨" % int(kb_fallback["value"])
+			return I18n.fmt("%d 轨", [int(kb_fallback["value"])])
 	var lane_fallback := _lane_count_raw()
 	if lane_fallback["found"]:
-		return "%d 轨" % int(lane_fallback["value"])
-	return NOT_PROVIDED
+		return I18n.fmt("%d 轨", [int(lane_fallback["value"])])
+	return I18n.t(NOT_PROVIDED)
 
 
 func _fmt_block_size() -> String:
 	var raw := _cfg_raw("block_size")
 	if not raw["found"]:
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	var v := _to_float(raw["value"])
 	return _trim_number(v) if not is_nan(v) else str(raw["value"])
 
@@ -1166,7 +1204,7 @@ func _fmt_block_size() -> String:
 func _fmt_long_scaling() -> String:
 	var raw := _cfg_raw("long_block_length_scaling")
 	if not raw["found"]:
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	var v := _to_float(raw["value"])
 	if is_nan(v):
 		return str(raw["value"])
@@ -1178,51 +1216,51 @@ func _fmt_long_scaling() -> String:
 func _fmt_long_max_time() -> String:
 	var raw := _cfg_raw("long_block_max_time")
 	if not raw["found"]:
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	var v := _to_float(raw["value"])
 	if is_nan(v):
 		return str(raw["value"])
 	if v <= 0.0:
-		return "0 s（不限制）"
-	return "%s s" % _trim_number(v)
+		return I18n.t("0 s（不限制）")
+	return I18n.fmt("%s s", [_trim_number(v)])
 
 
 func _fmt_config_number(canonical: String, unit: String, zero_unlimited: bool = false) -> String:
 	var raw := _cfg_raw(canonical)
 	if not raw["found"]:
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	var v := _to_float(raw["value"])
 	if is_nan(v):
 		return str(raw["value"])
 	var text := _trim_number(v)
 	if not unit.is_empty():
-		text += " " + unit
+		text += " " + I18n.t(unit)
 	if zero_unlimited and is_zero_approx(v):
-		text += "（不限制）"
+		text += I18n.t("（不限制）")
 	return text
 
 
 func _fmt_bool(canonical: String) -> String:
 	var raw := _cfg_raw(canonical)
 	if not raw["found"]:
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	var value = raw["value"]
 	if value is bool:
-		return "开启" if value else "关闭"
+		return I18n.t("开启" if value else "关闭")
 	if value is int or value is float:
-		return "开启" if not is_zero_approx(float(value)) else "关闭"
+		return I18n.t("开启" if not is_zero_approx(float(value)) else "关闭")
 	var text := str(value).strip_edges().to_lower()
 	if text in ["1", "true", "on", "yes", "开启"]:
-		return "开启"
+		return I18n.t("开启")
 	if text in ["0", "false", "off", "no", "关闭"]:
-		return "关闭"
+		return I18n.t("关闭")
 	return str(value)
 
 
 func _fmt_note_fall_mode() -> String:
 	var raw := _cfg_raw("note_fall_mode")
 	if not raw["found"]:
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	var value = raw["value"]
 	var mode := -1
 	if value is int or value is float:
@@ -1231,11 +1269,11 @@ func _fmt_note_fall_mode() -> String:
 		mode = str(value).strip_edges().to_int()
 	match mode:
 		0:
-			return "匀速"
+			return I18n.t("匀速")
 		1:
-			return "加速下落"
+			return I18n.t("加速下落")
 		2:
-			return "自定义"
+			return I18n.t("自定义")
 		_:
 			return str(value)
 
@@ -1243,21 +1281,21 @@ func _fmt_note_fall_mode() -> String:
 func _fmt_note_fall_time() -> String:
 	var raw := _cfg_raw("note_fall_time")
 	if not raw["found"]:
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	var value := _to_float(raw["value"])
 	if is_nan(value):
 		return str(raw["value"])
-	return "%.2f s" % value
+	return I18n.fmt("%.2f s", [value])
 
 
 func _fmt_fall_speed_multiplier() -> String:
 	var raw := _cfg_raw("note_fall_speed_after_judge_multiplier")
 	if not raw["found"]:
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	var value := _to_float(raw["value"])
 	if is_nan(value):
 		return str(raw["value"])
-	return "%.2f×" % value
+	return I18n.fmt("%.2f×", [value])
 
 
 func _cfg_option_int(canonical: String) -> int:
@@ -1273,12 +1311,12 @@ func _cfg_option_int(canonical: String) -> int:
 func _fmt_judge_criteria() -> String:
 	var mode := _cfg_option_int("judge_criteria")
 	if mode < 0:
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	match mode:
 		0:
-			return "最临近"
+			return I18n.t("最临近")
 		1:
-			return "最佳时机(先现先判)"
+			return I18n.t("最佳时机(先现先判)")
 		_:
 			return str(mode)
 
@@ -1286,20 +1324,20 @@ func _fmt_judge_criteria() -> String:
 func _fmt_judge_window() -> String:
 	var option := _cfg_option_int("judge_window_ms")
 	if option < 0:
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	var options: Array[String] = ["垂直全幅", "1s", "500ms", "250ms"]
 	if option < options.size():
-		return options[option]
+		return I18n.t(options[option])
 	return str(option)
 
 
 func _fmt_judge_invalid_timing() -> String:
 	var option := _cfg_option_int("judge_invalid_timing")
 	if option < 0:
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	var options: Array[String] = ["立即", "Perfect后", "Great后", "Good后"]
 	if option < options.size():
-		return options[option]
+		return I18n.t(options[option])
 	return str(option)
 
 
@@ -1322,39 +1360,39 @@ func _fmt_judge_windows() -> String:
 			parts.append(str(raw["value"]))
 			continue
 		parts.append(str(int(round(value * 1000.0))))
-	return "%s ms" % " / ".join(parts)
+	return I18n.fmt("%s ms", [" / ".join(parts)])
 
 
 func _fmt_long_connect_mode() -> String:
 	var raw := _cfg_raw("long_connect_center")
 	if not raw["found"]:
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	var value = raw["value"]
 	if value is bool:
-		return "中心连接" if value else "边缘连接"
+		return I18n.t("中心连接" if value else "边缘连接")
 	if value is int or value is float:
-		return "中心连接" if not is_zero_approx(float(value)) else "边缘连接"
+		return I18n.t("中心连接" if not is_zero_approx(float(value)) else "边缘连接")
 	var text := str(value).strip_edges().to_lower()
 	if text in ["1", "true", "on", "yes", "center", "中心", "中心连接"]:
-		return "中心连接"
+		return I18n.t("中心连接")
 	if text in ["0", "false", "off", "no", "edge", "边缘", "边缘连接"]:
-		return "边缘连接"
+		return I18n.t("边缘连接")
 	return str(value)
 
 
 func _fmt_px_int(canonical: String) -> String:
 	var raw := _cfg_raw(canonical)
 	if not raw["found"]:
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	var value := _to_float(raw["value"])
 	if is_nan(value):
 		return str(raw["value"])
-	return "%d px" % int(round(value))
+	return I18n.fmt("%d px", [int(round(value))])
 
 
 func _trim_number(v: float) -> String:
 	if is_nan(v):
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	if is_equal_approx(v, roundf(v)):
 		return str(int(roundf(v)))
 	return String.num(v, 4)
@@ -1364,16 +1402,16 @@ func _track_config_text() -> String:
 	var raw := _track_raw(TRACK_CONFIG_KEYS)
 	if not raw["found"]:
 		if _replay_stats_state == "loading":
-			return "加载中…"
+			return I18n.t("加载中…")
 		if _replay_stats_state == "unavailable":
-			return "无法从回放解析音轨配置"
-		return NOT_PROVIDED
+			return I18n.t("无法从回放解析音轨配置")
+		return I18n.t(NOT_PROVIDED)
 	var value = raw["value"]
 	if not (value is Dictionary):
 		return str(value)
 	var dict: Dictionary = value
 	if dict.is_empty():
-		return "空（未启用轨道）"
+		return I18n.t("空（未启用轨道）")
 	# 按通道汇总启用的轨道：CH0:轨1,轨2; CH1:轨3
 	var channel_tracks: Dictionary = {}
 	for key in dict.keys():
@@ -1388,7 +1426,7 @@ func _track_config_text() -> String:
 				channel_tracks[channel_key] = {}
 			(channel_tracks[channel_key] as Dictionary)[track_key] = true
 	if channel_tracks.is_empty():
-		return "空（未启用轨道）"
+		return I18n.t("空（未启用轨道）")
 	var channel_keys: Array = channel_tracks.keys()
 	channel_keys.sort_custom(_index_key_less)
 	var parts: Array[String] = []
@@ -1397,8 +1435,8 @@ func _track_config_text() -> String:
 		tracks.sort_custom(_index_key_less)
 		var track_labels: Array[String] = []
 		for track_key in tracks:
-			track_labels.append("轨%s" % str(track_key))
-		parts.append("CH%s:%s" % [str(channel_key), ",".join(track_labels)])
+			track_labels.append(I18n.fmt("轨%s", [str(track_key)]))
+		parts.append(I18n.fmt("CH%s:%s", [str(channel_key), ",".join(track_labels)]))
 	return "; ".join(parts)
 
 
@@ -1423,14 +1461,14 @@ func _index_key_less(a: Variant, b: Variant) -> bool:
 
 func _fmt_bool_value(value: Variant) -> String:
 	if value is bool:
-		return "开启" if value else "关闭"
+		return I18n.t("开启" if value else "关闭")
 	if value is int or value is float:
-		return "开启" if not is_zero_approx(float(value)) else "关闭"
+		return I18n.t("开启" if not is_zero_approx(float(value)) else "关闭")
 	var text := str(value).strip_edges().to_lower()
 	if text in ["1", "true", "on", "yes", "开启"]:
-		return "开启"
+		return I18n.t("开启")
 	if text in ["0", "false", "off", "no", "关闭"]:
-		return "关闭"
+		return I18n.t("关闭")
 	return str(value)
 
 
@@ -1441,21 +1479,21 @@ func _build_extra_pane() -> void:
 	%ExtraTimeCaption.text = _time_caption()
 	%ExtraTimeValue.text = _time_text()
 	%ExtraDurationValue.text = _format_play_duration()
-	%ExtraScoreIdValue.text = _pick_str(["id", "scoreId", "score_id"], NOT_PROVIDED)
+	%ExtraScoreIdValue.text = _pick_str(["id", "scoreId", "score_id"], I18n.t(NOT_PROVIDED))
 	%ExtraMidiHashValue.text = _midi_hash_text()
 	_replay_row_value = %ExtraReplayValue
 	_replay_row_value.text = _replay_text()
-	_replay_row_value.tooltip_text = _replay_meta_hint
+	_replay_row_value.tooltip_text = _replay_tooltip_text()
 	_rebuild_replay_meta_extra_section()
 
 
 func _platform_text() -> String:
 	var raw := _record_value(["platform", "devicePlatform", "device_platform", "os", "clientPlatform", "client_platform"])
 	if not raw["found"]:
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	var text := str(raw["value"]).strip_edges()
 	if text.is_empty():
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	match text.to_lower():
 		"windows", "win32":
 			return "Windows"
@@ -1473,26 +1511,26 @@ func _platform_text() -> String:
 
 func _time_caption() -> String:
 	if _is_local_best():
-		return "记录时间"
+		return I18n.t("记录时间")
 	var raw := _record_value(["uploadedAt", "uploaded_at", "playedAt", "played_at", "createdAt", "created_at"])
 	if not raw["found"]:
-		return "记录时间"
+		return I18n.t("记录时间")
 	var matched := str(raw.get("matched", ""))
 	if matched == "playedAt" or matched == "played_at":
-		return "游玩时间"
-	return "上传时间"
+		return I18n.t("游玩时间")
+	return I18n.t("上传时间")
 
 
 func _time_text() -> String:
 	var raw := _record_value(["uploadedAt", "uploaded_at", "playedAt", "played_at", "createdAt", "created_at", "timestamp", "time"])
 	if not raw["found"]:
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	var value = raw["value"]
 	if value is int or value is float:
 		return _time_text_from_unix(int(value))
 	var text := str(value).strip_edges()
 	if text.is_empty():
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	if text.is_valid_int():
 		return _time_text_from_unix(text.to_int())
 	return _format_datetime_text(text)
@@ -1507,7 +1545,7 @@ func _time_text_from_unix(unix: int) -> String:
 
 
 func _midi_hash_text() -> String:
-	return _pick_str(["_midi_hash", "midiHash", "midi_hash", "hash"], NOT_PROVIDED)
+	return _pick_str(["_midi_hash", "midiHash", "midi_hash", "hash"], I18n.t(NOT_PROVIDED))
 
 
 func _replay_text() -> String:
@@ -1519,7 +1557,7 @@ func _replay_text() -> String:
 			if not status_text.is_empty():
 				parts.append(_verify_status_text(status_text))
 		if parts.is_empty():
-			parts.append("可用")
+			parts.append(I18n.t("可用"))
 		var bytes_raw := _meta_value(_replay_meta, "payloadBytes")
 		if bytes_raw["found"]:
 			var bytes_float := _to_float(bytes_raw["value"])
@@ -1527,32 +1565,32 @@ func _replay_text() -> String:
 				parts.append(_format_payload_bytes(int(round(bytes_float))))
 		return " · ".join(parts)
 	if _replay_meta_state == "loading":
-		return "加载中…"
+		return I18n.t("加载中…")
 	if _replay_meta_state == "not_found":
-		return _replay_meta_hint if not _replay_meta_hint.is_empty() else "该成绩暂无回放"
+		return I18n.t(_replay_meta_hint) if not _replay_meta_hint.is_empty() else I18n.t("该成绩暂无回放")
 	if _replay_meta_state == "error":
-		return _replay_meta_hint if not _replay_meta_hint.is_empty() else "回放信息获取失败"
+		return I18n.t(_replay_meta_hint) if not _replay_meta_hint.is_empty() else I18n.t("回放信息获取失败")
 	if _is_local_best():
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	var has_replay_raw := _record_value(["hasReplay", "has_replay"])
-	if has_replay_raw["found"] and _fmt_bool_value(has_replay_raw["value"]) == "开启":
-		return "可用"
+	if has_replay_raw["found"] and _fmt_bool_value(has_replay_raw["value"]) == I18n.t("开启"):
+		return I18n.t("可用")
 	var url := _pick_str(["replayUrl", "replay_url"], "")
 	if not url.is_empty():
-		return "可用"
-	return NOT_PROVIDED
+		return I18n.t("可用")
+	return I18n.t(NOT_PROVIDED)
 
 
 func _verify_status_text(status: String) -> String:
-	return str(VERIFY_STATUS_NAMES.get(status, status))
+	return I18n.t(str(VERIFY_STATUS_NAMES.get(status, status)))
 
 
 func _format_payload_bytes(bytes: int) -> String:
 	if bytes < 1024:
-		return "%d B" % bytes
+		return I18n.fmt("%d B", [bytes])
 	if bytes < 1024 * 1024:
-		return "%.1f KB" % (float(bytes) / 1024.0)
-	return "%.1f MB" % (float(bytes) / (1024.0 * 1024.0))
+		return I18n.fmt("%.1f KB", [float(bytes) / 1024.0])
+	return I18n.fmt("%.1f MB", [float(bytes) / (1024.0 * 1024.0)])
 
 
 ## 读取 meta 字段，兼容 camelCase 与 snake_case
@@ -1565,18 +1603,21 @@ func _meta_value(meta: Dictionary, camel: String) -> Dictionary:
 	return {"found": false, "value": null}
 
 
+## 回放行 tooltip：有元数据时显示原始 SHA 数据，否则显示本地化状态提示
+func _replay_tooltip_text() -> String:
+	if not _replay_meta.is_empty():
+		var sha_raw := _meta_value(_replay_meta, "payloadSha256")
+		if sha_raw["found"]:
+			return str(sha_raw["value"])
+		return ""
+	return I18n.t(_replay_meta_hint) if not _replay_meta_hint.is_empty() else ""
+
+
 ## 刷新回放行文本与回放信息卡片（不重建整页，保持当前页签与滚动位置）
 func _refresh_replay_meta_views() -> void:
 	if _replay_row_value != null and is_instance_valid(_replay_row_value):
 		_replay_row_value.text = _replay_text()
-		var tip := ""
-		if not _replay_meta.is_empty():
-			var sha_raw := _meta_value(_replay_meta, "payloadSha256")
-			if sha_raw["found"]:
-				tip = str(sha_raw["value"])
-		elif not _replay_meta_hint.is_empty():
-			tip = _replay_meta_hint
-		_replay_row_value.tooltip_text = tip
+		_replay_row_value.tooltip_text = _replay_tooltip_text()
 	if _config.is_empty():
 		var uses_generation_now: bool = not _generation_config().is_empty()
 		if uses_generation_now != _config_uses_generation:
@@ -1655,9 +1696,9 @@ func _ordered_generation_keys(generation: Dictionary) -> Array:
 
 func _format_generation_value(value: Variant) -> String:
 	if value == null:
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	if value is bool:
-		return "开启" if value else "关闭"
+		return I18n.t("开启" if value else "关闭")
 	if value is int or value is float:
 		return _trim_number(float(value))
 	if value is Array or value is PackedInt32Array or value is PackedFloat32Array:
@@ -1673,42 +1714,42 @@ func _format_generation_value(value: Variant) -> String:
 			else:
 				items.append(str(item))
 		if items.is_empty():
-			return "无"
+			return I18n.t("无")
 		if items.size() > 12:
 			if min_val <= max_val:
-				return "共 %d 项（%s – %s）" % [items.size(), _trim_number(min_val), _trim_number(max_val)]
-			return "共 %d 项" % items.size()
+				return I18n.fmt("共 %d 项（%s – %s）", [items.size(), _trim_number(min_val), _trim_number(max_val)])
+			return I18n.fmt("共 %d 项", [items.size()])
 		return ", ".join(items)
 	var text := str(value).strip_edges()
-	return text if not text.is_empty() else NOT_PROVIDED
+	return text if not text.is_empty() else I18n.t(NOT_PROVIDED)
 
 
 func _meta_scalar_text(camel: String) -> String:
 	var raw := _meta_value(_replay_meta, camel)
 	if not raw["found"]:
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	var text := str(raw["value"]).strip_edges()
-	return text if not text.is_empty() else NOT_PROVIDED
+	return text if not text.is_empty() else I18n.t(NOT_PROVIDED)
 
 
 func _meta_verify_status() -> String:
 	var text := _meta_scalar_text("verifyStatus")
-	if text == NOT_PROVIDED:
-		return NOT_PROVIDED
+	if text == I18n.t(NOT_PROVIDED):
+		return I18n.t(NOT_PROVIDED)
 	return _verify_status_text(text)
 
 
 func _meta_verified_at_text() -> String:
 	var raw := _meta_value(_replay_meta, "verifiedAt")
 	if not raw["found"]:
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	var value = raw["value"]
 	if value is int or value is float:
 		var ts := float(value)
 		return _time_text_from_unix(int(ts / 1000.0) if ts > 100000000000.0 else int(ts))
 	var text := str(value).strip_edges()
 	if text.is_empty():
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	return _format_datetime_text(text)
 
 
@@ -1716,7 +1757,7 @@ func _meta_verified_at_text() -> String:
 func _format_datetime_text(value: String) -> String:
 	var text := value.strip_edges()
 	if text.is_empty():
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	var unix_time := TimeFormat.parse_iso8601(text)
 	if unix_time >= 0:
 		return _time_text_from_unix(unix_time)
@@ -1731,22 +1772,22 @@ func _format_datetime_text(value: String) -> String:
 func _meta_payload_bytes_text() -> String:
 	var raw := _meta_value(_replay_meta, "payloadBytes")
 	if not raw["found"]:
-		return NOT_PROVIDED
+		return I18n.t(NOT_PROVIDED)
 	var v := _to_float(raw["value"])
 	if is_nan(v):
 		return str(raw["value"])
-	return "%s（%d 字节）" % [_format_payload_bytes(int(round(v))), int(round(v))]
+	return I18n.fmt("%s（%d 字节）", [_format_payload_bytes(int(round(v))), int(round(v))])
 
 
 # ── 底部操作 ──────────────────────────────────────────
 
 func _update_action_hint() -> void:
-	%HandleHint.text = _default_hint()
-	var local_tip := "本地离线成绩不支持该操作"
-	%ChartBtn.tooltip_text = "查看该成绩对应的谱面"
-	%ProfileBtn.tooltip_text = local_tip if _is_local_best() else "查看该玩家的个人信息"
-	%ReplayBtn.tooltip_text = local_tip if _is_local_best() else "查看该成绩的回放"
-	%ReportBtn.tooltip_text = local_tip if _is_local_best() else "举报该成绩"
+	%HandleHint.text = I18n.t(_default_hint())
+	var local_tip := I18n.t("本地离线成绩不支持该操作")
+	%ChartBtn.tooltip_text = I18n.t("查看该成绩对应的谱面")
+	%ProfileBtn.tooltip_text = local_tip if _is_local_best() else I18n.t("查看该玩家的个人信息")
+	%ReplayBtn.tooltip_text = local_tip if _is_local_best() else I18n.t("查看该成绩的回放")
+	%ReportBtn.tooltip_text = local_tip if _is_local_best() else I18n.t("举报该成绩")
 
 
 func _default_hint() -> String:
@@ -1843,7 +1884,7 @@ func _pick_str(keys: Array, default: String) -> String:
 
 
 func _record_str_or_missing(keys: Array) -> String:
-	return _pick_str(keys, NOT_PROVIDED)
+	return _pick_str(keys, I18n.t(NOT_PROVIDED))
 
 
 func _to_float(value: Variant) -> float:
@@ -1896,7 +1937,7 @@ func _make_section_card(title: String, subtitle: String = "") -> Dictionary:
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 10)
 	if not title.is_empty():
-		body.add_child(_make_label(title, 24))
+		body.add_child(_make_label(I18n.t(title), 24))
 	if not subtitle.is_empty():
 		body.add_child(_make_paragraph(subtitle, 13, "muted"))
 	card.add_child(body)
@@ -1905,6 +1946,8 @@ func _make_section_card(title: String, subtitle: String = "") -> Dictionary:
 
 func _make_label(text: String, font_size: int = 16, role: String = "") -> Label:
 	var label := Label.new()
+	# 调用方传入 I18n 译文或原始数据，关闭自动翻译避免二次翻译
+	label.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	label.text = text
 	label.add_theme_font_size_override("font_size", font_size)
 	match role:
@@ -1918,7 +1961,7 @@ func _make_label(text: String, font_size: int = 16, role: String = "") -> Label:
 
 
 func _make_paragraph(text: String, font_size: int = 16, role: String = "") -> Label:
-	var label := _make_label(text, font_size, role)
+	var label := _make_label(I18n.t(text), font_size, role)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return label
@@ -1936,11 +1979,13 @@ func _make_info_row(title: String, key_subtitle: String, value: String) -> HBoxC
 	var left := VBoxContainer.new()
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.add_theme_constant_override("separation", 0)
-	left.add_child(_make_label(title, 16))
+	left.add_child(_make_label(I18n.t(title), 16))
 	if not key_subtitle.is_empty():
 		left.add_child(_make_label(key_subtitle, 13, "muted"))
 	row.add_child(left)
+	# value 可能是 I18n 译文或原始数据，关闭自动翻译避免二次翻译
 	var value_lbl := _make_label(value, 16)
+	value_lbl.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	value_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	value_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	value_lbl.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY

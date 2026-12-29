@@ -11,6 +11,8 @@ const LABEL_DEFAULTS := {
 }
 
 var _value: Label = null
+## 最近一次展示的数值原文：语言切换重建控件后原样恢复（歌曲/专辑等数据不翻译）
+var _last_txt: String = ""
 
 
 func get_variants() -> Array:
@@ -60,19 +62,39 @@ func _build_content() -> void:
 		var h := HBoxContainer.new()
 		h.add_theme_constant_override("separation", 8)
 		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var key_label := _make_label(String(get_param("label_text", "")) + ":",
+		var key_label := _make_label(I18n.fmt("%s:", [I18n.t(String(get_param("label_text", "")))]),
 			maxi(1, int(get_param("label_size", 18))), _align())
+		# 已翻译的标签文本，关闭自动翻译避免二次翻译
+		key_label.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 		key_label.add_theme_color_override("font_color", HUD_TEXT_DIM)
 		h.add_child(key_label)
 		_value = _make_label("—", fs, _align())
+		# 显示的是歌曲/专辑等数据原文，关闭自动翻译避免被词典误翻
+		_value.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 		h.add_child(_value)
 		box.add_child(h)
 	else:
 		_value = _make_label("—", fs, _align())
+		# 显示的是歌曲/专辑等数据原文，关闭自动翻译避免被词典误翻
+		_value.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 		box.add_child(_value)
 	add_child(box)
 	_content = box
 	_apply_width()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
+		# 语言切换时重建内容（标签文本已按新语言重算）；延迟到帧末，避免在通知传播中改树
+		rebuild.call_deferred()
+
+
+## 重建后把最近一次数值写回新控件
+func rebuild() -> void:
+	super.rebuild()
+	if _value != null and not _last_txt.is_empty():
+		_value.text = _last_txt
+		_apply_width()
 
 
 func _apply_width() -> void:
@@ -93,6 +115,7 @@ func on_state(state: Dictionary) -> void:
 		txt = "—"
 	if get_variant() == 2:
 		txt = "(" + txt + ")"
+	_last_txt = txt
 	if _value.text != txt:
 		_value.text = txt
 		_apply_width()

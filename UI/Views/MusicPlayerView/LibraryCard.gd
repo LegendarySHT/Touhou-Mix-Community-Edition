@@ -27,6 +27,8 @@ func _ready() -> void:
 	_apply_fonts()
 	ThemeMGR.register_theme_applier(self)
 	apply_theme()
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 	%NextBtn.pressed.connect(func(): play_next_requested.emit(item))
 	%AddBtn.pressed.connect(func(): add_to_playlist_requested.emit(item))
 	%FavBtn.pressed.connect(_on_fav_pressed)
@@ -50,6 +52,10 @@ func setup_with(p_item: Dictionary, idx: int, animate_in: bool = false) -> void:
 func _ready_apply() -> void:
 	_apply_item()
 
+func _on_language_changed(_language_index: int) -> void:
+	if _has_ready and not item.is_empty():
+		_apply_item()
+
 ## 把 item 的内容刷到界面。文本必须走 set_scroll_text（节点池换绑后才会重算滚动）；
 ## 五个字段全部取自 ChartDb.ListItemDict 投影（绑定零 DB 查询），映射同 PlayView
 func _apply_item() -> void:
@@ -58,7 +64,7 @@ func _apply_item() -> void:
 	var author := String(item.get("author_name", ""))
 	%AlbumText.set_scroll_text(album if not album.is_empty() else String(item.get("artist_name", "")))
 	%SongText.set_scroll_text(song if not song.is_empty() else String(item.get("name", "")))
-	%ArtistText.set_scroll_text(author if not author.is_empty() else "Unknown")
+	%ArtistText.set_scroll_text(author if not author.is_empty() else I18n.t("未知"))
 	%MidiNameText.set_scroll_text(String(item.get("name", "")))
 	%MidiAuthorText.set_scroll_text(String(item.get("artist_name", "")))
 	%CoverImage.texture = null

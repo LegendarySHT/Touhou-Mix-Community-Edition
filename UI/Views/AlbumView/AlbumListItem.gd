@@ -75,6 +75,9 @@ var _base_line_bottom: float = 0.0
 var _base_title_valign: int = VERTICAL_ALIGNMENT_BOTTOM
 
 func _ready() -> void:
+	# 专辑缩写与歌曲计数为业务数据，关闭自动翻译原样显示
+	abbr_label.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	song_count_label.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	cover_texture = $C/Cover
 	_setup_item_styles()
 	_apply_internal_metrics()
@@ -84,6 +87,8 @@ func _ready() -> void:
 	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 	_apply_scale_layout()
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 	# 显示填充由宿主调用 fill_display() 驱动，_ready 不再阻塞等待信号
 	if _is_header() and self.button_pressed:
 		on_item_button_toggled(true)
@@ -351,11 +356,15 @@ func set_display_album(d: Dictionary) -> void:
 	start_cover_load()
 
 ## 更新名称/计数标签（新建与复用共用）
+func _on_language_changed(_language_index: int) -> void:
+	if is_node_ready() and not item_dict.is_empty():
+		_refresh_labels()
+
 func _refresh_labels() -> void:
 	if item_dict.is_empty():
 		push_error("AlbumListItem: Missing album data")
 		return
-	album_name_label.set_scroll_text(" %s" % String(item_dict.get("name", "")) if item_dict.get("name", "") else "Unknown")
+	album_name_label.set_scroll_text(" %s" % String(item_dict.get("name", "")) if item_dict.get("name", "") else I18n.t("未知"))
 	# Abbr：专辑有 abbr 字段则显示，否则隐藏
 	var abbr := String(item_dict.get("abbr", ""))
 	if abbr.is_empty():

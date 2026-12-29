@@ -18,6 +18,11 @@ var _upload_replay: PackedByteArray = PackedByteArray()
 var _upload_tween: Tween = null
 # 上传状态提示的语气（neutral / accent / success / error）
 var _upload_tone: String = "neutral"
+# 上传状态提示的模板与参数，语言切换时据此重算
+var _upload_state_template: String = ""
+var _upload_state_args: Array = []
+# 与 _upload_state_args 一一对应：仅 UI 词条参数为 true，数据/错误码不翻译
+var _upload_state_arg_translate: Array = []
 # 是否已因上传成功弹出玩家等级面板（避免入场动画覆盖已弹出的面板）
 var _level_panel_shown: bool = false
 # 页面入场动画是否已播放完毕（上传成功后需等它播完再弹等级面板）
@@ -94,9 +99,38 @@ func _on_view_ready() -> void:
 	# 手动上传模式下点击提示触发上传
 	%UploadState.mouse_filter = Control.MOUSE_FILTER_STOP
 	%UploadState.gui_input.connect(_on_upload_state_gui_input)
+	# 上传状态与排名提示接收 I18n 译文，关闭引擎自动翻译避免二次翻译
+	%UploadState.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%RankInfo.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%Name.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%Level.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%LevelPp.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	# 难度名为数据英文名，原样显示不做翻译
+	%Difficulty.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	# 场景默认文案作为初始模板，按当前语言刷新
+	if _upload_state_template.is_empty():
+		_upload_state_template = str(%UploadState.text)
+		%UploadState.text = I18n.t(_upload_state_template)
 
 	_apply_fonts()
 	_update_difficulty()
+	for node in [%Album, %Song, %MidiName, %MidiAuthor]:
+		# 歌曲信息为业务数据，关闭自动翻译避免被词典误翻译
+		node.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
+
+
+## 语言切换：刷新上传状态与排名提示中的格式化文案
+func _on_language_changed(_language_index: int) -> void:
+	if not is_inside_tree():
+		return
+	if not _upload_state_template.is_empty():
+		%UploadState.text = I18n.fmt(_upload_state_template, _translated_args(_upload_state_args, _upload_state_arg_translate))
+	if %RankInfo.visible and _rank_last_key != 0:
+		%RankInfo.text = _rank_text_for_key(_rank_last_key)
+	if _pp_displayed >= 0.0:
+		_set_pp_display(_pp_displayed)
 
 ## 按设计画布缩放结算页：高倍率下限制最大为 1.0 倍设计尺寸，避免内容超出屏幕
 func _apply_design_scale() -> void:
@@ -235,10 +269,24 @@ func _apply_upload_state_style() -> void:
 	%UploadState.add_theme_color_override("font_color", GlassStyle.status_text_color(_upload_tone))
 
 ## 更新上传状态文本与语气：neutral / accent / success / error
-func _set_upload_state(text: String, tone: String = "neutral") -> void:
+## text 为完整词条或带占位符模板；args 保留原始值供语言切换时重算，arg_translate 标记其中需翻译的 UI 词条
+func _set_upload_state(text: String, tone: String = "neutral", args: Array = [], arg_translate: Array = []) -> void:
 	_upload_tone = tone
-	%UploadState.text = text
+	_upload_state_template = text
+	_upload_state_args = args
+	_upload_state_arg_translate = arg_translate
+	%UploadState.text = I18n.fmt(text, _translated_args(args, arg_translate))
 	_apply_upload_state_style()
+
+
+## 仅按标记翻译 UI 词条参数，数据与错误码原样保留，避免误翻译
+func _translated_args(args: Array, arg_translate: Array) -> Array:
+	var out: Array = []
+	for i in args.size():
+		var a: Variant = args[i]
+		var should_translate: bool = i < arg_translate.size() and bool(arg_translate[i])
+		out.append(I18n.t(str(a)) if should_translate and a is String else a)
+	return out
 
 ## 在线排名提示样式：纯文字强调色，随主题刷新
 func _apply_rank_info_style() -> void:
@@ -337,7 +385,7 @@ func _resolve_rank_from_leaderboard(scores: Array, snapshot: Dictionary) -> Dict
 			matched = true
 		if matched:
 			var rank := valid_entries.size()
-			return {"valid": true, "key": rank, "text": "歌曲排名 #%d" % rank}
+			return {"valid": true, "key": rank, "text": _rank_text_for_key(rank)}
 	var total_returned := valid_entries.size()
 	if total_returned <= 0:
 		return {"valid": false}
@@ -351,10 +399,16 @@ func _resolve_rank_from_leaderboard(scores: Array, snapshot: Dictionary) -> Dict
 			ahead += 1
 	if ahead < total_returned:
 		var rank := ahead + 1
-		return {"valid": true, "key": rank, "text": "歌曲排名 #%d" % rank}
+		return {"valid": true, "key": rank, "text": _rank_text_for_key(rank)}
 	if total_returned >= RANK_FETCH_LIMIT:
-		return {"valid": true, "key": -1, "text": "歌曲排名 %d+" % RANK_FETCH_LIMIT}
+		return {"valid": true, "key": -1, "text": _rank_text_for_key(-1)}
 	return {"valid": false}
+
+## 按排名键生成排名提示文案（-1 表示超出榜单只显示下限）
+func _rank_text_for_key(rank_key: int) -> String:
+	if rank_key < 0:
+		return I18n.fmt("歌曲排名 %d+", [RANK_FETCH_LIMIT])
+	return I18n.fmt("歌曲排名 #%d", [rank_key])
 
 ## 排名提示入场：从右侧滑入淡入
 func _animate_rank_info() -> void:
@@ -586,9 +640,9 @@ func _set_pp_display(current_pp: float) -> void:
 	if _pic:
 		lvl = _pic.calc_level(current_pp)
 		lvl_progress = _pic.calc_level_progress(current_pp, lvl) * 100.0
-	%Level.text = "Lv%d" % lvl
+	%Level.text = I18n.fmt("Lv%d", [lvl])
 	%LevelExpBar.value = lvl_progress
-	%LevelPp.text = "%.2fpp" % current_pp
+	%LevelPp.text = I18n.fmt("%.2f pp", [current_pp])
 
 func _play_loop_ani():
 	_kill_loop_ani()
@@ -785,8 +839,11 @@ func _do_upload_score() -> void:
 		# 成绩已入库：排名/等级面板与成功一致，仅单独提示回放失败并保留重试
 		_fetch_score_rank(midi, _upload_snapshot, gen)
 		_show_level_panel_on_upload_success()
-		var replay_err := replay_failure_text(str(result.get("error", "")))
-		_set_upload_state("成绩已上传，回放上传失败：%s" % replay_err, "error")
+		var replay_code := str(result.get("error", ""))
+		var replay_err := replay_failure_text(replay_code)
+		# 已知错误码与空错误码回退词条需翻译；未知错误码原文本不翻译
+		var replay_translate := replay_err != replay_code
+		_set_upload_state("成绩已上传，回放上传失败：%s", "error", [replay_err], [replay_translate])
 		%RetryBtn.visible = true
 	elif outcome == "skipped":
 		GLogger.info("Score upload skipped: %s (midi=%s)" % [
@@ -802,13 +859,15 @@ func _do_upload_score() -> void:
 			%RetryBtn.visible = false
 	else:
 		_hide_rank_info()
-		var err := str(result.get("error", "上传异常"))
+		var err := str(result.get("error", ""))
 		if err == "not_logged_in":
 			_set_upload_state("登录已断开，请重新登录后再上传成绩", "error")
 		elif err == "token_refresh_failed":
 			_set_upload_state("登录已过期，请重新登录后再上传成绩", "error")
 		else:
-			_set_upload_state("成绩上传失败：%s" % err, "error")
+			# 上传异常为 UI 词条需翻译，其余错误码/原始错误文本不翻译
+			var error_arg := err if not err.is_empty() else "上传异常"
+			_set_upload_state("成绩上传失败：%s", "error", [error_arg], [err.is_empty()])
 		%RetryBtn.visible = true
 
 ## 回放上传失败错误码转可读中文提示；未知错误码保留原文本

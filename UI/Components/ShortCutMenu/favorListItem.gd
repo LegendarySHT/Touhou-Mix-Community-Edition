@@ -190,7 +190,7 @@ func setup(fav: FavoriteListData, p_mode: Mode, p_midi: MidiData = null) -> void
 		await ready
 	_name_full_text = fav.name
 	name_label.set_scroll_text(fav.name)
-	midi_count_label.text = "%d midis" % fav.midi_ids.size()
+	I18n.set_text(midi_count_label, "%d midis", [fav.midi_ids.size()])
 	# 封面：最近添加的 midi（midi_ids 末尾）
 	_load_cover(fav)
 	# 模式切换
@@ -282,7 +282,7 @@ func _on_delete_pressed() -> void:
 	if popup != null:
 		var fav := mgr.get_favorite(favorite_id) if mgr != null else null
 		var fav_name := fav.name if fav else ""
-		if not await popup.show_message("确定要删除收藏夹 \"%s\" 吗？" % fav_name, true):
+		if not await popup.show_message("确定要删除收藏夹 \"%s\" 吗？", true, [], false, "", [fav_name]):
 			return
 		# 确认期间列表可能已被重建（收藏夹变化会触发宿主刷新），自身已出树就别再删
 		if not is_instance_valid(self) or not is_inside_tree():

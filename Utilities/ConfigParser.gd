@@ -254,7 +254,7 @@ static func binding_to_display_name(token: int) -> String:
 			return midi_note_to_name(binding_value(token))
 		BindingKind.MOUSE:
 			var button := binding_value(token)
-			return MOUSE_BUTTON_NAMES.get(button, "鼠标%d" % button)
+			return MOUSE_BUTTON_NAMES.get(button, I18n.fmt("鼠标%d", [button]))
 		BindingKind.JOY_BUTTON:
 			var button := binding_value(token)
 			return JOY_BUTTON_NAMES.get(button, "JB%d" % button)
@@ -262,7 +262,7 @@ static func binding_to_display_name(token: int) -> String:
 			var code := binding_value(token)
 			var dir := "+" if code % 2 == 0 else "-"
 			@warning_ignore("integer_division")
-			return JOY_AXIS_NAMES.get(code, "轴%d%s" % [code / 2, dir])
+			return JOY_AXIS_NAMES.get(code, I18n.fmt("轴%d%s", [code / 2, dir]))
 	return OS.get_keycode_string(token)
 
 ## 解析单个配置标记；无法识别返回 BINDING_NONE

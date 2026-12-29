@@ -26,18 +26,21 @@ func init_adjust(merge_dirs: Array, conflict_files: Array) -> void:
 	# 上半段列出目标侧已有内容，下半段说明两种取舍的差异
 	var lines: Array[String] = []
 	if not merge_dirs.is_empty():
-		lines.append("已有资源目录：%s" % "、".join(merge_dirs))
+		lines.append(I18n.fmt("已有资源目录：%s", ["、".join(merge_dirs)]))
 	if not conflict_files.is_empty():
-		lines.append("已有文件：%s" % "、".join(conflict_files))
+		lines.append(I18n.fmt("已有文件：%s", ["、".join(conflict_files)]))
+	# 文案已由 I18n 翻译，关闭自动翻译避免二次翻译
+	%FilesLabel.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%DetailLabel.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	%FilesLabel.text = "\n".join(lines)
 	%FilesLabel.visible = not lines.is_empty()
 	%Divider.visible = %FilesLabel.visible
 	%DetailLabel.text = "\n".join([
-		"保留目标：目标已有的内容不动，缺的从当前位置补齐；",
-		"曲库记录与收藏夹两侧合并，同一条记录以目标为准。",
-		"覆盖目标：用当前位置的设置、收藏、曲库整份替换目标。",
-		"两种方式都不会删除目标目录中多出来的资源文件。",
-		"点击弹窗外部或按返回键可取消迁移。",
+		I18n.t("保留目标：目标已有的内容不动，缺的从当前位置补齐；"),
+		I18n.t("曲库记录与收藏夹两侧合并，同一条记录以目标为准。"),
+		I18n.t("覆盖目标：用当前位置的设置、收藏、曲库整份替换目标。"),
+		I18n.t("两种方式都不会删除目标目录中多出来的资源文件。"),
+		I18n.t("点击弹窗外部或按返回键可取消迁移。"),
 	])
 
 ## 返回 Choice：NONE=未选择/取消，KEEP_TARGET，OVERWRITE

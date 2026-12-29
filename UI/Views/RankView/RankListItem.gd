@@ -16,6 +16,8 @@ const RANK_BRONZE := Color("#D08A52")
 var _entry: Dictionary = {}
 var _is_self: bool = false
 var _is_target: bool = false
+## 玩家真实显示名（空表示无名字，显示「未知玩家」占位词）
+var _display_name: String = ""
 ## 头像异步回调代次：池项换绑到别的玩家后丢弃旧请求的结果
 var _avatar_gen: int = 0
 var _normal_box: StyleBoxFlat
@@ -28,13 +30,26 @@ var _self_hover_box: StyleBoxFlat
 func _ready() -> void:
 	focus_mode = Control.FOCUS_ALL
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	# 显示名与提示统一由 I18n 产出译文，关闭自动翻译避免二次翻译
+	%DisplayName.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	tooltip_auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	if ThemeMGR != null:
 		ThemeMGR.register_theme_applier(self)
 		apply_theme()
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
 
 func _exit_tree() -> void:
+	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.disconnect(_on_language_changed)
 	if ThemeMGR != null:
 		ThemeMGR.unregister_theme_applier(self)
+
+## 语言切换：重算显示名占位词与提示
+func _on_language_changed(_language_index: int) -> void:
+	if not is_inside_tree() or _entry.is_empty():
+		return
+	_apply_name_and_tooltip()
 
 func apply_theme() -> void:
 	if ThemeMGR == null:
@@ -127,12 +142,7 @@ func setup_entry(entry: Dictionary, self_username: String = "",
 	var display := _text(entry.get("displayName", ""))
 	if display.is_empty():
 		display = username
-	if display.is_empty():
-		display = "未知玩家"
-	if %DisplayName.has_method("set_scroll_text"):
-		%DisplayName.call("set_scroll_text", display)
-	else:
-		%DisplayName.text = display
+	_display_name = display
 	var subline := ""
 	if not username.is_empty() and username != display:
 		subline = "@" + username
@@ -148,10 +158,19 @@ func setup_entry(entry: Dictionary, self_username: String = "",
 	%SCount.text = str(int(entry.get("sCount", 0)))
 	%ACount.text = str(int(entry.get("aCount", 0)))
 	%BCount.text = str(int(entry.get("bCount", 0)))
-	var target_display := display if _is_target else "玩家"
-	tooltip_text = "查看 %s 的资料" % target_display
+	_apply_name_and_tooltip()
 	_refresh_row_state()
 	_load_avatar(_text(entry.get("avatarUrl", "")))
+
+## 按当前语言刷新显示名（无名字时用占位词）与悬停提示
+func _apply_name_and_tooltip() -> void:
+	var display := _display_name if not _display_name.is_empty() else I18n.t("未知玩家")
+	if %DisplayName.has_method("set_scroll_text"):
+		%DisplayName.call("set_scroll_text", display)
+	else:
+		%DisplayName.text = display
+	var target_display := display if _is_target else I18n.t("玩家")
+	tooltip_text = I18n.fmt("查看 %s 的资料", [target_display])
 
 func _refresh_row_state() -> void:
 	if _normal_box == null:

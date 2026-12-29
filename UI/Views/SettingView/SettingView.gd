@@ -55,6 +55,11 @@ const DEFAULT_CONFIG_PATH = "res://Resources/Config/config.ini"
 
 
 func _on_view_ready() -> void:
+	# 关于页动态文本已由 I18n 预翻译，关闭自动翻译避免二次翻译
+	%AboutProjectText.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%LicenseText.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%VersionHistoryText.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+	%UpdateStatusText.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	# 面板初始态：设置列表在前，关于页隐藏。两者互斥显示，由 _show_about 统一切换
 	_show_about(false)
 
@@ -75,6 +80,16 @@ func _on_view_ready() -> void:
 
 	# 从 ConfigLoader 加载配置
 	_load_config_from_file()
+
+	# 语言切换后刷新关于页动态文本（标签页标题/按钮文本由引擎自动翻译）
+	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+		I18n.language_changed.connect(_on_language_changed)
+
+
+func _on_language_changed(_language_index: int) -> void:
+	if not is_inside_tree() or not _about_ready:
+		return
+	refresh_about_page()
 
 ## 左侧导航栏是设置页的标签栏：Tab / Shift+Tab 切换分组，页内控件交给方向键
 func _setup_focus_tabs() -> void:
@@ -646,18 +661,23 @@ func refresh_about_page() -> void:
 ## 构建关于项目的 BBCode（含可点击链接）
 func _about_project_bbcode() -> String:
 	var lines := PackedStringArray()
-	lines.append("Touhou Mix Community Edition 是由 Touhou Mix 的爱好者共同开发的 THMIX 社区版")
-	lines.append("如有问题或者改进建议可在 Github 或在 THMIX QQ群 (β群: 1020610194 γ群: 140497416) 中提出")
-	lines.append("目前项目缺少IOS端的测试及擅长UI设计的成员，如果你对此项目感兴趣，欢迎加入我们~")
+	lines.append(I18n.t("Touhou Mix Community Edition 是由 Touhou Mix 的爱好者共同开发的 THMIX 社区版"))
+	lines.append(I18n.t("如有问题或者改进建议可在 Github 或在 THMIX QQ群 (β群: 1020610194 γ群: 140497416) 中提出"))
+	lines.append(I18n.t("目前项目缺少IOS端的测试及擅长UI设计的成员，如果你对此项目感兴趣，欢迎加入我们~"))
 	lines.append("")
-	lines.append("项目贡献者: LegendarySHT, YangQwQ")
+	lines.append(I18n.t("项目贡献者: LegendarySHT, YangQwQ"))
 	lines.append("")
-	lines.append("[b]相关链接[/b]")
-	lines.append("[url=%s][color=%s]项目地址[/color][/url]	[url=%s][color=%s]临时官网[/color][/url]" % [PROJECT_URL, LINK_COLOR, WEBSITE_URL, LINK_COLOR])
+	lines.append(I18n.t("[b]相关链接[/b]"))
+	lines.append(I18n.fmt("[url=%s][color=%s]项目地址[/color][/url]	[url=%s][color=%s]临时官网[/color][/url]", [PROJECT_URL, LINK_COLOR, WEBSITE_URL, LINK_COLOR]))
 	return "\n".join(lines)
 
 ## 生成可点击的 BBCode 链接（meta_clicked 统一由 _on_link_clicked 处理）
 func _license_link(url: String, label: String) -> String:
+	return "[url=%s][color=%s]%s[/color][/url]" % [url, LINK_COLOR, I18n.t(label)]
+
+
+## 链接显示文字为专名（仓库路径/产品名），不做翻译
+func _license_link_raw(url: String, label: String) -> String:
 	return "[url=%s][color=%s]%s[/color][/url]" % [url, LINK_COLOR, label]
 
 ## 构建许可证页的 BBCode。
@@ -668,51 +688,51 @@ func _license_bbcode() -> String:
 	var lines := PackedStringArray()
 
 	# 1) 本项目许可
-	lines.append("[b][font_size=34]本项目许可[/font_size][/b]")
-	lines.append("TouHou Mix Community Edition 采用 [b]CC BY-NC-SA 4.0[/b]（知识共享 署名-非商业性使用-相同方式共享 4.0 国际）许可。")
-	lines.append("    • 署名：使用、转载时须保留作者、来源与许可说明")
-	lines.append("    • 非商业性使用：不得将本作品用于商业目的")
-	lines.append("    • 相同方式共享：基于本作品的演绎作品须以相同许可发布")
+	lines.append(I18n.t("[b][font_size=34]本项目许可[/font_size][/b]"))
+	lines.append(I18n.t("TouHou Mix Community Edition 采用 [b]CC BY-NC-SA 4.0[/b]（知识共享 署名-非商业性使用-相同方式共享 4.0 国际）许可。"))
+	lines.append(I18n.t("    • 署名：使用、转载时须保留作者、来源与许可说明"))
+	lines.append(I18n.t("    • 非商业性使用：不得将本作品用于商业目的"))
+	lines.append(I18n.t("    • 相同方式共享：基于本作品的演绎作品须以相同许可发布"))
 	lines.append("    " + _license_link(CC_LICENSE_DEED_URL, "中文条款摘要") + "　" + _license_link(CC_LICENSE_FULL_URL, "许可全文（英文）") + "　" + _license_link(PROJECT_URL, "项目仓库"))
-	lines.append("    [color=#8b93a1][i]仓库根目录 LICENSE.txt 附完整许可文本；以上仅为便于阅读的摘要。[/i][/color]")
+	lines.append(I18n.t("    [color=#8b93a1][i]仓库根目录 LICENSE.txt 附完整许可文本；以上仅为便于阅读的摘要。[/i][/color]"))
 
 	# 2) 第三方开源组件致谢
 	lines.append("")
-	lines.append("[b][font_size=34]第三方开源组件[/font_size][/b]")
-	lines.append("感谢以下开源项目，各自的版权声明与许可原文见其上游仓库。")
-	lines.append("    • [b]Godot Engine[/b] — MIT · " + _license_link(GODOT_LICENSE_URL, "许可说明"))
-	lines.append("    • [b]MeltySynth[/b]（含 C# Synth、TinySoundFont、SFZero）— MIT · " + _license_link(MELTYSYNTH_URL, "源码"))
-	lines.append("    • [b]miniaudio[/b] — 公有领域（Unlicense）或 MIT-0（二选一） · " + _license_link(MINIAUDIO_URL, "源码"))
-	lines.append("    • [b]stb_vorbis[/b] — MIT 或公有领域（二选一） · " + _license_link(STB_VORBIS_URL, "源码"))
-	lines.append("    • [b]OpenCC[/b]（词典数据）— Apache-2.0 · " + _license_link(OPENCC_URL, "项目主页"))
-	lines.append("    • [b]LiteDB / OpenccNetLib[/b]（.NET 依赖）— MIT · " + _license_link(LITEDB_URL, "LiteDB"))
+	lines.append(I18n.t("[b][font_size=34]第三方开源组件[/font_size][/b]"))
+	lines.append(I18n.t("感谢以下开源项目，各自的版权声明与许可原文见其上游仓库。"))
+	lines.append(I18n.t("    • [b]Godot Engine[/b] — MIT · ") + _license_link(GODOT_LICENSE_URL, "许可说明"))
+	lines.append(I18n.t("    • [b]MeltySynth[/b]（含 C# Synth、TinySoundFont、SFZero）— MIT · ") + _license_link(MELTYSYNTH_URL, "源码"))
+	lines.append(I18n.t("    • [b]miniaudio[/b] — 公有领域（Unlicense）或 MIT-0（二选一） · ") + _license_link(MINIAUDIO_URL, "源码"))
+	lines.append(I18n.t("    • [b]stb_vorbis[/b] — MIT 或公有领域（二选一） · ") + _license_link(STB_VORBIS_URL, "源码"))
+	lines.append(I18n.t("    • [b]OpenCC[/b]（词典数据）— Apache-2.0 · ") + _license_link(OPENCC_URL, "项目主页"))
+	lines.append(I18n.t("    • [b]LiteDB / OpenccNetLib[/b]（.NET 依赖）— MIT · ") + _license_link_raw(LITEDB_URL, "LiteDB"))
 
 	# 3) 内置资源（音源 / 词典 / 社区素材）
 	lines.append("")
-	lines.append("[b][font_size=34]内置资源[/font_size][/b]")
-	lines.append("    • [b]GeneralUser GS 2.0.2[/b] 音源 — S. Christian Collins，GeneralUser GS License v2.0：允许在软件项目中免费使用、修改与再分发；所含采样沿用各自来源的授权，完整许可文本内嵌于音源文件。 " + _license_link(GENERALUSER_GS_URL, "项目主页"))
-	lines.append("    • [b]OpenCC 词典[/b]（CSharp/ChartDb/dicts/dictionary_maxlength.zstd）— Apache-2.0，用于中文简繁转换与名称规范化。 " + _license_link(OPENCC_URL, "项目主页"))
-	lines.append("    • 游戏内收录的谱面、封面与人声音频由社区作者提供，权利归各自权利人所有。")
+	lines.append(I18n.t("[b][font_size=34]内置资源[/font_size][/b]"))
+	lines.append(I18n.t("    • [b]GeneralUser GS 2.0.2[/b] 音源 — S. Christian Collins，GeneralUser GS License v2.0：允许在软件项目中免费使用、修改与再分发；所含采样沿用各自来源的授权，完整许可文本内嵌于音源文件。 ") + _license_link(GENERALUSER_GS_URL, "项目主页"))
+	lines.append(I18n.t("    • [b]OpenCC 词典[/b]（CSharp/ChartDb/dicts/dictionary_maxlength.zstd）— Apache-2.0，用于中文简繁转换与名称规范化。 ") + _license_link(OPENCC_URL, "项目主页"))
+	lines.append(I18n.t("    • 游戏内收录的谱面、封面与人声音频由社区作者提供，权利归各自权利人所有。"))
 
 	# 4) 立绘素材（dairi 的免费素材利用规约）
 	lines.append("")
-	lines.append("[b][font_size=34]立绘素材（dairi）[/font_size][/b]")
-	lines.append("内置角色立绘作者为 [b]dairi[/b]，按其公开的免费素材利用规约使用。")
+	lines.append(I18n.t("[b][font_size=34]立绘素材（dairi）[/font_size][/b]"))
+	lines.append(I18n.t("内置角色立绘作者为 [b]dairi[/b]，按其公开的免费素材利用规约使用。"))
 	lines.append("    " + _license_link(DAIRI_PIXIV_URL, "Pixiv 主页") + "　" + _license_link(DAIRI_NICO_URL, "niconico（素材差分）") + "　" + _license_link(DAIRI_FANBOX_URL, "FANBOX") + "　" + _license_link(DAIRI_SKEB_URL, "Skeb"))
 
 	# 5) 原项目 Touhou Mix（与「东方 Project 原作」区分开）
 	lines.append("")
-	lines.append("[b][font_size=34]原项目[/font_size][/b]")
-	lines.append("本作是 [b]Touhou Mix[/b] 的社区版本，原项目公开仓库：" + _license_link(ORIGINAL_PROJECT_URL, "DotLab/TouhouMix") + "。")
+	lines.append(I18n.t("[b][font_size=34]原项目[/font_size][/b]"))
+	lines.append(I18n.t("本作是 [b]Touhou Mix[/b] 的社区版本，原项目公开仓库：") + _license_link_raw(ORIGINAL_PROJECT_URL, "DotLab/TouhouMix") + I18n.t("。"))
 
 	# 6) 东方 Project 原作版权声明与侵权反馈
 	lines.append("")
-	lines.append("[b][font_size=34]关于原作[/font_size][/b]")
-	lines.append("本作是爱好者制作的非官方二次创作作品，与上海爱丽丝幻乐团（ZUN）及任何官方机构无关联。")
-	lines.append("「东方 Project」系列原作的游戏、角色、音乐及相关素材，著作权归上海爱丽丝幻乐团及各权利方所有，本项目不主张任何权利。")
-	lines.append("如认为本作收录的内容涉及侵权或授权信息有误，请通过 " + _license_link(PROJECT_URL, "GitHub 项目仓库") + " 或 THMIX QQ 群（β群: 1020610194 γ群: 140497416）联系我们，我们会及时处理。")
+	lines.append(I18n.t("[b][font_size=34]关于原作[/font_size][/b]"))
+	lines.append(I18n.t("本作是爱好者制作的非官方二次创作作品，与上海爱丽丝幻乐团（ZUN）及任何官方机构无关联。"))
+	lines.append(I18n.t("「东方 Project」系列原作的游戏、角色、音乐及相关素材，著作权归上海爱丽丝幻乐团及各权利方所有，本项目不主张任何权利。"))
+	lines.append(I18n.t("如认为本作收录的内容涉及侵权或授权信息有误，请通过 ") + _license_link(PROJECT_URL, "GitHub 项目仓库") + I18n.t(" 或 THMIX QQ 群（β群: 1020610194 γ群: 140497416）联系我们，我们会及时处理。"))
 	lines.append("")
-	lines.append("[color=#8b93a1][i]本页为授权信息摘要，不具有法律效力；完整条款以各许可证原文、作者规约原文与随附文件为准。[/i][/color]")
+	lines.append(I18n.t("[color=#8b93a1][i]本页为授权信息摘要，不具有法律效力；完整条款以各许可证原文、作者规约原文与随附文件为准。[/i][/color]"))
 	return "\n".join(lines)
 
 ## 绑定关于页各 RichTextLabel 的动态内容与链接点击、检查更新按钮。
@@ -774,21 +794,21 @@ func _history_bbcode() -> String:
 	var entries: Array = ServiceHub.version.get_history(true)
 	if entries.is_empty():
 		if ServiceHub.version.get_last_result().get("ok", false):
-			return "[b]暂无版本记录[/b]\n\n[color=#8b93a1]更新检查已成功，但服务端清单暂未提供发布记录；发版后会自动出现。[/color]"
-		return "[b]未能获取版本信息[/b]\n\n[color=#8b93a1]版本记录需要联网获取。请检查网络后点击上方「手动检查更新」重试。[/color]"
+			return I18n.t("[b]暂无版本记录[/b]\n\n[color=#8b93a1]更新检查已成功，但服务端清单暂未提供发布记录；发版后会自动出现。[/color]")
+		return I18n.t("[b]未能获取版本信息[/b]\n\n[color=#8b93a1]版本记录需要联网获取。请检查网络后点击上方「手动检查更新」重试。[/color]")
 	var blocks := PackedStringArray()
 	for entry in entries:
 		if entry is Dictionary:
 			blocks.append(_history_entry_bbcode(entry))
 	if ServiceHub.version.history_is_cached():
-		blocks.append("[color=#8b93a1][i]以上为本地缓存（最近同步：%s），联网后会自动刷新。[/i][/color]" % _format_history_cached_at())
+		blocks.append(I18n.fmt("[color=#8b93a1][i]以上为本地缓存（最近同步：%s），联网后会自动刷新。[/i][/color]", [_format_history_cached_at()]))
 	return "\n\n".join(blocks)
 
 ## 缓存快照时间转本地时间文本（unix 秒 → "YYYY-MM-DD HH:MM"）
 func _format_history_cached_at() -> String:
 	var ts := ServiceHub.version.get_history_cached_at()
 	if ts <= 0:
-		return "时间未知"
+		return I18n.t("时间未知")
 	return TimeFormat.format_local(ts, false)
 
 ## 单条版本记录：标题 版本号 / 更新内容 / 发布频道 时间 / 下载链接
@@ -818,27 +838,27 @@ func _history_entry_bbcode(entry: Dictionary) -> String:
 	# 3) 发布频道 时间
 	var meta_parts := PackedStringArray()
 	if not channel.is_empty():
-		meta_parts.append("发布频道：%s" % _channel_label(channel))
+		meta_parts.append(I18n.fmt("发布频道：%s", [_channel_label(channel)]))
 	if not date.is_empty():
-		meta_parts.append("时间：%s" % date)
+		meta_parts.append(I18n.fmt("时间：%s", [date]))
 	if not meta_parts.is_empty():
 		lines.append("[color=#8b93a1][i]%s[/i][/color]" % "　　".join(meta_parts))
 	# 4) 下载链接（可点击）
 	if not download.is_empty():
-		lines.append("[url=%s][color=%s]下载链接[/color][/url]" % [download, LINK_COLOR])
+		lines.append(I18n.fmt("[url=%s][color=%s]下载链接[/color][/url]", [download, LINK_COLOR]))
 	return "\n".join(lines)
 
 ## 发布频道值转中文标签（未知值原样返回）
 func _channel_label(channel: String) -> String:
 	match channel.to_lower():
 		"stable", "release", "lts":
-			return "稳定版"
+			return I18n.t("稳定版")
 		"beta":
-			return "测试版"
+			return I18n.t("测试版")
 		"alpha":
-			return "内测版"
+			return I18n.t("内测版")
 		"dev", "nightly", "snapshot":
-			return "开发版"
+			return I18n.t("开发版")
 		_:
 			return channel
 
@@ -846,7 +866,7 @@ func _channel_label(channel: String) -> String:
 func _on_manual_update_pressed() -> void:
 	if ServiceHub.version.is_checking():
 		return
-	_set_update_status("正在检查更新…")
+	_set_update_status(I18n.t("正在检查更新…"))
 	_set_update_buttons_busy(true)
 	ServiceHub.version.check_for_updates()
 
@@ -879,28 +899,28 @@ func _render_update_result(result: Dictionary) -> void:
 	if not result.get("ok", false):
 		var reason := str(result.get("reason", ""))
 		if reason == "busy":
-			_set_update_status("正在检查更新…")
+			_set_update_status(I18n.t("正在检查更新…"))
 			_set_update_buttons_busy(true)
 			return
-		_set_update_status("检查更新失败：%s" % _friendly_update_reason(reason))
+		_set_update_status(I18n.fmt("检查更新失败：%s", [_friendly_update_reason(reason)]))
 		_set_download_visible(false)
 		return
 
 	if not result.get("has_update", false):
 		if str(result.get("reason", "")) == "platform_not_listed":
-			_set_update_status("当前平台暂无可用更新")
+			_set_update_status(I18n.t("当前平台暂无可用更新"))
 		else:
 			var current := str(result.get("current", ""))
 			if current.is_empty():
-				_set_update_status("已是最新版本")
+				_set_update_status(I18n.t("已是最新版本"))
 			else:
-				_set_update_status("已是最新版本（v%s）" % current)
+				_set_update_status(I18n.fmt("已是最新版本（v%s）", [current]))
 		_set_download_visible(false)
 		return
 
-	var status := "发现新版本：v%s" % str(result.get("latest", ""))
+	var status := I18n.fmt("发现新版本：v%s", [str(result.get("latest", ""))])
 	if result.get("forced", false):
-		status += "（当前版本已不再支持，请尽快更新）"
+		status += I18n.t("（当前版本已不再支持，请尽快更新）")
 	_set_update_status(status)
 	_pending_download_urls = _collect_download_urls(result)
 	_set_download_visible(not _pending_download_urls.is_empty())
@@ -928,23 +948,23 @@ func _on_download_update_pressed() -> void:
 		if OS.shell_open(url) == OK:
 			return
 	GLogger.warning("打开更新下载链接失败（全部地址不可用）", "SettingView")
-	_set_update_status("无法打开下载链接，请手动访问项目发布页")
+	_set_update_status(I18n.t("无法打开下载链接，请手动访问项目发布页"))
 
 func _friendly_update_reason(reason: String) -> String:
 	match reason:
 		"disabled":
-			return "在线更新尚未配置"
+			return I18n.t("在线更新尚未配置")
 		"invalid_manifest_url":
-			return "更新地址无效"
+			return I18n.t("更新地址无效")
 		"invalid_json":
-			return "更新清单格式错误"
+			return I18n.t("更新清单格式错误")
 	if reason.begins_with("HTTP "):
-		return "服务暂不可用（%s）" % reason
+		return I18n.fmt("服务暂不可用（%s）", [reason])
 	if reason.begins_with("request_failed"):
-		return "网络请求发送失败"
+		return I18n.t("网络请求发送失败")
 	if reason.begins_with("manifest_"):
-		return "更新清单内容异常"
-	return reason if not reason.is_empty() else "未知错误"
+		return I18n.t("更新清单内容异常")
+	return reason if not reason.is_empty() else I18n.t("未知错误")
 
 func _set_update_status(text: String) -> void:
 	if %UpdateStatusText:
