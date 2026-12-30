@@ -219,7 +219,8 @@ func _refresh_views() -> void:
 
 ## 仅在字号真正变化时写 override，避免逐帧重复插入
 func _set_font_size(label: Label, font_size: int) -> void:
-	label.set_meta(&"glass_font_size", font_size)
+	if label.get_meta("glass_font_size", -1) != font_size:
+		label.set_meta(&"glass_font_size", font_size)
 	if label.get_theme_font_size("font_size") != font_size:
 		label.add_theme_font_size_override("font_size", font_size)
 
@@ -269,8 +270,12 @@ func _commit_counts(t: float) -> void:
 	for i in _chips.size():
 		var v := 0 if i >= _counts.size() else _counts[i]
 		var label := _chips[i].value as Label
-		label.text = str(roundi(float(v) * t))
-		_set_font_size(label, CHIP_FONT_SIZE if label.text.length() <= 4 else CHIP_FONT_SIZE_SMALL)
+		var text := str(roundi(float(v) * t))
+		# 滚动过程中多数帧数字不变，文本未变时跳过重绘与字号检查
+		if label.text != text:
+			label.text = text
+		var font_size := CHIP_FONT_SIZE if text.length() <= 4 else CHIP_FONT_SIZE_SMALL
+		_set_font_size(label, font_size)
 
 
 ## 结束入场动画并归位到终态（离开页面时调用，避免下次进入停在半截规模）

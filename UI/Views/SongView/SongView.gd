@@ -21,6 +21,8 @@ var _pending_restore_song_id: String = ""
 
 ## 当前就地搜索词（非空时歌曲列表过滤）
 var _search_query: String = ""
+## 上次构建歌曲列表时的投影快照（布局系数、搜索上下文与各项显示字段）；未变时跳过整表重建
+var _display_snapshot: Array = []
 
 ## 独立歌曲列表面板激活中（在专辑页右侧并排显示，由 AlbumView 驱动）
 var split_panel_active: bool = false
@@ -214,21 +216,57 @@ func _set_no_items_visible(should_show: bool) -> void:
 		return
 	label.visible = should_show
 
+## 生成当前歌曲列表的显示快照：布局缩放、分屏上下文与各项显示字段按顺序展开
+func _build_display_snapshot() -> Array:
+	var snapshot: Array = [_layout_scale(), split_panel_active, _is_split_context()]
+	for song in current_songs:
+		# track 可能为 int 或 float，按显示用的整数归一
+		var track_raw = song.get("track", 0)
+		var track_val: int = track_raw if typeof(track_raw) == TYPE_INT else int(roundf(float(track_raw)))
+		snapshot.append([
+			String(song.get("id", "")),
+			String(song.get("name", "")),
+			track_val,
+			int(song.get("midi_count", 0)),
+			String(song.get("cover_path", "")),
+			String(song.get("coverHash", "")),
+		])
+	return snapshot
+
 ## 刷新显示
 func _refresh_display() -> void:
-	# 清空现有项
-	clear_items()
-	
 	var is_active := UiStatMGR.current_state == UIStateManager.UIState.SONG_VIEW
+	if not current_songs.is_empty():
+		# 数据、布局与现有列表项都一致时保留原样，避免重复销毁重建打断封面加载与滚动状态
+		var snapshot := _build_display_snapshot()
+		var items_complete := list_items.size() == current_songs.size()
+		if items_complete:
+			for i in list_items.size():
+				var it = list_items[i]
+				if not is_instance_valid(it) or String(it.item_id) != String(current_songs[i].get("id", "")):
+					items_complete = false
+					break
+		if items_complete and snapshot == _display_snapshot:
+			if not _is_split_context():
+				_set_no_items_visible(false)
+			trigger_cover_chain()
+			return
+		# 清空现有项
+		clear_items()
+		_display_snapshot = []
+	else:
+		# 清空现有项
+		clear_items()
+		_display_snapshot = []
+
 	if not _is_split_context():
 		if current_songs.is_empty():
 			if is_active:
 				_set_no_items_visible(true)
 			return
-		
 		# 列表非空，隐藏空提示
 		_set_no_items_visible(false)
-	
+
 	var counter:int = 0
 	var bg = ButtonGroup.new()
 	# 添加新项
@@ -240,6 +278,7 @@ func _refresh_display() -> void:
 			if counter == 0:
 				_apply_item_accent()
 			counter += 1
+	_display_snapshot = _build_display_snapshot()
 	# 列表构建完成，触发未加载项的封面加载
 	trigger_cover_chain()
 

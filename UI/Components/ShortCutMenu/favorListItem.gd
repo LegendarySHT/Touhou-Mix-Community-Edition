@@ -42,6 +42,9 @@ const TAP_MOVE_THRESHOLD := 15.0
 
 # 名称完整文本（用于重命名交互）
 var _name_full_text: String = ""
+# 封面异步加载状态：请求 ID 与在途路径（回调据此校验并丢弃过期结果）
+var _cover_item_id: String = ""
+var _cover_loading_path: String = ""
 
 # 样式盒按主题缓存（只读共享）；最近一次已应用的视觉状态键
 static var _style_cache: Dictionary = {}
@@ -130,6 +133,8 @@ func apply_theme() -> void:
 
 func _exit_tree() -> void:
 	ThemeMGR.unregister_theme_applier(self)
+	if not _cover_item_id.is_empty():
+		CoverLoader.cancel(_cover_item_id)
 
 ## 点击名称区域：进入重命名模式
 ## 仅在"按下后未发生明显移动"时才判定为点击，避免滚动误触
@@ -202,8 +207,26 @@ func _load_cover(fav: FavoriteListData) -> void:
 	# 未命中时 _cover_path_from_chart 内部已回退默认封面，避免直接置 null 导致空白。
 	var fs := ServiceHub.fs
 	var key: String = fav.midi_ids.back()
-	cover.texture = fs.load_cover_with_cache(fs.get_cover_path_by_ids(key, key))
+	var path: String = fs.get_cover_path_by_ids(key, key)
+	_cover_item_id = "favor_item_%d" % get_instance_id()
+	_cover_loading_path = path
+	CoverLoader.request_load(_cover_item_id, path, _on_cover_loaded)
 
+
+## 封面异步加载回调：缓存命中 / 后台线程读盘结束后在主线程应用
+func _on_cover_loaded(path: String, texture: Texture2D, _version: int) -> void:
+	if not is_instance_valid(self) or path != _cover_loading_path:
+		return
+	_cover_loading_path = ""
+	if texture != null:
+		cover.texture = texture
+		return
+	# 读盘/解码失败：回退默认封面
+	var fs := ServiceHub.fs
+	if fs != null:
+		cover.texture = fs.load_cover_with_cache(FileSystemManager.DEFAULT_COVER_PATH)
+	else:
+		GLogger.error("FileSystemManager 缺失，无法加载默认封面", "FavorListItem")
 
 func _apply_mode() -> void:
 	var show_action := (mode == Mode.MANAGE) and current_midi != null

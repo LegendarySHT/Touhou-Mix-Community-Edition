@@ -10,6 +10,8 @@ const FAVOR_ITEM_SCENE := preload("res://UI/Components/ShortCutMenu/favorListIte
 
 # 新建收藏夹状态
 var _is_creating: bool = false
+# 收藏夹列表在面板收起/不可见期间收到变更时只记脏，展开收藏夹页时再重建
+var _favor_list_dirty: bool = false
 
 func _ready() -> void:
 	instance = self
@@ -348,6 +350,9 @@ func _apply_menu_state() -> void:
 		var page_w := maxf(0.0, size.x - PAGE_SIDE_MARGIN * _layout_k * 2.0)
 		tween.tween_property(%PageContent, "offset_transform_position:x", (-(page_w + PAGE_GAP * _layout_k) if favor_pressed else 0.0), 0.5)
 
+	# 切到收藏夹页时补建收起期间攒下的变更
+	if favor_pressed and _favor_list_dirty:
+		_refresh_favor_list()
 	# 两页并排，靠平移切换，页内可见性不动，只切焦点：
 	# 没展开的那一页整页不可聚焦，两个标签都收起时除标签按钮外全部不可聚焦
 	_apply_page_focus()
@@ -547,10 +552,18 @@ func _on_search_query(query: String = "") -> void:
 
 # ========== 收藏夹相关 ==========
 
-## 刷新收藏夹列表
+## 收藏夹页当前是否可见（标签按下、面板已展开且节点在树中可见）
+func _is_favor_page_visible() -> bool:
+	return %FavorListTabBtn.button_pressed and %BgPanel.visible and visible and is_visible_in_tree()
+
+## 刷新收藏夹列表：收藏夹页不可见时只置脏标记，等展开收藏夹页再重建，避免后台变更同步重建整表
 func _refresh_favor_list(_arg1 = null, _arg2 = null, _arg3 = null) -> void:
 	if not ServiceHub.favorite:
 		return
+	if not _is_favor_page_visible():
+		_favor_list_dirty = true
+		return
+	_favor_list_dirty = false
 	# 记住当前聚焦项：重建会销毁节点，重建后恢复焦点（如重命名完成后的场景）
 	var focused_id := ""
 	for child in %FavorList.get_children():

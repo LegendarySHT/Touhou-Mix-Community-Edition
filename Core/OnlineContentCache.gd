@@ -24,6 +24,10 @@ const MAX_CACHE_BYTES := 32 * 1024 * 1024
 const MAX_CACHE_FILES := 600
 const TRIM_RATIO := 0.9
 const HOUSEKEEPING_INTERVAL := 32
+## 内存副本最多保留的快照条数；超出按最久未使用淘汰
+const MAX_MEMORY_ENTRIES := 48
+## 超过该字符数的快照不进内存副本（例如 base64 回放字节），避免常驻大对象
+const MAX_MEMORY_ENTRY_CHARS := 128 * 1024
 
 const DIR_CHARTS := "charts"
 const DIR_STORE := "store"
@@ -36,7 +40,11 @@ const DIR_REPLAYS := "replays"
 const NAMESPACES := [DIR_CHARTS, DIR_STORE, DIR_USERS, DIR_META, DIR_REPLAYS]
 
 static var _housekeeping_done: bool = false
+static var _housekeeping_scheduled: bool = false
 static var _write_counter: int = 0
+## 已读快照的内存副本（键为 文件路径|scope），同一帧内多处读取不再重复读盘与 JSON 解析
+static var _memory: Dictionary = {}
+static var _memory_order: Array[String] = []
 
 
 # ============ 开关 ============
@@ -75,8 +83,17 @@ static func read(ns: String, key: String, account_scoped: bool = false, scope: S
 	var expected_user := _user_key() if account_scoped else ""
 	if account_scoped and expected_user.is_empty():
 		return {}
-	_ensure_housekeeping()
+	_schedule_housekeeping()
 	var path := _file_path(ns, key, expected_user)
+	var scope_key := _scope_key(scope)
+	var mem_key := path + "|" + scope_key
+	if _memory.has(mem_key):
+		_touch_memory(mem_key)
+		var cached: Dictionary = _memory[mem_key]
+		return {
+			"payload": _duplicate_value(cached.get("payload")),
+			"fetched_at": int(cached.get("fetched_at", 0)),
+		}
 	if not FileAccess.file_exists(path):
 		return {}
 	var f := FileAccess.open(path, FileAccess.READ)
@@ -90,15 +107,22 @@ static func read(ns: String, key: String, account_scoped: bool = false, scope: S
 	var rec: Dictionary = parsed
 	if int(rec.get("v", 0)) != SCHEMA_VERSION:
 		return {}
-	if str(rec.get("server", "")) != _scope_key(scope):
+	if str(rec.get("server", "")) != scope_key:
 		return {}
 	if str(rec.get("user", "")) != expected_user:
 		return {}
 	if not rec.has("payload"):
 		return {}
+	var entry_payload: Variant = rec.get("payload")
+	var fetched_at := int(rec.get("fetched_at", 0))
+	if text.length() <= MAX_MEMORY_ENTRY_CHARS:
+		_memory[mem_key] = {"payload": _duplicate_value(entry_payload), "fetched_at": fetched_at}
+		_memory_order.append(mem_key)
+		while _memory_order.size() > MAX_MEMORY_ENTRIES:
+			_memory.erase(_memory_order.pop_front())
 	return {
-		"payload": rec.get("payload"),
-		"fetched_at": int(rec.get("fetched_at", 0)),
+		"payload": entry_payload,
+		"fetched_at": fetched_at,
 	}
 
 
@@ -112,20 +136,32 @@ static func write(ns: String, key: String, payload: Variant, account_scoped: boo
 	var dir_path := _root().path_join(ns)
 	if not PathHelper.ensure_dir_exists(dir_path):
 		return
+	var path := _file_path(ns, key, user)
+	var fetched_at := int(Time.get_unix_time_from_system())
 	var rec := {
 		"v": SCHEMA_VERSION,
 		"server": _scope_key(scope),
 		"user": user,
-		"fetched_at": int(Time.get_unix_time_from_system()),
+		"fetched_at": fetched_at,
 		"payload": payload,
 	}
-	var f := FileAccess.open(_file_path(ns, key, user), FileAccess.WRITE)
+	var text := JSON.stringify(rec)
+	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
 		# 不用 GLogger：缓存层是纯静态工具，不该依赖 autoload 是否已初始化
 		push_warning("[OnlineCache] write failed: %s" % key)
 		return
-	f.store_string(JSON.stringify(rec))
+	f.store_string(text)
 	f.close()
+	var mem_key := path + "|" + str(rec["server"])
+	if text.length() <= MAX_MEMORY_ENTRY_CHARS:
+		_memory[mem_key] = {"payload": _duplicate_value(payload), "fetched_at": fetched_at}
+		_touch_memory(mem_key)
+		while _memory_order.size() > MAX_MEMORY_ENTRIES:
+			_memory.erase(_memory_order.pop_front())
+	elif _memory.has(mem_key):
+		_memory.erase(mem_key)
+		_memory_order.erase(mem_key)
 	_write_counter += 1
 	if _write_counter % HOUSEKEEPING_INTERVAL == 0:
 		_enforce_budget()
@@ -146,6 +182,7 @@ static func invalidate(ns: String, key: String, account_scoped: bool = false) ->
 	var path := _file_path(ns, key, user)
 	if FileAccess.file_exists(path):
 		DirAccess.remove_absolute(path)
+	_drop_memory_for_path(path)
 
 
 # ============ 清除 / 容量 ============
@@ -163,8 +200,11 @@ static func clear_all() -> void:
 		for file_name in dir.get_files():
 			DirAccess.remove_absolute(dir_path.path_join(file_name))
 	_clear_image_cache()
+	# 仅复位完成标记：若已有挂起的一次性清理回调，让其继续执行而不是重复排队
 	_housekeeping_done = false
 	_write_counter = 0
+	_memory.clear()
+	_memory_order.clear()
 
 
 static func total_size_bytes() -> int:
@@ -276,6 +316,23 @@ static func _clear_image_cache() -> void:
 			DirAccess.remove_absolute(dir_path.path_join(file_name))
 
 
+## 把首次清理/淘汰延到下一帧执行，避免在页面转场等同步调用栈里扫描缓存目录。
+static func _schedule_housekeeping() -> void:
+	if _housekeeping_done or _housekeeping_scheduled:
+		return
+	var loop := Engine.get_main_loop()
+	if loop is SceneTree:
+		_housekeeping_scheduled = true
+		(loop as SceneTree).process_frame.connect(_run_housekeeping, CONNECT_ONE_SHOT)
+	else:
+		_ensure_housekeeping()
+
+
+static func _run_housekeeping() -> void:
+	_housekeeping_scheduled = false
+	_ensure_housekeeping()
+
+
 ## 首次访问时清理 .tmp 残留并做一次容量淘汰；目录尚不存在则等下次再试。
 static func _ensure_housekeeping() -> void:
 	if _housekeeping_done:
@@ -287,6 +344,28 @@ static func _ensure_housekeeping() -> void:
 			DirAccess.remove_absolute(str(entry.get("path", "")))
 	_housekeeping_done = true
 	_enforce_budget()
+
+
+## 把内存副本键移到 LRU 队尾。
+static func _touch_memory(mem_key: String) -> void:
+	_memory_order.erase(mem_key)
+	_memory_order.append(mem_key)
+
+
+## 删除指向同一文件路径的所有内存副本（任何 scope）。
+static func _drop_memory_for_path(path: String) -> void:
+	var prefix := path + "|"
+	for mem_key in _memory_order.duplicate():
+		if str(mem_key).begins_with(prefix):
+			_memory.erase(mem_key)
+			_memory_order.erase(mem_key)
+
+
+## payload 复制一份，避免调用方原地修改污染内存副本；基础类型直接返回。
+static func _duplicate_value(value: Variant) -> Variant:
+	if value is Dictionary or value is Array:
+		return value.duplicate(true)
+	return value
 
 
 ## 按 mtime 从旧到新淘汰到 90%（与 HttpImageLoader 的图片缓存策略一致）。
@@ -304,6 +383,8 @@ static func _enforce_budget() -> void:
 	for entry in entries:
 		if total <= byte_target and count <= file_target:
 			break
-		if DirAccess.remove_absolute(str(entry.get("path", ""))) == OK:
+		var removed_path := str(entry.get("path", ""))
+		if DirAccess.remove_absolute(removed_path) == OK:
+			_drop_memory_for_path(removed_path)
 			total -= int(entry.get("size", 0))
 			count -= 1

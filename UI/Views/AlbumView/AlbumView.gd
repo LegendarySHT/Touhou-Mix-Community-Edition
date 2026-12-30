@@ -16,6 +16,10 @@ const LIST_MARGIN_ROWS := 3
 
 ## 当前显示的专辑列表
 var current_albums: Array = []
+## 上次构建专辑列表时的投影快照（列宽布局与各项显示字段）；未变时跳过整表重建
+var _display_snapshot: Array = []
+## 非专辑页期间收到元数据或封面更新时标记为脏，下次加载强制重建
+var _cover_metadata_dirty: bool = false
 
 ## 上次点进 SongView 的专辑 id（退回 AlbumView 时用于吸附回该专辑）
 var _last_opened_album_id: String = ""
@@ -98,12 +102,12 @@ func _ready() -> void:
 		get_viewport().size_changed.connect(_on_viewport_size_changed)
 	selection_changed.connect(_on_album_selection_changed)
 	# 连接事件
-	data_manager.data_loaded.connect(_load_albums)
+	data_manager.data_loaded.connect(_on_data_loaded)
 	event_bus.midi_deleted.connect(func(_id): _load_albums())
 	event_bus.midis_deleted.connect(func(_ids): _load_albums())
 	# 启动后全量/增量扫描完成，若谱面 album_id / song_id 归属有变化，仅在此统一刷新
 	# 覆盖"结构变化但 charts_cache_validated/data_loaded 未触发 AlbumView 重建"的边角场景
-	event_bus.charts_structure_changed.connect(_load_albums)
+	event_bus.charts_structure_changed.connect(_on_charts_structure_changed)
 	event_bus.chart_metadata_updated.connect(_on_chart_metadata_updated)
 	event_bus.config_changed.connect(_on_config_changed)
 	event_bus.album_selected.connect(func(album_id):
@@ -173,7 +177,8 @@ func _exit_tree() -> void:
 
 ## 加载专辑数据并重建虚拟列表
 ## keep_selection：按 id 保留当前选中专辑（从子视图退回时用，避免选中项收起再展开的跳动）
-func _load_albums(keep_selection: bool = false) -> void:
+## force_rebuild：元数据刷新等无法从投影快照察觉封面变化的来源，强制整表重建
+func _load_albums(keep_selection: bool = false, force_rebuild: bool = false) -> void:
 	if not data_manager:
 		return
 
@@ -188,13 +193,24 @@ func _load_albums(keep_selection: bool = false) -> void:
 	if not _search_query.is_empty():
 		_apply_album_search_filter()
 
-	_refresh_display(keep_album_id)
+	_refresh_display(keep_album_id, force_rebuild or _cover_metadata_dirty)
 	_validate_split_album_state()
 
-## 已下载谱面的在线元数据刷新后，若当前停留在专辑页则重载专辑投影
+## 已下载谱面的在线元数据刷新后重载专辑投影：封面不在快照内，记脏并在当前停留专辑页时立即强制重建
 func _on_chart_metadata_updated(_chart_key: String) -> void:
+	_cover_metadata_dirty = true
 	if UiStatMGR.current_state == UIStateManager.UIState.ALBUM_VIEW:
-		call_deferred("_load_albums", true)
+		call_deferred("_load_albums", true, true)
+
+## 数据加载/重建（导入、存储根切换、启动扫描）后刷新专辑：封面路径可能变化，记脏待下次加载强制重建
+func _on_data_loaded() -> void:
+	_cover_metadata_dirty = true
+	_load_albums()
+
+## 扫描后发现结构变化时刷新专辑：同上，封面来源可能变化
+func _on_charts_structure_changed() -> void:
+	_cover_metadata_dirty = true
+	_load_albums()
 
 ## 就地搜索词变化：当前为专辑视图时才过滤当前列表
 func _on_search_query_changed(query: String) -> void:
@@ -411,17 +427,45 @@ func _stop_album_toggle_anims() -> void:
 	_album_toggle_flush_queued = false
 	_clear_album_toggle_refs()
 
+## 生成当前专辑列表的显示快照：列宽布局与各项显示字段按顺序展开
+func _build_display_snapshot() -> Array:
+	var snapshot: Array = [_current_album_widths()]
+	for album in current_albums:
+		snapshot.append([
+			String(album.get("id", "")),
+			String(album.get("name", "")),
+			String(album.get("abbr", "")),
+			int(album.get("song_count", 0)),
+			int(album.get("total_midi_count", 0)),
+			String(album.get("date", "")),
+			String(album.get("earliest_uploaded_date", "")),
+		])
+	return snapshot
+
 ## 重建虚拟列表数据（同步完成）：高度模型按折叠态重置，可选按 id 保留展开选中项
-func _refresh_display(keep_album_id: String = "") -> void:
-	_stop_album_toggle_anims()
+## force_rebuild：跳过显示快照比对，强制重建（用于封面等快照外字段可能变化的刷新）
+func _refresh_display(keep_album_id: String = "", force_rebuild: bool = false) -> void:
 	var is_active := UiStatMGR.current_state == UIStateManager.UIState.ALBUM_VIEW
 	if current_albums.is_empty():
 		clear_items()
+		_display_snapshot = []
 		if %NoItems and is_active:
 			%NoItems.visible = true
 		return
 	if %NoItems:
 		%NoItems.visible = false
+	var snapshot := _build_display_snapshot()
+	_cover_metadata_dirty = false
+	if not force_rebuild and _vlist != null and _vlist.total == current_albums.size() \
+			and snapshot == _display_snapshot:
+		# 需要展开的专辑与当前展开项一致（或无指定）时保留现状，避免重复重建打断展开动画与封面加载
+		var expanded_id := ""
+		if _expanded_index >= 0 and _expanded_index < current_albums.size():
+			expanded_id = String(current_albums[_expanded_index].get("id", ""))
+		if keep_album_id.is_empty() or keep_album_id == expanded_id:
+			trigger_cover_chain()
+			return
+	_stop_album_toggle_anims()
 	var had_items: bool = _vlist != null and _vlist.total > 0
 	# 重置选中与吸附状态（记录已变，原选中索引不再有效）
 	selected_item = -1
@@ -431,6 +475,7 @@ func _refresh_display(keep_album_id: String = "") -> void:
 	_album_button_group = ButtonGroup.new()
 	_ensure_vlist()
 	if _vlist == null:
+		_display_snapshot = []
 		return
 	_album_widths = _current_album_widths()
 	var collapsed_h := _collapsed_item_height()
@@ -449,6 +494,7 @@ func _refresh_display(keep_album_id: String = "") -> void:
 	_vlist.reset(heights)
 	_vlist.clamp_scroll()
 	_vlist.sync(true)
+	_display_snapshot = _build_display_snapshot()
 	if not had_items:
 		_on_album_first_step()
 	trigger_cover_chain()

@@ -70,10 +70,16 @@ func _on_state_changed(old_state: UIStateManager.UIState, new_state: UIStateMana
 		clear_items()
 		current_items.clear()
 		_favorites_mode = false
-	# 离开期间攒下的排序结果：进页时补建（见 _on_sort_finished）
-	if new_state == work_state and _dirty_on_enter:
-		_dirty_on_enter = false
-		_rebuild_after_enter()
+		# 回到专辑/歌曲页：丢弃未落地的收藏夹挂起请求，避免再次进入时按旧收藏夹重建
+		_favorite_browse_pending = false
+	# 离开期间攒下的排序结果 / 收藏夹浏览请求：进页时补建（见 _on_sort_finished / _on_favorite_selected_for_browse）
+	if new_state == work_state:
+		if _favorite_browse_pending:
+			_dirty_on_enter = false
+			_schedule_favorite_browse()
+		elif _dirty_on_enter:
+			_dirty_on_enter = false
+			_rebuild_after_enter()
 
 func _process(delta):
 	super._process(delta)
@@ -93,12 +99,38 @@ func on_item_button_confirmed(index: int) -> void:
 
 ## 排序结果回来时用户不一定在排序页：曲库 / MidiView 的筛选走同一个 SortEngine
 var _dirty_on_enter: bool = false
+## 收藏夹浏览请求：延后一帧再查询 DB 并重建列表，避免同步查询阻塞转场动画
+var _favorite_browse_pending: bool = false
+var _favorite_browse_queued: bool = false
+## 收藏夹模式下当前搜索词（收藏夹内过滤不经过 SortEngine）
+var _favorite_query: String = ""
 
 func _on_sort_finished(refectch: bool = true) -> void:
+	# 收藏夹浏览尚未落地：忽略之前的排序结果，等进页后按收藏夹重建
+	if _favorite_browse_pending and sm.current_state == work_state:
+		return
 	if sm.current_state != work_state:
 		_dirty_on_enter = true
 		return
 	_load_sorted_midis(refectch)
+
+## 挂起收藏夹浏览重建：合并同一帧内的多次请求，延后到下一帧执行
+func _schedule_favorite_browse() -> void:
+	if _favorite_browse_queued:
+		return
+	_favorite_browse_queued = true
+	_apply_favorite_browse.call_deferred()
+
+## 应用挂起的收藏夹浏览：不在排序页时保持挂起，等进入排序页后再重建
+func _apply_favorite_browse() -> void:
+	_favorite_browse_queued = false
+	if not _favorite_browse_pending:
+		return
+	if not is_inside_tree() or sm.current_state != work_state:
+		return
+	_favorite_browse_pending = false
+	current_items = ChartDB.GetMidiListItemsByKeys(_favorite_ids, _favorite_query)
+	_load_sorted_midis(false)
 
 ## 进页补建：延后一帧再建，让转场动画先起步（建列表是本页最贵的一帧）
 func _rebuild_after_enter() -> void:
@@ -288,17 +320,22 @@ func _on_search_query_changed(query: String) -> void:
 
 	if query.is_empty():
 		if _favorites_mode:
-			current_items = ChartDB.GetMidiListItemsByKeys(_favorite_ids, "")
-			_load_sorted_midis(false)
+			_request_favorite_rebuild("")
 		else:
 			se.set_sort_mode(se.current_sort_stat_field, se.current_sort_field, se.current_sort_direction)
 		return
 
 	if _favorites_mode:
-		current_items = ChartDB.GetMidiListItemsByKeys(_favorite_ids, query)
-		_load_sorted_midis(false)
+		_request_favorite_rebuild(query)
 	else:
 		se.set_sort_mode_with_query(query)
+
+## 请求按收藏夹重建：置挂起标记并延后一帧查询
+func _request_favorite_rebuild(query: String) -> void:
+	_favorite_query = query
+	_favorite_browse_pending = true
+	_dirty_on_enter = false
+	_schedule_favorite_browse()
 
 func _hide_label(_old,_new):
 	if %NoItems.visible:
@@ -313,5 +350,4 @@ func _on_favorite_selected_for_browse(fav_id: String) -> void:
 		return
 	_favorites_mode = true
 	_favorite_ids = fav.midi_ids.duplicate()
-	current_items = ChartDB.GetMidiListItemsByKeys(_favorite_ids, "")
-	_load_sorted_midis(false)
+	_request_favorite_rebuild("")
