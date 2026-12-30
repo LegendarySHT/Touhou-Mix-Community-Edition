@@ -18,13 +18,15 @@ const URL_PATTERN := "https?://[A-Za-z0-9\\-._~:/?#@!$&()*+,;=%]+"
 ##     "audio_offset_ms": Variant,        # 音频偏移（毫秒）；null = 简介中未提及。
 ##                                        # 符号约定与原版 thmix 一致：正=人声领先、负=人声落后。
 ##                                        # 用 null 而非 -1 作哨兵，避免与真实值 -1ms 冲突。
-##     "difficulties": Array              # 所有识别到的难度配置（预留），元素: {"name": String, "tracks": Array[int]}
+##     "difficulties": Array,             # 所有识别到的难度配置，元素: {"name": String, "tracks": Array[int]}
+##     "track_presets": Dictionary         # 按档位归类的推荐音轨: {"easy": [], "normal": [], "hard": []}
 ##   }
 static func parse(description: String) -> Dictionary:
 	var result: Dictionary = {
 		"recommended_tracks": [],
 		"audio_offset_ms": null,
 		"difficulties": [],
+		"track_presets": {"easy": [], "normal": [], "hard": []},
 	}
 
 	if description == null or description.is_empty():
@@ -36,10 +38,19 @@ static func parse(description: String) -> Dictionary:
 	# 解析音轨推荐：优先直接推荐，其次难度推荐
 	var direct_tracks := _parse_direct_recommendation(description)
 	if not direct_tracks.is_empty():
+		# 直接推荐暂无难度信息，先归入中等档位
 		result["recommended_tracks"] = direct_tracks
+		result["track_presets"]["normal"] = direct_tracks.duplicate()
 	else:
 		var difficulties := _parse_difficulty_recommendations(description)
 		result["difficulties"] = difficulties
+		for diff in difficulties:
+			var bucket := _classify_difficulty_name(String(diff.get("name", "")))
+			if bucket.is_empty():
+				# 未识别的难度名称先归入中等档位
+				bucket = "normal"
+			if result["track_presets"][bucket].is_empty():
+				result["track_presets"][bucket] = diff["tracks"].duplicate()
 		if not difficulties.is_empty():
 			# 多个难度时只选用第一个，其余预留
 			result["recommended_tracks"] = difficulties[0]["tracks"]
@@ -234,6 +245,18 @@ static func _parse_difficulty_recommendations(description: String) -> Array:
 			difficulties.append({"name": name, "tracks": tracks})
 
 	return difficulties
+
+
+## 把难度名称归类到音轨预设档位（easy/normal/hard），未识别返回空串
+static func _classify_difficulty_name(name: String) -> String:
+	var lower := name.strip_edges().to_lower()
+	if lower.contains("简单") or lower.contains("簡單") or lower.contains("简易") or lower.contains("簡易") or lower.contains("新手") or lower.contains("初级") or lower.contains("初級") or lower.contains("easy") or lower.contains("beginner"):
+		return "easy"
+	if lower.contains("困难") or lower.contains("困難") or lower.contains("高难") or lower.contains("高難") or lower.contains("hard") or lower.contains("expert") or lower.contains("master"):
+		return "hard"
+	if lower.contains("普通") or lower.contains("标准") or lower.contains("標準") or lower.contains("中等") or lower.contains("normal") or lower.contains("standard") or lower.contains("medium"):
+		return "normal"
+	return ""
 
 
 ## 从文本中提取所有轨道编号（连续数字串）

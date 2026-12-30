@@ -48,6 +48,8 @@ static var mappings: Dictionary = {
 	"bt_auto_disable_performing_mode": {"key": "bt_auto_disable_performing_mode", "value_type": "int"},
 
 	# ========== 生成设置（Gameplay）==========
+	"difficulty_preset": {"key": "difficulty", "value_type": "int"},
+	"default_track_preset": {"key": "default_track_preset", "value_type": "int"},
 	"lane_count": {"key": "lane_count", "value_type": "int"},
 	"min_block_spacing": {"key": "min_block_spacing", "value_type": "int"},
 	"perfect_time": {"key": "perfect_time", "value_type": "float"},
@@ -211,6 +213,7 @@ static var int_bounds: Dictionary = {
 	"audio_playback_delay": [-1000, 1000],
 	"audio_playback_delay_bt": [-1000, 1000],
 	"audio_sync_threshold": [1, 100000],
+	"default_track_preset": [0, 2],
 	"lane_count": [1, ConfigParser.MAX_LANE_COUNT],
 	"min_block_spacing": [0, 64],
 	"max_simultaneous_blocks": [0, 64],

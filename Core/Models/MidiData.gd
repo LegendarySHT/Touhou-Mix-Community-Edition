@@ -199,6 +199,9 @@ func set_track_config_initialized(value: bool) -> void:
 ## 用于 TrackView 首次初始化时设置默认启用的轨道；为空表示简介无推荐，按原逻辑启用全部
 var desc_recommended_tracks: Array[int] = []
 
+## 用户选择的音轨预设档位（0=简单 1=中等 2=困难）；-1 表示未单独设置，使用全局默认
+var track_preset: int = -1
+
 ## 从JSON数据构造MIDI数据
 ## chart_key：规范键（folder_name）。用于从 MidiCore（配置权威）读取运行时配置；
 ## 留空则回退 json_data 里的 _runtime 注入字段（兼容旧调用方式）。
@@ -319,6 +322,17 @@ func from_json(json_data: Dictionary, cfg_chart_key: String = "") -> void:
 		
 		# 恢复音轨配置初始化标记
 		_track_config_initialized = runtime_config.get("_track_config_initialized", false)
+		
+		# 恢复音轨预设档位
+		var saved_track_preset: Variant = runtime_config.get("track_preset", -1)
+		if saved_track_preset is int or saved_track_preset is float:
+			track_preset = int(saved_track_preset)
+		elif saved_track_preset is String and saved_track_preset.is_valid_int():
+			track_preset = int(saved_track_preset)
+		else:
+			track_preset = -1
+		if track_preset < 0 or track_preset > 2:
+			track_preset = -1
 		
 		# 恢复音轨启用状态（处理JSON中的字符串键）
 		# 关键：区分"从未保存过"和"保存的配置为空（所有禁用）"
@@ -537,6 +551,7 @@ func export_runtime_config() -> Dictionary:
 		"vocal_enabled": vocal_enabled,
 		"selected_track_indices": selected_track_indices.duplicate(),
 		"selected_track_configs": selected_track_configs.duplicate(),
+		"track_preset": track_preset,
 		"track_channel_mute_state": mute_export,
 		"track_channel_volume_config": volume_export,
 		"track_channel_instrument_overrides": track_channel_instrument_overrides.duplicate(),

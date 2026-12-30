@@ -4,8 +4,6 @@ class_name ScoreView
 
 const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 
-## 难度预设显示名（下标即 difficulty id：0=Easy,1=Normal,2=Hard,3=Lunatic,4=Custom）
-const DIFFICULTY_NAMES: Array[String] = ["Easy", "Normal", "Hard", "Lunatic", "Custom"]
 const DIFFICULTY_CFG_KEY: String = "difficulty"
 ## 在线排名查询的排行榜条数上限
 const RANK_FETCH_LIMIT: int = 100
@@ -426,9 +424,12 @@ func _animate_rank_info() -> void:
 
 ## 难度标签：读取当前游玩难度配置
 func _update_difficulty() -> void:
-	var difficulty_id := ServiceHub.config.get_int(DIFFICULTY_CFG_KEY, 1)
-	if difficulty_id >= 0 and difficulty_id < DIFFICULTY_NAMES.size():
-		%Difficulty.text = DIFFICULTY_NAMES[difficulty_id]
+	var difficulty_id := ServiceHub.config.get_int(DIFFICULTY_CFG_KEY, GameplayPresets.DEFAULT_PRESET_ID)
+	var difficulty_name := GameplayPresets.get_preset_name(GameplayPresets.resolve_id(difficulty_id))
+	if difficulty_name.is_empty():
+		GLogger.warning("无法获取难度预设名称，使用默认显示", "ScoreView")
+		difficulty_name = "Normal"
+	%Difficulty.text = difficulty_name
 
 func _on_view_exit() -> void:
 	_disconnect_stats_refreshed()

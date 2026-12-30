@@ -357,6 +357,8 @@ func _apply_about_scale() -> void:
 ## save_config_to_file 内部已做 soundfont 回退 + 同步应用，磁盘写入与通知推迟到下一帧，
 ## 不阻塞退场动画首帧。
 func _play_exit() -> Tween:
+	# 退出设置页时自动保存并退出难度预设编辑模式
+	%SettingList.finalize_difficulty_preset_edit()
 	if has_pending_changes():
 		var ok := save_config_to_file()
 		if ok:

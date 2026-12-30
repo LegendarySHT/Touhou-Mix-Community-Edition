@@ -185,6 +185,10 @@ static func get_user_config_path() -> String:
 static func get_user_theme_path() -> String:
 	return get_settings_dir() + "theme.ini"
 
+## 难度预设配置文件路径
+static func get_difficulty_presets_path() -> String:
+	return get_settings_dir() + "difficulty_presets.json"
+
 ## 收藏夹文件路径
 static func get_user_favorites_path() -> String:
 	return get_settings_dir() + "favorites.json"

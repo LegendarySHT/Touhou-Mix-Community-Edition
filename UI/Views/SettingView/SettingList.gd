@@ -18,15 +18,26 @@ var _cache_size_value: int = -1
 var _log_size_gen: int = 0
 var _log_size_value: int = -1
 
-# 受难度预设控制的生成设置项（难度 != Custom 时锁定）
+# 受难度预设控制的生成设置项（未进入编辑模式时锁定）
 const DIFFICULTY_LOCKED_IDS: Array[String] = [
+	"lane_count",
+	"min_block_spacing",
+	"perfect_time",
+	"great_time",
+	"good_time",
+	"bad_time",
+	"instant_block_max_time",
+	"short_block_max_time",
+	"long_block_max_time",
+	"long_block_length_scaling",
+	"default_track_preset",
 	"max_simultaneous_blocks",
 	"min_tap_interval",
 	"min_touch_cooldown_time",
 	"max_touch_move_speed",
 	"max_block_coalesce_time",
 ]
-const DIFFICULTY_CUSTOM_ID: int = 4
+const DIFFICULTY_PRESET_ID: String = "difficulty_preset"
 const DIFFICULTY_CFG_KEY: String = "difficulty"
 
 # 音符颜色的互斥关系：随机音符颜色开启时，统一颜色才有意义、三个单色设置被随机值覆盖；
@@ -47,6 +58,10 @@ var _pending_config: Dictionary = {}
 var _reload_builtin_running: bool = false
 # 防止「恢复默认配置」确认/执行期间重复点击
 var _restore_default_running: bool = false
+# 难度预设是否处于编辑模式（可修改受控生成设置）
+var _difficulty_edit_mode: bool = false
+# 正在批量应用难度预设，避免响应自身发出的 config_changed
+var _applying_difficulty_preset: bool = false
 
 # 即时型设置的运行时应用器注册表（由设置数据的 "applier" 字段引用）
 # 键为 applier 名，值为 Callable(id, converted_value)；仅负责把变更应用到运行时
@@ -204,6 +219,8 @@ func load_settings(setting: Dictionary = {}):
 	# 应用高级设置项可见性（根据 show_advanced_settings 的值）
 	_apply_advanced_visibility()
 
+	# 规范化难度预设（无效/旧配置 id 回退到可用预设并同步生成设置）
+	_normalize_difficulty_preset_state()
 	# 应用难度预设锁定（值已由 load_settings 从文件读入，仅切换锁定态）
 	_apply_difficulty_lock_state(true)
 
@@ -272,6 +289,8 @@ func add_setting_item(setting_data: Dictionary, init_value: Variant = ""):
 			value_type = SettingItem.ValueType.TYPE_LINE_EDIT
 		"TYPE_BUTTON":
 			value_type = SettingItem.ValueType.TYPE_BUTTON
+		"TYPE_PRESET":
+			value_type = SettingItem.ValueType.TYPE_PRESET
 
 	# 按当前界面语言取名称与简短双语描述（当前语言 + 英文）
 	var display_name = _setting_display_name(setting_data)
@@ -318,6 +337,10 @@ func add_setting_item(setting_data: Dictionary, init_value: Variant = ""):
 	# 连接值改变信号（按钮类型若声明了 on_click 则不走 value_changed，但仍连接以兼容）
 	setting_item.connect("value_changed", Callable(self, "_on_setting_value_changed"))
 	setting_item.connect("value_committed", Callable(self, "_on_setting_value_committed"))
+	if value_type == SettingItem.ValueType.TYPE_PRESET:
+		setting_item.connect("preset_selected", Callable(self, "_on_difficulty_preset_selected"))
+		setting_item.connect("preset_action", Callable(self, "_on_difficulty_preset_action"))
+		setting_item.connect("preset_renamed", Callable(self, "_on_difficulty_preset_renamed"))
 
 	# 存储到字典中
 	setting_items[setting_data.id] = setting_item
@@ -1069,6 +1092,9 @@ func _restore_default_config() -> void:
 		if EvtBus:
 			EvtBus.notify("恢复默认配置失败")
 		return
+	if not GameplayPresets.reset_to_defaults():
+		GLogger.warning("恢复默认难度预设失败", "SettingList")
+	_difficulty_edit_mode = false
 	GLogger.info("Configuration restored to defaults", "SettingList")
 	restore_defaults_applied.emit()
 	if EvtBus:
@@ -1563,17 +1589,264 @@ func _sort_list_items_by_tree_order(a: ListItemBase, b: ListItemBase) -> bool:
 
 ## ========== 难度预设锁定 ==========
 
-## 难度相关配置变更：刷新 5 个受控项的显示值 + 锁定态
+## 难度相关配置变更：刷新难度预设与受控项的显示值 + 锁定态
 func _on_difficulty_config_changed(key: String, _value: Variant) -> void:
-	if key != DIFFICULTY_CFG_KEY:
+	if key != DIFFICULTY_CFG_KEY or _applying_difficulty_preset:
 		return
+	var new_id := _read_configured_difficulty_id()
+	_pending_config[DIFFICULTY_PRESET_ID] = new_id
+	_initial_config[DIFFICULTY_PRESET_ID] = new_id
+	_refresh_difficulty_preset_ui()
 	_apply_difficulty_lock_state(false)
 
+## 读取 ConfigManager 中当前生效的难度预设 id
+func _read_configured_difficulty_id() -> int:
+	var cm: Variant = ServiceHub.config
+	if cm == null:
+		GLogger.warning("ConfigManager 未就绪，使用默认难度预设", "SettingList")
+		return GameplayPresets.DEFAULT_PRESET_ID
+	return int(cm.get_int(DIFFICULTY_CFG_KEY, GameplayPresets.DEFAULT_PRESET_ID))
+
+## 当前界面选中的预设 id（优先取待保存值）
+func _current_difficulty_preset_id() -> int:
+	var raw: Variant = _pending_config.get(DIFFICULTY_PRESET_ID, null)
+	if raw == null:
+		raw = _read_configured_difficulty_id()
+	if raw is int:
+		return GameplayPresets.resolve_id(raw)
+	if raw is String and raw.strip_edges().is_valid_int():
+		return GameplayPresets.resolve_id(int(raw.strip_edges()))
+	return GameplayPresets.resolve_id(GameplayPresets.DEFAULT_PRESET_ID)
+
+## 加载设置时确保当前难度预设有效；旧配置/无效 id 回退并同步生成设置
+func _normalize_difficulty_preset_state() -> void:
+	var configured_id := _read_configured_difficulty_id()
+	var presets := GameplayPresets.load_presets()
+	if GameplayPresets.resolve_id(configured_id, presets) == configured_id:
+		_pending_config[DIFFICULTY_PRESET_ID] = configured_id
+		_refresh_difficulty_preset_ui()
+		return
+	var resolved := GameplayPresets.resolve_id(configured_id, presets)
+	if resolved < 0:
+		GLogger.warning("没有可用的难度预设，无法同步生成设置", "SettingList")
+		_refresh_difficulty_preset_ui()
+		return
+	_applying_difficulty_preset = true
+	var applied := GameplayPresets.apply_preset(resolved, true)
+	_applying_difficulty_preset = false
+	if not applied:
+		GLogger.warning("回退难度预设失败: %d" % resolved, "SettingList")
+		_refresh_difficulty_preset_ui()
+		return
+	var values := GameplayPresets.get_values_for_preset(resolved, presets)
+	for setting_id in DIFFICULTY_LOCKED_IDS:
+		if not values.has(setting_id):
+			GLogger.warning("难度预设缺少设置值: %s" % setting_id, "SettingList")
+			continue
+		_pending_config[setting_id] = values[setting_id]
+		_initial_config[setting_id] = values[setting_id]
+		var item: SettingItem = setting_items.get(setting_id)
+		if item != null:
+			item.set_value(values[setting_id])
+	_pending_config[DIFFICULTY_PRESET_ID] = resolved
+	_initial_config[DIFFICULTY_PRESET_ID] = resolved
+	_refresh_difficulty_preset_ui()
+
+## 刷新难度预设下拉框、编辑/新增/删除按钮状态
+func _refresh_difficulty_preset_ui() -> void:
+	var item: SettingItem = setting_items.get(DIFFICULTY_PRESET_ID)
+	if item == null:
+		return
+	var presets := GameplayPresets.load_presets()
+	var current_id := _current_difficulty_preset_id()
+	if current_id < 0:
+		current_id = GameplayPresets.resolve_id(GameplayPresets.DEFAULT_PRESET_ID, presets)
+	if current_id >= 0:
+		_pending_config[DIFFICULTY_PRESET_ID] = current_id
+	item.set_preset_options(presets, current_id)
+	item.set_preset_edit_mode(_difficulty_edit_mode)
+	item.set_preset_delete_enabled(presets.size() > 1)
+
+## 从待保存值收集全部受控生成设置（类型已转换）
+func _collect_generation_values_from_pending() -> Dictionary:
+	var out: Dictionary = {}
+	for setting_id in DIFFICULTY_LOCKED_IDS:
+		var raw: Variant = _pending_config.get(setting_id, null)
+		if raw == null:
+			var mapping: Variant = SettingsMapper.mappings.get(setting_id)
+			if mapping is Dictionary:
+				raw = ServiceHub.config.get_value(String(mapping.get("key", "")), "")
+		var converted: Variant = _convert_setting_value(setting_id, raw)
+		if converted == null:
+			GLogger.warning("无法转换生成设置值: %s=%s" % [setting_id, str(raw)], "SettingList")
+			continue
+		out[setting_id] = converted
+	return GameplayPresets.normalize_values(out)
+
+## 进入编辑模式：允许修改当前预设的生成设置
+func _enter_difficulty_edit_mode() -> void:
+	if _difficulty_edit_mode:
+		return
+	_difficulty_edit_mode = true
+	_refresh_difficulty_preset_ui()
+	_apply_difficulty_lock_state(true)
+
+## 将当前编辑中的生成设置写回预设文件
+func _commit_current_preset_edit() -> bool:
+	if not _difficulty_edit_mode:
+		return true
+	var preset_id := _current_difficulty_preset_id()
+	if preset_id < 0:
+		GLogger.warning("没有可保存的难度预设", "SettingList")
+		return false
+	var values := _collect_generation_values_from_pending()
+	if not GameplayPresets.update_preset_values(preset_id, values, true):
+		GLogger.warning("保存难度预设失败: %d" % preset_id, "SettingList")
+		return false
+	return true
+
+## 点击「完成」：保存并退出编辑模式，同步应用预设
+func _finish_difficulty_edit() -> void:
+	if not _commit_current_preset_edit():
+		GLogger.warning("保存难度预设失败，保持编辑模式", "SettingList")
+		return
+	var preset_id := _current_difficulty_preset_id()
+	_difficulty_edit_mode = false
+	_apply_difficulty_preset_selection(preset_id)
+
+## 退出设置页时调用：自动保存编辑中的预设并退出编辑模式
+func finalize_difficulty_preset_edit() -> void:
+	if not _difficulty_edit_mode:
+		return
+	if not _commit_current_preset_edit():
+		GLogger.warning("退出时保存难度预设失败，还原为已保存预设", "SettingList")
+	var preset_id := _current_difficulty_preset_id()
+	_difficulty_edit_mode = false
+	_apply_difficulty_preset_selection(preset_id)
+
+## 应用指定预设到配置并同步界面待保存值
+func _apply_difficulty_preset_selection(preset_id: int) -> void:
+	var presets := GameplayPresets.load_presets()
+	var actual_id := GameplayPresets.resolve_id(preset_id, presets)
+	if actual_id < 0:
+		GLogger.warning("没有可用的难度预设: %d" % preset_id, "SettingList")
+		_refresh_difficulty_preset_ui()
+		_apply_difficulty_lock_state(true)
+		return
+	var restore_guard := _applying_difficulty_preset
+	_applying_difficulty_preset = true
+	var applied := GameplayPresets.apply_preset(actual_id, true)
+	_applying_difficulty_preset = restore_guard
+	if not applied:
+		GLogger.warning("应用难度预设失败: %d" % actual_id, "SettingList")
+		_refresh_difficulty_preset_ui()
+		_apply_difficulty_lock_state(true)
+		return
+	var values := GameplayPresets.get_values_for_preset(actual_id, presets)
+	for setting_id in DIFFICULTY_LOCKED_IDS:
+		if not values.has(setting_id):
+			GLogger.warning("难度预设缺少设置值: %s" % setting_id, "SettingList")
+			continue
+		var v: Variant = values[setting_id]
+		_pending_config[setting_id] = v
+		_initial_config[setting_id] = v
+		var item: SettingItem = setting_items.get(setting_id)
+		if item != null:
+			item.set_value(v)
+	_pending_config[DIFFICULTY_PRESET_ID] = actual_id
+	_initial_config[DIFFICULTY_PRESET_ID] = actual_id
+	var preset_item: SettingItem = setting_items.get(DIFFICULTY_PRESET_ID)
+	if preset_item != null:
+		preset_item.set_value(actual_id)
+	_refresh_difficulty_preset_ui()
+	_apply_difficulty_lock_state(true)
+
+func _on_difficulty_preset_selected(_id: String, preset_id: int) -> void:
+	if _applying_difficulty_preset:
+		return
+	var current_id := _current_difficulty_preset_id()
+	if preset_id == current_id:
+		return
+	if _difficulty_edit_mode:
+		if not _commit_current_preset_edit():
+			GLogger.warning("切换预设前保存失败: %d" % current_id, "SettingList")
+			_refresh_difficulty_preset_ui()
+			return
+	_apply_difficulty_preset_selection(preset_id)
+
+func _on_difficulty_preset_action(_id: String, action: String) -> void:
+	match action:
+		"edit":
+			if _difficulty_edit_mode:
+				_finish_difficulty_edit()
+			else:
+				_enter_difficulty_edit_mode()
+		"add":
+			_on_difficulty_preset_add()
+		"delete":
+			_on_difficulty_preset_delete()
+		"rename":
+			_on_difficulty_preset_rename()
+		_:
+			GLogger.warning("未知的难度预设操作: %s" % action, "SettingList")
+
+## 重命名当前预设：在设置行内打开输入框
+func _on_difficulty_preset_rename() -> void:
+	if _difficulty_edit_mode:
+		GLogger.warning("编辑模式下不提供预设重命名", "SettingList")
+		return
+	var item: SettingItem = setting_items.get(DIFFICULTY_PRESET_ID)
+	if item == null:
+		GLogger.warning("未找到难度预设设置项，无法重命名", "SettingList")
+		return
+	var preset_id := _current_difficulty_preset_id()
+	if preset_id < 0:
+		GLogger.warning("没有可重命名的难度预设", "SettingList")
+		return
+	item.begin_preset_rename(GameplayPresets.get_preset_name(preset_id))
+
+## 内联重命名提交：保存名称并刷新下拉显示
+func _on_difficulty_preset_renamed(_id: String, new_name: String) -> void:
+	var preset_id := _current_difficulty_preset_id()
+	if preset_id < 0:
+		GLogger.warning("没有可重命名的难度预设", "SettingList")
+		_refresh_difficulty_preset_ui()
+		return
+	if not GameplayPresets.rename_preset(preset_id, new_name):
+		GLogger.warning("重命名难度预设失败: %d -> %s" % [preset_id, new_name], "SettingList")
+	_refresh_difficulty_preset_ui()
+
+## 新增预设：复制当前生成设置并立即进入编辑模式
+func _on_difficulty_preset_add() -> void:
+	if _difficulty_edit_mode:
+		if not _commit_current_preset_edit():
+			GLogger.warning("新增预设前保存当前预设失败", "SettingList")
+			return
+	var values := _collect_generation_values_from_pending()
+	var new_preset := GameplayPresets.add_preset(values)
+	if new_preset.is_empty():
+		GLogger.warning("新增难度预设失败", "SettingList")
+		return
+	var new_id := int(new_preset.get("id", -1))
+	_difficulty_edit_mode = true
+	_apply_difficulty_preset_selection(new_id)
+
+## 删除当前预设：至少保留一个，删除后切换到回退预设
+func _on_difficulty_preset_delete() -> void:
+	var current_id := _current_difficulty_preset_id()
+	if current_id < 0:
+		GLogger.warning("没有可删除的难度预设", "SettingList")
+		return
+	if not GameplayPresets.delete_preset(current_id):
+		GLogger.warning("删除难度预设失败: %d" % current_id, "SettingList")
+		return
+	var next_id := GameplayPresets.resolve_id(current_id)
+	_apply_difficulty_preset_selection(next_id)
+
 ## apply_values_from_config=true: 仅切换锁定态（load_settings 后调用，值已就位）
-## apply_values_from_config=false: 同时从 ConfigManager 重读 5 项值刷新显示（难度变更后调用）
+## apply_values_from_config=false: 同时从 ConfigManager 重读受控项值刷新显示（外部切换难度后调用）
 func _apply_difficulty_lock_state(apply_values_from_config: bool) -> void:
-	var difficulty_id: int = ServiceHub.config.get_int(DIFFICULTY_CFG_KEY, 1)
-	var locked: bool = difficulty_id != DIFFICULTY_CUSTOM_ID
+	var unlocked := _difficulty_edit_mode
 	for setting_id in DIFFICULTY_LOCKED_IDS:
 		if not setting_items.has(setting_id):
 			continue
@@ -1581,13 +1854,17 @@ func _apply_difficulty_lock_state(apply_values_from_config: bool) -> void:
 		if item == null:
 			continue
 		if not apply_values_from_config:
-			var mapping = SettingsMapper.mappings.get(setting_id)
-			if mapping:
-				var v: Variant = ServiceHub.config.get_value(mapping.key, "")
-				item.set_value(v)
-				_pending_config[setting_id] = v
-				_initial_config[setting_id] = v
-		item.set_enabled(not locked)
+			var mapping: Variant = SettingsMapper.mappings.get(setting_id)
+			if mapping is Dictionary:
+				var raw: Variant = ServiceHub.config.get_value(String(mapping.get("key", "")), "")
+				var v: Variant = _convert_setting_value(setting_id, raw)
+				if v != null:
+					item.set_value(v)
+					_pending_config[setting_id] = v
+					_initial_config[setting_id] = v
+				else:
+					GLogger.warning("无法刷新生成设置值: %s=%s" % [setting_id, str(raw)], "SettingList")
+		item.set_enabled(unlocked)
 
 ## ========== 设置项互斥锁定 ==========
 

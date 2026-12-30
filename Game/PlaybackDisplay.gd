@@ -313,25 +313,16 @@ func ensure_track_config_initialized(midi_data: MidiData, _notes: Array) -> void
 	midi_data.desc_recommended_tracks.clear()
 	for t in desc_parse["recommended_tracks"]:
 		midi_data.desc_recommended_tracks.append(int(t))
-	midi_data.selected_track_configs.clear()
-	var recommended := midi_data.desc_recommended_tracks
-	var use_recommendation := not recommended.is_empty()
-	_apply_recommended_pairs(midi_data, recommended, use_recommendation)
-	if use_recommendation and midi_data.selected_track_configs.is_empty():
-		_apply_recommended_pairs(midi_data, recommended, false)
-	midi_data.set_track_config_initialized(true)
+	# 按全局默认音轨预设选择推荐音轨；无推荐或轨道不匹配时由 TrackPresets 回退为全部启用
+	var default_level := TrackPresets.get_default_level()
+	TrackPresets.assign_preset(midi_data, default_level, desc_parse.get("track_presets", {}))
 	var chart_id_cfg: String = midi_data.chart_key
 	if chart_id_cfg.is_empty():
 		chart_id_cfg = midi_data.file_hash if not midi_data.file_hash.is_empty() else midi_data.id
-	if MidiCore != null and not MidiCore.EnsureDefaultsOnce(chart_id_cfg, midi_data.export_runtime_config()):
-		pass
-
-func _apply_recommended_pairs(midi_data: MidiData, recommended: Array, use_recommendation: bool) -> void:
-	for pair in soa_pairs_of(midi_data):
-		var should_enable := true
-		if use_recommendation:
-			should_enable = pair[0] in recommended
-		midi_data.set_track_channel_enabled(pair[0], pair[1], should_enable)
+	if MidiCore == null:
+		GLogger.warning("MidiCore 未就绪，跳过默认轨道配置写入: %s" % chart_id_cfg, "PlaybackDisplay")
+	elif not MidiCore.EnsureDefaultsOnce(chart_id_cfg, midi_data.export_runtime_config()):
+		GLogger.warning("写入默认轨道配置失败: %s" % chart_id_cfg, "PlaybackDisplay")
 
 func set_selected_tracks(tracks_data) -> void:
 	if current_midi_data == null:

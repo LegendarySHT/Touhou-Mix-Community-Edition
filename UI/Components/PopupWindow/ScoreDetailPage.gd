@@ -1112,8 +1112,12 @@ func _fmt_difficulty() -> String:
 		id = int(round(float(value)))
 	elif value is String and value.strip_edges().is_valid_int():
 		id = value.strip_edges().to_int()
-	if id >= 0 and id < DIFFICULTY_NAMES.size():
-		return I18n.fmt("%s（%d）", [DIFFICULTY_NAMES[id], id])
+	if id >= 0:
+		var preset_name := GameplayPresets.get_preset_name(id)
+		if not preset_name.is_empty():
+			return I18n.fmt("%s（%d）", [preset_name, id])
+		if id < DIFFICULTY_NAMES.size():
+			return I18n.fmt("%s（%d）", [DIFFICULTY_NAMES[id], id])
 	var text := str(value).strip_edges()
 	return text if not text.is_empty() else I18n.t(NOT_PROVIDED)
 

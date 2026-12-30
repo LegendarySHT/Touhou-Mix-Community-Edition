@@ -5,20 +5,13 @@ const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 const MODE_NORMAL_ID: int = 0
 const MODE_AUTO_ID: int = 1
 
-# 难度预设：difficulty_id → {setting_id: value}（Custom 不在此表中，沿用配置现有值）
-const DIFFICULTY_PRESETS: Dictionary = {
-	0: {"max_simultaneous_blocks": 2, "min_tap_interval": 0.3, "min_touch_cooldown_time": 0.3, "max_touch_move_speed": 800, "max_block_coalesce_time": 5},
-	1: {"max_simultaneous_blocks": 2, "min_tap_interval": 0.15, "min_touch_cooldown_time": 0.15, "max_touch_move_speed": 1200, "max_block_coalesce_time": 8},
-	2: {"max_simultaneous_blocks": 3, "min_tap_interval": 0.15, "min_touch_cooldown_time": 0.1, "max_touch_move_speed": 99999, "max_block_coalesce_time": 12},
-	3: {"max_simultaneous_blocks": 8, "min_tap_interval": 0.0, "min_touch_cooldown_time": 0.0, "max_touch_move_speed": 99999, "max_block_coalesce_time": 0},
-}
-const DIFFICULTY_CUSTOM_ID: int = 4
 const DIFFICULTY_CFG_KEY: String = "difficulty"
 const LIMIT_CFG_KEY: String = "limit_mode"
 
 var _is_syncing_mode_ui: bool = false
 var _is_syncing_difficulty_ui: bool = false
 var _is_syncing_limit_ui: bool = false
+var _is_syncing_track_preset_ui: bool = false
 
 func _ready():
 	# 连接选项卡按钮
@@ -29,20 +22,42 @@ func _ready():
 				if not i.button_pressed:
 					i.button_pressed = true
 			)
-	
-	for i in [%ModeSelect, %LimitSelect, %GameModeSelect, %DifficultySelect]:
-		i.get_popup().about_to_popup.connect(_on_popup_menu_popup.bind(i.get_popup()))
+
+	for i in _option_buttons():
+		var ob := i as OptionButton
+		ob.get_popup().about_to_popup.connect(_on_popup_menu_popup.bind(ob.get_popup()))
+	%DifficultySelect.get_popup().about_to_popup.connect(_on_difficulty_popup_about_to_show)
+	%TrackPresetSelect.get_popup().about_to_popup.connect(_on_track_preset_popup_about_to_show)
+
+	if EvtBus and not EvtBus.config_changed.is_connected(_on_config_changed):
+		EvtBus.config_changed.connect(_on_config_changed)
 
 	_sync_mode_from_config()
 	_sync_difficulty_from_config()
 	_sync_limit_from_config()
+	refresh_track_preset()
 	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 	refresh_layout()
 
 
 func _exit_tree() -> void:
+	if EvtBus and EvtBus.config_changed.is_connected(_on_config_changed):
+		EvtBus.config_changed.disconnect(_on_config_changed)
 	ThemeMGR.unregister_theme_applier(self)
+
+## 所有选项按钮
+func _option_buttons() -> Array:
+	var list: Array = [%DifficultySelect, %LimitSelect, %ModeSelect, %GameModeSelect, %TrackPresetSelect]
+	return list
+
+## 当前选中的谱面数据
+func _get_current_midi() -> MidiData:
+	if GlobalNodes.midi_list == null or not is_instance_valid(GlobalNodes.midi_list):
+		return null
+	if not GlobalNodes.midi_list.has_selection():
+		return null
+	return GlobalNodes.midi_list.get_selection()
 
 
 ## 应用 Shader Gradient 毛玻璃主题样式并随主题刷新
@@ -66,12 +81,6 @@ func apply_theme() -> void:
 	sb.shadow_offset = Vector2(0, 4)
 	add_theme_stylebox_override("panel", sb)
 
-	# 汇总行配色
-	var total_lbl := get_node("OptTabs/RankPanel/Total") as Label
-	if total_lbl.has_method("set_locked_color"):
-		total_lbl.call("set_locked_color", secondary)
-	else:
-		total_lbl.add_theme_color_override("font_color", secondary)
 	for i in %OptTabBtns.get_children():
 		if not i is Button:
 			continue
@@ -91,8 +100,8 @@ func apply_theme() -> void:
 		btn.add_theme_color_override("icon_hover_pressed_color", accent_text)
 		btn.add_theme_color_override("icon_focus_color", accent_text)
 
-	# 难度/模式选项按钮样式
-	for ob in [%DifficultySelect, %LimitSelect, %ModeSelect, %GameModeSelect]:
+	# 难度/模式/音轨预设选项按钮样式
+	for ob in _option_buttons():
 		_style_option_button(ob as OptionButton)
 
 	var fail_lbl := get_node("OptTabs/FailMessage") as Label
@@ -118,6 +127,7 @@ func _apply_layout() -> void:
 	GlassStyle.apply_font(%DifficultySelect, "medium", maxi(1, roundi(24.0 * k)))
 	for ob in [%LimitSelect, %ModeSelect, %GameModeSelect]:
 		GlassStyle.apply_font(ob as Control, "medium", maxi(1, roundi(18.0 * k)))
+	GlassStyle.apply_font(%TrackPresetSelect, "medium", maxi(1, roundi(16.0 * k)))
 	var fail_font := get_node("OptTabs/FailMessage") as Label
 	GlassStyle.apply_font(fail_font, "medium", maxi(1, roundi(28.0 * k)))
 	for child in %OptTabBtns.get_children():
@@ -129,14 +139,14 @@ func _apply_layout() -> void:
 					tab_sb.content_margin_right = 10.0 * k
 					tab_sb.content_margin_top = 6.0 * k
 					tab_sb.content_margin_bottom = 6.0 * k
-	for ob in [%DifficultySelect, %LimitSelect, %ModeSelect, %GameModeSelect]:
-		for state in ["normal", "hover", "pressed", "focus"]:
+	for ob in _option_buttons():
+		for state in ["normal", "hover", "pressed", "focus", "disabled"]:
 			var opt_sb := (ob as Button).get_theme_stylebox(state) as StyleBoxFlat
 			if opt_sb != null:
 				opt_sb.content_margin_left = 14.0 * k
 				opt_sb.content_margin_right = 14.0 * k
-				opt_sb.content_margin_top = 6.0 * k
-				opt_sb.content_margin_bottom = 6.0 * k
+				opt_sb.content_margin_top = 8.0 * k
+				opt_sb.content_margin_bottom = 8.0 * k
 	var tab_h := 88.0 * k
 	var tab_btns := %OptTabBtns as Control
 	tab_btns.custom_minimum_size.y = tab_h
@@ -255,6 +265,21 @@ func _apply_option_grid() -> void:
 			btn.custom_maximum_size = Vector2(99999.0, 64.0 * k)
 		btn.add_theme_constant_override("icon_max_width", roundi(36.0 * k))
 		btn.clip_text = true
+	# 音轨预设独占整行并允许多行显示启用音轨列表
+	# 高度上限必须为 -1（不限制）：0 会被引擎当作最大高度 0，按钮被压扁成无背景的一条线
+	var track_btn := %TrackPresetSelect
+	if avail > 1.0:
+		track_btn.custom_minimum_size = Vector2(avail, 72.0 * k)
+		track_btn.custom_maximum_size = Vector2(avail, -1.0)
+	else:
+		track_btn.custom_minimum_size = Vector2(0.0, 72.0 * k)
+		track_btn.custom_maximum_size = Vector2(99999.0, -1.0)
+	track_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	track_btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	track_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	track_btn.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
+	track_btn.clip_text = false
+	track_btn.add_theme_constant_override("icon_max_width", roundi(36.0 * k))
 
 
 ## 下拉弹出菜单沿用按钮字号与字体，避免回落到主题默认大字号
@@ -266,6 +291,7 @@ func _style_option_popups() -> void:
 		[%LimitSelect, 18.0],
 		[%ModeSelect, 18.0],
 		[%GameModeSelect, 18.0],
+		[%TrackPresetSelect, 16.0],
 	]
 	for entry in entries:
 		var btn := entry[0] as OptionButton
@@ -288,8 +314,8 @@ func _style_option_button(btn: OptionButton) -> void:
 	var k := _layout_k()
 	normal.content_margin_left = 14.0 * k
 	normal.content_margin_right = 14.0 * k
-	normal.content_margin_top = 6.0 * k
-	normal.content_margin_bottom = 6.0 * k
+	normal.content_margin_top = 8.0 * k
+	normal.content_margin_bottom = 8.0 * k
 	var hover := normal.duplicate() as StyleBoxFlat
 	hover.bg_color = hover_bg
 	hover.border_color = Color(accent.r, accent.g, accent.b, 0.55)
@@ -299,12 +325,18 @@ func _style_option_button(btn: OptionButton) -> void:
 	focus.draw_center = false
 	focus.border_color = Color(accent.r, accent.g, accent.b, 0.8)
 	focus.set_border_width_all(2)
+	# 禁用态仍保留玻璃底与描边，避免无选中曲目时按钮看起来消失
+	var disabled := normal.duplicate() as StyleBoxFlat
+	disabled.bg_color = Color(glass_bg.r, glass_bg.g, glass_bg.b, glass_bg.a * 0.7)
+	disabled.border_color = Color(border.r, border.g, border.b, border.a * 0.6)
 	btn.add_theme_stylebox_override("normal", normal)
 	btn.add_theme_stylebox_override("hover", hover)
 	btn.add_theme_stylebox_override("pressed", pressed)
+	btn.add_theme_stylebox_override("disabled", disabled)
 	btn.add_theme_stylebox_override("focus", focus)
 	for color_key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 		btn.add_theme_color_override(color_key, primary)
+	btn.add_theme_color_override("font_disabled_color", Color(primary.r, primary.g, primary.b, 0.65))
 
 func _sync_mode_from_config() -> void:
 	var is_auto := ServiceHub.config.get_int("auto_mode") == 1
@@ -333,36 +365,106 @@ func _on_mode_selected(index: int) -> void:
 	else:
 		GLogger.info("Playback.auto_mode set to %d" % value, "OptionUI")
 
-## 从配置恢复难度 OptionButton 选中态
+## 刷新难度预设下拉项并恢复当前选中态
 func _sync_difficulty_from_config() -> void:
-	var difficulty_id := ServiceHub.config.get_int(DIFFICULTY_CFG_KEY, 1)
-	var idx: int = %DifficultySelect.get_item_index(difficulty_id)
-	if idx < 0:
-		idx = 1  # 回退 Normal
+	var presets := GameplayPresets.load_presets()
+	var configured_id := ServiceHub.config.get_int(DIFFICULTY_CFG_KEY, GameplayPresets.DEFAULT_PRESET_ID)
+	var difficulty_id := GameplayPresets.resolve_id(configured_id, presets)
 	_is_syncing_difficulty_ui = true
-	%DifficultySelect.select(idx)
+	%DifficultySelect.clear()
+	for i in range(presets.size()):
+		var preset: Dictionary = presets[i]
+		%DifficultySelect.add_item(String(preset.get("name", "")), int(preset.get("id", -1)))
+		%DifficultySelect.set_item_auto_translate_mode(i, Control.AUTO_TRANSLATE_MODE_DISABLED)
+	if %DifficultySelect.item_count == 0:
+		GLogger.warning("没有可显示的难度预设", "OptionUI")
+	else:
+		var idx: int = %DifficultySelect.get_item_index(difficulty_id)
+		if idx < 0:
+			idx = 0
+		%DifficultySelect.select(idx)
 	_is_syncing_difficulty_ui = false
 
-## 难度切换：写预设值到配置 + 锁定设置项（Custom 仅解锁，不覆盖值）
+## 配置变更：外部切换难度预设时同步选项按钮
+func _on_config_changed(key: String, _value: Variant) -> void:
+	if key != DIFFICULTY_CFG_KEY or _is_syncing_difficulty_ui:
+		return
+	_sync_difficulty_from_config()
+
+## 刷新难度预设显示（预设名称或配置变更后调用）
+func refresh_difficulty_preset() -> void:
+	_sync_difficulty_from_config()
+
+func _on_difficulty_popup_about_to_show() -> void:
+	_sync_difficulty_from_config()
+
+## 难度快速切换：应用预设到全部生成设置并保存配置
 func _on_difficulty_selected(index: int) -> void:
 	if _is_syncing_difficulty_ui:
 		return
 	var difficulty_id: int = %DifficultySelect.get_item_id(index)
-	# 先写 5 个预设值（触发 KeySequenceManager 运行时更新），最后写 difficulty
-	# 保证 SettingList 的 difficulty 监听器触发时 5 个值已就位
-	if difficulty_id != DIFFICULTY_CUSTOM_ID:
-		var preset: Dictionary = DIFFICULTY_PRESETS.get(difficulty_id, {})
-		for setting_id in preset:
-			var mapping = SettingsMapper.mappings.get(setting_id)
-			if mapping == null:
-				continue
-			ServiceHub.config.set_value_and_notify(mapping.key, preset[setting_id])
-	ServiceHub.config.set_value_and_notify(DIFFICULTY_CFG_KEY, difficulty_id)
-	var save_ok := ServiceHub.config.save_config(ConfigManager.USER_CONFIG_PATH)
-	if not save_ok:
-		GLogger.warning("Failed to persist difficulty to user config", "OptionUI")
-	else:
-		GLogger.info("Difficulty set to %d" % difficulty_id, "OptionUI")
+	_is_syncing_difficulty_ui = true
+	var applied := GameplayPresets.apply_preset(difficulty_id, true)
+	_is_syncing_difficulty_ui = false
+	if not applied:
+		GLogger.warning("应用难度预设失败: %d" % difficulty_id, "OptionUI")
+		_sync_difficulty_from_config()
+
+## 刷新音轨预设选项（显示各档位对应的启用音轨编号）
+func refresh_track_preset() -> void:
+	var midi := _get_current_midi()
+	_is_syncing_track_preset_ui = true
+	%TrackPresetSelect.clear()
+	if midi == null:
+		%TrackPresetSelect.add_item(I18n.t("未选择曲目"), -1)
+		%TrackPresetSelect.set_item_auto_translate_mode(0, Control.AUTO_TRANSLATE_MODE_DISABLED)
+		%TrackPresetSelect.disabled = true
+		_is_syncing_track_preset_ui = false
+		return
+	var entries := TrackPresets.get_entries(midi)
+	if entries.is_empty():
+		%TrackPresetSelect.add_item(I18n.t("未选择曲目"), -1)
+		%TrackPresetSelect.set_item_auto_translate_mode(0, Control.AUTO_TRANSLATE_MODE_DISABLED)
+		%TrackPresetSelect.disabled = true
+		_is_syncing_track_preset_ui = false
+		return
+	%TrackPresetSelect.disabled = false
+	var current_level := TrackPresets.current_level(midi)
+	var selected_index := 0
+	for i in range(entries.size()):
+		var entry: Dictionary = entries[i]
+		%TrackPresetSelect.add_item(TrackPresets.format_entry_text(entry), int(entry.get("level", i)))
+		%TrackPresetSelect.set_item_auto_translate_mode(i, Control.AUTO_TRANSLATE_MODE_DISABLED)
+		if int(entry.get("level", -1)) == current_level:
+			selected_index = i
+	%TrackPresetSelect.select(selected_index)
+	_is_syncing_track_preset_ui = false
+	_apply_option_grid.call_deferred()
+
+func _on_track_preset_popup_about_to_show() -> void:
+	refresh_track_preset()
+
+## 音轨预设切换：应用到当前曲目轨道配置并持久化
+func _on_track_preset_selected(index: int) -> void:
+	if _is_syncing_track_preset_ui:
+		return
+	var midi := _get_current_midi()
+	if midi == null:
+		refresh_track_preset()
+		return
+	var level: int = %TrackPresetSelect.get_item_id(index)
+	if level < 0:
+		refresh_track_preset()
+		return
+	var result := TrackPresets.apply_to_midi(midi, level, true)
+	if not bool(result.get("ok", false)):
+		GLogger.warning("应用音轨预设失败: level=%d" % level, "OptionUI")
+	if not bool(result.get("persisted", false)):
+		GLogger.warning("保存音轨预设配置失败: %s" % midi.chart_key, "OptionUI")
+	refresh_track_preset()
+	if GlobalNodes.midi_view != null and is_instance_valid(GlobalNodes.midi_view) \
+			and GlobalNodes.midi_view.has_method("_refresh_selected_note_stats"):
+		GlobalNodes.midi_view.call("_refresh_selected_note_stats")
 
 # 修改popupmenu的弹出位置
 func _on_popup_menu_popup(popup_menu: PopupMenu) -> void:

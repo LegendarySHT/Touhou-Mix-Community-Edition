@@ -18,12 +18,16 @@ enum ValueType {
 	TYPE_COLOR,
 	TYPE_LINE_EDIT,
 	TYPE_BUTTON,
+	TYPE_PRESET,
 }
 
 var value_type: ValueType
 var value_node: Control
 
 var _can_edit_alpha: bool = false
+var _preset_enabled: bool = true
+var _preset_delete_enabled: bool = true
+var _preset_finalizing_rename: bool = false
 
 # 持有 SettingList 引用，用于 on_click / options_provider 回调
 var setting_list: Node = null
@@ -32,6 +36,9 @@ var setting_list: Node = null
 signal value_changed(id: String, value: Variant)
 signal value_committed(id: String)
 signal option_popup_about_to_show(id: String)
+signal preset_selected(id: String, preset_id: int)
+signal preset_action(id: String, action: String)
+signal preset_renamed(id: String, new_name: String)
 
 func _ready() -> void:
 	ThemeMGR.register_theme_applier(self)
@@ -55,6 +62,13 @@ func _apply_static_fonts() -> void:
 			GlassStyle.apply_font(value_node.get_node("HexColor") as LineEdit, "medium", 24)
 		ValueType.TYPE_BUTTON:
 			GlassStyle.apply_font(value_node as Button, "medium", 26)
+		ValueType.TYPE_PRESET:
+			var preset_opt := value_node.get_node("PresetOption") as OptionButton
+			GlassStyle.apply_font(preset_opt, "medium", 26)
+			GlassStyle.apply_popup_font(preset_opt.get_popup(), "medium", 26)
+			for btn_name in ["EditPresetBtn", "AddPresetBtn", "DeletePresetBtn", "RenamePresetBtn"]:
+				GlassStyle.apply_font(value_node.get_node(btn_name) as Button, "medium", 22)
+			GlassStyle.apply_font(value_node.get_node("PresetNameEdit") as LineEdit, "medium", 26)
 
 
 ## 固定尺寸只计算一次，与主题配色无关
@@ -76,6 +90,14 @@ func _apply_static_layout() -> void:
 		ValueType.TYPE_BUTTON:
 			var btn := value_node as Button
 			btn.custom_minimum_size = Vector2(maxf(btn.custom_minimum_size.x, 220.0), 56.0)
+		ValueType.TYPE_PRESET:
+			var preset_opt := value_node.get_node("PresetOption") as OptionButton
+			preset_opt.custom_minimum_size = Vector2(maxf(preset_opt.custom_minimum_size.x, 200.0), 56.0)
+			for btn_name in ["EditPresetBtn", "AddPresetBtn", "DeletePresetBtn", "RenamePresetBtn"]:
+				var preset_btn := value_node.get_node(btn_name) as Button
+				preset_btn.custom_minimum_size = Vector2(92.0 if btn_name == "RenamePresetBtn" else 76.0, 56.0)
+			var name_edit := value_node.get_node("PresetNameEdit") as LineEdit
+			name_edit.custom_minimum_size = Vector2(maxf(name_edit.custom_minimum_size.x, 200.0), 56.0)
 	value_node.custom_minimum_size.y = maxf(value_node.custom_minimum_size.y, 56.0)
 
 
@@ -217,6 +239,40 @@ func setup_item(ID: String, content: String, desc: String, valueType: ValueType,
 				_refresh_options_from_provider(provider, option_btn, initial_value)
 				# about_to_popup 时重新刷新
 				popup_menu.about_to_popup.connect(_on_popup_refresh_provider.bind(provider, option_btn))
+
+		ValueType.TYPE_PRESET:
+			var preset_box := HBoxContainer.new()
+			preset_box.name = "PresetBox"
+			preset_box.add_theme_constant_override("separation", 8)
+			preset_box.size_flags_horizontal = Control.SIZE_SHRINK_END
+			preset_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			var preset_opt: OptionButton = VALUE_OPTION_SCENE.instantiate()
+			preset_opt.name = "PresetOption"
+			preset_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			preset_opt.connect("item_confirmed", Callable(self, "_on_preset_option_selected"))
+			preset_box.add_child(preset_opt)
+			# 内联重命名输入框：触发重命名时替换下拉框显示
+			var name_edit := LineEdit.new()
+			name_edit.name = "PresetNameEdit"
+			name_edit.visible = false
+			name_edit.theme_type_variation = &"GlassLineEdit"
+			name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			name_edit.custom_minimum_size = Vector2(200.0, 56.0)
+			name_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+			name_edit.max_length = 32
+			name_edit.connect("text_submitted", Callable(self, "_on_preset_rename_submitted"))
+			name_edit.connect("focus_exited", Callable(self, "_on_preset_rename_focus_exited"))
+			preset_box.add_child(name_edit)
+			for spec in [["EditPresetBtn", "edit", "编辑"], ["AddPresetBtn", "add", "新增"], ["DeletePresetBtn", "delete", "删除"], ["RenamePresetBtn", "rename", "重命名"]]:
+				var action_btn: Button = setting_list.make_value_button()
+				action_btn.name = String(spec[0])
+				action_btn.text = I18n.t(String(spec[2]))
+				action_btn.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
+				action_btn.connect("pressed", Callable(self, "_on_preset_action_pressed").bind(String(spec[1])))
+				# 新增/删除仅在编辑状态显示，非编辑状态显示重命名
+				action_btn.visible = String(spec[1]) != "add" and String(spec[1]) != "delete"
+				preset_box.add_child(action_btn)
+			v_node = preset_box
 
 		ValueType.TYPE_COLOR:
 			v_node = VALUE_COLOR_SCENE.instantiate()
@@ -375,6 +431,9 @@ func get_value() -> Variant:
 			# 按钮类型无持久值
 			return null
 
+		ValueType.TYPE_PRESET:
+			return get_preset_selected_id()
+
 	return null
 
 # 设置值
@@ -406,6 +465,10 @@ func set_value(value: Variant) -> void:
 			# 按钮类型无需设置值
 			pass
 
+		ValueType.TYPE_PRESET:
+			if value is int or (value is String and value.is_valid_int()):
+				set_preset_selected_id(int(value))
+
 # 设置选项（仅用于TYPE_OPTION）
 func set_options(options: Array, default_index: int = 0) -> void:
 	if value_type != ValueType.TYPE_OPTION or not value_node:
@@ -419,6 +482,128 @@ func set_options(options: Array, default_index: int = 0) -> void:
 		
 		if default_index >= 0 and default_index < options.size():
 			option_btn.select(default_index)
+
+## 填充难度预设下拉选项并选中指定预设
+func set_preset_options(presets: Array[Dictionary], selected_id: int) -> void:
+	if value_type != ValueType.TYPE_PRESET or not value_node:
+		return
+	var preset_opt := value_node.get_node("PresetOption") as OptionButton
+	if preset_opt == null:
+		return
+	preset_opt.clear()
+	var selected_index := 0
+	for i in range(presets.size()):
+		var preset: Dictionary = presets[i]
+		var preset_id := int(preset.get("id", -1))
+		preset_opt.add_item(String(preset.get("name", "")), preset_id)
+		preset_opt.set_item_auto_translate_mode(i, Control.AUTO_TRANSLATE_MODE_DISABLED)
+		if preset_id == selected_id:
+			selected_index = i
+	if presets.is_empty():
+		preset_opt.disabled = true
+		return
+	preset_opt.disabled = not _preset_enabled
+	preset_opt.select(selected_index)
+
+## 选中指定 id 的预设
+func set_preset_selected_id(preset_id: int) -> void:
+	if value_type != ValueType.TYPE_PRESET or not value_node:
+		return
+	var preset_opt := value_node.get_node("PresetOption") as OptionButton
+	if preset_opt == null:
+		return
+	for i in range(preset_opt.item_count):
+		if preset_opt.get_item_id(i) == preset_id:
+			preset_opt.select(i)
+			return
+
+## 当前选中的预设 id；无选中返回 -1
+func get_preset_selected_id() -> int:
+	if value_type != ValueType.TYPE_PRESET or not value_node:
+		return -1
+	var preset_opt := value_node.get_node("PresetOption") as OptionButton
+	if preset_opt == null or preset_opt.selected < 0 or preset_opt.selected >= preset_opt.item_count:
+		return -1
+	return preset_opt.get_item_id(preset_opt.selected)
+
+## 刷新编辑/重命名按钮文本与显隐状态
+func set_preset_edit_mode(editing: bool) -> void:
+	if value_type != ValueType.TYPE_PRESET or not value_node:
+		return
+	var edit_btn := value_node.get_node("EditPresetBtn") as Button
+	edit_btn.text = I18n.t("完成") if editing else I18n.t("编辑")
+	var add_btn := value_node.get_node("AddPresetBtn") as Button
+	var delete_btn := value_node.get_node("DeletePresetBtn") as Button
+	var rename_btn := value_node.get_node("RenamePresetBtn") as Button
+	add_btn.visible = editing
+	delete_btn.visible = editing
+	rename_btn.visible = not editing
+
+## 控制删除按钮是否可用（至少保留一个预设）
+func set_preset_delete_enabled(enabled: bool) -> void:
+	_preset_delete_enabled = enabled
+	if value_type != ValueType.TYPE_PRESET or not value_node:
+		return
+	var delete_btn := value_node.get_node("DeletePresetBtn") as Button
+	if delete_btn:
+		delete_btn.disabled = not (_preset_enabled and _preset_delete_enabled)
+
+func _on_preset_option_selected(index: int) -> void:
+	if value_type != ValueType.TYPE_PRESET or not value_node:
+		return
+	var preset_opt := value_node.get_node("PresetOption") as OptionButton
+	if preset_opt == null or index < 0 or index >= preset_opt.item_count:
+		return
+	preset_selected.emit(id, preset_opt.get_item_id(index))
+
+func _on_preset_action_pressed(action: String) -> void:
+	preset_action.emit(id, action)
+
+## 进入预设内联重命名：用输入框替换下拉框并直接选中原名称
+func begin_preset_rename(current_name: String) -> void:
+	if value_type != ValueType.TYPE_PRESET or not value_node:
+		GLogger.warning("非难度预设设置项无法重命名: %s" % id, "SettingItem")
+		return
+	var preset_opt := value_node.get_node("PresetOption") as OptionButton
+	var name_edit := value_node.get_node("PresetNameEdit") as LineEdit
+	if preset_opt == null or name_edit == null:
+		GLogger.warning("难度预设控件缺失，无法重命名: %s" % id, "SettingItem")
+		return
+	_preset_finalizing_rename = false
+	name_edit.text = current_name
+	preset_opt.visible = false
+	name_edit.visible = true
+	name_edit.grab_focus()
+	name_edit.select_all()
+
+func _on_preset_rename_submitted(_text: String) -> void:
+	_finish_preset_rename()
+
+func _on_preset_rename_focus_exited() -> void:
+	_finish_preset_rename()
+
+## 结束内联重命名并通知上层保存（空名称/重名由上层校验并回退显示）
+func _finish_preset_rename() -> void:
+	if value_type != ValueType.TYPE_PRESET or not value_node:
+		return
+	var name_edit := value_node.get_node("PresetNameEdit") as LineEdit
+	if name_edit == null:
+		GLogger.warning("难度预设重命名输入框缺失: %s" % id, "SettingItem")
+		return
+	if not name_edit.visible or _preset_finalizing_rename:
+		return
+	var preset_opt := value_node.get_node("PresetOption") as OptionButton
+	if preset_opt == null:
+		GLogger.warning("难度预设下拉框缺失，无法完成重命名: %s" % id, "SettingItem")
+		return
+	_preset_finalizing_rename = true
+	var new_name := name_edit.text.strip_edges()
+	preset_opt.visible = true
+	# 先转移焦点回下拉框，避免隐藏持有焦点的输入框后焦点丢失
+	preset_opt.grab_focus()
+	name_edit.visible = false
+	preset_renamed.emit(id, new_name)
+	_preset_finalizing_rename = false
 
 # 设置颜色按钮参数（presets/sampler 参数已废弃：统一由 ThemeMGR.setup_color_picker 固定为关闭）
 func set_color_picker_options(edit_alpha: bool = true, _presets_visible: bool = false, _sampler_visible: bool = false) -> void:
@@ -505,6 +690,19 @@ func set_enabled(enabled: bool) -> void:
 			var btn: Button = value_node
 			if btn:
 				btn.disabled = not enabled
+
+		ValueType.TYPE_PRESET:
+			_preset_enabled = enabled
+			var preset_opt := value_node.get_node("PresetOption") as OptionButton
+			if preset_opt:
+				preset_opt.disabled = not enabled or preset_opt.item_count == 0
+			for btn_name in ["EditPresetBtn", "AddPresetBtn", "DeletePresetBtn", "RenamePresetBtn"]:
+				var preset_btn := value_node.get_node(btn_name) as Button
+				if preset_btn:
+					var can_use := enabled
+					if btn_name == "DeletePresetBtn":
+						can_use = can_use and _preset_delete_enabled
+					preset_btn.disabled = not can_use
 
 # 清理函数
 func _exit_tree() -> void:

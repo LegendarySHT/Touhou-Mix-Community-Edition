@@ -380,6 +380,10 @@ func _play_enter() -> Tween:
 	offset_transform_position = AniMGR.design_offset(Vector2(0, -500))
 	# 每次入场都校验选中项的音轨配置签名并刷新统计（覆盖 TrackView 返回等所有入口）
 	_refresh_selected_note_stats()
+	if %OptionPanel.has_method("refresh_difficulty_preset"):
+		%OptionPanel.call("refresh_difficulty_preset")
+	if %OptionPanel.has_method("refresh_track_preset"):
+		%OptionPanel.call("refresh_track_preset")
 	return AniMGR.animate_offset_back(self, 0.5, "%s_in" % name)
 
 # MIDI 选择变化：加载列表（收藏夹面板/排行榜由 selection_changed 信号统一刷新）
@@ -512,6 +516,9 @@ func _on_selection_changed(index: int) -> void:
 		# 简介展开时同步刷新简介操作按钮（在网页查看 / 上传歌曲）
 		if showing_info:
 			_refresh_redirect_buttons(midi)
+		# 同步刷新音轨预设选项（显示当前谱面各档位启用的音轨编号）
+		if %OptionPanel.has_method("refresh_track_preset"):
+			%OptionPanel.call("refresh_track_preset")
 
 # 点击开始游戏的事件
 func _on_click_start_btn() -> void:
@@ -890,11 +897,15 @@ func _on_del_btn_pressed():
 			midi_to_del.solo_pairs.clear()
 			midi_to_del.midi_volume = -1.0  # -1=未配置（跟随全局 default_midi_volume）
 			midi_to_del.vocal_volume = -1.0  # -1=未配置（跟随全局 default_vocal_volume）
+			midi_to_del.track_preset = -1
 			# 重置 _track_config_initialized=false：使下次进入 TrackView 时 PlaybackDisplay.load_midi
 			# 重新解析简介并应用推荐轨道（修复 #59：删除设定后不会回落到从简介读取音轨配置的状态）
 			midi_to_del.set_track_config_initialized(false)
 			# 清空 chart_runtime（文档存在=已配置，删除=从未配置；与旧 JSON 整块移除 _runtime 语义一致）
 			MidiCore.ClearConfig(chart_id)
+			if %OptionPanel.has_method("refresh_track_preset"):
+				%OptionPanel.call("refresh_track_preset")
+			_refresh_selected_note_stats()
 			GLogger.info("已重置谱面设定: %s" % midi_to_del.name, "MidiView")
 
 		"删除曲包": # 删除曲包：删除整个文件夹，并从内存中移除

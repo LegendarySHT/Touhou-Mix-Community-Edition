@@ -916,6 +916,16 @@ popup/item_1/text = "Scan Line"
 popup/item_1/icon = SubResource("AtlasTexture_ch7ig")
 popup/item_1/id = 1
 
+[node name="TrackPresetSelect" type="OptionButton" parent="OptionPanel/OptTabs/ModePanel/HFlowC" unique_id=1458236719]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 72)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"GlassOption"
+theme_override_font_sizes/font_size = 16
+vertical_icon_alignment = 1
+autowrap_mode = 3
+
 [node name="CommentPanel" type="VBoxContainer" parent="OptionPanel/OptTabs" unique_id=1141009423]
 unique_name_in_owner = true
 visible = false
@@ -1111,6 +1121,7 @@ metadata/_tab_index = 4
 [connection signal="item_selected" from="OptionPanel/OptTabs/ModePanel/HFlowC/LimitSelect" to="OptionPanel" method="_on_limit_selected"]
 [connection signal="item_selected" from="OptionPanel/OptTabs/ModePanel/HFlowC/ModeSelect" to="OptionPanel" method="_on_mode_selected"]
 [connection signal="item_selected" from="OptionPanel/OptTabs/ModePanel/HFlowC/GameModeSelect" to="OptionPanel" method="_on_game_mode_selected"]
+[connection signal="item_selected" from="OptionPanel/OptTabs/ModePanel/HFlowC/TrackPresetSelect" to="OptionPanel" method="_on_track_preset_selected"]
 [connection signal="pressed" from="OptionPanel/OptTabs/CommentPanel/Top/Like" to="OptionPanel/OptTabs/CommentPanel" method="_on_like_pressed"]
 [connection signal="pressed" from="OptionPanel/OptTabs/CommentPanel/Top/Dislike" to="OptionPanel/OptTabs/CommentPanel" method="_on_dislike_pressed"]
 [connection signal="text_submitted" from="OptionPanel/OptTabs/CommentPanel/Bottom/LineEdit" to="OptionPanel/OptTabs/CommentPanel" method="_on_send_pressed"]

@@ -948,6 +948,7 @@ func _reset_midi_config(midi: MidiData) -> void:
 	midi.solo_pairs.clear()
 	midi.midi_volume = -1.0
 	midi.vocal_volume = -1.0
+	midi.track_preset = -1
 	midi.set_track_config_initialized(false)
 	MidiCore.ClearConfig(chart_id)
 

@@ -20,8 +20,6 @@ signal retry_pressed
 # 背景节点自管（ViewBackground 脚本挂在 Background 上）：封面/模糊/暗化/闪光都在那边
 @onready var bg: ViewBackground = %Background
 
-# 难度预设显示名（下标即 difficulty id：0=Easy,1=Normal,2=Hard,3=Lunatic,4=Custom）
-const DIFFICULTY_NAMES: Array[String] = ["Easy", "Normal", "Hard", "Lunatic", "Custom"]
 const DIFFICULTY_CFG_KEY: String = "difficulty"
 
 var current_midi: MidiData = null
@@ -1837,9 +1835,12 @@ func _init_display(show_ready_animation: bool = true, same_chart: bool = false):
 	%MidiAuthor.set_scroll_text(current_midi.artist_name)
 
 	# 显示当前选中的难度预设
-	var difficulty_id := ServiceHub.config.get_int(DIFFICULTY_CFG_KEY, 1)
-	if difficulty_id >= 0 and difficulty_id < DIFFICULTY_NAMES.size():
-		%Difficulty.text = DIFFICULTY_NAMES[difficulty_id]
+	var difficulty_id := ServiceHub.config.get_int(DIFFICULTY_CFG_KEY, GameplayPresets.DEFAULT_PRESET_ID)
+	var difficulty_name := GameplayPresets.get_preset_name(GameplayPresets.resolve_id(difficulty_id))
+	if difficulty_name.is_empty():
+		GLogger.warning("无法获取难度预设名称，使用默认显示", "PlayView")
+		difficulty_name = "Normal"
+	%Difficulty.text = difficulty_name
 
 	# 自定义 HUD 里的信息类组件用同一份数据
 	%Hud.set_song_info(

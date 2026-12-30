@@ -313,6 +313,25 @@ static func get_setting_groups() -> Array:
 		"name": "生成设置",
 		"settings": [
 			{
+				"id": "difficulty_preset",
+				"name_en": "Difficulty Preset",
+				"name_zh": "难度预设",
+				"description": "切换难度预设；点击编辑后可修改生成设置并保存到当前预设",
+				"type": "TYPE_PRESET"
+			},
+			{
+				"id": "default_track_preset",
+				"name_en": "Default Track Preset",
+				"name_zh": "默认音轨预设",
+				"description": "按谱面简介推荐音轨时默认启用的档位",
+				"type": "TYPE_OPTION",
+				"options": [
+					{"text_en": "Easy", "text_zh": "简单"},
+					{"text_en": "Normal", "text_zh": "中等"},
+					{"text_en": "Hard", "text_zh": "困难"}
+				]
+			},
+			{
 				"id": "lane_count",
 				"name_en": "Lane Count",
 				"name_zh": "下落轨道数量",
