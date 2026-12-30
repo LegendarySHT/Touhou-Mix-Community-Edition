@@ -23,13 +23,11 @@ func _ready() -> void:
 	resized.connect(refresh_responsive_layout)
 
 	# 注册主题应用者：指示点颜色随主题刷新（选中=暗色，未选中=亮色）
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
-		apply_theme()
+	ThemeMGR.register_theme_applier(self)
+	apply_theme()
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 ## 应用主题色（由 ThemeManager 广播调用 + _ready 首次自调）：刷新全部指示点颜色
 func apply_theme() -> void:
@@ -38,10 +36,8 @@ func apply_theme() -> void:
 ## 指示点颜色：active（选中）= text_primary，inactive = text_primary 半透明。
 ## 用 text_primary 而非写死白色，浅色模式下才会自动翻成深色点（写死白色在浅底上不可见）
 func get_indicator_color(active: bool) -> Color:
-	if ThemeMGR:
-		var tp := ThemeMGR.get_color("text_primary")
-		return tp if active else Color(tp.r, tp.g, tp.b, 0.28)
-	return Color.WHITE if active else Color(1, 1, 1, 0.16)
+	var tp := ThemeMGR.get_color("text_primary")
+	return tp if active else Color(tp.r, tp.g, tp.b, 0.28)
 
 ## 按选中态刷新全部指示点颜色
 func _apply_indicator_colors() -> void:

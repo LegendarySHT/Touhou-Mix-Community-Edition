@@ -118,7 +118,7 @@ func _fade_out_center(duration: float, is_ready_fade: bool = false) -> bool:
 		if is_ready_fade:
 			_ready_fade_active = false
 		_center_bg.visible = false
-		GLogger.warning("Center background fade-out tween unavailable", "PlayPauseMenu")
+		GLogger.warning("中心背景淡出补间不可用", "PlayPauseMenu")
 		return false
 	tween.finished.connect(func() -> void:
 		_center_fading_out = false

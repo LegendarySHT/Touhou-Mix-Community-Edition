@@ -53,9 +53,8 @@ var _touch_pending: bool = false   # 是否有待释放的触摸
 
 func _ready() -> void:
 	_apply_design_scale_layout()
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
-		apply_theme()
+	ThemeMGR.register_theme_applier(self)
+	apply_theme()
 
 ## 设置组件缩放系数（在加入场景树前调用）；按设计尺寸同步压缩内部布局与字号
 func set_design_scale(p_scale: float) -> void:
@@ -115,8 +114,6 @@ static func _theme_styleboxes(light: bool, accent: Color) -> Dictionary:
 ## normal 用 surface_low：ShortCutMenu 面板是 surface_high、MidiFavorPanel 面板是 surface，
 ## 只有 surface_low 能同时与其拉开层次；边框用 border 增强轮廓。
 func apply_theme() -> void:
-	if not ThemeMGR:
-		return
 	var light := GlassStyle.is_light()
 	var accent := GlassStyle.accent_fill("violet")
 	var visual_key := "%s|%s" % [light, accent.to_html()]
@@ -132,8 +129,7 @@ func apply_theme() -> void:
 	midi_count_label.add_theme_color_override("font_color", count_color)
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 ## 点击名称区域：进入重命名模式
 ## 仅在"按下后未发生明显移动"时才判定为点击，避免滚动误触

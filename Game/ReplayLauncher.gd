@@ -34,7 +34,7 @@ static func _current_server_url() -> String:
 		if not url.is_empty():
 			return url
 	if ServiceHub.config == null:
-		GLogger.warning("ReplayLauncher: ConfigManager 不可用，无法读取服务器地址", "Replay")
+		GLogger.warning("ConfigManager 不可用，无法读取服务器地址", "ReplayLauncher")
 		return ""
 	return str(ServiceHub.config.get_string("server_address", "")).strip_edges()
 
@@ -59,7 +59,7 @@ static func get_cached_stats(score_id: int) -> Dictionary:
 		if cached is Dictionary:
 			_touch_stats_memory(memory_key)
 			return (cached as Dictionary).duplicate(true)
-		GLogger.warning("ReplayLauncher: 内存统计缓存格式异常 (score=%d)" % score_id, "Replay")
+		GLogger.warning("内存统计缓存格式异常: score=%d" % score_id, "ReplayLauncher")
 		_stats_cache.erase(memory_key)
 		_stats_cache_order.erase(memory_key)
 	if not OnlineCache.is_read_allowed():
@@ -69,7 +69,7 @@ static func get_cached_stats(score_id: int) -> Dictionary:
 		return {}
 	var payload: Variant = OnlineCache.payload_of(entry, null)
 	if not (payload is Dictionary):
-		GLogger.warning("ReplayLauncher: 磁盘统计缓存格式异常 (score=%d)" % score_id, "Replay")
+		GLogger.warning("磁盘统计缓存格式异常: score=%d" % score_id, "ReplayLauncher")
 		return {}
 	var stats: Dictionary = payload
 	_store_stats_memory(score_id, stats)
@@ -123,7 +123,7 @@ func _load_inner(record: Dictionary, stats_only: bool, cancel_check: Callable = 
 	if score_id <= 0:
 		return _fail("该成绩缺少回放标识")
 	if ServiceHub.score == null:
-		GLogger.warning("ReplayLauncher: ScoreManager 不可用", "Replay")
+		GLogger.warning("ScoreManager 不可用", "ReplayLauncher")
 		return _fail("成绩服务不可用，无法查看回放")
 	if ServiceHub.net == null or not ServiceHub.net.is_online:
 		# 本地回放缓存或本地回放诊断文件（如 W 中途退出局）不依赖网络
@@ -148,7 +148,7 @@ func _load_inner(record: Dictionary, stats_only: bool, cancel_check: Callable = 
 		return _fail(_map_meta_error(meta_res))
 	var meta_data: Variant = meta_res.get("data", {})
 	if not (meta_data is Dictionary):
-		GLogger.warning("ReplayLauncher: 回放元数据格式异常", "Replay")
+		GLogger.warning("回放元数据格式异常", "ReplayLauncher")
 		return _fail("获取回放信息失败")
 	var meta: Dictionary = meta_data
 	var midi_hash := _meta_str(meta, "midiHash")
@@ -189,10 +189,10 @@ func _load_inner(record: Dictionary, stats_only: bool, cancel_check: Callable = 
 	if midi == null:
 		return _fail("找不到对应谱面")
 	if ServiceHub.playback == null:
-		GLogger.warning("ReplayLauncher: PlaybackDisplay 不可用", "Replay")
+		GLogger.warning("PlaybackDisplay 不可用", "ReplayLauncher")
 		return _fail("播放器不可用，无法查看回放")
 	if not ServiceHub.playback.ensure_parsed(midi):
-		GLogger.warning("ReplayLauncher: 谱面解析失败 (%s)" % midi_hash, "Replay")
+		GLogger.warning("谱面解析失败: %s" % midi_hash, "ReplayLauncher")
 		return _fail("谱面解析失败，无法查看回放")
 	var midi_path := midi.midi_file_path
 	if midi_path.is_empty():
@@ -203,13 +203,11 @@ func _load_inner(record: Dictionary, stats_only: bool, cancel_check: Callable = 
 
 	var viewer := ReplayViewerNative.new()
 	if not viewer.Load(replay_bytes):
-		GLogger.warning("ReplayLauncher: 回放解析失败: %s" % viewer.GetLastError(), "Replay")
 		return _fail(I18n.fmt("回放数据解析失败：%s", [viewer.GetLastError()]))
 	var header: Dictionary = viewer.GetHeader()
 	if header.is_empty():
 		return _fail("回放头部信息缺失")
 	if not viewer.GenerateChart(midi_bytes):
-		GLogger.warning("ReplayLauncher: 谱面重建失败: %s" % viewer.GetLastError(), "Replay")
 		return _fail(I18n.fmt("回放谱面重建失败：%s", [viewer.GetLastError()]))
 	var chart: Dictionary = {}
 	if not stats_only:
@@ -218,26 +216,25 @@ func _load_inner(record: Dictionary, stats_only: bool, cancel_check: Callable = 
 			return _fail("回放谱面数据缺失")
 	var simulated: bool = viewer.SimulateForStats() if stats_only else viewer.Simulate()
 	if not simulated:
-		GLogger.warning("ReplayLauncher: 回放模拟失败: %s" % viewer.GetLastError(), "Replay")
 		return _fail(I18n.fmt("回放模拟失败：%s", [viewer.GetLastError()]))
 	var claim: Dictionary = viewer.GetResultClaim()
 	if claim.is_empty():
-		GLogger.warning("ReplayLauncher: 回放结果缺失", "Replay")
+		GLogger.warning("回放结果缺失", "ReplayLauncher")
 		return _fail("回放结果缺失")
 	var stats: Dictionary = viewer.GetReplayStats()
 	if stats_only and stats.is_empty():
-		GLogger.warning("ReplayLauncher: 回放统计缺失: %s" % viewer.GetLastError(), "Replay")
+		GLogger.warning("回放统计缺失: %s" % viewer.GetLastError(), "ReplayLauncher")
 		return _fail("回放统计计算失败")
 	if not stats.is_empty():
 		_merge_header_stats(stats, header)
 		_merge_track_configs(stats, midi, header)
 	elif not stats_only:
-		GLogger.warning("ReplayLauncher: 回放统计缺失: %s" % viewer.GetLastError(), "Replay")
+		GLogger.warning("回放统计缺失: %s" % viewer.GetLastError(), "ReplayLauncher")
 	if stats_only:
 		return { "ok": true, "payload": {}, "stats": stats, "error_text": "" }
 	var lane_count: int = viewer.GetLaneCount()
 	if lane_count <= 0:
-		GLogger.warning("ReplayLauncher: 回放轨道数无效: %d" % lane_count, "Replay")
+		GLogger.warning("回放轨道数无效: %d" % lane_count, "ReplayLauncher")
 		return _fail("回放轨道数据无效")
 	var judgments: Array = viewer.GetJudgments()
 	var score_updates: Array = viewer.GetScoreUpdates()
@@ -265,8 +262,8 @@ func _load_inner(record: Dictionary, stats_only: bool, cancel_check: Callable = 
 		"touch_events": viewer.GetTouchEvents(),
 		"key_events": viewer.GetKeyEvents(),
 	}
-	GLogger.info("Replay loaded: score=%d judgments=%d updates=%d diffs=%d" % [
-		score_id, judgments.size(), score_updates.size(), verify_diffs.size()], "Replay")
+	GLogger.info("回放加载完成: score=%d judgments=%d updates=%d diffs=%d" % [
+		score_id, judgments.size(), score_updates.size(), verify_diffs.size()], "ReplayLauncher")
 	return { "ok": true, "payload": payload, "stats": stats, "error_text": "" }
 
 
@@ -322,16 +319,16 @@ func _merge_header_stats(stats: Dictionary, header: Dictionary) -> void:
 				if not stats.has("keyboardMode"):
 					stats["keyboardMode"] = judge_dict["keyboardMode"]
 			else:
-				GLogger.warning("ReplayLauncher: 回放头部 keyboardMode 类型异常", "Replay")
+				GLogger.warning("回放头部 keyboardMode 类型异常", "ReplayLauncher")
 		if judge_dict.has("laneCount") and judge_dict["laneCount"] != null:
 			if (judge_dict["laneCount"] is int) or (judge_dict["laneCount"] is float):
 				if not stats.has("effectiveLaneCount"):
 					stats["effectiveLaneCount"] = int(judge_dict["laneCount"])
 			else:
-				GLogger.warning("ReplayLauncher: 回放头部 laneCount 类型异常", "Replay")
+				GLogger.warning("回放头部 laneCount 类型异常", "ReplayLauncher")
 		_merge_judge_display_stats(stats, judge_dict)
 	else:
-		GLogger.warning("ReplayLauncher: 回放头部缺少判定配置", "Replay")
+		GLogger.warning("回放头部缺少判定配置", "ReplayLauncher")
 	var claim: Variant = header.get("claim", null)
 	if claim is Dictionary:
 		var claim_dict: Dictionary = claim
@@ -340,9 +337,9 @@ func _merge_header_stats(stats: Dictionary, header: Dictionary) -> void:
 				if not stats.has("playDurationMs"):
 					stats["playDurationMs"] = float(claim_dict["playDurationMs"])
 			else:
-				GLogger.warning("ReplayLauncher: 回放头部 playDurationMs 类型异常", "Replay")
+				GLogger.warning("回放头部 playDurationMs 类型异常", "ReplayLauncher")
 	else:
-		GLogger.warning("ReplayLauncher: 回放头部缺少成绩声明", "Replay")
+		GLogger.warning("回放头部缺少成绩声明", "ReplayLauncher")
 	var platform: Variant = header.get("platform", null)
 	if platform is Dictionary:
 		var platform_dict: Dictionary = platform
@@ -352,9 +349,9 @@ func _merge_header_stats(stats: Dictionary, header: Dictionary) -> void:
 				if not stats.has("platform"):
 					stats["platform"] = os_text
 			else:
-				GLogger.warning("ReplayLauncher: 回放头部平台系统为空", "Replay")
+				GLogger.warning("回放头部平台系统字段为空", "ReplayLauncher")
 	else:
-		GLogger.warning("ReplayLauncher: 回放头部缺少平台信息", "Replay")
+		GLogger.warning("回放头部缺少平台信息", "ReplayLauncher")
 
 
 ## 把回放头 judge 中的下落、判定与外观参数补全为配置页可直接展示的字段；LUT 仅用于推断模式，不写入统计缓存
@@ -423,7 +420,7 @@ func _merge_judge_display_stats(stats: Dictionary, judge: Dictionary) -> void:
 				_set_stat_if_absent(stats, str(window_keys[source_key]),
 					float(window_raw["value"]) / 1000.0)
 	else:
-		GLogger.warning("ReplayLauncher: 回放头部缺少判定窗口配置", "Replay")
+		GLogger.warning("回放头部缺少判定窗口配置", "ReplayLauncher")
 
 
 ## 通过回放头保存的缓动查表推断下落模式：0=匀速, 1=加速下落, 2=自定义；无法判断返回 -1
@@ -529,11 +526,11 @@ func _merge_track_configs(stats: Dictionary, midi: MidiData, header: Dictionary)
 	if stats.has("selected_track_configs"):
 		return
 	if midi == null or midi.notes_soa == null or midi.notes_soa.size() <= 0:
-		GLogger.warning("ReplayLauncher: 谱面音符未解析，无法还原启用音轨配置", "Replay")
+		GLogger.warning("谱面音符未解析，无法还原启用音轨配置", "ReplayLauncher")
 		return
 	var indices := _extract_enabled_indices(header)
 	if indices.is_empty():
-		GLogger.warning("ReplayLauncher: 回放头缺少 enabledIndices，无法还原启用音轨配置", "Replay")
+		GLogger.warning("回放头缺少 enabledIndices，无法还原启用音轨配置", "ReplayLauncher")
 		return
 	var soa := midi.notes_soa
 	var note_count := soa.size()
@@ -548,7 +545,7 @@ func _merge_track_configs(stats: Dictionary, midi: MidiData, header: Dictionary)
 			pairs[track] = {}
 		(pairs[track] as Dictionary)[channel] = true
 	if pairs.is_empty():
-		GLogger.warning("ReplayLauncher: 启用音符索引无法映射到任何音轨", "Replay")
+		GLogger.warning("启用音符索引无法映射到任何音轨", "ReplayLauncher")
 		return
 	var result: Dictionary = {}
 	var tracks: Array = pairs.keys()
@@ -567,7 +564,7 @@ func _merge_track_configs(stats: Dictionary, midi: MidiData, header: Dictionary)
 func _extract_enabled_indices(header: Dictionary) -> Array:
 	var generation: Variant = header.get("generation", null)
 	if not (generation is Dictionary):
-		GLogger.warning("ReplayLauncher: 回放头部缺少生成配置", "Replay")
+		GLogger.warning("回放头部缺少生成配置", "ReplayLauncher")
 		return []
 	var generation_dict: Dictionary = generation
 	for key in ["enabledIndices", "enabled_indices"]:
@@ -581,7 +578,7 @@ func _extract_enabled_indices(header: Dictionary) -> Array:
 			for value in raw:
 				indices.append(int(value))
 			return indices
-		GLogger.warning("ReplayLauncher: 回放头部 enabledIndices 类型异常", "Replay")
+		GLogger.warning("回放头部 enabledIndices 类型异常", "ReplayLauncher")
 		return []
 	return []
 
@@ -596,7 +593,7 @@ func _resolve_midi(midi_hash: String, notify_download: bool, cancel_check: Calla
 	if ServiceHub.net == null or not ServiceHub.net.is_online:
 		return { "ok": false, "midi": null, "error_text": "本地没有该谱面且当前未联网，无法查看回放" }
 	if ServiceHub.resource == null:
-		GLogger.warning("ReplayLauncher: ResourceManager 不可用", "Replay")
+		GLogger.warning("ResourceManager 不可用", "ReplayLauncher")
 		return { "ok": false, "midi": null, "error_text": "资源管理器不可用，无法下载谱面" }
 	if notify_download:
 		EvtBus.notify("正在下载对应谱面…")
@@ -604,11 +601,11 @@ func _resolve_midi(midi_hash: String, notify_download: bool, cancel_check: Calla
 	if _is_cancelled(cancel_check):
 		return { "ok": false, "midi": null, "error_text": "已取消" }
 	if not bool(dl.get("ok", false)):
-		GLogger.warning("ReplayLauncher: 谱面下载失败: %s" % str(dl.get("error", "")), "Replay")
+		GLogger.warning("谱面下载失败: %s" % str(dl.get("error", "")), "ReplayLauncher")
 		return { "ok": false, "midi": null, "error_text": "找不到对应谱面，且下载失败" }
 	var tree := Engine.get_main_loop() as SceneTree
 	if tree == null:
-		GLogger.warning("ReplayLauncher: 场景树不可用，无法等待曲库重载", "Replay")
+		GLogger.warning("场景树不可用，无法等待曲库重载", "ReplayLauncher")
 		return { "ok": false, "midi": null, "error_text": "谱面下载后未能载入，请稍后重试" }
 	var deadline := Time.get_ticks_msec() + MAX_CHART_WAIT_MS
 	while midi == null and Time.get_ticks_msec() < deadline:
@@ -617,7 +614,7 @@ func _resolve_midi(midi_hash: String, notify_download: bool, cancel_check: Calla
 			return { "ok": false, "midi": null, "error_text": "已取消" }
 		midi = _find_local_midi(midi_hash)
 	if midi == null:
-		GLogger.warning("ReplayLauncher: 谱面下载后曲库未就绪 (%s)" % midi_hash, "Replay")
+		GLogger.warning("谱面下载后曲库未就绪 (%s)" % midi_hash, "ReplayLauncher")
 		return { "ok": false, "midi": null, "error_text": "谱面下载后未能载入，请稍后重试" }
 	return { "ok": true, "midi": midi, "error_text": "" }
 

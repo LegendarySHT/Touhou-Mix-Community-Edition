@@ -148,7 +148,7 @@ public partial class MeltySynthPlayer
 			Name = "MidiBgAdvance",
 		};
 		_bgAdvanceThread.Start();
-		ThreadSafeLog.Print("[MeltySynthPlayer] background advance thread started");
+		ThreadSafeLog.Print("[MeltySynthPlayer] 后台推进线程已启动");
 	}
 
 	/// <summary>
@@ -174,13 +174,13 @@ public partial class MeltySynthPlayer
 		{
 			if (!t.Join(1500))
 			{
-				ThreadSafeLog.PrintErr("[MeltySynthPlayer] background advance thread did not stop within 1500ms");
+				ThreadSafeLog.PrintErr("[MeltySynthPlayer] 后台推进线程 1500ms 内未停止");
 				return false;
 			}
 		}
 		catch (Exception e)
 		{
-			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] background advance thread join failed: {e.Message}");
+			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] 后台推进线程 join 失败: {e.Message}");
 			return false;
 		}
 		return true;
@@ -228,7 +228,7 @@ public partial class MeltySynthPlayer
 							var maStall = _audioOutput as MiniaudioAudioOutputBridge;
 							if (maStall != null && !maStall.IsPlaying)
 							{
-								ThreadSafeLog.Print("[MeltySynthPlayer] bg watchdog: device stopped while transport playing; restarting it");
+								ThreadSafeLog.Print("[MeltySynthPlayer] 后台看门狗: transport 仍处于播放态但设备已停止，正在重启");
 								maStall.Play();
 							}
 						}
@@ -245,11 +245,12 @@ public partial class MeltySynthPlayer
 			}
 			catch (ThreadInterruptedException)
 			{
+				ThreadSafeLog.Print("[MeltySynthPlayer] 后台推进线程被中断，退出");
 				break;
 			}
 			catch (Exception e)
 			{
-				ThreadSafeLog.PrintErr($"[MeltySynthPlayer] bg advance error: {e.Message}");
+				ThreadSafeLog.PrintErr($"[MeltySynthPlayer] 后台推进出错: {e.Message}");
 			}
 		}
 	}
@@ -329,7 +330,7 @@ public partial class MeltySynthPlayer
 		}
 		catch (System.Exception e)
 		{
-			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] bg song-end advance failed: {e.Message}");
+			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] 后台曲终推进失败: {e.Message}");
 		}
 		finally
 		{
@@ -361,7 +362,7 @@ public partial class MeltySynthPlayer
 		}
 		catch (System.Exception e)
 		{
-			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] bg restart same song failed: {e.Message}");
+			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] 后台重启当前曲失败: {e.Message}");
 			return false;
 		}
 		return true;
@@ -383,7 +384,7 @@ public partial class MeltySynthPlayer
 		string path = ResolveMidiPathBg(db, key);
 		if (string.IsNullOrEmpty(path))
 		{
-			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] bg advance: midi path not found for key={key}");
+			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] 后台推进找不到 MIDI 路径: key={key}");
 			return false;
 		}
 		if (!LoadAndPlayCore(key, db, path, preferSystemIo: true, mode: SongMode.Playlist, startPlayback: true))
@@ -394,7 +395,7 @@ public partial class MeltySynthPlayer
 			_paused = false;
 			return false;
 		}
-		ThreadSafeLog.Print($"[MeltySynthPlayer] bg advanced to next song: {key}");
+		ThreadSafeLog.Print($"[MeltySynthPlayer] 后台已切到下一首: {key}");
 		return true;
 	}
 

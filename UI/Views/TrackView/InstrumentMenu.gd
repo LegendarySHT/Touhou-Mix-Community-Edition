@@ -52,14 +52,12 @@ func _ready() -> void:
 	submenu_popup_delay = 100.0
 	_ensure_main_scroll()
 	popup_hide.connect(_on_menu_hide)
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
+	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 
 ## 应用 Shader Gradient 毛玻璃菜单样式（主菜单与已创建的子菜单）

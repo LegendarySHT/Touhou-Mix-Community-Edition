@@ -300,6 +300,8 @@ public partial class MeltySynthPlayer : Node
 	private bool _sfFinalized = false;
 	// 最近一次后台加载是否失败（仅主线程读写）：失败后停止 _Process 空转，并允许同一音源重新下发触发重试
 	private bool _sfLoadFailed = false;
+	/// <summary>音源后台加载仍在进行（加载中且未失败、尚未 finalize）；失败后为 false，避免调用方无限推迟</summary>
+	private bool IsSoundfontLoadPending => !_sfFinalized && !_sfLoadFailed && (_sfLoadThread != null || _sfParseDone);
 	private SoundFont _sfPendingSoundFont;
 	private Synthesizer _sfPendingAuto;
 	private Synthesizer _sfPendingManual;
@@ -364,7 +366,7 @@ public partial class MeltySynthPlayer : Node
 		// 非主线程直接放弃创建，交由回前台后的主线程补上，绝不在后台碰引擎。
 		if (!ThreadSafeLog.IsMainThread)
 		{
-			ThreadSafeLog.Print("[MeltySynthPlayer] EnsureAudioInitialized skipped on non-main thread (bridge stays null)");
+			ThreadSafeLog.Print("[MeltySynthPlayer] 非主线程跳过 EnsureAudioInitialized，音频桥保持为空");
 			return;
 		}
 
@@ -420,8 +422,8 @@ public partial class MeltySynthPlayer : Node
 		}
 		if (_sampleRate != targetRate)
 		{
-			ThreadSafeLog.Print($"[MeltySynthPlayer] miniaudio: adjusting sample rate {_sampleRate} → {targetRate} " +
-				$"({(OS.GetName() == "Windows" ? "high sample rate for lower latency" : "env override")})");
+			ThreadSafeLog.Print($"[MeltySynthPlayer] 调整采样率 {_sampleRate} → {targetRate} " +
+				$"({(OS.GetName() == "Windows" ? "Windows 高采样率降低延迟" : "环境变量覆盖")})");
 			_sampleRate = targetRate;
 		}
 
@@ -433,7 +435,7 @@ public partial class MeltySynthPlayer : Node
 		// 统一由"设备初始化后同步"块重建，避免先用旧率重建一次。
 		if (_sampleRate != oldSampleRate && !useDeviceNativeRate && _autoSynth != null && !string.IsNullOrEmpty(_soundfont))
 		{
-			ThreadSafeLog.Print($"[MeltySynthPlayer] Sample rate changed {oldSampleRate}→{_sampleRate}, rebuilding synthesizers");
+			ThreadSafeLog.Print($"[MeltySynthPlayer] 采样率变化 {oldSampleRate}→{_sampleRate}，重建合成器");
 			LoadSoundfont(_soundfont);
 		}
 
@@ -449,7 +451,7 @@ public partial class MeltySynthPlayer : Node
 
 		if (!bridge.Initialize(this, _bus, _sampleRate))
 		{
-			ThreadSafeLog.PrintErr("[MeltySynthPlayer] Failed to initialize audio bridge. MIDI playback will be silent.");
+			// 具体失败原因已由 MiniaudioNative（原生库加载）或 MiniaudioBridge（设备初始化）记录
 			return;
 		}
 
@@ -460,7 +462,7 @@ public partial class MeltySynthPlayer : Node
 			_detectedDeviceSampleRate = (int)maBridge.ActualSampleRate;
 			if (maBridge.ActualSampleRate != (uint)_sampleRate)
 			{
-				ThreadSafeLog.Print($"[MeltySynthPlayer] Device native sample rate: {maBridge.ActualSampleRate}Hz (synth was {_sampleRate}Hz), rebuilding synthesizers");
+				ThreadSafeLog.Print($"[MeltySynthPlayer] 设备原生采样率: {maBridge.ActualSampleRate}Hz（合成器原为 {_sampleRate}Hz），重建合成器");
 				_sampleRate = (int)maBridge.ActualSampleRate;
 				if (_autoSynth != null && !string.IsNullOrEmpty(_soundfont))
 				{
@@ -475,7 +477,7 @@ public partial class MeltySynthPlayer : Node
 		_audioOutput = bridge;
 		_activeAudioPeriodFrames = ResolveAudioPeriodFrames(OS.GetName());
 		UpdateVocalPlaybackSuppressed();
-		ThreadSafeLog.Print("[MeltySynthPlayer] Audio bridge initialized with synthesizers preset");
+		ThreadSafeLog.Print("[MeltySynthPlayer] 音频桥初始化完成，合成器引用已设置");
 	}
 
 	private int ResolveAudioPeriodFrames(string osName)
@@ -530,7 +532,6 @@ public partial class MeltySynthPlayer : Node
 		maBridge.SetDecodeFrames((int)maPeriod);
 		maBridge.SetPeriodSize(maPeriod, (uint)_desiredPeriodCount);
 
-		ThreadSafeLog.Print($"[MeltySynthPlayer] Creating miniaudio bridge: decode={maPeriod}f, period=({maPeriod},{_desiredPeriodCount}), os={osName}, exclusive={(osName == "Windows" ? (System.Environment.GetEnvironmentVariable("MINIAUDIO_EXCLUSIVE") == "1" ? "yes" : "no") : "n/a")}");
 		return maBridge;
 	}
 
@@ -612,11 +613,11 @@ public partial class MeltySynthPlayer : Node
 					ClearVocalSeekSuspension();
 				}
 				_vocalFinishedSignaled = false;
-				ThreadSafeLog.Print($"[MeltySynthPlayer] Vocal restored after audio bridge recreation: {vocalPositionMs:F1}ms");
+				ThreadSafeLog.Print($"[MeltySynthPlayer] 音频桥重建后人声已恢复: {vocalPositionMs:F1}ms");
 			}
 			else
 			{
-				ThreadSafeLog.PrintErr($"[MeltySynthPlayer] Failed to restore vocal after audio bridge recreation: {_loadedVocalFilePath}");
+				ThreadSafeLog.PrintErr($"[MeltySynthPlayer] 音频桥重建后恢复人声失败: {_loadedVocalFilePath}");
 			}
 		}
 
@@ -681,7 +682,7 @@ public partial class MeltySynthPlayer : Node
 		// 位置已被外部改动：作废锚点且不要留下会返回陈旧值的 hold 帧
 		_seekPositionHoldFrames = 0;
 		InvalidateJudgeClock();
-		ThreadSafeLog.Print($"[MeltySynthPlayer] MIDI position restored after audio bridge recreation: {positionMs:F1}ms");
+		ThreadSafeLog.Print($"[MeltySynthPlayer] 音频桥重建后 MIDI 位置已恢复: {positionMs:F1}ms");
 	}
 
 	/// <summary>
@@ -722,7 +723,7 @@ public partial class MeltySynthPlayer : Node
 		// 预卷期启动设备会让回调渲染全 0 帧而被误判为曲终，故此处直接让位。
 		if (!_sequencerStarted)
 		{
-			ThreadSafeLog.Print($"[MeltySynthPlayer] device health ({trigger}): sequencer not started yet, hands off");
+			ThreadSafeLog.Print($"[MeltySynthPlayer] 设备健康检查（{trigger}）: sequencer 尚未起播，暂不处理");
 			return false;
 		}
 		// 设备已在跑且上次启动没失败 → 健康
@@ -738,7 +739,7 @@ public partial class MeltySynthPlayer : Node
 
 		if (notifyOnLost)
 		{
-			ThreadSafeLog.Print($"[MeltySynthPlayer] device health ({trigger}): device not running while transport playing -> recovering");
+			ThreadSafeLog.Print($"[MeltySynthPlayer] 设备健康检查（{trigger}）: transport 播放中但设备未运行，开始恢复");
 			EmitSignal(SignalName.audio_device_lost, DEVICE_LOST_REASON_DEVICE_LOST);
 			// 监听方可能已同步暂停本局；此时只修设备、不就地起播，否则两者状态打架
 			if (_paused)
@@ -750,7 +751,7 @@ public partial class MeltySynthPlayer : Node
 		_audioOutput.Play();
 		if (!_audioOutput.AudioStartFailed)
 		{
-			ThreadSafeLog.Print($"[MeltySynthPlayer] device health ({trigger}): resumed in place (no rebuild)");
+			ThreadSafeLog.Print($"[MeltySynthPlayer] 设备健康检查（{trigger}）: 已就地恢复（无需重建）");
 			InvalidateJudgeClock();
 			EmitSignal(SignalName.audio_device_recovered, false);
 			return true;
@@ -759,11 +760,11 @@ public partial class MeltySynthPlayer : Node
 		if (!allowRecreate)
 		{
 			// 后台线程等不安全语境：只报告，重建留给主线程
-			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] device health ({trigger}): lost and cannot rebuild here");
+			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] 设备健康检查（{trigger}）: 设备丢失且无法在此处重建");
 			return false;
 		}
 
-		ThreadSafeLog.Print($"[MeltySynthPlayer] device health ({trigger}): in-place failed, rebuilding bridge");
+		ThreadSafeLog.Print($"[MeltySynthPlayer] 设备健康检查（{trigger}）: 就地恢复失败，重建音频桥");
 		RecreateAudioOutputBridge();
 		// 起播失败时旧桥 IsPlaying 为 false，RecreateAudioOutputBridge 据此不会拉起新桥；
 		// 传输仍在播时必须补一次 Play，否则重建完成却依然无声。
@@ -779,7 +780,7 @@ public partial class MeltySynthPlayer : Node
 		}
 		else
 		{
-			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] device health ({trigger}): rebuild did not bring audio back");
+			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] 设备健康检查（{trigger}）: 重建后仍未恢复音频");
 		}
 		return ok;
 	}
@@ -816,8 +817,8 @@ public partial class MeltySynthPlayer : Node
 		}
 		_desiredBufferFrames = targetFrames;
 		_desiredPeriodCount = targetCount;
-		ThreadSafeLog.Print($"[MeltySynthPlayer] Android Bluetooth output {(bluetooth ? "enabled" : "disabled")}: " +
-			$"audio period set to {targetFrames}×{targetCount}");
+		ThreadSafeLog.Print($"[MeltySynthPlayer] Android 蓝牙输出{(bluetooth ? "启用" : "禁用")}: " +
+			$"音频 period 设为 {targetFrames}×{targetCount}");
 		if (_audioOutput != null)
 		{
 			RecreateAudioOutputBridge();
@@ -841,21 +842,14 @@ public partial class MeltySynthPlayer : Node
 		if (_desiredBufferFrames == aligned &&
 			(_audioOutput == null || _activeAudioPeriodFrames == ResolveAudioPeriodFrames(OS.GetName())))
 		{
-			ThreadSafeLog.Print($"[MeltySynthPlayer] Audio buffer frames already set to {aligned}, skipping reinitialization");
 			return;
 		}
 		
 		_desiredBufferFrames = aligned;
-		ThreadSafeLog.Print($"[MeltySynthPlayer] Audio buffer frames: requested={frames}, aligned={aligned}");
 
 		if (_audioOutput != null)
 		{
-			ThreadSafeLog.Print($"[MeltySynthPlayer] Recreating audio bridge with new buffer size: {aligned} frames");
 			RecreateAudioOutputBridge();
-		}
-		else
-		{
-			ThreadSafeLog.Print("[MeltySynthPlayer] Audio bridge not yet created, new buffer size will be applied on next initialization");
 		}
 	}
 
@@ -870,17 +864,16 @@ public partial class MeltySynthPlayer : Node
 		// 独占模式绑定固定设备端点，重建后目标端点可能不可用（如蓝牙），跳过并告警
 		if (System.Environment.GetEnvironmentVariable("MINIAUDIO_EXCLUSIVE") == "1")
 		{
-			ThreadSafeLog.Print("[MeltySynthPlayer] recreate_audio_output skipped: WASAPI exclusive mode enabled");
+			ThreadSafeLog.Print("[MeltySynthPlayer] 已启用 WASAPI 独占模式，跳过 recreate_audio_output");
 			return;
 		}
 		// 尚未初始化则无需重建：下次初始化自然使用新的默认设备
 		if (_audioOutput == null)
 		{
-			ThreadSafeLog.Print("[MeltySynthPlayer] recreate_audio_output: no audio output yet, nothing to rebuild");
 			return;
 		}
 
-		ThreadSafeLog.Print("[MeltySynthPlayer] Recreating audio output device to follow system default endpoint");
+		ThreadSafeLog.Print("[MeltySynthPlayer] 重建音频输出设备以跟随系统默认端点");
 		RecreateAudioOutputBridge();
 	}
 
@@ -890,7 +883,7 @@ public partial class MeltySynthPlayer : Node
 	/// </summary>
 	public void recover_audio_output()
 	{
-		ThreadSafeLog.Print("[MeltySynthPlayer] Recreating audio output bridge for interruption recovery");
+		ThreadSafeLog.Print("[MeltySynthPlayer] 音频被打断，重建音频输出桥以恢复");
 		recreate_audio_output();
 	}
 
@@ -967,13 +960,12 @@ public partial class MeltySynthPlayer : Node
 	{
 		// 登记主线程：之后非主线程的日志只入队，由 _Process 打出去（见 ThreadSafeLog）
 		ThreadSafeLog.MarkMainThread();
-		ThreadSafeLog.Print("[MeltySynthPlayer] _Ready() called");
 		// 缓存 user:// / res:// 的原生前缀（引擎调用，只能主线程）：后台换曲线程据此
 		// 自行换算绝对路径，全程不碰引擎 API。
 		_userDataPathPrefix = ProjectSettings.GlobalizePath("user://");
 		_projectPathPrefix = ProjectSettings.GlobalizePath("res://");
 		EnsureAudioInitialized();
-		ThreadSafeLog.Print($"[MeltySynthPlayer] _Ready() complete: _audioOutput={( _audioOutput != null ? _audioOutput.GetType().Name : "null" )}");
+		ThreadSafeLog.Print($"[MeltySynthPlayer] _Ready() 完成: _audioOutput={( _audioOutput != null ? _audioOutput.GetType().Name : "null" )}");
 
 		SetProcess(true);
 		// 帧回调心跳时间戳 + 设备看门狗线程。注意：熄屏/后台时**只有帧回调（_Process/Timer）停跑**，
@@ -1016,7 +1008,6 @@ public partial class MeltySynthPlayer : Node
 					if (endPosMs > _vocalLengthLearnedMs)
 					{
 						_vocalLengthLearnedMs = endPosMs;
-						ThreadSafeLog.Print($"[MeltySynthPlayer] vocal length learned at natural end: {endPosMs:F0}ms");
 					}
 				}
 				EmitSignal(SignalName.vocal_finished);
@@ -1031,11 +1022,10 @@ public partial class MeltySynthPlayer : Node
 		// 【关键】处理待处理的 seek 操作优先级最高，即使不在播放中也要处理
 		if (!double.IsNaN(_pendingSeekMs))
 		{
-			// ThreadSafeLog.Print($"[MeltySynthPlayer] Processing seek to {_pendingSeekMs} ms (playing={playing})");
-			
+
 			if (_sequencer == null || _midiFile == null)
 			{
-				ThreadSafeLog.PrintErr("[MeltySynthPlayer] Cannot seek: sequencer or midiFile is null");
+				ThreadSafeLog.PrintErr("[MeltySynthPlayer] 无法 seek: sequencer 或 midiFile 为空");
 				_pendingSeekMs = double.NaN;
 				return;
 			}
@@ -1046,7 +1036,7 @@ public partial class MeltySynthPlayer : Node
 		// 已是 true），那是把"没迁完的调用方"升级成"提前起播"，比原行为更糟。
 		if (_pendingSeekMs < 0.0)
 		{
-			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] negative seek {_pendingSeekMs:F1}ms rejected (pre-roll moved to UI-side countdown)");
+			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] 拒绝负数 seek {_pendingSeekMs:F1}ms（预卷已移至 UI 侧倒计时）");
 			_pendingSeekMs = double.NaN;
 			return;
 		}
@@ -1078,7 +1068,7 @@ public partial class MeltySynthPlayer : Node
 					}
 					catch (Exception ex)
 					{
-						ThreadSafeLog.PrintErr($"[MeltySynthPlayer] Native sequencer seek failed, fallback to legacy seek: {ex.Message}");
+						ThreadSafeLog.PrintErr($"[MeltySynthPlayer] 原生 sequencer seek 失败，回退旧 seek 路径: {ex.Message}");
 						LegacySeekByFastForward(_pendingSeekMs);
 					}
 					// 原生 Seek 内部会调用 synthesizer.Reset()，把 Play 时应用的乐器覆盖清掉；
@@ -1112,8 +1102,7 @@ public partial class MeltySynthPlayer : Node
 			// 5. 清除待处理标志
 			_pendingSeekMs = double.NaN;
 			
-			// ThreadSafeLog.Print("[MeltySynthPlayer] Seek completed");
-			
+
 			// 【关键】返回，跳过本帧渲染，让缓冲区在下一帧重新开始
 			return;
 		}
@@ -1148,28 +1137,8 @@ public partial class MeltySynthPlayer : Node
 		// 发 audio_device_lost 让打歌页强制暂停并等待恢复。
 		_tickAudioWatchdog();
 
-		// [诊断] 人声欠载/追平观测：计数变化时打一条，观察漂移是否被即时修正。
-		_tickVocalDriftDiag();
-
 		// 直接在回调中合成，主循环只需要确保播放已启动
 		RequestAudioOutputPlay();
-	}
-
-	// [诊断] 人声欠载/追平观测
-	private ulong _lastVocalUnderrunFrames = 0;
-
-	private void _tickVocalDriftDiag()
-	{
-		if (_audioOutput is MiniaudioAudioOutputBridge ma)
-		{
-			ulong underrunFrames = ma.GetVocalUnderrunFrames();
-			if (underrunFrames != _lastVocalUnderrunFrames)
-			{
-				_lastVocalUnderrunFrames = underrunFrames;
-				ThreadSafeLog.Print($"[MeltySynthPlayer][DIAG] VOCAL underrun_frames={underrunFrames} " +
-					$"catchup_frames={ma.GetVocalCatchupFrames()} underruns={ma.GetVocalUnderrunCount()}");
-			}
-		}
 	}
 
 	// 音频推进看门狗：主线程兜底发现回调停摆
@@ -1200,7 +1169,7 @@ public partial class MeltySynthPlayer : Node
 		_nextPausedRepairMs = nowMs + 1000.0;
 		if (_audioOutput != null && _audioOutput.AudioStartFailed)
 		{
-			ThreadSafeLog.Print("[MeltySynthPlayer] retrying paused audio output repair");
+			ThreadSafeLog.Print("[MeltySynthPlayer] 重试修复暂停状态的音频输出");
 			RecreateAudioOutputBridge(resumeOutput: false);
 		}
 		if (_audioOutput == null || _audioOutput.ProbeDeviceStart())
@@ -1220,7 +1189,7 @@ public partial class MeltySynthPlayer : Node
 			if (_watchdogStallFrames >= 60 && !_watchdogStallReported)
 			{
 				_watchdogStallReported = true;
-				ThreadSafeLog.Print($"[MeltySynthPlayer][DIAG] AUDIO STALLED pos={pos:F1}ms " +
+				ThreadSafeLog.PrintErr($"[MeltySynthPlayer] 音频停滞: pos={pos:F1}ms " +
 					$"playing={playing} started={_sequencerStarted} endOfSeq={_sequencer.EndOfSequence}");
 				if (_audioOutput != null)
 				{
@@ -1234,8 +1203,7 @@ public partial class MeltySynthPlayer : Node
 			if (_watchdogStallReported)
 			{
 				_watchdogStallReported = false;
-				ThreadSafeLog.Print($"[MeltySynthPlayer][DIAG] AUDIO RESUMED pos={pos:F1}ms " +
-					$"(stalled {_watchdogStallFrames} frames)");
+				ThreadSafeLog.Print($"[MeltySynthPlayer] 音频已恢复: pos={pos:F1}ms（停滞 {_watchdogStallFrames} 帧）");
 				// 设备停顿时 MIDI 渲染位置与人声内容/记账错位，按位置判定的漂移同步看不见它，
 				// 这里主动补一次重对齐。
 				RealignVocalToMidiPosition();
@@ -1247,7 +1215,7 @@ public partial class MeltySynthPlayer : Node
 
 	public override void _ExitTree()
 	{
-		ThreadSafeLog.Print("[MeltySynthPlayer] _ExitTree() called, disposing audio resources");
+		ThreadSafeLog.Print("[MeltySynthPlayer] 退出场景树，释放音频资源");
 		// 【顺序是承重的，别调换】StopBackgroundAdvanceThread() 会 join 后台换曲线程；
 		// 下面把 _sequencer/_synth/_autoSynth/_manualSynth/_soundFont/_midiFile 直接置 null，
 		// 而后台线程对这些字段是**无同步裸读**的（LoadMidiFile / AdvanceToNextInBackground 里
@@ -1273,7 +1241,7 @@ public partial class MeltySynthPlayer : Node
 		{
 			// 后台线程可能仍在跑：**不能**置 null（它对上面这些字段是无同步裸读的）。
 			// 宁可留着引用让进程回收，也不要制造 NRE。
-			ThreadSafeLog.PrintErr("[MeltySynthPlayer] _ExitTree: background thread still alive, keeping object refs");
+			ThreadSafeLog.PrintErr("[MeltySynthPlayer] 退出场景树时后台推进线程仍存活，保留对象引用");
 		}
 	}
 
@@ -1305,31 +1273,32 @@ public partial class MeltySynthPlayer : Node
 		// 故 reset_vocal_sync() 用 -1000/0 重置三件套。
 		reset_vocal_sync();
 		PrepareAudioOutputForPlaybackStart();
-		ThreadSafeLog.Print($"[MeltySynthPlayer] play() called - _midiFile={_midiFile != null}, _sequencerStarted={_sequencerStarted}, _audioOutput={( _audioOutput != null ? "OK" : "NULL" )}, _synth={(_synth != null ? "OK" : "NULL")}, _autoSynth={(_autoSynth != null ? "OK" : "NULL")}");
 		if (_sequencer == null)
 		{
 			// 音源仍在后台异步加载中：记录播放意图，待 FinalizeSoundfontLoad 完成后再自动启动，
 			// 避免主线程阻塞等待（原同步加载会卡 3-5s）。若无任何加载在飞，才是真正的失败。
-			if (!_sfFinalized && (_sfLoadThread != null || _sfParseDone))
+			if (_sfLoadFailed)
 			{
-				ThreadSafeLog.Print("[MeltySynthPlayer] SoundFont still loading, deferring play() until finalized");
+				ThreadSafeLog.PrintErr("[MeltySynthPlayer] 音源加载失败，无法播放");
+				return false;
+			}
+			if (IsSoundfontLoadPending)
+			{
+				ThreadSafeLog.Print("[MeltySynthPlayer] 音源仍在加载，play() 推迟到加载完成");
 				_pendingPlayAfterLoad = true;
 				playing = true;
-								return false;
+				return false;
 			}
-			ThreadSafeLog.PrintErr("[MeltySynthPlayer] Cannot play: sequencer is null");
-						return false;
+			ThreadSafeLog.PrintErr("[MeltySynthPlayer] 无法播放: sequencer 为空");
+			return false;
 		}
 
 		// 判定钟锚点作废：下次读取按当前音频参考重建
 		InvalidateJudgeClock();
 
-		// ThreadSafeLog.Print($"[MeltySynthPlayer] play() called - _midiFile: {_midiFile != null}, _sequencerStarted: {_sequencerStarted}, _audioOutput.IsPlaying: {_audioOutput?.IsPlaying}");
-
 		// 如果 MIDI 已加载但还未启动 sequencer，则启动它（与回调渲染互斥）
 		if (_midiFile != null && !_sequencerStarted)
 		{
-			// ThreadSafeLog.Print($"[MeltySynthPlayer] Starting sequencer with MIDI file,");
 			WithSynthLock(() =>
 			{
 				_sequencer.Play(_midiFile, false);
@@ -1347,12 +1316,11 @@ public partial class MeltySynthPlayer : Node
 		}
 		else if (_midiFile == null)
 		{
-			ThreadSafeLog.PrintErr("[MeltySynthPlayer] Cannot play: no MIDI file loaded");
-						return false;
+			ThreadSafeLog.PrintErr("[MeltySynthPlayer] 无法播放: 未载入 MIDI 文件");
+			return false;
 		}
 		else if (_sequencerStarted)
 		{
-			// ThreadSafeLog.Print("[MeltySynthPlayer] Sequencer already started, resuming playback");
 		}
 		
 		playing = true;
@@ -1543,7 +1511,7 @@ public partial class MeltySynthPlayer : Node
 		if (positionMs > 0.0 && seekDurationMs > 0.0 && positionMs > seekDurationMs - 100.0)
 		{
 			positionMs = Math.Max(0.0, seekDurationMs - 100.0);
-			ThreadSafeLog.Print($"[MeltySynthPlayer] seek clamped to {positionMs:F0}ms (duration={seekDurationMs:F0}ms)");
+			ThreadSafeLog.Print($"[MeltySynthPlayer] seek 目标已钳制到 {positionMs:F0}ms（曲长={seekDurationMs:F0}ms）");
 		}
 		if (_midiFile == null || _sequencer == null)
 		{
@@ -1557,7 +1525,7 @@ public partial class MeltySynthPlayer : Node
 	// 负 seek 在下面的待处理分支里直接拒绝（预卷去负化，见 _pendingSeekMs 分支注释）。
 	if (positionMs < 0.0)
 	{
-		ThreadSafeLog.PrintErr($"[MeltySynthPlayer] negative seek {positionMs:F1}ms rejected (pre-roll moved to UI-side countdown)");
+		ThreadSafeLog.PrintErr($"[MeltySynthPlayer] 拒绝负数 seek {positionMs:F1}ms（预卷已移至 UI 侧倒计时）");
 		return;
 	}
 
@@ -1657,7 +1625,6 @@ public partial class MeltySynthPlayer : Node
 		// 一旦被别处改动/时序不巧就会把 seek 静默吞掉）。
 		if (string.IsNullOrEmpty(_loadedVocalFilePath))
 		{
-			ThreadSafeLog.Print($"[MeltySynthPlayer] vocal seek skipped: no vocal loaded (midi={midiPositionMs:F0}ms)");
 			return;
 		}
 		_vocalFinishedSignaled = false;
@@ -1668,7 +1635,6 @@ public partial class MeltySynthPlayer : Node
 		_lastVocalBackwardSeekAtMs = 0.0;
 		// 新语义：正 offset = 人声领先 → 人声位置 = midi + offset。
 		double vocalPos = ComputeVocalSeekPos(midiPositionMs, get_vocal_offset_ms());
-		ThreadSafeLog.Print($"[MeltySynthPlayer] vocal seek: midi={midiPositionMs:F0}ms offset={get_vocal_offset_ms():F0}ms -> vocal={vocalPos:F0}ms playing={playing}");
 		// 负 offset（人声落后）且 MIDI 还没走到人声起点：人声停在 0 等门控放行。
 		if (vocalPos < 0.0)
 		{
@@ -1752,9 +1718,9 @@ public partial class MeltySynthPlayer : Node
 		{
 			if (!_vocalSeekSuspended || _vocalSeekSuspendReason != reason)
 			{
-				ThreadSafeLog.Print($"[MeltySynthPlayer] vocal seek suspended ({reason}): target={targetMs:F0}ms, " +
+				ThreadSafeLog.Print($"[MeltySynthPlayer] 人声定位已挂起（{reason}）: target={targetMs:F0}ms, " +
 					$"vocalLength={(vocalLengthMs > 0.0 ? vocalLengthMs.ToString("F0") + "ms" : "unknown")} " +
-					"— keep silent & stop retrying until a successful seek / new song");
+					$"，保持静音且停止重试，直至成功 seek 或换曲");
 			}
 			ma.ResetVocalSeekFailStreak();
 			ma.PauseVocal();   // 暂停（保留解码器位置）：不让错位内容继续出声
@@ -1809,10 +1775,10 @@ public partial class MeltySynthPlayer : Node
 		StartSoundfontLoadAsync(soundfontPath);
 	}
 
-	/// <summary>打印音源与当前生效音量，供启动/切换后对照音量差异。</summary>
+	/// <summary>打印音源与当前生效采样率/复音数/音量，供启动/切换后对照差异。</summary>
 	private void LogSoundfontState(string stage)
 	{
-		ThreadSafeLog.Print($"[MeltySynthPlayer] {stage}: soundfont={_soundfont}, " +
+		ThreadSafeLog.Print($"[MeltySynthPlayer] 音源状态（{stage}）: soundfont={_soundfont}, sample_rate={_sampleRate}, polyphony={max_polyphony}, system_clock={(_systemClockRequested ? "on" : "off")}, " +
 			$"volume_db={_volume_db:F2}, volume_linear={_volumeLinear:F4}, " +
 			$"default_midi={_cachedDefaultMidiVolume:F3}, player_midi={_playerMidiVolumeLinear:F3}");
 	}
@@ -2005,11 +1971,8 @@ public partial class MeltySynthPlayer : Node
 			return;
 		}
 		var core = MidiCore.Instance;
-		var cfgs = System.Diagnostics.Stopwatch.StartNew();
-		ThreadSafeLog.Print("[MeltySynthPlayer] cfg: begin");
 		// 纯 C# 形态配置：后台换曲线程靠它避免接触 Godot 容器（首次构建须在主线程）
 		var cfg = core?.GetConfigPlain(chartKey);
-		ThreadSafeLog.Print($"[MeltySynthPlayer] cfg: got config ({cfgs.ElapsedMilliseconds}ms)");
 		// (track, channel) 全集：与前台 soa_pairs_of 同源（解析缓存），缺缓存时由 C# 自己补齐。
 		int[] pairs = System.Array.Empty<int>();
 		if (core != null && !string.IsNullOrEmpty(_file))
@@ -2026,22 +1989,16 @@ public partial class MeltySynthPlayer : Node
 			}
 			else if (!core.HasParsed(_file))
 			{
-				ThreadSafeLog.Print($"[MeltySynthPlayer] cfg: parse skipped on bg thread (engine-path, not pre-parsed): {_file}");
+				ThreadSafeLog.Print($"[MeltySynthPlayer] 后台线程跳过引擎路径谱面解析（尚未预解析）: {_file}");
 			}
-			ThreadSafeLog.Print($"[MeltySynthPlayer] cfg: parsed ({cfgs.ElapsedMilliseconds}ms)");
 			pairs = core.GetPairs(_file);
 		}
-		ThreadSafeLog.Print($"[MeltySynthPlayer] cfg: pairs={pairs.Length} ({cfgs.ElapsedMilliseconds}ms)");
 
 		ApplyTrackVolumeConfig(cfg, pairs);
-		ThreadSafeLog.Print($"[MeltySynthPlayer] cfg: volume ({cfgs.ElapsedMilliseconds}ms)");
 		ApplyTrackMuteConfig(cfg, pairs);
-		ThreadSafeLog.Print($"[MeltySynthPlayer] cfg: mute ({cfgs.ElapsedMilliseconds}ms)");
 		ApplyInstrumentOverrides(cfg);
-		ThreadSafeLog.Print($"[MeltySynthPlayer] cfg: instr ({cfgs.ElapsedMilliseconds}ms)");
 		ApplyChartMidiVolume(cfg, usePlayerVolumeConfig);
 		ApplyChartVocal(cfg, chartKey, db, usePlayerVolumeConfig);
-		ThreadSafeLog.Print($"[MeltySynthPlayer] cfg: vocal ({cfgs.ElapsedMilliseconds}ms)");
 		set_use_system_stopwatch(_cachedUseSystemStopwatch);
 		// 当前曲 key（媒体通知/状态查询用）：谱面配置是"换曲"的唯一信息点，在此记录
 		_currentKey = chartKey;
@@ -2066,7 +2023,7 @@ public partial class MeltySynthPlayer : Node
 		bool usePlayerVolumeConfig = _pendingConfigUsePlayerVolume;
 		_pendingConfigChartKey = "";
 		_pendingConfigUsePlayerVolume = false;
-		ThreadSafeLog.Print($"[MeltySynthPlayer] applying deferred chart config: {key} (playerVol={usePlayerVolumeConfig})");
+		ThreadSafeLog.Print($"[MeltySynthPlayer] 应用推迟的谱面配置: {key} (playerVol={usePlayerVolumeConfig})");
 		apply_chart_audio_config(key, usePlayerVolumeConfig);
 	}
 
@@ -2252,7 +2209,7 @@ public partial class MeltySynthPlayer : Node
 			return;
 		}
 		_mutedVirtualChannels.Clear();
-		ThreadSafeLog.Print("[MeltySynthPlayer] runtime track mutes cleared (fast-path reuse)");
+		ThreadSafeLog.Print("[MeltySynthPlayer] 已清空运行时轨道静音（快路径复用）");
 	}
 
 	/// <summary>
@@ -2421,7 +2378,7 @@ public partial class MeltySynthPlayer : Node
 		if (path.StartsWith("res://"))
 		{
 			// miniaudio 的 C 解码器只认原生文件系统路径；内置 res:// 人声在 PCK 内无法直接解码
-			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] vocal skipped: builtin res:// audio not supported by miniaudio decoder: {path}");
+			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] 跳过人声: miniaudio 解码器不支持内置 res:// 音频: {path}");
 			ma.UnloadVocal();
 			_loadedVocalFilePath = "";
 			return;
@@ -2435,7 +2392,7 @@ public partial class MeltySynthPlayer : Node
 		{
 			if (!ma.LoadVocalFile(path))
 			{
-				ThreadSafeLog.PrintErr($"[MeltySynthPlayer] vocal load failed: {path}");
+				ThreadSafeLog.PrintErr($"[MeltySynthPlayer] 加载人声失败: {path}");
 				return;
 			}
 			_loadedVocalFilePath = path;
@@ -2473,7 +2430,7 @@ public partial class MeltySynthPlayer : Node
 		{
 			ma.PlayVocal();
 		}
-		ThreadSafeLog.Print($"[MeltySynthPlayer] vocal ready: {path} (offset={offsetMs:F0}ms, started={startVocalNow})");
+		ThreadSafeLog.Print($"[MeltySynthPlayer] 人声已就绪: {path} (offset={offsetMs:F0}ms, started={startVocalNow})");
 	}
 
 	/// <summary>
@@ -2532,7 +2489,7 @@ public partial class MeltySynthPlayer : Node
 	public void set_max_polyphony(int value)
 	{
 		max_polyphony = Math.Max(16, Math.Min(256, value));
-		ThreadSafeLog.Print($"[MeltySynthPlayer] Max polyphony set to: {max_polyphony}");
+		ThreadSafeLog.Print($"[MeltySynthPlayer] 最大复音数已设为: {max_polyphony}");
 		
 		// 注意：Synthesizer.MaximumPolyphony 是只读属性，只能在创建时设置
 		// 新设置将在下一次加载 SoundFont 时生效
@@ -2780,7 +2737,7 @@ public partial class MeltySynthPlayer : Node
 	{
 		if (double.IsNaN(speed) || double.IsInfinity(speed))
 		{
-			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] set_playback_speed rejected non-finite value: {speed}");
+			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] 播放倍速拒绝非有限值: {speed}");
 			return;
 		}
 		speed = Math.Clamp(speed, MinPlaybackSpeed, MaxPlaybackSpeed);
@@ -2832,7 +2789,7 @@ public partial class MeltySynthPlayer : Node
 			InvalidateJudgeClock();
 		}
 		UpdateVocalForPlaybackSpeed(speed);
-		ThreadSafeLog.Print($"[MeltySynthPlayer] Playback speed: {speed:F2}x");
+		ThreadSafeLog.Print($"[MeltySynthPlayer] 播放倍速: {speed:F2}x");
 	}
 
 	/// <summary>当前输出延迟补偿（毫秒）：播放中变速后按设备延迟时长线性过渡到新倍速补偿。</summary>
@@ -2996,7 +2953,7 @@ public partial class MeltySynthPlayer : Node
 		// 模式切换会把 RenderedPosition 基准重置到当前位置，判定钟锚点与渲染时间戳须一并作废
 		ResetRenderTimestamp();
 		InvalidateJudgeClock();
-		ThreadSafeLog.Print($"[MeltySynthPlayer] System clock mode: {(enabled ? "ON" : "OFF")}");
+		ThreadSafeLog.Print($"[MeltySynthPlayer] 系统时钟模式: {(enabled ? "开启" : "关闭")}");
 	}
 
 	public bool get_use_system_stopwatch()
@@ -3036,11 +2993,10 @@ public partial class MeltySynthPlayer : Node
 						var (_, physicalChannel) = _synth.ParseVirtualChannelId(virtualId);
 						// 通过反射获取通道对象并直接修改（备选方案）
 						// 如果 MeltySynth 将来提供直接访问通道的 API，可以改用那个
-						// ThreadSafeLog.Print($"[MeltySynthPlayer] [RUNTIME] Set instrument for virtual channel {virtualId} (Track {trackIndex}, Channel {physicalChannel}): Bank {bank}, Program {program}");
 					}
 					catch (Exception ex)
 					{
-						ThreadSafeLog.PrintErr($"[MeltySynthPlayer] Error accessing channel info: {ex.Message}");
+						ThreadSafeLog.PrintErr($"[MeltySynthPlayer] 获取通道信息失败: {ex.Message}");
 					}
 				}
 			}
@@ -3196,7 +3152,7 @@ public partial class MeltySynthPlayer : Node
 		// 音频线程在播放中持有旧快照并修改内部计数，重建只能在非播放状态进行。
 		if (playing)
 		{
-			ThreadSafeLog.PrintErr("[MeltySynthPlayer] set_manually_controlled_notes ignored while playing (snapshot rebuild not allowed)");
+			ThreadSafeLog.PrintErr("[MeltySynthPlayer] 播放中忽略 set_manually_controlled_notes（不允许重建快照）");
 			return;
 		}
 
@@ -3426,20 +3382,14 @@ public partial class MeltySynthPlayer : Node
 		trigger_note_on(pitch, velocity, channel, 0);
 	}
 
-	// 【TEMP DIAG】首触卡顿定位：前 5 次 trigger_note_on 耗时（验证后移除）
-	private int _diag_trigger_count = 0;
-
 	public void trigger_note_on(int pitch, int velocity, int channel, int trackIndex)
 	{
-		// 【TEMP DIAG】首触卡顿定位（验证后移除）
-		var diagSw = System.Diagnostics.Stopwatch.StartNew();
 		var virtualId = trackIndex * 16 + channel;
 		var volume = _virtualChannelVolumes.TryGetValue(virtualId, out var vol) ? vol : 1.0f;
 		var scaledVelocity = Math.Clamp((int)Math.Round(velocity * volume), 0, 127);
 
 		if (_mutedVirtualChannels.ContainsKey(virtualId) || scaledVelocity == 0)
 		{
-			diagSw.Stop();
 			return;
 		}
 
@@ -3459,13 +3409,6 @@ public partial class MeltySynthPlayer : Node
 			// 回退路径：音频输出未就绪，直接调用合成器
 			var synth = (_useSeparateSynthForManual && _manualSynth != null) ? _manualSynth : _synth;
 			synth?.NoteOn(virtualId, pitch, scaledVelocity);
-		}
-
-		diagSw.Stop();
-		if (_diag_trigger_count < 5)
-		{
-			_diag_trigger_count++;
-			ThreadSafeLog.Print($"[TapDiag] trigger_note_on#{_diag_trigger_count} pitch={pitch} vel={scaledVelocity} ch={virtualId} elapsed={diagSw.Elapsed.TotalMilliseconds:F3}ms");
 		}
 	}
 
@@ -3690,7 +3633,6 @@ public partial class MeltySynthPlayer : Node
 		// 暂停时停掉设备：否则回调仍以约 187 次/秒渲染静音，后台停留时是纯发热。
 		// ma_bridge_stop 会等待回调完成，必须在 _synthLock 之外调用（同 stop()）。
 		_audioOutput?.Stop();
-		// ThreadSafeLog.Print($"[MeltySynthPlayer] pause() called - _sequencerStarted: {_sequencerStarted}");
 		// 保持 sequencer 状态，不重置位置
 
 		// 记录暂停时的音源代际与在响音符，供 resume() 决定是否重发以延续长音
@@ -3720,9 +3662,9 @@ public partial class MeltySynthPlayer : Node
 		// 音源后台加载/切换尚未完成（_sequencer 可能仍是旧合成器）：不在旧合成器上续播，
 		// 改为记录意图，待 FinalizeSoundfontLoad 用新合成器续播，避免切换瞬间静音。
 		// 延后期间判定钟保持作废，位置冻结在音频参考上，避免延迟项为 0 时向前跳。
-		if (!_sfFinalized && (_sfLoadThread != null || _sfParseDone))
+		if (IsSoundfontLoadPending)
 		{
-			ThreadSafeLog.Print("[MeltySynthPlayer] SoundFont still loading/switching, deferring resume() until finalized");
+			ThreadSafeLog.Print("[MeltySynthPlayer] 音源仍在加载/切换，resume() 推迟到加载完成");
 			_pendingPlayAfterLoad = true;
 			playing = true;
 			return false;
@@ -3760,7 +3702,7 @@ public partial class MeltySynthPlayer : Node
 			// 此时就地整桥重建并拉起新流，避免恢复后一直静音。
 			if (_audioOutput != null && _audioOutput.AudioStartFailed)
 			{
-				ThreadSafeLog.Print("[MeltySynthPlayer] resume(): audio start failed, rebuilding bridge");
+				ThreadSafeLog.Print("[MeltySynthPlayer] 恢复时音频启动失败，重建音频桥");
 				RecreateAudioOutputBridge();
 				if (_audioOutput != null && !_audioOutput.IsPlaying)
 				{
@@ -3792,12 +3734,12 @@ public partial class MeltySynthPlayer : Node
 			// 其后续 NoteOff 会由原序列器按时发出自然收尾。音源已切换（代际不符）则不重发。
 			if (_restoreHeldNotes && _soundfontGeneration == _pausedSoundfontGen)
 			{
-			List<(int ch, int key, int vel)> toRestore = new List<(int, int, int)>();
-			lock (_activeNotesLock)
-			{
-				foreach (var kv in _activeNotes)
-					toRestore.Add((kv.Key.Item1, kv.Key.Item2, kv.Value));
-			}
+				List<(int ch, int key, int vel)> toRestore = new List<(int, int, int)>();
+				lock (_activeNotesLock)
+				{
+					foreach (var kv in _activeNotes)
+						toRestore.Add((kv.Key.Item1, kv.Key.Item2, kv.Value));
+				}
 				foreach (var n in toRestore)
 				{
 					OnSendMessage(_synth, n.ch, 0x90, n.key, n.vel, 0);
@@ -3806,7 +3748,7 @@ public partial class MeltySynthPlayer : Node
 			}
 			return true;
 		}
-				return false;
+		return false;
 	}
 
 	/// <summary>跳转到指定位置 (接口别名)</summary>
@@ -3829,7 +3771,7 @@ public partial class MeltySynthPlayer : Node
 	{
 		if (double.IsNaN(visualPositionMs) || double.IsInfinity(visualPositionMs))
 		{
-			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] seek_visual rejected non-finite value: {visualPositionMs}");
+			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] seek_visual 拒绝非有限值: {visualPositionMs}");
 			return;
 		}
 		if (_midiFile == null || _sequencer == null)
@@ -3885,7 +3827,7 @@ public partial class MeltySynthPlayer : Node
 		}
 		else if (_audioOutput.AudioStartFailed)
 		{
-			ThreadSafeLog.Print("[MeltySynthPlayer] repairing paused audio output");
+			ThreadSafeLog.Print("[MeltySynthPlayer] 修复暂停状态的音频输出");
 			RecreateAudioOutputBridge(resumeOutput: false);
 		}
 		var ok = _audioOutput != null && _audioOutput.ProbeDeviceStart();
@@ -3937,7 +3879,7 @@ public partial class MeltySynthPlayer : Node
 				}
 				catch (Exception e)
 				{
-					ThreadSafeLog.PrintErr($"[MeltySynthPlayer] System.IO read failed, falling back to Godot: {nativePath} ({e.Message})");
+					ThreadSafeLog.PrintErr($"[MeltySynthPlayer] System.IO 读取失败，回退 Godot FileAccess: {nativePath} ({e.Message})");
 				}
 			}
 		}
@@ -3947,12 +3889,11 @@ public partial class MeltySynthPlayer : Node
 		if (file == null)
 		{
 			var error = Godot.FileAccess.GetOpenError();
-			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] Failed to open file via Godot FileAccess: {path} (error: {error})");
+			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] Godot FileAccess 打开文件失败: {path} (error: {error})");
 			
 			// 回退：尝试 System.IO（仅对非 res:// 路径有效）
 			if (!path.StartsWith("res://") && !path.StartsWith("user://"))
 			{
-				// ThreadSafeLog.Print($"[MeltySynthPlayer] Falling back to System.IO for path: {path}");
 				return new MemoryStream(System.IO.File.ReadAllBytes(path));
 			}
 			throw new FileNotFoundException($"Cannot open file: {path} (Godot error: {error})");
@@ -3961,18 +3902,12 @@ public partial class MeltySynthPlayer : Node
 		var length = (long)file.GetLength();
 		var bytes = file.GetBuffer(length);
 		file.Close();
-		// ThreadSafeLog.Print($"[MeltySynthPlayer] Loaded {length} bytes from: {path}");
 		return new MemoryStream(bytes);
 	}
 
 
-	/// <summary>诊断：合成器锁当前是否被探针持住（供回归探针的等待线程自旋判断）。</summary>
-	private volatile bool _diagSynthLockHeld = false;
-
-
-
-
-	// 启动后台线程解析 SoundFont（纯 CPU：读文件 + 建合成器/序列器），解析完成置 _sfParseDone，	// 由主线程 _Process → FinalizeSoundfontLoad 完成合成器引用与音频桥绑定（必须主线程）。
+	// 启动后台线程解析 SoundFont（纯 CPU：读文件 + 建合成器/序列器），解析完成置 _sfParseDone，
+	// 由主线程 _Process → FinalizeSoundfontLoad 完成合成器引用与音频桥绑定（必须主线程）。
 	private void StartSoundfontLoadAsync(string path)
 	{
 		_sfParseDone = false;
@@ -4056,7 +3991,7 @@ public partial class MeltySynthPlayer : Node
 		}
 		catch (Exception e)
 		{
-			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] background SoundFont parse failed: {e.Message}");
+			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] 后台解析音源失败: {e.Message}");
 			_sfParseDone = true; // 标记完成（即便失败），由主线程 finalize 判定失败并输出
 		}
 	}
@@ -4087,8 +4022,10 @@ public partial class MeltySynthPlayer : Node
 			if (!_sfLoadFailed)
 			{
 				_sfLoadFailed = true;
-				ThreadSafeLog.PrintErr($"[MeltySynthPlayer] SoundFont load failed or produced no synthesizer: {_soundfont}");
+				ThreadSafeLog.PrintErr($"[MeltySynthPlayer] 音源加载失败或未生成合成器: {_soundfont}");
 			}
+			// 失败后不会再自动续播：清掉推迟的播放意图，避免调用方一直等待 deferred_play_resumed
+			_pendingPlayAfterLoad = false;
 			return;
 		}
 
@@ -4113,10 +4050,10 @@ public partial class MeltySynthPlayer : Node
 		// 【TMX-005】合成器重建后清理手动通道状态缓存
 		_channelStateAppliedToManual.Clear();
 
-	_sequencerStarted = false;
-	_hasEnteredTimeline = false;
+		_sequencerStarted = false;
+		_hasEnteredTimeline = false;
 
-	// 纯 soundfont 重载（未重新 load_midi）时重新加载 MIDI 文件
+		// 纯 soundfont 重载（未重新 load_midi）时重新加载 MIDI 文件
 		if (!string.IsNullOrEmpty(_file))
 		{
 			LoadMidiFile(_file, preservePlaybackSpeed: true);
@@ -4148,7 +4085,7 @@ public partial class MeltySynthPlayer : Node
 		if (_pendingPlayAfterLoad && _midiFile != null)
 		{
 			_pendingPlayAfterLoad = false;
-			ThreadSafeLog.Print("[MeltySynthPlayer] Resuming deferred play() after soundfont finalize");
+			ThreadSafeLog.Print("[MeltySynthPlayer] 音源加载完成，继续执行推迟的 play()");
 			play();
 			// 广播"推迟的续播已真正开始"。
 			// 【必须有】旧实现在 _on_backend_soundfont_changed 里发这个信号，消费方是 TrackView：
@@ -4176,16 +4113,16 @@ public partial class MeltySynthPlayer : Node
 		}
 		// 已有一次音源加载在飞：不要去和后台解析线程抢合成器。
 		// 它 finalize 时会按当时已更新的 max_polyphony 重建，并自行重载 MIDI + 补应用配置。
-		if (!_sfFinalized && (_sfLoadThread != null || _sfParseDone))
+		if (IsSoundfontLoadPending)
 		{
-			ThreadSafeLog.Print("[MeltySynthPlayer] reload_soundfont: async load in flight, deferring to finalize");
+			ThreadSafeLog.Print("[MeltySynthPlayer] 已有音源异步加载进行中，推迟到加载完成时重建");
 			return;
 		}
 
 		bool wasPlaying = playing;
 		bool wasPaused = _paused;
 		double pos = Math.Max(0.0, wasPlaying ? get_position_ms() : _lastPositionMs);
-		ThreadSafeLog.Print($"[MeltySynthPlayer] reload_soundfont: preserving playing={wasPlaying} pos={pos:F0}ms");
+		ThreadSafeLog.Print($"[MeltySynthPlayer] 重载音源并保留播放状态: playing={wasPlaying} pos={pos:F0}ms");
 
 		// 与音频回调互斥：先停设备（会等回调退出，故在锁外），再停 sequencer
 		_audioOutput?.Stop();
@@ -4255,7 +4192,6 @@ public partial class MeltySynthPlayer : Node
 		// 自动播放合成器（用于 MIDI 序列器）
 		_autoSynth = new Synthesizer(_soundFont, settings);
 		_synth = _autoSynth;  // 兼容性：保持 _synth 指向自动合成器
-		ThreadSafeLog.Print($"[MeltySynthPlayer] Created autoSynth: sampleRate={settings.SampleRate}, polyphony={settings.MaximumPolyphony}");
 
 		// 初始化 OnSendMessage 拦截器管道（仅一次，字典引用持久有效）
 		if (_messageContext == null)
@@ -4287,7 +4223,6 @@ public partial class MeltySynthPlayer : Node
 		_sequencer.SetSystemClockMode(_systemClockRequested);
 		_sequencer.SetDiagnosticsEnabled(false);
 		ApplyPlaybackSpeedToSequencer();
-		ThreadSafeLog.Print($"[MeltySynthPlayer] Created sequencer with autoSynth (system clock: {(_systemClockRequested ? "ON" : "OFF")})");
 
 		// 手动音符合成器（独立，用于低延迟响应）
 		if (_useSeparateSynthForManual)
@@ -4300,13 +4235,10 @@ public partial class MeltySynthPlayer : Node
 				EnableReverbAndChorus = false
 			};
 			_manualSynth = new Synthesizer(_soundFont, manualSettings);
-			// ThreadSafeLog.Print($"[MeltySynthPlayer] Created separate synthesizers: " +
-			// 		$"auto={max_polyphony} voices, manual={manualSettings.MaximumPolyphony} voices");
 		}
 		else
 		{
 			_manualSynth = _autoSynth;  // 回退：使用同一个合成器
-			// ThreadSafeLog.Print("[MeltySynthPlayer] Using single synthesizer for both auto and manual notes");
 		}
 
 		// 【TMX-005】合成器重建后清理手动通道状态缓存，并重新应用乐器覆盖：
@@ -4314,15 +4246,14 @@ public partial class MeltySynthPlayer : Node
 		_channelStateAppliedToManual.Clear();
 		ApplyInstrumentOverridesToSynth();
 
-	// 重置状态
-	_sequencerStarted = false;
-	_hasEnteredTimeline = false;
+		// 重置状态
+		_sequencerStarted = false;
+		_hasEnteredTimeline = false;
 
 		// ========== 新架构：将合成器引用传递给音频桥接器 ==========
 		_audioOutput?.SetSynthesizers(_sequencer, _autoSynth, _manualSynth, _useSeparateSynthForManual);
 		_audioOutput?.SetVolume(_volumeLinear);
 		LogSoundfontState("sync load");
-		ThreadSafeLog.Print("[MeltySynthPlayer] Synthesizers passed to audio bridge");
 
 		EmitSignal(SignalName.soundfont_changed, path);
 		EmitSignal(SignalName.soundfont_reload_completed);
@@ -4347,19 +4278,22 @@ public partial class MeltySynthPlayer : Node
 	{
 		if (string.IsNullOrEmpty(path))
 		{
-			ThreadSafeLog.PrintErr("[MeltySynthPlayer] LoadMidiFile: path is null or empty");
+			ThreadSafeLog.PrintErr("[MeltySynthPlayer] LoadMidiFile 路径为空");
 			return;
 		}
-
-		// ThreadSafeLog.Print($"[MeltySynthPlayer] LoadMidiFile: {path}");
 
 		if (_synth == null)
 		{
 			// 后台异步加载进行中：不要同步阻塞主线程（会卡 3-5s 且与后台线程竞争合成器），
 			// 等待 FinalizeSoundfontLoad 完成后由它/load_midi 续接载入 MIDI。
-			if (!_sfFinalized && (_sfLoadThread != null || _sfParseDone))
+			if (_sfLoadFailed)
 			{
-				ThreadSafeLog.Print("[MeltySynthPlayer] SoundFont async loading; deferring MIDI load to finalize");
+				ThreadSafeLog.PrintErr($"[MeltySynthPlayer] 音源加载失败，无法载入 MIDI: {path}");
+				return;
+			}
+			if (IsSoundfontLoadPending)
+			{
+				ThreadSafeLog.Print("[MeltySynthPlayer] 音源异步加载中，MIDI 载入推迟到加载完成");
 				return;
 			}
 			// 如果没有设置 soundfont，使用默认的
@@ -4372,7 +4306,7 @@ public partial class MeltySynthPlayer : Node
 			// 故非主线程直接放弃，交给主线程下次 load_midi/重启流程处理。
 			if (!ThreadSafeLog.IsMainThread)
 			{
-				ThreadSafeLog.PrintErr("[MeltySynthPlayer] LoadMidiFile on worker thread but synth is null; deferring to main thread");
+				ThreadSafeLog.PrintErr("[MeltySynthPlayer] 后台线程载入 MIDI 时合成器为空，推迟到主线程");
 				return;
 			}
 			LoadSoundfont(_soundfont);
@@ -4383,7 +4317,7 @@ public partial class MeltySynthPlayer : Node
 		{
 			// LoadMidiFile 也会被后台换曲线程调用（AdvanceToNextInBackground），
 			// 故此处不能走 GD.PushError（引擎调用，主线程冻结时会把后台线程卡住）
-			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] Failed to initialize synthesizer with soundfont: {_soundfont}");
+			ThreadSafeLog.PrintErr($"[MeltySynthPlayer] 无法用音源初始化合成器: {_soundfont}");
 			return;
 		}
 
@@ -4416,7 +4350,7 @@ public partial class MeltySynthPlayer : Node
 					_midiFile = null;
 					_midiFilePath = "";
 				}
-				ThreadSafeLog.PrintErr($"[MeltySynthPlayer] LoadMidiFile failed: {path}: {ex.Message}");
+				ThreadSafeLog.PrintErr($"[MeltySynthPlayer] 载入 MIDI 失败: {path}: {ex.Message}");
 				return;
 			}
 		}
@@ -4453,7 +4387,7 @@ public partial class MeltySynthPlayer : Node
 			_activeNotes.Clear();
 		}
 		_activeNotesClearedOnLoad++;
-		ThreadSafeLog.Print("[MeltySynthPlayer] per-song state reset on load (active notes cleared)");
+		ThreadSafeLog.Print("[MeltySynthPlayer] 载入曲目时已重置本曲状态（清空在响音符）");
 	_sequencerStarted = false;  // 重置标志，等待 play() 调用
 	_hasEnteredTimeline = false;  // 重置进入时间轴标志
 	_lastPositionMs = 0.0;  // 清除上一首 MIDI 的位置残留
@@ -4485,7 +4419,6 @@ public partial class MeltySynthPlayer : Node
 		// 清理手动控制音符过滤器，防止上一首歌的 manual control 标记残留到新歌
 		// PlayView._finish_generate_game_sequences 会根据 play_mode 重新下发
 		_manualFilterRegistry.Filters = new Dictionary<long, ManualFilterState>();
-		// ThreadSafeLog.Print($"[MeltySynthPlayer] MIDI file loaded, cleared instrument overrides, _sequencerStarted reset to false");
 		// 注意：不在这里调用 Play()，而是等待明确的 play() 调用
 		// 这样可以与 MidiPlayer (Addon) 的行为保持一致
 		// _sequencer.Play(_midiFile, false);  // 移除自动播放

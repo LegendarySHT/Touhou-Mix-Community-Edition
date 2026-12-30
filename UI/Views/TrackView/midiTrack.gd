@@ -49,22 +49,21 @@ func _ready():
 	_apply_row_text_theme()
 
 	# 注册主题应用者：外观模式切换时整行重新配色
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
+	ThemeMGR.register_theme_applier(self)
 
 	track_num.text   = " Track    %3d" % track_index
 	channel_num.text = "Channel %3d" % track_channel
 
 	if not instrument_options:
 		if not parent_node:
-			push_error("轨道 %d 初始化失败: 无父节点" % track_index)
+			GLogger.error("轨道 %d 初始化失败: 无父节点" % track_index, "midiTrack")
 			return
 		instrument_options = parent_node.instrument_options
 	if not instrument_options:
-		push_error("轨道 %d 初始化失败: 无可用乐器选项" % track_index)
+		GLogger.error("轨道 %d 初始化失败: 无可用乐器选项" % track_index, "midiTrack")
 		return
 
-	GLogger.info("Track %d initialized with %d instrument options" % [track_index, instrument_options.size()], "MidiTrack")
+	GLogger.debug("轨道 %d 已初始化，乐器选项 %d 个" % [track_index, instrument_options.size()], "midiTrack")
 
 	# 从MidiData读取启用状态（屏蔽信号，避免初始化回填被当成用户改动）
 	if midi_data:
@@ -130,7 +129,7 @@ func _apply_row_text_theme() -> void:
 ## 轨道行 = 共享中性底板 × 轨道色相(self_modulate)：深色模式底板偏深、色相加浓；
 ## 浅色模式底板改近白、色相取浅色调，否则浅色页面里整行仍是一块深色卡片，比深色主题还暗。
 func _apply_track_colors() -> void:
-	var light: bool = ThemeMGR != null and ThemeMGR.get_appearance() == "light"
+	var light: bool = ThemeMGR.get_appearance() == "light"
 	if light:
 		# 浅色模式同样「以音轨原色为主」：整行铺较饱和的音轨色（比深色模式亮），文字统一白色
 		color_light = Color.from_hsv(_track_hue, 0.60, 0.80)
@@ -229,7 +228,7 @@ func _connect_signals():
 	)
 
 	if not parent_node:
-		GLogger.error("轨道 %d 初始化失败: 无父节点" % track_index, "MidiTrack")
+		GLogger.error("轨道 %d 初始化失败: 无父节点" % track_index, "midiTrack")
 		return
 
 	if parent_node.has_method("_on_track_enable_toggled"):
@@ -259,14 +258,14 @@ func setup_track(parent: Node, index: int, track_name: String, instruments: Arra
 		# Channel 9 是鼓轨道，只显示鼓组乐器
 		if "drum_instruments" in parent and not parent.drum_instruments.is_empty():
 			instrument_options = parent.drum_instruments
-			GLogger.info("Track %d Channel %d: 使用鼓组乐器列表 (%d 个)" % [index, channel, instrument_options.size()], "MidiTrack")
+			GLogger.debug("轨道 %d 通道 %d: 使用鼓组乐器列表（%d 个）" % [index, channel, instrument_options.size()], "midiTrack")
 		else:
 			instrument_options = instruments  # fallback
 	else:
 		# 普通 channel，只显示常规乐器
 		if "regular_instruments" in parent and not parent.regular_instruments.is_empty():
 			instrument_options = parent.regular_instruments
-			GLogger.info("Track %d Channel %d: 使用常规乐器列表 (%d 个)" % [index, channel, instrument_options.size()], "MidiTrack")
+			GLogger.debug("轨道 %d 通道 %d: 使用常规乐器列表（%d 个）" % [index, channel, instrument_options.size()], "midiTrack")
 		else:
 			instrument_options = instruments  # fallback
 
@@ -363,5 +362,4 @@ func _on_enable_toggled(toggle_on: bool):
 	note_display.update_color()
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)

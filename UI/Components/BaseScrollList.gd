@@ -112,7 +112,7 @@ func get_responsive_scale() -> float:
 func get_content_width() -> float:
 	var panel := get_theme_stylebox("panel")
 	if panel == null:
-		push_error("BaseScrollList: 缺少 panel 样式盒")
+		GLogger.error("缺少 panel 样式盒", "BaseScrollList")
 		return maxf(0.0, size.x)
 	var margins := panel.get_margin(SIDE_LEFT) + panel.get_margin(SIDE_RIGHT)
 	var reserved := 0.0
@@ -124,7 +124,7 @@ func get_content_width() -> float:
 
 func _ready() -> void:
 	if container_path and container == null:
-		push_error("Container not found at path: %s" % container_path)
+		GLogger.error("容器节点未找到: path=%s" % container_path, "BaseScrollList")
 		return
 
 	# 创建滚动稳定性计时器（速度降到阈值以下 0.15 秒后允许吸附）
@@ -326,7 +326,7 @@ func _on_state_changed(_oldState: UIStateManager.UIState, state: UIStateManager.
 
 	# 聚焦列表项
 	if enable:
-		GLogger.info("Node: %s , ProcessMode: %s" % [self.name, enable], "BaseScrollList")
+		GLogger.debug("列表处理状态: node=%s enabled=%s" % [self.name, enable], "BaseScrollList")
 
 ## 释放所有列表项封面（切到不直接相邻状态时调用）
 ## FileSystemManager 用 WeakRef 缓存 Texture：列表项 texture=null 后引用计数归零，
@@ -706,7 +706,7 @@ func select_item(index: int) -> int:
 	if is_instance_valid(item) and item.button != null:
 		item.button.button_pressed = true
 	else:
-		push_warning("BaseScrollList.select_item: item %d has no valid button" % index)
+		GLogger.warning("选中项缺少有效按钮: item=%d" % index, "BaseScrollList")
 	selected_item = index
 
 	return index

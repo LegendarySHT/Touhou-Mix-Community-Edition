@@ -67,7 +67,7 @@ func set_events(touch_events: Dictionary, key_events: Dictionary, src_viewport: 
 	var touch_count := _touch_time.size()
 	if _touch_id.size() != touch_count or _touch_x.size() != touch_count \
 			or _touch_y.size() != touch_count or _touch_phase.size() != touch_count:
-		GLogger.warning("ReplayTouchOverlay: 触摸事件数组长度不一致，已忽略", "Replay")
+		GLogger.warning("触摸事件数组长度不一致: time=%d, id=%d, x=%d, y=%d, phase=%d，已忽略" % [_touch_time.size(), _touch_id.size(), _touch_x.size(), _touch_y.size(), _touch_phase.size()], "ReplayTouchOverlay")
 		_touch_time = PackedFloat32Array()
 		_touch_id = PackedInt32Array()
 		_touch_x = PackedFloat32Array()
@@ -80,7 +80,7 @@ func set_events(touch_events: Dictionary, key_events: Dictionary, src_viewport: 
 	var key_count := _key_time.size()
 	if _key_token.size() != key_count or _key_lane.size() != key_count \
 			or _key_down.size() != key_count:
-		GLogger.warning("ReplayTouchOverlay: 按键事件数组长度不一致，已忽略", "Replay")
+		GLogger.warning("按键事件数组长度不一致: time=%d, token=%d, lane=%d, down=%d，已忽略" % [_key_time.size(), _key_token.size(), _key_lane.size(), _key_down.size()], "ReplayTouchOverlay")
 		_key_time = PackedFloat32Array()
 		_key_token = PackedInt32Array()
 		_key_lane = PackedInt32Array()
@@ -88,7 +88,7 @@ func set_events(touch_events: Dictionary, key_events: Dictionary, src_viewport: 
 	if src_viewport.x > 0.0 and src_viewport.y > 0.0:
 		_src_viewport = src_viewport
 	else:
-		GLogger.warning("ReplayTouchOverlay: 录制视口尺寸无效，使用 1920×1080", "Replay")
+		GLogger.warning("录制视口尺寸无效 (%s)，回退为 1920×1080" % str(src_viewport), "ReplayTouchOverlay")
 		_src_viewport = Vector2(1920.0, 1080.0)
 	_clear_state()
 	queue_redraw()
@@ -210,7 +210,7 @@ func _apply_touch_event(index: int) -> void:
 			})
 			_active_touches.erase(tid)
 	else:
-		GLogger.warning("ReplayTouchOverlay: 未知触摸阶段 %d" % phase, "Replay")
+		GLogger.warning("未知触摸阶段: %d" % phase, "ReplayTouchOverlay")
 
 
 func _apply_key_event(index: int) -> void:
@@ -219,7 +219,7 @@ func _apply_key_event(index: int) -> void:
 	var lane := _key_lane[index]
 	var down := _key_down[index] != 0
 	if lane < 0 or lane >= _lane_centers.size():
-		GLogger.warning("ReplayTouchOverlay: 按键事件轨道越界 (lane=%d, lanes=%d)" % [lane, _lane_centers.size()], "Replay")
+		GLogger.warning("按键事件轨道越界: lane=%d, lanes=%d" % [lane, _lane_centers.size()], "ReplayTouchOverlay")
 		return
 	var pos := Vector2(_lane_centers[lane], _judge_line_y)
 	if down:

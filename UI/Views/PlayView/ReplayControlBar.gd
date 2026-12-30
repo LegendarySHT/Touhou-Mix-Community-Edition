@@ -122,13 +122,10 @@ func _init() -> void:
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 	_apply_bottom_anchor_layout()
-	if ThemeMGR != null:
-		ThemeMGR.register_theme_applier(self)
-	else:
-		GLogger.warning("ThemeMGR 未就绪，控制条无法注册主题刷新", "ReplayControlBar")
+	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 	_apply_adaptive_layout()
 	set_process(true)
@@ -136,11 +133,8 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	_kill_fade_tween()
-	if ThemeMGR != null:
-		ThemeMGR.unregister_theme_applier(self)
-	else:
-		GLogger.warning("ThemeMGR 未就绪，跳过主题注销", "ReplayControlBar")
-	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+	ThemeMGR.unregister_theme_applier(self)
+	if I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.disconnect(_on_language_changed)
 
 
@@ -204,7 +198,7 @@ func setup(info: Dictionary) -> void:
 	_subtitle_text = _build_subtitle_text()
 	var total_ms := float(info.get("total_ms", 0.0))
 	if not is_finite(total_ms) or total_ms < 0.0:
-		GLogger.warning("setup: total_ms 无效（%s），按 0 处理" % str(total_ms), "ReplayControlBar")
+		GLogger.warning("总时长无效 (%s)，按 0 处理" % str(total_ms), "ReplayControlBar")
 		total_ms = 0.0
 	_total_ms = total_ms
 	_current_shown_sec = -1
@@ -235,7 +229,7 @@ func setup(info: Dictionary) -> void:
 	elif typeof(claim_variant) == TYPE_DICTIONARY:
 		_claim_raw = (claim_variant as Dictionary).duplicate(true)
 	else:
-		GLogger.warning("setup: score_claim 不是 Dictionary，已忽略", "ReplayControlBar")
+		GLogger.warning("score_claim 不是 Dictionary，已忽略", "ReplayControlBar")
 		_claim_raw = {}
 	_apply_claim(_claim_raw)
 	_refresh_meta_labels()
@@ -247,9 +241,9 @@ func setup(info: Dictionary) -> void:
 func set_time(time_ms: float, total_ms: float = -1.0) -> void:
 	var total_valid := is_finite(total_ms)
 	if not total_valid:
-		GLogger.warning("set_time: total_ms 非有限值，已忽略", "ReplayControlBar")
+		GLogger.warning("设置时间时 total_ms 非有限值 (%s)，跳过总时长更新" % str(total_ms), "ReplayControlBar")
 	if not is_finite(time_ms):
-		GLogger.warning("set_time: time_ms 非有限值，已忽略", "ReplayControlBar")
+		GLogger.warning("设置时间时 time_ms 非有限值 (%s)，已忽略" % str(time_ms), "ReplayControlBar")
 		return
 	if _dragging:
 		return
@@ -280,7 +274,7 @@ func set_playing(playing: bool) -> void:
 func set_speed(multiplier: float) -> void:
 	var value := multiplier
 	if not is_finite(value) or value <= 0.0:
-		GLogger.warning("set_speed: 无效倍速 %s，已回退为 1.0" % str(multiplier), "ReplayControlBar")
+		GLogger.warning("无效倍速 %s，已回退为 1.0" % str(multiplier), "ReplayControlBar")
 		value = 1.0
 	_speed = value
 	_speed_index = _nearest_speed_index(value)
@@ -774,7 +768,7 @@ func _set_mouse_interaction(enabled: bool) -> void:
 	for entry in _interactive_controls:
 		var ctrl: Control = entry[0] as Control
 		if ctrl == null:
-			GLogger.warning("ReplayControlBar: 交互控件为空，跳过 mouse_filter 设置", "ReplayControlBar")
+			GLogger.warning("交互控件为空，跳过 mouse_filter 设置", "ReplayControlBar")
 			continue
 		ctrl.mouse_filter = (int(entry[1]) as Control.MouseFilter) if enabled else Control.MOUSE_FILTER_IGNORE
 

@@ -22,11 +22,11 @@ var _dirty: bool = false
 ## （表现为"出场动画基本没有"）。只是看了看、按了返回的退出不该产生任何写入。
 func save_midi_config() -> void:
 	if not _dirty:
-		GLogger.debug("[TrackView] MIDI config not edited, skip DB write", "TrackView")
+		GLogger.debug("MIDI 配置未编辑，跳过写入数据库", "MidiConfigPersistence")
 		return
 	var current_midi_data = _track_view.current_midi_data
 	if current_midi_data == null:
-		push_warning("[TrackView] No MIDI data to save")
+		GLogger.warning("没有可保存的 MIDI 数据", "MidiConfigPersistence")
 		return
 
 	# 更新人声文件路径
@@ -51,20 +51,20 @@ func save_midi_config() -> void:
 	var sig := _config_signature(runtime_config)
 	if chart_id == _last_saved_chart_id and sig == _last_saved_sig:
 		_dirty = false
-		GLogger.debug("[TrackView] MIDI config unchanged, skip DB write", "TrackView")
+		GLogger.debug("MIDI 配置未变化，跳过写入数据库", "MidiConfigPersistence")
 		return
 
 	var t0 := Time.get_ticks_usec()
-	if MidiCore != null and MidiCore.UpdateConfig(chart_id, runtime_config):
+	if MidiCore.UpdateConfig(chart_id, runtime_config):
 		_dirty = false
 		_last_saved_chart_id = chart_id
 		_last_saved_sig = sig
 		# 音量按百分比打印（-1% 表示"未配置/跟随全局默认"），避免 %d 截断后 17%/33% 都显示 0
-		GLogger.info("MIDI config saved to DB in %.1f ms (volume: %.0f%%/%.0f%%, solo: %d, track_enabled: %s, vocal: %s)" %
+		GLogger.info("MIDI 配置已写入数据库，耗时 %.1f ms（volume: %.0f%%/%.0f%%, solo: %d, track_enabled: %s, vocal: %s）" %
 			[(Time.get_ticks_usec() - t0) / 1000.0, current_midi_data.midi_volume * 100.0, current_midi_data.vocal_volume * 100.0,
-			_track_view.solo_pairs.size(), current_midi_data.selected_track_configs, _track_view._vocal_controller.vocal_file_path], "TrackView")
+			_track_view.solo_pairs.size(), current_midi_data.selected_track_configs, _track_view._vocal_controller.vocal_file_path], "MidiConfigPersistence")
 	else:
-		push_error("[TrackView] MidiCore.UpdateConfig failed for: %s" % current_midi_data.id)
+		GLogger.error("MidiCore.UpdateConfig 写入失败: %s" % current_midi_data.id, "MidiConfigPersistence")
 
 
 ## 上次真正写入 DB 的曲子与内容签名
@@ -80,18 +80,14 @@ const SAVE_TWEEN_ID := "track_cfg_save"
 ## 去抖落盘：编辑过程中使用
 func schedule_save_midi_config() -> void:
 	_dirty = true
-	if AniMGR != null:
-		AniMGR.delay_call(save_midi_config, SAVE_DELAY_SEC, SAVE_TWEEN_ID)
-	else:
-		save_midi_config.call_deferred()
+	AniMGR.delay_call(save_midi_config, SAVE_DELAY_SEC, SAVE_TWEEN_ID)
 
 ## 立即落盘（丢弃待执行的去抖保存）。
 ## 离开本页/切后台/退出应用用：此刻之后配置随时会被读走（PlayView 起播、重新水合）
 ## 或随进程消失，不能等去抖窗口，否则用户改动看起来"永远没保存"。
 ## 没有任何显式改动时直接返回，不写库（退出页面不再"顺手保存整份配置"）。
 func flush_save() -> void:
-	if AniMGR != null:
-		AniMGR.stop_tween(SAVE_TWEEN_ID)
+	AniMGR.stop_tween(SAVE_TWEEN_ID)
 	if not _dirty:
 		return
 	save_midi_config()
@@ -99,8 +95,7 @@ func flush_save() -> void:
 ## 换曲/重新水合：上一首未落盘的改动不再属于当前曲，丢弃脏标记与待执行的去抖保存。
 ## 调用方（TrackView._load_midi）在换曲前已先 flush_save()，故不会丢用户改动。
 func reset_dirty() -> void:
-	if AniMGR != null:
-		AniMGR.stop_tween(SAVE_TWEEN_ID)
+	AniMGR.stop_tween(SAVE_TWEEN_ID)
 	_dirty = false
 
 ## 把运行时配置压成与键序无关、与时间戳无关的稳定字符串，用于"内容是否变了"的比较。
@@ -165,11 +160,11 @@ func restore_midi_data_config() -> void:
 	# 避免 UI 显示全启用、内存标记却仍为未初始化，返回 MidiView 重算时又按默认值重置
 	if not current_midi_data.is_track_config_initialized():
 		var pm = _track_view.midi_playback_manager
-		if pm != null and MidiCore != null and pm.ensure_parse_cache(current_midi_data):
+		if pm != null and pm.ensure_parse_cache(current_midi_data):
 			pm.ensure_track_config_initialized(current_midi_data, current_midi_data.parsed_notes)
 		else:
 			# 解析数据不可用时不落盘空配置，否则会被当成"已初始化 + 全部禁用"永久保存
-			GLogger.warning("Track config init skipped: MIDI not parsed", "TrackView")
+			GLogger.warning("MIDI 未解析，跳过轨道配置初始化", "MidiConfigPersistence")
 
 	var midi_vol_slider = _track_view.midi_vol_slider
 	var vocal_vol_slider = _track_view.vocal_vol_slider
@@ -229,13 +224,13 @@ func restore_midi_data_config() -> void:
 
 	# 初始化音轨启用状态：未初始化的新 MIDI 已在上方按默认规则初始化，并写入权威配置
 	if not current_midi_data.is_track_config_initialized():
-		GLogger.warning("Track config not initialized (playback manager unavailable); UI falls back to all enabled", "TrackView")
+		GLogger.warning("轨道配置未初始化（播放管理器不可用），UI 回退为全部启用", "MidiConfigPersistence")
 	else:
-		GLogger.info("Existing MIDI config restored: %d tracks have enabled channels" %
-			current_midi_data.selected_track_configs.size(), "TrackView")
+		GLogger.info("已恢复现有 MIDI 配置: %d 个轨道有启用的通道" %
+			current_midi_data.selected_track_configs.size(), "MidiConfigPersistence")
 
-	GLogger.info("Restored MIDI data config: midi_volume=%d%%, vocal_volume=%d%%, solo_count=%d" %
-		[int(round(midi_vol * 100.0)), int(round(vocal_vol * 100.0)), _track_view.solo_pairs.size()], "TrackView")
+	GLogger.info("已恢复 MIDI 数据配置: midi_volume=%d%%, vocal_volume=%d%%, solo_count=%d" %
+		[int(round(midi_vol * 100.0)), int(round(vocal_vol * 100.0)), _track_view.solo_pairs.size()], "MidiConfigPersistence")
 
 	# 恢复轨道级音量配置（从保存的配置）
 	if not current_midi_data.track_channel_volume_config.is_empty():
@@ -245,7 +240,7 @@ func restore_midi_data_config() -> void:
 				var volume = channels[channel]
 				# 立即应用到播放器（转换track_index和channel为int）
 				midi_playback_manager.set_track_channel_volume(int(track_index), int(channel), volume)
-		GLogger.info("Restored track volumes: %d tracks" % current_midi_data.track_channel_volume_config.size(), "TrackView")
+		GLogger.info("已恢复轨道音量: %d 个轨道" % current_midi_data.track_channel_volume_config.size(), "MidiConfigPersistence")
 
 	# 恢复轨道-通道乐器覆盖配置（从保存的配置）
 	if not current_midi_data.track_channel_instrument_overrides.is_empty():
@@ -261,7 +256,7 @@ func restore_midi_data_config() -> void:
 						instr.get("bank", 0),
 						instr.get("program", 0)
 					)
-		GLogger.info("Restored instrument overrides: %d tracks" % current_midi_data.track_channel_instrument_overrides.size(), "TrackView")
+		GLogger.info("已恢复乐器覆盖: %d 个轨道" % current_midi_data.track_channel_instrument_overrides.size(), "MidiConfigPersistence")
 
 
 ## 恢复MIDI配置的UI部分（按钮状态、音量值）
@@ -327,15 +322,15 @@ func restore_midi_ui_config() -> void:
 					track_item.volume_label.text = "%.2fdB" % linear_to_db(saved_volume)
 
 	if not _track_view.solo_pairs.is_empty():
-		GLogger.info("Restored solo pairs: %d channels are soloed" % _track_view.solo_pairs.size(), "TrackView")
+		GLogger.info("已恢复独奏状态: %d 个通道独奏中" % _track_view.solo_pairs.size(), "MidiConfigPersistence")
 		# 【关键】恢复UI后，立即应用独奏状态到后端（包括mute状态和快照）
 		_track_view._capture_solo_snapshot()
 		_track_view._apply_solo_state()
 
 	if current_midi_data.is_track_config_initialized():
 		if not current_midi_data.selected_track_configs.is_empty():
-			GLogger.info("Restored enable states: %d tracks with enabled channels" % current_midi_data.selected_track_configs.size(), "TrackView")
+			GLogger.info("已恢复启用状态: %d 个轨道有启用的通道" % current_midi_data.selected_track_configs.size(), "MidiConfigPersistence")
 		else:
-			GLogger.info("Restored enable states: All tracks are DISABLED", "TrackView")
+			GLogger.info("已恢复启用状态: 全部轨道已禁用", "MidiConfigPersistence")
 	else:
-		GLogger.info("New MIDI: All tracks shown as enabled, will be finalized in _init_master_note_displayer", "TrackView")
+		GLogger.debug("新 MIDI: 所有轨道暂按启用显示，将在 _init_master_note_displayer 中定稿", "MidiConfigPersistence")

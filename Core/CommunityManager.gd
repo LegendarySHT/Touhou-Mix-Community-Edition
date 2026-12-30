@@ -23,7 +23,7 @@ func _ready() -> void:
 		queue_free()
 		return
 	add_to_group("singleton")
-	GLogger.info("CommunityManager initialized", "CommunityMGR")
+	GLogger.info("初始化完成", "CommunityManager")
 
 
 ## 获取社区汇总。登录用户优先携带鉴权，以取得 myReaction/canInteract；
@@ -107,7 +107,7 @@ func get_cached_counts(midi_hash: String) -> Dictionary:
 					"like_count": int(d.get("likeCount", 0)),
 					"dislike_count": int(d.get("dislikeCount", 0)),
 				}
-	if ChartDB == null or not ChartDB.IsOpen():
+	if not ChartDB.IsOpen():
 		return {}
 	return ChartDB.GetCommunityCounts(midi_hash)
 
@@ -117,7 +117,7 @@ func delete_cached_counts(midi_hash: String) -> void:
 		return
 	if OnlineCache.is_enabled():
 		OnlineCache.invalidate("charts", midi_hash + "|community")
-	if ChartDB != null and ChartDB.IsOpen():
+	if ChartDB.IsOpen():
 		ChartDB.DeleteCommunityCounts(midi_hash)
 
 
@@ -126,17 +126,28 @@ func delete_cached_counts(midi_hash: String) -> void:
 func _read_request(path: String) -> Dictionary:
 	if not _is_online_ready():
 		return _error_result("offline")
+	var result: Dictionary = {}
 	if ServiceHub.auth != null and ServiceHub.auth.is_logged_in:
 		var authed: Dictionary = await ServiceHub.auth.authed_request("GET", path)
 		if authed.get("ok", false) or int(authed.get("status", 0)) == 404:
-			return authed
-		var error := str(authed.get("error", ""))
-		var status := int(authed.get("status", 0))
-		if status != 401 and error not in ["not_logged_in", "token_expired"]:
-			return authed
-	return await ServiceHub.net._request(
-		"GET", "%s%s" % [ServiceHub.net.server_url, path], null
-	)
+			result = authed
+		else:
+			var error := str(authed.get("error", ""))
+			var status := int(authed.get("status", 0))
+			if status != 401 and error not in ["not_logged_in", "token_expired"]:
+				result = authed
+			else:
+				result = await ServiceHub.net._request(
+					"GET", "%s%s" % [ServiceHub.net.server_url, path], null
+				)
+	else:
+		result = await ServiceHub.net._request(
+			"GET", "%s%s" % [ServiceHub.net.server_url, path], null
+		)
+	if not result.get("ok", false) and int(result.get("status", 0)) != 404:
+		GLogger.warning("社区读取失败: path=%s status=%d error=%s" % [
+			path, int(result.get("status", 0)), str(result.get("error", ""))], "CommunityManager")
+	return result
 
 
 func _write_request(method: String, path: String, body: Dictionary) -> Dictionary:
@@ -144,7 +155,11 @@ func _write_request(method: String, path: String, body: Dictionary) -> Dictionar
 		return _error_result("offline")
 	if ServiceHub.auth == null:
 		return _error_result("auth_not_ready")
-	return await ServiceHub.auth.authed_request(method, path, body)
+	var result: Dictionary = await ServiceHub.auth.authed_request(method, path, body)
+	if not result.get("ok", false) and int(result.get("status", 0)) != 404:
+		GLogger.warning("社区写入失败: method=%s path=%s status=%d error=%s" % [
+			method, path, int(result.get("status", 0)), str(result.get("error", ""))], "CommunityManager")
+	return result
 
 
 func _save_summary_cache(midi_hash: String, data: Dictionary) -> void:
@@ -155,7 +170,8 @@ func _save_summary_cache(midi_hash: String, data: Dictionary) -> void:
 			"dislikeCount": maxi(int(data.get("dislikeCount", 0)), 0),
 		})
 		return
-	if ChartDB == null or not ChartDB.IsOpen():
+	if not ChartDB.IsOpen():
+		GLogger.warning("社区计数缓存写入跳过: ChartDB 未打开 key=%s" % midi_hash, "CommunityManager")
 		return
 	ChartDB.SaveCommunityCounts(
 		midi_hash,

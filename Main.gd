@@ -62,13 +62,6 @@ func _enter_tree() -> void:
 	(GlobalNodes.rb_btn as Control).set_meta(&"focus_no_tab", true)
 
 func _ready():
-	# Android 平台：仅在日志中记录（不再启动时固定请求存储权限——
-	# 默认路径位于应用私有目录，无需任何权限；权限改为玩家把存储路径改到
-	# 公共目录时才按需请求，见 SettingList 迁移/浏览流程）
-	if PathHelper.is_android():
-		GLogger.info("Android platform detected", "Main")
-		GLogger.info("Base dir: %s" % PathHelper.get_base_dir(), "Main")
-
 	_initialize_core_systems()
 	_position_random_select_btn.call_deferred()
 
@@ -86,7 +79,7 @@ func _notification(what: int) -> void:
 			# 安卓：返回前台时仍处 PLAY_VIEW，设备可能已被系统打断(全屏来电/切后台再回)，
 			# 设备级重启自愈，避免挂断/返回后无声音；即使已自动暂停也先修好设备
 			# 【只触发，不判断】是否就地重启/是否整桥重建由 C# 的 evaluate_audio_device_health 决定
-			if MeltySynth != null and OS.get_name() == "Android" \
+			if OS.get_name() == "Android" \
 					and UiStatMGR.current_state == UIStateManager.UIState.PLAY_VIEW:
 				MeltySynth.evaluate_audio_device_health("app_resume", false, true)
 			# 内存回收：回前台消费一次内存档位（兜住后台投递时机不定的情况），
@@ -102,15 +95,12 @@ func _notification(what: int) -> void:
 			ServiceHub.memory.set_background(true)
 		# 后台主循环会停摆（deferred 不会执行），同步 checkpoint 把 WAL 合并回主库，
 		# 避免进程被系统回收时 charts-log.ldb 长期残留
-		if ChartDB != null:
-			ChartDB.Checkpoint()
+		ChartDB.Checkpoint()
 
 ## 应用退出清理：关闭 CoverLoader 线程池并刷写 LiteDB，再退出
 func shutdown_and_quit() -> void:
-	if CoverLoader:
-		CoverLoader.shutdown()
-	if ChartDB:
-		ChartDB.CloseDb()
+	CoverLoader.shutdown()
+	ChartDB.CloseDb()
 	get_tree().quit()
 
 ## 桌面端 Esc 键（仅在无其他控件消费事件时触发）
@@ -247,14 +237,8 @@ func _apply_log_console_enabled(enabled: bool) -> void:
 		GLogger.info("EngineLogBridge 已卸载（实时日志面板已关闭）", "Main")
 
 func _initialize_core_systems() -> void:
-	GLogger.info("Initializing Core Systems", "Main")
-
 	# 启动阶段显示通用加载提示（ProcessTip 默认可见，「加载中，请稍后」；数据就绪后由 _on_data_loaded 隐藏）
 	%ProcessTip.visible = true
-
-	# 1. 初始化日志系统（单例，已自动管理）
-	if GLogger:
-		GLogger.info("Logger initialized", "Main")
 
 	# 1.1 软键盘遮挡修复：只要"挂着听焦点"就行，没有对外 API，不值得占 autoload 名额。
 	#     必须早于任何输入交互创建（这里紧跟日志，后续都是数据初始化）。
@@ -273,9 +257,9 @@ func _initialize_core_systems() -> void:
 	if not OS.has_feature("android"):
 		if _can_open_midi_inputs():
 			OS.open_midi_inputs()
-			GLogger.info("MIDI inputs opened: %s" % str(OS.get_connected_midi_inputs()), "Main")
+			GLogger.info("MIDI 输入已打开: %s" % str(OS.get_connected_midi_inputs()), "Main")
 		else:
-			GLogger.info("MIDI inputs skipped: /dev/snd/seq missing (Godot ALSA MIDI driver would crash)", "Main")
+			GLogger.info("已跳过 MIDI 输入: 缺少 /dev/snd/seq（Godot ALSA MIDI 驱动会崩溃）", "Main")
 
 	# ---- 收编保留的 autoload 锚点：它们在引擎启动时已在场景树，只登记为已就绪服务，
 	#      可作为其它服务的依赖节点，ServiceHub 不重复实例化。 ----
@@ -292,7 +276,7 @@ func _initialize_core_systems() -> void:
 	storage_def.phase = "core"
 	storage_def.on_started = func(_inst: Node) -> void:
 		_storage_resolve = ServiceHub.storage.recover_and_resolve()
-		GLogger.info("Storage root resolved: %s (note=%s, full_rescan=%s, restored=%s)" % [
+		GLogger.info("存储根已解析: %s (note=%s, full_rescan=%s, restored=%s)" % [
 			PathHelper.get_storage_root(),
 			str(_storage_resolve.get("note", "")),
 			str(_storage_resolve.get("needs_full_rescan", false)),
@@ -306,26 +290,23 @@ func _initialize_core_systems() -> void:
 	config_def.factory = func() -> Node: return ServiceHub.config
 	config_def.on_started = func(_inst: Node) -> void:
 		var cfg := ServiceHub.config
-		GLogger.info("ConfigManager initialized", "Main")
 		cfg.clear_cache()
 		cfg.load_and_set_current()
 		cfg.validate_defaults()
 		GLogger.apply_log_file_setting(cfg.get_int("save_log_file", 1) != 0)
-		GLogger.info("Configuration pre-loaded before Manager initialization", "Main")
 		if bool(_storage_resolve.get("needs_config_commit", false)):
 			cfg.set_value("custom_storage_path",
 				str(_storage_resolve.get("pending_root", "")))
 			cfg.save_config(ConfigManager.USER_CONFIG_PATH,
 				cfg.get_current_config())
-			GLogger.info("Storage config committed to settings.ini", "Main")
-		if ThemeMGR and ThemeMGR.is_loaded():
-			GLogger.info("ThemeManager initialized with theme: %s (appearance=%s)" %
+			GLogger.info("存储根配置已写入 settings.ini", "Main")
+		if ThemeMGR.is_loaded():
+			GLogger.debug("主题状态: theme=%s (appearance=%s)" %
 				[ThemeMGR.get_theme_name(), ThemeMGR.get_appearance()], "Main")
 			# UI 缩放档位需在读配置后应用；ThemeMGR 是早于 core 段的 autoload，不能在 _ready 里读配置
 			ThemeMGR.apply_configured_ui_scale()
 		# 界面语言需在 UI 构建前按配置应用（I18n 是早于 core 段的 autoload，提示文本已注册好绑定）
-		if I18n:
-			I18n.apply_language(SettingsMapper.parse_language(cfg.get_value("language", I18n.DEFAULT_LANGUAGE)))
+		I18n.apply_language(SettingsMapper.parse_language(cfg.get_value("language", I18n.DEFAULT_LANGUAGE)))
 	hub.register(config_def)
 
 	# ---- 轻量内容管理器（原薄 autoload）：改为 core 阶段实例化，经静态 instance 访问 ----
@@ -360,13 +341,12 @@ func _initialize_core_systems() -> void:
 		# 存储根此时已由 StorageManager 解析完成，先按最终根打开 ChartDB；
 		# 扫描管线由 ImportManager.on_started 触发，开库必须早于其读取 charts 缓存
 		_chartdb_open()
-		GLogger.info("FileSystemManager initialized", "Main")
 	hub.register(fs_def)
 
 	var import_def := ServiceDef.gd("ImportManager", "res://Core/ImportManager.gd")
 	import_def.phase = "core"
 	import_def.on_started = func(_inst: Node) -> void:
-		GLogger.info("ImportManager initialized", "Main")
+		GLogger.info("导入管理器已就绪", "Main")
 		# 依赖导入管理器就绪后，触发文件系统「建目录 → 复制默认资源 → 导入外部文件 → 扫描」管线
 		if not ServiceHub.fs.is_initialized:
 			ServiceHub.fs.initialize_directory_structure()
@@ -389,7 +369,6 @@ func _initialize_core_systems() -> void:
 	net_def.on_started = func(_inst: Node) -> void:
 		var online_mode := ServiceHub.config.get_int("online_mode", 0)
 		ServiceHub.net.set_online_mode(online_mode == 1)
-		GLogger.info("NetManager online_mode=%d" % online_mode, "Main")
 	hub.register(net_def)
 
 	var post_list: Array = [
@@ -431,9 +410,8 @@ func _initialize_core_systems() -> void:
 	await get_tree().process_frame
 
 	# 先给主框架组件上色，再触发入场动画（演示层，不在依赖图中）
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
-		apply_theme()
+	ThemeMGR.register_theme_applier(self)
+	apply_theme()
 	_play_corner_buttons_entrance()
 
 	# 入场动画主线程 Tween 必须每帧推进：等它播完再启动 pre/post 段，
@@ -447,7 +425,7 @@ func _initialize_core_systems() -> void:
 	# start_phase 为同步调用（同一顺序实例化完即返回），返回后所有核心服务已就绪
 	hub.start_phase("post")
 	if not hub.started:
-		push_error("Main: 核心服务未全部就绪，后续流程可能异常")
+		GLogger.error("核心服务未全部就绪，后续流程可能异常", "Main")
 
 	# 13. 初始化并加载UI（确保各管理器已就绪）
 	_init_ui()
@@ -476,13 +454,10 @@ func _initialize_core_systems() -> void:
 func _chartdb_open() -> void:
 	var files_dir := ProjectSettings.globalize_path(PathHelper.get_storage_root())
 	DirAccess.make_dir_recursive_absolute(files_dir)
-	if ChartDB == null:
-		push_error("ChartDB autoload 不存在，无法打开谱面数据库")
-		return
 	var db_path := files_dir.path_join("charts.ldb")
 	var old_cache_path := ProjectSettings.globalize_path(PathHelper.get_base_dir()).path_join(".charts_scan_cache.json")
 	if not ChartDB.OpenDb(db_path, old_cache_path):
-		push_error("ChartDB 打开失败: %s" % db_path)
+		GLogger.error("ChartDB 打开失败: %s" % db_path, "Main")
 		return
 	GLogger.info("ChartDB opened (db: %s)" % db_path, "Main")
 
@@ -494,8 +469,7 @@ func _init_ui() -> void:
 	# 主框架主题（含 LT_Btn/RB_Btn 等）已在入场动画前应用（见上方
 	# register_theme_applier + apply_theme），此处仅向已注册的视图/组件再广播一次
 	# （启动阶段视图尚未注册，这里属预防性调用，避免后续懒加载视图漏掉首轮主题）。
-	if ThemeMGR:
-		ThemeMGR.refresh_theme_only()
+	ThemeMGR.refresh_theme_only()
 
 ## 应用主题色到主框架组件（由 ThemeManager 广播调用；首轮在入场动画前于 _initialize_core_systems 中自调）
 func apply_theme() -> void:
@@ -542,9 +516,8 @@ func _play_corner_buttons_entrance() -> void:
 	# 离屏起点与 Main.tscn 中设置的 offset_transform_position 保持同一基准
 	var lt_from := Vector2(-600, -1600)
 	var rb_from := Vector2(800, 2000)
-	if AniMGR != null:
-		AniMGR.animate_fade_slide_in(lt, lt_from, AnimationManager.DURATION_SLOW)
-		AniMGR.animate_fade_slide_in(rb, rb_from, AnimationManager.DURATION_SLOW)
+	AniMGR.animate_fade_slide_in(lt, lt_from, AnimationManager.DURATION_SLOW)
+	AniMGR.animate_fade_slide_in(rb, rb_from, AnimationManager.DURATION_SLOW)
 
 ## 连接核心系统信号
 func _connect_signals() -> void:
@@ -563,10 +536,7 @@ func _connect_signals() -> void:
 	# C# 播放器的导航请求（外部媒体命令的上下首处理完后发来）：由 UI 侧切到播放器页。
 	# C# 只发信号、不直接切页面——媒体命令处理（后台时经主线程信号派发到达）不被
 	# 视图实例化/入场动画这些按帧推进的活阻塞。
-	if MeltySynth != null:
-		MeltySynth.navigate_to_player_requested.connect(_on_navigate_to_player_requested)
-	else:
-		GLogger.warning("MeltySynth is null, cannot connect navigate_to_player_requested signal", "Main")
+	MeltySynth.navigate_to_player_requested.connect(_on_navigate_to_player_requested)
 
 	# 成绩详情页「查看回放」请求：加载回放并切到打歌页进入回放模式
 	if PopupWindow.instance != null:
@@ -577,7 +547,7 @@ func _connect_signals() -> void:
 		if not PopupWindow.instance.about_to_popup.is_connected(_on_popup_about_to_popup):
 			PopupWindow.instance.about_to_popup.connect(_on_popup_about_to_popup)
 	else:
-		GLogger.warning("PopupWindow instance unavailable, cannot connect score_replay_requested", "Main")
+		GLogger.warning("PopupWindow 实例不可用，无法连接 score_replay_requested 信号", "Main")
 
 ## 成绩详情点击「查看回放」：加载并模拟回放，成功后进入打歌页回放模式。
 func _on_score_replay_requested(record: Dictionary) -> void:
@@ -595,20 +565,20 @@ func _on_score_replay_requested(record: Dictionary) -> void:
 	var result: Dictionary = await _replay_launcher.load_replay(record, cancel_check)
 	_replay_launch_busy = false
 	if _replay_launch_gen != gen or UiStatMGR.current_state != origin_state:
-		GLogger.info("Replay launch cancelled: request superseded or view changed", "Main")
+		GLogger.info("回放加载已取消: 请求被取代或页面已切换", "Main")
 		return
 	if not bool(result.get("ok", false)):
 		var error_text := str(result.get("error_text", "回放加载失败"))
-		GLogger.warning("Replay launch failed: %s" % error_text, "Main")
+		GLogger.warning("回放加载失败: %s" % error_text, "Main")
 		EvtBus.notify(error_text)
 		return
 	var payload: Dictionary = result.get("payload", {})
 	if payload.is_empty():
-		GLogger.warning("Replay launch failed: empty payload", "Main")
+		GLogger.warning("回放加载失败: payload 为空", "Main")
 		EvtBus.notify("回放加载失败")
 		return
 	if UiStatMGR.current_state != origin_state:
-		GLogger.info("Replay launch cancelled: view changed during loading", "Main")
+		GLogger.info("回放加载已取消: 加载期间页面已切换", "Main")
 		return
 	if PopupWindow.instance != null:
 		PopupWindow.instance.close_score_detail()
@@ -668,7 +638,7 @@ func _on_navigate_to_player_requested() -> void:
 	call_deferred("_navigate_to_player")
 
 func _navigate_to_player() -> void:
-	if UiStatMGR == null or UiStatMGR.current_state == UIStateManager.UIState.MUSIC_PLAYER_VIEW:
+	if UiStatMGR.current_state == UIStateManager.UIState.MUSIC_PLAYER_VIEW:
 		return
 	# 从 TrackView 的试听会话过来时摘掉历史栈里的 TRACK_VIEW：否则从播放器页按返回
 	# 会回到 TrackView（同一首歌的另一种视图），与"上下首 = 进播放器页"的入口语义不符
@@ -686,10 +656,10 @@ func _load_configuration() -> void:
 	var config = ServiceHub.config.get_current_config()
 	
 	if config.is_empty():
-		GLogger.warning("Current configuration is empty", "Main")
+		GLogger.warning("当前配置为空", "Main")
 		return
 	
-	GLogger.info("Configuration loaded successfully, sections: %d" % config.size(), "Main")
+	GLogger.debug("当前配置包含 %d 个 section" % config.size(), "Main")
 	
 	# 全局播放配置的真值在 GDScript 侧：加载完成后推一次给 C# 播放器。
 	# （ConfigManager 是懒创建单例、不入场景树，C# 无法按节点路径自取，必须显式推送）
@@ -706,45 +676,19 @@ func _load_configuration() -> void:
 
 ## 加载MIDI数据
 func _load_midi_data() -> void:
-	GLogger.info("=== Starting MIDI Data Load ===", "Main")
-	GLogger.info("Platform: %s" % OS.get_name(), "Main")
-	GLogger.info("User data path: %s" % OS.get_user_data_dir(), "Main")
-	
-	# 诊断：检查 res:// 资源是否存在
-	var resources_to_check = [
-		"res://Resources/Config/config.ini",
-		"res://Resources/Charts/",
-		"res://Resources/Soundfont/",
-		"res://Resources/BackgroundImage/"
-	]
-	
-	for res in resources_to_check:
-		var exists = false
-		if res.ends_with("/"):
-			exists = DirAccess.dir_exists_absolute(res)
-		else:
-			exists = FileAccess.file_exists(res)
-		GLogger.info("Resource check [%s]: %s" % [res, "✓" if exists else "✗"], "Main")
-		if not exists:
-			GLogger.error("Critical resource missing - Check export settings!", "Main")
-	
-	GLogger.info("Waiting for FileSystemManager resources...", "Main")
-
 	# 经就绪门等待扫描完成（最多 5 秒）；逾期按既有语义继续，不阻断启动
 	var wait_started := Time.get_ticks_msec()
 	if not await ServiceHub.service_ready("FileSystemManager", 5.0):
-		GLogger.warning("FileSystemManager resources timeout - proceeding anyway", "Main")
+		GLogger.warning("等待 FileSystemManager 资源超时，继续启动", "Main")
 	else:
-		GLogger.info("FileSystemManager resources scanned (%d ms), starting MIDI load..." %
+		GLogger.info("FileSystemManager 资源扫描完成 (%d ms), 开始加载 MIDI" %
 			(Time.get_ticks_msec() - wait_started), "Main")
 	
 	# 输出 charts_index 信息用于诊断
 	var charts_count = ServiceHub.fs.charts_index.size()
-	GLogger.info("Charts index contains %d entries" % charts_count, "Main")
+	GLogger.debug("Charts 索引包含 %d 条目" % charts_count, "Main")
 	
-	GLogger.info("Loading all MIDI files asynchronously...", "Main")
 	DataMGR.load_all_midis_async()
-	GLogger.info("=== MIDI Data Load Initiated ===", "Main")
 
 ## 数据加载完成回调
 func _on_data_loaded() -> void:
@@ -780,7 +724,7 @@ func _check_updates_on_startup() -> void:
 	ServiceHub.version.check_for_updates()
 
 func _on_startup_update_finished(result: Dictionary) -> void:
-	GLogger.info("启动自动检查更新完成：has_update=%s reason=%s" % [
+	GLogger.info("启动自动检查更新完成: has_update=%s reason=%s" % [
 		str(result.get("has_update", false)), str(result.get("reason", ""))], "Main")
 	if not bool(result.get("has_update", false)):
 		return
@@ -829,7 +773,7 @@ func _on_state_changed(old_state: int, new_state: int) -> void:
 		_replay_launch_gen += 1
 	var old_name = UiStatMGR.get_state_name(old_state)
 	var new_name = UiStatMGR.get_state_name(new_state)
-	GLogger.debug("UI State changed: %s -> %s" % [old_name, new_name], "Main")
+	GLogger.debug("UI 状态切换: %s -> %s" % [old_name, new_name], "Main")
 	_update_net_probing_for_state(new_state)
 
 ## 对帧预算敏感的界面挂起网络定时探测。
@@ -847,12 +791,12 @@ func _update_net_probing_for_state(state: int) -> void:
 func _on_settings_changed(setting_name: String, value: Variant) -> void:
 	# 通配符 "*" 表示批量设置变更，重新加载所有配置
 	if setting_name == "*":
-		GLogger.info("Settings changed, reloading all configurations", "Main")
+		GLogger.info("设置已变更，正在重载所有配置", "Main")
 		_reload_all_settings()
 		return
 	
 	# 处理单个设置项变更
-	GLogger.debug("Setting changed: %s = %s" % [setting_name, value], "Main")
+	GLogger.debug("设置项变更: %s = %s" % [setting_name, value], "Main")
 	_apply_single_setting(setting_name, value)
 
 ## 重新加载所有设置
@@ -882,7 +826,7 @@ func _reload_all_settings() -> void:
 
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
 
-	GLogger.info("All settings reloaded and applied", "Main")
+	GLogger.info("所有设置已重载并应用", "Main")
 	_is_reloading_settings = false
 
 ## 应用单个设置项
@@ -910,12 +854,12 @@ func _on_config_changed(key: String, value: Variant) -> void:
 		return
 	# 通配符 "*" 表示全量配置重新加载
 	if key == "*":
-		GLogger.info("Configuration changed (batch), reloading all settings", "Main")
+		GLogger.info("配置批量变更，正在重载所有设置", "Main")
 		_reload_all_settings()
 		return
 
 	# 处理单个配置项变更
-	GLogger.debug("Configuration changed: %s = %s" % [key, str(value)], "Main")
+	GLogger.debug("配置已变更: %s = %s" % [key, str(value)], "Main")
 
 	# 播放器相关配置：查声明式设置表（Game/PlayerSettings.gd）统一下发，不再逐键 elif。
 	# 新增播放器设置只需在表里加一条 —— 漏加分支导致"改了不生效要重启"的旧坑由此关闭。
@@ -958,15 +902,15 @@ func _apply_player_setting(key: String, value: Variant) -> bool:
 			# 只在该键是"当前生效的延迟预设"时下发：另一套预设的改动不应影响当前输出
 			if key == display.active_delay_key():
 				display.apply_audio_delay_from_config()
-				GLogger.info("Audio playback delay applied live: %s = %s" % [key, str(value)], "Main")
+				GLogger.info("音频延迟已实时应用: %s = %s" % [key, str(value)], "Main")
 			else:
-				GLogger.debug("Delay preset %s updated but inactive, not applied" % key, "Main")
+				GLogger.debug("延迟预设 %s 已更新但当前未激活，未应用" % key, "Main")
 		"polyphony":
 			# 复音数是合成器创建期参数：置新值后必须重建音源才生效。
 			# 重建走 C# 的保位置版本，避免"从头重播 / 停在原地静音"。
 			display.set_max_polyphony(int(value))
 			display.reload_soundfont_preserving_position()
-			GLogger.info("Max polyphony applied live: %s" % str(value), "Main")
+			GLogger.info("最大复音数已实时应用: %s" % str(value), "Main")
 		"soundfont":
 			display.set_soundfont(str(value))
 		"preroll":
@@ -974,7 +918,7 @@ func _apply_player_setting(key: String, value: Variant) -> bool:
 			# （PlaybackDisplay.set_note_generation_lead_ms）；此处无需动作。
 			pass
 		_:
-			GLogger.warning("PlayerSettings entry has unknown apply: %s" % key, "Main")
+			GLogger.warning("PlayerSettings 条目包含未知的 apply: %s" % key, "Main")
 	return true
 
 ## 存储根热切换：迁移提交后不重启，直接把整个应用切到新根
@@ -996,17 +940,16 @@ func reinitialize_after_storage_migration(new_root: String) -> Dictionary:
 	#    关库前先等后台缓存校验结束，避免工作线程持有旧库引用
 	if ServiceHub.fs and ServiceHub.fs.is_busy():
 		await ServiceHub.fs.await_busy_done()
-	if ChartDB != null and ChartDB.IsOpen():
+	if ChartDB.IsOpen():
 		ChartDB.CloseDb()
 	PathHelper.set_storage_root(target)
 	StorageManager.migrate_legacy_layout(target)
 	var new_db_dir := ProjectSettings.globalize_path(target)
 	DirAccess.make_dir_recursive_absolute(new_db_dir)
-	if ChartDB == null or not ChartDB.OpenDb(new_db_dir.path_join("charts.ldb"), cache_path):
+	if not ChartDB.OpenDb(new_db_dir.path_join("charts.ldb"), cache_path):
 		PathHelper.set_storage_root(old_root)
-		if ChartDB != null:
-			ChartDB.OpenDb(ProjectSettings.globalize_path(old_root).path_join("charts.ldb"), cache_path)
-		GLogger.warning("Storage hot switch aborted: cannot open new chart db", "Main")
+		ChartDB.OpenDb(ProjectSettings.globalize_path(old_root).path_join("charts.ldb"), cache_path)
+		GLogger.warning("存储根热切换中止: 无法打开新的 ChartDB", "Main")
 		return {"ok": false, "reason": "无法打开新存储位置的数据索引"}
 
 	# 2. 配置与收藏：Settings/settings.ini / favorites.json 已随迁移落到新根，重新加载并记录新根
@@ -1030,8 +973,7 @@ func reinitialize_after_storage_migration(new_root: String) -> Dictionary:
 		await ServiceHub.fs.reinitialize_after_storage_change()
 
 	# 6. 视图数据（惰性水合的 MidiData 带旧根绝对路径）与音源（路径变了需重新定位）
-	if DataMGR:
-		DataMGR.rebuild_after_storage_change()
+	DataMGR.rebuild_after_storage_change()
 	if ServiceHub.playback != null:
 		ServiceHub.playback.load_soundfont_from_config()
 		ServiceHub.playback.preload_soundfont()
@@ -1040,5 +982,5 @@ func reinitialize_after_storage_migration(new_root: String) -> Dictionary:
 	#    （没重建就复位会让下次启动跳过必要的全量扫描）
 	if ServiceHub.storage and ServiceHub.fs:
 		ServiceHub.storage.mark_rescan_done()
-	GLogger.info("Storage hot switch completed: %s -> %s" % [old_root, target], "Main")
+	GLogger.info("存储根热切换完成: %s -> %s" % [old_root, target], "Main")
 	return {"ok": true, "reason": ""}

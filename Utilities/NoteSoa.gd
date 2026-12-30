@@ -31,8 +31,7 @@ static func from_core(path: String, timebase: int, bpm_timeline: Array) -> NoteS
 	var instance := NoteSoa.new()
 	# 未解析过时 C# 返回空字典，_init_arrays 内部按缺失处理
 	var arrays: Dictionary = {}
-	if MidiCore != null:
-		arrays = MidiCore.GetSoaArrays(path)
+	arrays = MidiCore.GetSoaArrays(path)
 	instance._init_arrays(arrays, timebase, bpm_timeline)
 	return instance
 

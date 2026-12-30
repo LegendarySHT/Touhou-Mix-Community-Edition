@@ -27,7 +27,7 @@ func _ready() -> void:
 	_apply_fonts()
 	ThemeMGR.register_theme_applier(self)
 	apply_theme()
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 	%NextBtn.pressed.connect(func(): play_next_requested.emit(item))
 	%AddBtn.pressed.connect(func(): add_to_playlist_requested.emit(item))

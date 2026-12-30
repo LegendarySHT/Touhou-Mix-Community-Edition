@@ -161,7 +161,7 @@ func await_busy_done() -> void:
 
 ## 记录当前 DB 内的结构快照（扫描/校验前调用）
 func _snapshot_structure_pre() -> void:
-	if ChartDB and ChartDB.IsOpen():
+	if ChartDB.IsOpen():
 		_pre_scan_structure = ChartDB.GetStructureSnapshot()
 	else:
 		_pre_scan_structure.clear()
@@ -169,7 +169,7 @@ func _snapshot_structure_pre() -> void:
 ## 对比快照 + DB 最新结构；不一致则 emit charts_structure_changed 让 UI 统一刷新
 ## 仅扫描/校验全部完成后调用一次，避免中间刷新卡顿
 func _snapshot_structure_check_and_emit() -> void:
-	if not (ChartDB and ChartDB.IsOpen() and EvtBus):
+	if not ChartDB.IsOpen():
 		return
 	var after: Dictionary = ChartDB.GetStructureSnapshot()
 	if after == _pre_scan_structure:
@@ -178,9 +178,9 @@ func _snapshot_structure_check_and_emit() -> void:
 	var after_size: int = after.size()
 	_pre_scan_structure = after
 	EvtBus.charts_structure_changed.emit()
-	GLogger.info("Structure changed (charts=%d -> %d), emitted charts_structure_changed" % [
+	GLogger.info("结构已变化: 谱面数 %d -> %d，已发出 charts_structure_changed" % [
 		before_size, after_size
-	], "FileSystemMGR")
+	], "FileSystemManager")
 
 func _ready() -> void:
 	if instance == null:
@@ -193,18 +193,18 @@ func _ready() -> void:
 	# 输出平台信息以便调试
 	var platform = OS.get_name()
 	var user_data_dir = OS.get_user_data_dir()
-	GLogger.info("Platform: %s" % platform, "FileSystemMGR")
-	GLogger.info("User data directory: %s" % user_data_dir, "FileSystemMGR")
-	GLogger.info("Base directory: %s" % BASE_DIR, "FileSystemMGR")
-	GLogger.info("Charts directory: %s" % CHARTS_DIR, "FileSystemMGR")
+	GLogger.debug("平台: %s" % platform, "FileSystemManager")
+	GLogger.debug("用户数据目录: %s" % user_data_dir, "FileSystemManager")
+	GLogger.debug("基础目录: %s" % BASE_DIR, "FileSystemManager")
+	GLogger.debug("谱面目录: %s" % CHARTS_DIR, "FileSystemManager")
 	if PathHelper.is_android():
-		GLogger.info("Android external storage enabled", "FileSystemMGR")
-		GLogger.info(PathHelper.get_debug_info(), "FileSystemMGR")
-	GLogger.info("FileSystemManager initialized", "FileSystemMGR")
+		GLogger.info("Android 外部存储已启用", "FileSystemManager")
+		GLogger.debug(PathHelper.get_debug_info(), "FileSystemManager")
+	GLogger.info("初始化完成", "FileSystemManager")
 
 ## 检查关键 res:// 资源是否在导出包中存在（Android 调试用）
 func check_critical_resources() -> void:
-	GLogger.info("=== Checking critical resources in PCK ===", "FileSystemMGR")
+	GLogger.info("检查 PCK 关键资源", "FileSystemManager")
 	
 	var critical_resources = {
 		"Config": "res://Resources/Config/config.ini",
@@ -226,21 +226,16 @@ func check_critical_resources() -> void:
 		else:
 			exists = FileAccess.file_exists(resource_path)
 		
-		var status = "✓ FOUND" if exists else "✗ MISSING"
-		GLogger.info("%s: %s [%s]" % [resource_name, status, resource_path], "FileSystemMGR")
-		
 		if not exists:
-			GLogger.error("Critical resource missing: %s - Check export settings!" % resource_name, "FileSystemMGR")
-	
-	GLogger.info("=== Resource check complete ===", "FileSystemMGR")
+			GLogger.error("关键资源缺失: %s [%s]（请检查导出配置）" % [resource_name, resource_path], "FileSystemManager")
 
 ## 初始化目录结构（修改为异步等待资源复制完成）
 func initialize_directory_structure() -> void:
 	if is_initialized:
-		GLogger.warning("FileSystemManager already initialized", "FileSystemMGR")
+		GLogger.warning("目录结构已初始化，忽略重复调用", "FileSystemManager")
 		return
 	
-	GLogger.info("Initializing directory structure...", "FileSystemMGR")
+	GLogger.info("开始初始化目录结构", "FileSystemManager")
 	
 	# Android 平台：首先检查关键资源是否被正确导出
 	check_critical_resources()
@@ -291,8 +286,8 @@ func _ensure_media_scanner_guard(create_missing: bool = true) -> void:
 		return
 	var created := PathHelper.ensure_nomedia_guard("", create_missing)
 	if created > 0:
-		GLogger.info("Added .nomedia marker to %d media dir(s) under %s (keep gallery/music apps away)"
-			% [created, PathHelper.get_storage_root()], "FileSystemMGR")
+		GLogger.info("已为 %d 个媒体目录添加 .nomedia 标记 (存储根 %s)"
+			% [created, PathHelper.get_storage_root()], "FileSystemManager")
 
 ## 确保目录存在，不存在则创建
 ## 使用 make_dir_recursive_absolute 以兼容 Android 绝对路径
@@ -302,10 +297,10 @@ func _ensure_directory_exists(dir_path: String) -> bool:
 	
 	var error = DirAccess.make_dir_recursive_absolute(dir_path)
 	if error == OK:
-		GLogger.info("Created directory: %s" % dir_path, "FileSystemMGR")
+		GLogger.debug("已创建目录: %s" % dir_path, "FileSystemManager")
 		return true
 	else:
-		GLogger.error("Failed to create directory: %s (Error: %d)" % [dir_path, error], "FileSystemMGR")
+		GLogger.error("创建目录失败: %s (err=%d)" % [dir_path, error], "FileSystemManager")
 		return false
 
 ## 异步复制默认资源（目录为空才复制；带统一进度条 UI）
@@ -329,14 +324,13 @@ func _copy_default_resources_async() -> void:
 	# 复制皮肤（目录为空，或只剩空壳：skin.ini 在、贴图全没了）
 	# 皮肤只有几个目录，判定代价可忽略，仍在启动时直接检查。
 	if _is_directory_empty(SKINS_DIR):
-		GLogger.info("Skins directory is empty, copying default skins...", "FileSystemMGR")
+		GLogger.info("皮肤目录为空，复制默认皮肤", "FileSystemManager")
 		await _copy_directory_recursive_async(SkinManager.DEFAULT_SKINS_SRC, SKINS_DIR)
 		done += 1
 		if bar:
 			bar.value = minf(done, bar.max_value)
 	elif _is_skins_dir_hollow(SKINS_DIR):
-		GLogger.warning("Skins directory looks hollow (skin.ini present but no textures), "
-			+ "restoring default skins from PCK", "FileSystemMGR")
+		GLogger.warning("皮肤目录疑似空壳（有 skin.ini 但无贴图），从 PCK 恢复默认皮肤", "FileSystemManager")
 		await _copy_directory_recursive_async(SkinManager.DEFAULT_SKINS_SRC, SKINS_DIR)
 		done += 1
 		if bar:
@@ -344,11 +338,10 @@ func _copy_default_resources_async() -> void:
 
 	# 音源目录：仅创建目录，不复制默认资源
 	_ensure_directory_exists(SOUNDFONT_DIR)
-	GLogger.info("Soundfont directory ready (no default resources copied)", "FileSystemMGR")
 
 	# 复制背景图（若目录为空）
 	if _is_directory_empty(BACKGROUND_DIR):
-		GLogger.info("Background directory is empty, copying default backgrounds...", "FileSystemMGR")
+		GLogger.info("背景图目录为空，复制默认背景图", "FileSystemManager")
 		await _copy_directory_contents_async(DEFAULT_BACKGROUND_SRC, BACKGROUND_DIR, "jpg,jpeg,png,webp")
 		done += 1
 		if bar:
@@ -440,7 +433,7 @@ func _sync_imported_charts_to_db(imported_folders: Array) -> void:
 	if new_data.is_empty():
 		return
 	_save_charts_cache(new_data)
-	GLogger.info("导入完成，已将 %d 个新谱面同步到 DB 缓存（无需等后台校验）" % new_data.size(), "FileSystemMGR")
+	GLogger.info("导入完成，已将 %d 个新谱面同步到 DB 缓存（无需等后台校验）" % new_data.size(), "FileSystemManager")
 
 ## 运行期导入完成后刷新索引与数据层
 ## 纯单文件谱面/人声导入走 refresh_chart_folders 增量刷新，避免全量扫描；
@@ -452,7 +445,7 @@ func refresh_after_import(imported_chart_folders: Array, imported_assets: bool =
 	if charts_changed:
 		if imported_assets:
 			# 有皮肤/特效/音源/背景等非谱面资源，仍需全量重建这些索引
-			if ChartDB != null and ChartDB.IsOpen():
+			if ChartDB.IsOpen():
 				await _sync_imported_charts_to_db(imported_chart_folders)
 			await rescan_resources()
 		else:
@@ -460,7 +453,7 @@ func refresh_after_import(imported_chart_folders: Array, imported_assets: bool =
 			await refresh_chart_folders(imported_chart_folders)
 	elif imported_assets:
 		await rescan_resources()
-	if charts_changed and DataMGR != null:
+	if charts_changed:
 		DataMGR.reload_after_import()
 
 ## 统计默认谱面源目录下的子目录数（供复制进度条 max 使用）
@@ -526,14 +519,14 @@ func _copy_default_charts_async(progress_bar: ProgressBar = null, skip_existing:
 	var dest_base = CHARTS_DIR
 	
 	if not DirAccess.dir_exists_absolute(source_base):
-		GLogger.warning("Charts source directory not found in PCK", "FileSystemMGR")
+		GLogger.warning("PCK 中缺少内置谱面目录: %s" % source_base, "FileSystemManager")
 		return 0
 	
-	GLogger.info("Starting to copy default charts from PCK...", "FileSystemMGR")
+	GLogger.info("开始从 PCK 复制默认谱面", "FileSystemManager")
 	
 	var source_dir = DirAccess.open(source_base)
 	if not source_dir:
-		GLogger.error("Failed to open source charts directory", "FileSystemMGR")
+		GLogger.error("打开内置谱面目录失败: %s (err=%d)" % [source_base, DirAccess.get_open_error()], "FileSystemManager")
 		return 0
 	
 	source_dir.list_dir_begin()
@@ -572,14 +565,14 @@ func _copy_default_charts_async(progress_bar: ProgressBar = null, skip_existing:
 		chart_folder = source_dir.get_next()
 	
 	source_dir.list_dir_end()
-	GLogger.info("Copied %d chart folders from PCK" % copied_count, "FileSystemMGR")
+	GLogger.info("已从 PCK 复制 %d 个谱面文件夹" % copied_count, "FileSystemManager")
 	return copied_count
 
 ## 异步复制单个 chart 文件夹的所有文件（内部处理图片时使用资源加载器）
 func _copy_chart_files_from_pck_async(source_path: String, dest_path: String) -> bool:
 	var source_dir = DirAccess.open(source_path)
 	if not source_dir:
-		GLogger.warning("Failed to open chart folder: %s" % source_path, "FileSystemMGR")
+		GLogger.warning("打开谱面文件夹失败: %s (err=%d)" % [source_path, DirAccess.get_open_error()], "FileSystemManager")
 		return false
 	
 	var success = false
@@ -673,14 +666,14 @@ func _scan_chart_folder_metadata(folder_name: String, invalid_out: Dictionary = 
 		for w in metadata.get("_warnings", []):
 			last_warnings.append(w)
 	if last_warnings.is_empty():
-		last_warnings.append("Chart folder not found: %s" % folder_name)
+		last_warnings.append("未找到谱面文件夹: %s" % folder_name)
 	return {"_warnings": last_warnings}
 
 ## 同步复制内置谱面目录中用户目录缺失的文件（已有文件不覆盖）
 func _copy_missing_chart_files_sync(src_dir: String, dest_dir: String) -> bool:
 	var src := DirAccess.open(src_dir)
 	if src == null:
-		GLogger.error("Failed to open builtin chart dir: %s" % src_dir, "FileSystemMGR")
+		GLogger.error("打开内置谱面目录失败: %s (err=%d)" % [src_dir, DirAccess.get_open_error()], "FileSystemManager")
 		return false
 	src.list_dir_begin()
 	var file_name := src.get_next()
@@ -707,30 +700,30 @@ func _copy_missing_chart_files_sync(src_dir: String, dest_dir: String) -> bool:
 ## 返回可写目录路径；失败返回空串并记录错误，不静默继续。
 func ensure_writable_chart_folder(folder_name: String) -> String:
 	if folder_name.is_empty():
-		GLogger.error("ensure_writable_chart_folder: empty folder_name", "FileSystemMGR")
+		GLogger.error("准备可写谱面目录失败: folder_name 为空", "FileSystemManager")
 		return ""
 	var target := CHARTS_DIR.path_join(folder_name)
 	var builtin := DEFAULT_CHARTS_SRC.path_join(folder_name)
 	var target_exists := DirAccess.dir_exists_absolute(target)
 	if not target_exists:
 		if not DirAccess.dir_exists_absolute(builtin):
-			GLogger.error("ensure_writable_chart_folder: chart dir not found: %s" % folder_name, "FileSystemMGR")
+			GLogger.error("准备可写谱面目录失败: 谱面目录不存在 %s" % folder_name, "FileSystemManager")
 			return ""
 		var mk_err := DirAccess.make_dir_recursive_absolute(target)
 		if mk_err != OK:
-			GLogger.error("ensure_writable_chart_folder: create dir failed: %s (err %d)" % [target, mk_err], "FileSystemMGR")
+			GLogger.error("准备可写谱面目录失败: 创建目录失败 %s (err=%d)" % [target, mk_err], "FileSystemManager")
 			return ""
 		if not _copy_missing_chart_files_sync(builtin, target):
 			delete_directory_recursive(target)
-			GLogger.error("ensure_writable_chart_folder: copy builtin chart failed: %s" % folder_name, "FileSystemMGR")
+			GLogger.error("准备可写谱面目录失败: 复制内置谱面失败 %s" % folder_name, "FileSystemManager")
 			return ""
 	elif not _dir_has_chart_files(target, folder_name):
 		if DirAccess.dir_exists_absolute(builtin):
 			if not _copy_missing_chart_files_sync(builtin, target):
-				GLogger.error("ensure_writable_chart_folder: fill user chart dir failed: %s" % target, "FileSystemMGR")
+				GLogger.error("准备可写谱面目录失败: 补齐用户谱面目录失败 %s" % target, "FileSystemManager")
 				return ""
 	if not _dir_has_chart_files(target, folder_name):
-		GLogger.error("ensure_writable_chart_folder: writable dir missing info.json/song.mid: %s" % target, "FileSystemMGR")
+		GLogger.error("准备可写谱面目录失败: 可写目录缺少 info.json/song.mid: %s" % target, "FileSystemManager")
 		return ""
 	return target
 
@@ -746,22 +739,23 @@ func is_builtin_chart(chart_id: String) -> bool:
 ## 目标已存在时追加时间戳与序号避免覆盖。成功返回目标路径；失败返回空串并记录错误。
 func quarantine_chart_folder(folder_name: String, reason: String, detail: String = "") -> String:
 	if folder_name.is_empty() or is_reserved_chart_dir_name(folder_name):
-		GLogger.error("隔离谱面失败：非法目录名 %s" % folder_name, "FileSystemMGR")
+		GLogger.error("隔离谱面失败: 非法目录名 %s" % folder_name, "FileSystemManager")
 		return ""
 	if reason != QUARANTINE_REASON_INVALID and reason != QUARANTINE_REASON_DUPLICATE:
-		GLogger.error("隔离谱面失败：未知原因 %s" % reason, "FileSystemMGR")
+		GLogger.error("隔离谱面失败: 未知原因 %s" % reason, "FileSystemManager")
 		return ""
 	var src := CHARTS_DIR.path_join(folder_name)
 	if not DirAccess.dir_exists_absolute(src):
-		GLogger.warning("隔离谱面跳过：目录不存在 %s" % src, "FileSystemMGR")
+		GLogger.warning("隔离谱面跳过: 目录不存在 %s" % src, "FileSystemManager")
 		return ""
 	var quarantine_root := PathHelper.get_quarantine_charts_dir()
 	var reason_dir := quarantine_root.path_join(reason)
-	if DirAccess.make_dir_recursive_absolute(reason_dir) != OK:
-		GLogger.error("隔离谱面失败：无法创建目录 %s" % reason_dir, "FileSystemMGR")
+	var mk_err := DirAccess.make_dir_recursive_absolute(reason_dir)
+	if mk_err != OK:
+		GLogger.error("隔离谱面失败: 无法创建目录 %s (err=%d)" % [reason_dir, mk_err], "FileSystemManager")
 		return ""
 	if not PathHelper.ensure_nomedia_guard_dir(quarantine_root):
-		GLogger.warning("隔离目录无法写入 .nomedia 标记：%s" % quarantine_root, "FileSystemMGR")
+		GLogger.warning("隔离目录无法写入 .nomedia 标记: %s" % quarantine_root, "FileSystemManager")
 	var dest := reason_dir.path_join(folder_name)
 	if DirAccess.dir_exists_absolute(dest) or FileAccess.file_exists(dest):
 		var stamp := Time.get_datetime_string_from_system().replace("-", "").replace(":", "").replace("T", "_")
@@ -773,10 +767,10 @@ func quarantine_chart_folder(folder_name: String, reason: String, detail: String
 			seq += 1
 	var err := DirAccess.rename_absolute(src, dest)
 	if err != OK:
-		GLogger.error("隔离谱面失败：无法移动 %s -> %s（err %d）" % [src, dest, err], "FileSystemMGR")
+		GLogger.error("隔离谱面失败: 无法移动 %s -> %s (err=%d)" % [src, dest, err], "FileSystemManager")
 		return ""
 	var detail_suffix := ("；" + detail) if not detail.is_empty() else ""
-	GLogger.warning("已隔离谱面文件夹：%s -> %s（%s%s）" % [folder_name, dest, reason, detail_suffix], "FileSystemMGR")
+	GLogger.warning("已隔离谱面文件夹: %s -> %s (%s%s)" % [folder_name, dest, reason, detail_suffix], "FileSystemManager")
 	return dest
 
 ## charts_data[meta] 是否带有人声/音频（用于重复项保留优先级与避免误隔离带人声的用户副本）
@@ -929,7 +923,7 @@ func _quarantine_invalid_and_duplicates(charts_data: Dictionary, invalid_folders
 					if charts_data.has(bfn):
 						charts_data.erase(bfn)
 						removed.append(bfn)
-						GLogger.info("重复的内置谱面条目由用户目录覆盖显示：%s（用户目录 %s）" % [bfn, remaining_users[0]], "FileSystemMGR")
+						GLogger.info("重复的内置谱面条目由用户目录覆盖显示: %s (用户目录 %s)" % [bfn, remaining_users[0]], "FileSystemManager")
 			continue
 		if user_entries.size() <= 1:
 			continue
@@ -1076,23 +1070,17 @@ static func _strip_import_suffix(file_name: String) -> String:
 ## 因此需要通过 ResourceLoader 加载纹理资源，再从 Image 对象重新保存为原始格式
 func _copy_image_via_resource_loader(src_path: String, dest_path: String) -> bool:
 	if not ResourceLoader.exists(src_path):
-		GLogger.warning(
-			"Image resource not found in PCK: %s" % src_path, "FileSystemMGR"
-		)
+		GLogger.warning("PCK 中缺少图片资源: %s" % src_path, "FileSystemManager")
 		return false
 	
 	var texture = ResourceLoader.load(src_path, "Texture2D")
 	if texture == null or not (texture is Texture2D):
-		GLogger.warning(
-			"Failed to load image as Texture2D: %s" % src_path, "FileSystemMGR"
-		)
+		GLogger.warning("图片加载为 Texture2D 失败: %s" % src_path, "FileSystemManager")
 		return false
 	
 	var image: Image = (texture as Texture2D).get_image()
 	if image == null:
-		GLogger.warning(
-			"Failed to get Image from texture: %s" % src_path, "FileSystemMGR"
-		)
+		GLogger.warning("从纹理获取 Image 失败: %s" % src_path, "FileSystemManager")
 		return false
 	
 	# SVG 只能经 ResourceLoader 取到栅格结果，落盘统一转为 PNG（user:// 侧不需要保留矢量源）
@@ -1115,14 +1103,8 @@ func _copy_image_via_resource_loader(src_path: String, dest_path: String) -> boo
 			error = image.save_png(dest_path)
 	
 	if error != OK:
-		GLogger.error(
-			"Failed to save image: %s (Error: %d)" % [dest_path, error], "FileSystemMGR"
-		)
+		GLogger.error("保存图片失败: %s (err=%d)" % [dest_path, error], "FileSystemManager")
 		return false
-	
-	#GLogger.info(
-		#"Copied image via resource loader: %s" % dest_path.get_file(), "FileSystemMGR"
-	#)
 	return true
 
 ## 依据谱面 JSON 的 coverHash，从中央封面目录复制封面到谱面文件夹（cover.jpg）
@@ -1134,6 +1116,7 @@ func _copy_default_cover(dest_chart_path: String) -> bool:
 	var json_path := ""
 	var dir := DirAccess.open(dest_chart_path)
 	if dir == null:
+		GLogger.warning("打开谱面目录失败，跳过默认封面复制: %s (err=%d)" % [dest_chart_path, DirAccess.get_open_error()], "FileSystemManager")
 		return false
 	dir.list_dir_begin()
 	var file_name := dir.get_next()
@@ -1157,10 +1140,7 @@ func _copy_default_cover(dest_chart_path: String) -> bool:
 		var src := "%s%s.%s" % [DEFAULT_COVERS_SRC, cover_hash, ext]
 		if ResourceLoader.exists(src):
 			return _copy_image_via_resource_loader(src, dest_chart_path.path_join("cover.jpg"))
-	GLogger.warning(
-		"Default cover not found for hash %s (%s)" % [cover_hash, dest_chart_path],
-		"FileSystemMGR"
-	)
+	GLogger.warning("未找到默认封面: hash=%s (%s)" % [cover_hash, dest_chart_path], "FileSystemManager")
 	return false
 
 ## 从 PCK 复制单个文件（关键方法）
@@ -1183,25 +1163,17 @@ func _copy_file_from_pck(source_path: String, dest_path: String) -> bool:
 	
 	# 非图片文件：使用 FileAccess 直接复制
 	if not FileAccess.file_exists(source_path):
-		GLogger.warning("Source file not found in PCK: %s" % source_path, "FileSystemMGR")
+		GLogger.warning("PCK 中缺少源文件: %s" % source_path, "FileSystemManager")
 		return false
 	
 	var source_file = FileAccess.open(source_path, FileAccess.READ)
 	if not source_file:
-		var error = FileAccess.get_open_error()
-		GLogger.warning(
-			"Failed to read from PCK [%s], error code: %d" % [source_path, error],
-			"FileSystemMGR"
-		)
+		GLogger.warning("读取 PCK 文件失败: %s (err=%d)" % [source_path, FileAccess.get_open_error()], "FileSystemManager")
 		return false
 	
 	var dest_file = FileAccess.open(dest_path, FileAccess.WRITE)
 	if not dest_file:
-		var error = FileAccess.get_open_error()
-		GLogger.error(
-			"Failed to write to user:// [%s], error code: %d" % [dest_path, error],
-			"FileSystemMGR"
-		)
+		GLogger.error("写入用户目录文件失败: %s (err=%d)" % [dest_path, FileAccess.get_open_error()], "FileSystemManager")
 		source_file.close()
 		return false
 	
@@ -1290,12 +1262,12 @@ func _is_directory_empty(dir_path: String) -> bool:
 func _copy_directory_contents_async(src_dir: String, dest_dir: String, extensions: String, progress_cb: Callable = Callable()) -> void:
 	if src_dir.begins_with("res://"):
 		if not DirAccess.dir_exists_absolute(src_dir):
-			GLogger.warning("Source directory not found in PCK: %s" % src_dir, "FileSystemMGR")
+			GLogger.warning("PCK 中缺少源目录: %s" % src_dir, "FileSystemManager")
 			return
 	
 	var dir = DirAccess.open(src_dir)
 	if dir == null:
-		GLogger.warning("Failed to open source directory: %s" % src_dir, "FileSystemMGR")
+		GLogger.warning("打开源目录失败: %s (err=%d)" % [src_dir, DirAccess.get_open_error()], "FileSystemManager")
 		return
 	
 	var ext_list = extensions.split(",")
@@ -1331,18 +1303,18 @@ func _copy_directory_contents_async(src_dir: String, dest_dir: String, extension
 		file_name = dir.get_next()
 	
 	dir.list_dir_end()
-	GLogger.info("Copied %d files from %s to %s" % [copied_count, src_dir, dest_dir], "FileSystemMGR")
+	GLogger.debug("已复制 %d 个文件: %s -> %s" % [copied_count, src_dir, dest_dir], "FileSystemManager")
 
 ## 异步递归复制整个目录（在文件循环中让步）
 func _copy_directory_recursive_async(src_dir: String, dest_dir: String, progress_cb: Callable = Callable()) -> void:
 	if src_dir.begins_with("res://"):
 		if not DirAccess.dir_exists_absolute(src_dir):
-			GLogger.warning("Source directory not found in PCK: %s" % src_dir, "FileSystemMGR")
+			GLogger.warning("PCK 中缺少源目录: %s" % src_dir, "FileSystemManager")
 			return
 	
 	var dir = DirAccess.open(src_dir)
 	if dir == null:
-		GLogger.warning("Failed to open source directory: %s" % src_dir, "FileSystemMGR")
+		GLogger.warning("打开源目录失败: %s (err=%d)" % [src_dir, DirAccess.get_open_error()], "FileSystemManager")
 		return
 	
 	dir.list_dir_begin()
@@ -1378,7 +1350,7 @@ func _copy_directory_recursive_async(src_dir: String, dest_dir: String, progress
 		file_name = dir.get_next()
 	
 	dir.list_dir_end()
-	GLogger.info("Recursively copied %d files from %s" % [copied_count, src_dir], "FileSystemMGR")
+	GLogger.debug("递归复制完成: %d 个文件，来源 %s" % [copied_count, src_dir], "FileSystemManager")
 
 
 ## 扫描所有资源（两阶段：快速缓存恢复 + 后台校验）
@@ -1394,7 +1366,7 @@ func _scan_all_resources(show_overlay_ui: bool = true) -> void:
 
 	is_scanning = true
 	var t_start := Time.get_ticks_usec()
-	GLogger.info("Scanning all resources (cache + parallel)...", "FileSystemMGR")
+	GLogger.info("开始扫描全部资源（缓存 + 并行）", "FileSystemManager")
 
 	# 结构变更检测：扫描前拍下 DB 快照，完成后对比；仅结构变了才让 UI 大刷新
 	_snapshot_structure_pre()
@@ -1429,12 +1401,12 @@ func _scan_all_resources(show_overlay_ui: bool = true) -> void:
 	# 避免首次启动时用户看到空列表等 18 秒
 	var use_fast_path := cache_hit_count > 0 and not force_full_rescan
 	if use_fast_path:
-		GLogger.info("Charts cache: %d/%d hit, %d new (will scan in background)" % [
+		GLogger.info("谱面缓存命中 %d/%d，新增 %d 个（后台扫描）" % [
 			cache_hit_count, all_chart_folders.size(),
 			all_chart_folders.size() - cache_hit_count
-		], "FileSystemMGR")
+		], "FileSystemManager")
 	else:
-		GLogger.info("Charts cache empty or miss, full scan mode", "FileSystemMGR")
+		GLogger.info("谱面缓存为空或未命中，执行全量扫描", "FileSystemManager")
 
 	# 阶段 A.3：构建 charts_index + 反向索引 + audio_files_index（主线程，纯 CPU）
 	# 快速路径：用缓存数据构建，让 resources_ready 时 charts_index 已有数据
@@ -1511,29 +1483,17 @@ func _scan_all_resources(show_overlay_ui: bool = true) -> void:
 	var skins_data: Dictionary = skins_rw.get("skins", {})
 	for skin_key in skins_data:
 		ServiceHub.skin.skins_index[skin_key] = SkinMetadata.from_dict(skins_data[skin_key])
-	for log_entry in skins_rw.get("logs", []):
-		if log_entry.get("is_warning", true):
-			GLogger.warning(log_entry.msg, "SkinMGR")
-		else:
-			GLogger.info(log_entry.msg, "SkinMGR")
+	_forward_worker_logs(skins_rw.get("logs", []), "SkinManager")
 	ServiceHub.particle.particles_index = particles_rw.get("particles", {})
-	for log_entry in particles_rw.get("logs", []):
-		if log_entry.get("is_warning", true):
-			GLogger.warning(log_entry.msg, "ParticleMGR")
-		else:
-			GLogger.info(log_entry.msg, "ParticleMGR")
+	_forward_worker_logs(particles_rw.get("logs", []), "ParticleManager")
 	ServiceHub.chara.charas_index = charas_rw.get("charas", {})
-	for log_entry in charas_rw.get("logs", []):
-		if log_entry.get("is_warning", true):
-			GLogger.warning(log_entry.msg, "CharaMGR")
-		else:
-			GLogger.info(log_entry.msg, "CharaMGR")
+	_forward_worker_logs(charas_rw.get("logs", []), "CharaManager")
 	soundfonts_index = sf_rw.get("soundfonts", {})
 	for w in sf_rw.get("warnings", []):
-		GLogger.warning(w, "FileSystemMGR")
+		GLogger.warning(w, "FileSystemManager")
 	backgrounds_index = bg_rw.get("backgrounds", {})
 	for w in bg_rw.get("warnings", []):
-		GLogger.warning(w, "FileSystemMGR")
+		GLogger.warning(w, "FileSystemManager")
 
 	# === 阶段 A.7：emit resources_ready，用户可立即操作 ===
 	# 快速路径：charts_index 已从缓存恢复，后台校验仍在进行，完成后会 emit charts_cache_validated
@@ -1549,23 +1509,37 @@ func _scan_all_resources(show_overlay_ui: bool = true) -> void:
 	# 存储根迁移后的强制全量扫描已完成，复位标志（下次启动走常规缓存路径）
 	if force_full_rescan:
 		force_full_rescan = false
-		GLogger.info("Full rescan completed after storage migration", "FileSystemMGR")
+		GLogger.info("存储迁移后的全量扫描已完成", "FileSystemManager")
 
 	var t_end := Time.get_ticks_usec()
 	if use_fast_path:
-		GLogger.info("Resources ready in %.0fms (charts=%d from cache, skins=%d, particles=%d, charas=%d, sf=%d, bg=%d)" % [
+		GLogger.info("资源就绪: 耗时 %.0fms (谱面=%d 来自缓存, 皮肤=%d, 粒子=%d, 人物=%d, 音源=%d, 背景=%d)" % [
 			(t_end - t_start) / 1000.0,
 			charts_index.size(), ServiceHub.skin.skins_index.size(),
 			ServiceHub.particle.particles_index.size(), ServiceHub.chara.charas_index.size(),
 			soundfonts_index.size(), backgrounds_index.size()
-		], "FileSystemMGR")
+		], "FileSystemManager")
 	else:
-		GLogger.info("Directory structure initialized in %.0fms (charts=%d, skins=%d, particles=%d, charas=%d, sf=%d, bg=%d)" % [
+		GLogger.info("目录结构初始化完成: 耗时 %.0fms (谱面=%d, 皮肤=%d, 粒子=%d, 人物=%d, 音源=%d, 背景=%d)" % [
 			(t_end - t_start) / 1000.0,
 			charts_index.size(), ServiceHub.skin.skins_index.size(),
 			ServiceHub.particle.particles_index.size(), ServiceHub.chara.charas_index.size(),
 			soundfonts_index.size(), backgrounds_index.size()
-		], "FileSystemMGR")
+		], "FileSystemManager")
+
+## 转发 worker 收集的日志到主线程输出（context 用日志所属脚本名）
+func _forward_worker_logs(log_entries: Array, context: String) -> void:
+	for log_entry in log_entries:
+		var level := str(log_entry.get("level", "warning" if log_entry.get("is_warning", true) else "info"))
+		match level:
+			"error":
+				GLogger.error(log_entry.msg, context)
+			"warning":
+				GLogger.warning(log_entry.msg, context)
+			"debug":
+				GLogger.debug(log_entry.msg, context)
+			_:
+				GLogger.info(log_entry.msg, context)
 
 ## 启动 charts 缓存后台校验（分片并行 + 顶部细条进度）
 ## 主线程先做 O(N) 纯内存集合运算（removed / new / 待校验集），再按 CHART_SCAN_CHUNK_SIZE 分片
@@ -1701,9 +1675,9 @@ func _await_cache_validation(rw: Dictionary, cached_charts: Dictionary) -> void:
 	var new_folders: Array = rw.get("new_folders", [])
 	var is_clean: bool = changed_folders.is_empty() and removed_folders.is_empty() and new_folders.is_empty()
 
-	GLogger.info("Charts cache validation: %d changed, %d removed, %d new (clean=%s)" % [
+	GLogger.info("谱面缓存校验: 变化 %d, 移除 %d, 新增 %d (无变化=%s)" % [
 		changed_folders.size(), removed_folders.size(), new_folders.size(), is_clean
-	], "FileSystemMGR")
+	], "FileSystemManager")
 
 	var chart_tasks: Array = []
 	var invalid_user_folders: Dictionary = {}
@@ -1751,9 +1725,9 @@ func _await_cache_validation(rw: Dictionary, cached_charts: Dictionary) -> void:
 				if DirAccess.dir_exists_absolute(user_path):
 					invalid_user_folders[f] = {"reason": "缺少 info.json 或 song.mid", "path": user_path}
 		if not broken_folders.is_empty():
-			GLogger.warning("Pruned %d broken chart folder(s) (json/mid missing after rescan): %s" % [
+			GLogger.warning("清理了 %d 个损坏的谱面文件夹（重扫后缺少 json/mid）: %s" % [
 				broken_folders.size(), ", ".join(broken_folders)
-			], "FileSystemMGR")
+			], "FileSystemManager")
 			# 内置谱面直接读取 res://，用户目录损坏只清理该用户目录的索引，不再自动灌回内置副本
 
 	# 即使缓存本身无 mTime 变化，也要处理旧缓存里已存在的重复项、冗余内置副本与本次发现的无效目录
@@ -1764,8 +1738,7 @@ func _await_cache_validation(rw: Dictionary, cached_charts: Dictionary) -> void:
 	# 无任何变化且未隔离/替换任何目录 → 不刷新 UI
 	if is_clean and quarantine_removed.is_empty() and quarantine_replaced.is_empty():
 		_is_validating = false
-		if EvtBus:
-			EvtBus.charts_cache_validated.emit(false)
+		EvtBus.charts_cache_validated.emit(false)
 		return
 
 	# 重建 charts_index（主线程）
@@ -1795,7 +1768,7 @@ func _await_cache_validation(rw: Dictionary, cached_charts: Dictionary) -> void:
 			audio_dirty.append(f)
 	_update_audio_files_cache(audio_dirty)
 	# 已删除/已损坏/已隔离文件夹同步移除 DB 中的 chart（含 chart_runtime + 聚合重算）
-	if ChartDB and ChartDB.IsOpen():
+	if ChartDB.IsOpen():
 		var db_removed: Array = []
 		for f in removed_folders + broken_folders + quarantine_removed:
 			if not db_removed.has(f):
@@ -1813,9 +1786,8 @@ func _await_cache_validation(rw: Dictionary, cached_charts: Dictionary) -> void:
 
 	_is_validating = false
 	# emit 信号通知 UI 刷新
-	if EvtBus:
-		EvtBus.charts_cache_validated.emit(true)
-	GLogger.info("Charts cache validation done: charts=%d (refreshed)" % charts_index.size(), "FileSystemMGR")
+	EvtBus.charts_cache_validated.emit(true)
+	GLogger.info("谱面缓存校验完成: 谱面=%d（已刷新）" % charts_index.size(), "FileSystemManager")
 
 ## 检查所有 simple task（单个 task_id 数组）是否全部完成
 func _all_simple_tasks_completed(task_ids: Array) -> bool:
@@ -1843,7 +1815,7 @@ func _scan_charts_full_sync(progress_cb: Callable = Callable()) -> float:
 
 	var all_chart_folders := _list_chart_folder_names()
 	if all_chart_folders.is_empty():
-		GLogger.info("No charts to scan", "FileSystemMGR")
+		GLogger.info("没有可扫描的谱面", "FileSystemManager")
 		charts_index.clear()
 		_clear_chart_reverse_index()
 		audio_files_index.clear()
@@ -1899,7 +1871,7 @@ func _scan_charts_full_sync(progress_cb: Callable = Callable()) -> float:
 	_save_audio_files_cache()
 
 	# 清理 DB 中已不在磁盘上的谱面（全量重扫不跑缓存校验，需手动 diff，防止删除残留）
-	if ChartDB and ChartDB.IsOpen():
+	if ChartDB.IsOpen():
 		var db_keys: Array = ChartDB.GetAllChartKeys()
 		var folder_set: Dictionary = {}
 		for fn in all_charts_data.keys():
@@ -1911,7 +1883,7 @@ func _scan_charts_full_sync(progress_cb: Callable = Callable()) -> float:
 		if not removed_from_db.is_empty():
 			ChartDB.RemoveCharts(removed_from_db)
 			ChartDB.RemoveAudioFiles(removed_from_db)
-			GLogger.info("Rescan: pruned %d stale charts from DB" % removed_from_db.size(), "FileSystemMGR")
+			GLogger.info("重扫: 从 DB 清理了 %d 个失效谱面" % removed_from_db.size(), "FileSystemManager")
 
 	# 人声路径自愈：已水合谱面里失效/空缺的 vocal_file_path 按新索引重指
 	# 不传 dirty：全量重扫变化面过大，增删已由 RemoveCharts / hydrate 覆盖
@@ -1920,9 +1892,9 @@ func _scan_charts_full_sync(progress_cb: Callable = Callable()) -> float:
 	# 内置谱面直接从 res:// 读取；用户目录中无法解析的谱面在扫描时已跳过，不再自动回灌内置副本
 
 	var elapsed_ms := (Time.get_ticks_usec() - t_start) / 1000.0
-	GLogger.info("Scanned %d charts in %.0fms" % [
+	GLogger.info("扫描谱面完成: %d 个，耗时 %.0fms" % [
 		charts_index.size(), elapsed_ms
-	], "FileSystemMGR")
+	], "FileSystemManager")
 	return elapsed_ms
 
 ## 主线程一次性列出所有 chart 文件夹名（用户 Charts 优先，合并内置 res://Resources/Charts）
@@ -1933,7 +1905,7 @@ func _list_chart_folder_names() -> Array:
 		var dir = DirAccess.open(base_dir)
 		if dir == null:
 			if base_dir == CHARTS_DIR:
-				GLogger.warning("Failed to open charts directory: %s" % base_dir, "FileSystemMGR")
+				GLogger.warning("打开谱面目录失败: %s (err=%d)" % [base_dir, DirAccess.get_open_error()], "FileSystemManager")
 			continue
 		dir.list_dir_begin()
 		var folder_name = dir.get_next()
@@ -1955,39 +1927,46 @@ func _list_chart_folder_names() -> Array:
 func _load_charts_cache() -> Dictionary:
 	# 从 LiteDB 读取缓存（替代原 .charts_scan_cache.json 文本解析）
 	# schema 版本校验已在 ChartDB.OpenDb 中处理（版本不符 → 重建导入）
-	if ChartDB == null or not ChartDB.IsOpen():
+	if not ChartDB.IsOpen():
+		GLogger.warning("加载谱面缓存跳过: ChartDB 未打开", "FileSystemManager")
 		return {}
 	var t_start := Time.get_ticks_usec()
 	var charts: Dictionary = ChartDB.LoadChartsCache()
 	var t_end := Time.get_ticks_usec()
-	GLogger.info("Loaded charts cache from DB: %d entries in %.0fms" % [
+	GLogger.info("已从 DB 加载谱面缓存: %d 条，耗时 %.0fms" % [
 		charts.size(), (t_end - t_start) / 1000.0
-	], "FileSystemMGR")
+	], "FileSystemManager")
 	return charts
 
 ## 保存 charts 扫描缓存
 ## charts_data: {folder_name: metadata_dict}
 func _save_charts_cache(charts_data: Dictionary) -> void:
 	# 写入 LiteDB（替代原 .charts_scan_cache.json 文本序列化）
-	if ChartDB == null or not ChartDB.IsOpen():
+	if not ChartDB.IsOpen():
+		GLogger.warning("保存谱面缓存跳过: ChartDB 未打开", "FileSystemManager")
 		return
 	ChartDB.SaveChartsCache(charts_data)
-	GLogger.info("Saved charts cache to DB: %d entries" % charts_data.size(), "FileSystemMGR")
+	GLogger.info("已向 DB 保存谱面缓存: %d 条" % charts_data.size(), "FileSystemManager")
 
 ## 全量覆盖写入音频/人声速查库（全量扫描后调用）
 func _save_audio_files_cache() -> void:
-	if ChartDB == null or not ChartDB.IsOpen():
+	if not ChartDB.IsOpen():
+		GLogger.warning("保存音频索引跳过: ChartDB 未打开", "FileSystemManager")
 		return
 	ChartDB.ReplaceAudioFiles(_audio_file_entries)
-	GLogger.info("Saved audio files index to DB: %d entries (vocal=%d)" % [
+	GLogger.info("已向 DB 保存音频文件索引: %d 条 (人声=%d)" % [
 		_audio_file_entries.size(), vocal_files_index.size()
-	], "FileSystemMGR")
+	], "FileSystemManager")
 
 ## 增量校正音频/人声速查库（后台校验合并后调用）
 ## folders：本次发生变化的谱面文件夹（先删其旧条目）。只提交这些文件夹的条目——
 ## 传全量的话每下/删一首都要重写整个曲库的音频索引，库越大越慢
 func _update_audio_files_cache(folders: Array) -> void:
-	if ChartDB == null or not ChartDB.IsOpen() or folders.is_empty():
+	if not ChartDB.IsOpen():
+		if not folders.is_empty():
+			GLogger.warning("更新音频索引跳过: ChartDB 未打开 folders=%d" % folders.size(), "FileSystemManager")
+		return
+	if folders.is_empty():
 		return
 	var changed: Dictionary = {}
 	for f in folders:
@@ -1997,9 +1976,9 @@ func _update_audio_files_cache(folders: Array) -> void:
 		if changed.has(str(e.get("folder_name", ""))):
 			entries.append(e)
 	ChartDB.UpsertAudioFiles(folders, entries)
-	GLogger.info("Updated audio files index in DB: %d folders, %d entries (vocal=%d)" % [
+	GLogger.info("已更新 DB 音频文件索引: %d 个文件夹, %d 条 (人声=%d)" % [
 		folders.size(), entries.size(), vocal_files_index.size()
-	], "FileSystemMGR")
+	], "FileSystemManager")
 
 ## 快速变更检测：基于文件夹 mTime 一次性找出 新增/删除/修改 的谱面文件夹
 ## 只做轻量 stat（每文件夹 1 次），绝不读 JSON —— 供运行时自动检测歌曲变更复用
@@ -2146,10 +2125,10 @@ func _build_charts_index_from_data(all_charts_data: Dictionary, chart_tasks: Arr
 			max_chunk_ms = chunk_ms
 		total_new_folders += folder_count
 	if total_new_folders > 0:
-		GLogger.info("Charts scan: %d new folders in %d chunks, sum=%.0fms max=%.0fms avg/folder=%.2fms" % [
+		GLogger.info("谱面扫描: 新增 %d 个文件夹，%d 个分片，总耗时 %.0fms 最大 %.0fms 平均/文件夹 %.2fms" % [
 			total_new_folders, chart_tasks.size(), total_chunk_ms, max_chunk_ms,
 			total_chunk_ms / total_new_folders
-		], "FileSystemMGR")
+		], "FileSystemManager")
 
 	# 构建 charts_index + 反向索引 + audio_files_index
 	# 统一从 metadata dict 收集 audio_entries（缓存和 worker 结果处理方式一致）
@@ -2160,7 +2139,7 @@ func _build_charts_index_from_data(all_charts_data: Dictionary, chart_tasks: Arr
 	for t in chart_tasks:
 		var rw: Dictionary = t.result
 		for w in rw.get("warnings", []):
-			GLogger.warning(w, "FileSystemMGR")
+			GLogger.warning(w, "FileSystemManager")
 
 ## 把单个谱面的扫描 metadata 合并进 charts_index / 反向索引 / 音频索引
 ## 调用方负责在合并前清理该文件夹的旧条目（全量重建时由调用方清空三个索引）
@@ -2279,7 +2258,7 @@ func refresh_chart_folders(folders: Array) -> void:
 		for folder_name in charts_data.keys():
 			data[folder_name] = charts_data[folder_name]
 		for w in rw.get("warnings", []):
-			GLogger.warning(w, "FileSystemMGR")
+			GLogger.warning(w, "FileSystemManager")
 	# 扫描失败/缺 JSON 的目录：清理旧索引与 DB 残留，避免幽灵谱面继续显示
 	var invalid_folders: Array[String] = []
 	for folder_name in names:
@@ -2287,10 +2266,12 @@ func refresh_chart_folders(folders: Array) -> void:
 			invalid_folders.append(folder_name)
 	for folder_name in invalid_folders:
 		_remove_chart_index(folder_name)
-		if ChartDB and ChartDB.IsOpen():
+		if ChartDB.IsOpen():
 			ChartDB.RemoveChart(folder_name)
 			ChartDB.RemoveAudioFiles([folder_name])
-		GLogger.warning("Incremental chart refresh: folder invalid, removed: %s" % folder_name, "FileSystemMGR")
+		else:
+			GLogger.warning("增量刷新谱面跳过 DB 清理: ChartDB 未打开 folder=%s" % folder_name, "FileSystemManager")
+		GLogger.warning("增量刷新谱面: 目录无效，已移除 %s" % folder_name, "FileSystemManager")
 	if data.is_empty():
 		return
 
@@ -2301,7 +2282,7 @@ func refresh_chart_folders(folders: Array) -> void:
 	_save_charts_cache(data)
 	_update_audio_files_cache(data.keys())
 	_refresh_vocal_paths(data.keys())
-	GLogger.info("Incremental chart refresh: %d folder(s)" % data.size(), "FileSystemMGR")
+	GLogger.info("增量刷新谱面完成: %d 个文件夹" % data.size(), "FileSystemManager")
 
 ## 把服务端谱面统计合并进本地 info.json 字典（就地更新），返回是否有字段变化。
 ## 服务端字段：downloadCount / playCount / likeCount / dislikeCount / avgAccuracy；
@@ -2493,7 +2474,7 @@ static func _apply_meta_to_hydrated_midi(midi: MidiData, json: Dictionary, flat:
 	midi.up_count = int(flat.get("up_count", midi.up_count))
 	midi.down_count = int(flat.get("down_count", midi.down_count))
 	midi.avg_accuracy = float(flat.get("avg_accuracy", midi.avg_accuracy))
-	if ChartDB != null and ChartDB.IsOpen():
+	if ChartDB.IsOpen():
 		var fresh: Dictionary = ChartDB.GetChartJson(folder_name)
 		midi.search_song_name = str(fresh.get("_search_song_name", ""))
 		midi.search_author_name = str(fresh.get("_search_author_name", ""))
@@ -2518,13 +2499,16 @@ func update_chart_from_server(chart_id: String, data: Dictionary) -> Dictionary:
 	if json_path.is_empty():
 		json_path = meta.path.path_join("info.json")
 	if json_path.is_empty() or not FileAccess.file_exists(json_path):
+		GLogger.warning("刷新谱面跳过: 找不到 JSON 文件 folder=%s path=%s" % [folder_name, json_path], "FileSystemManager")
 		return result
 	var rf := FileAccess.open(json_path, FileAccess.READ)
 	if rf == null:
+		GLogger.warning("刷新谱面跳过: 打开 JSON 失败 %s (err=%d)" % [json_path, FileAccess.get_open_error()], "FileSystemManager")
 		return result
 	var parsed: Variant = JSON.parse_string(rf.get_as_text())
 	rf.close()
 	if not parsed is Dictionary:
+		GLogger.warning("刷新谱面跳过: JSON 解析失败或根不是对象 %s" % json_path, "FileSystemManager")
 		return result
 	var json: Dictionary = parsed
 	# 先规范化旧格式，保证后续合并与 DB 字段基于完整的 song/album 文档；
@@ -2546,12 +2530,12 @@ func update_chart_from_server(chart_id: String, data: Dictionary) -> Dictionary:
 	if need_cow:
 		writable_dir = ensure_writable_chart_folder(folder_name)
 		if writable_dir.is_empty():
-			GLogger.error("刷新谱面失败：无法准备可写目录 %s" % folder_name, "FileSystemMGR")
+			GLogger.error("刷新谱面失败: 无法准备可写目录 %s" % folder_name, "FileSystemManager")
 			return result
 		json_path = writable_dir.path_join(json_path.get_file())
 	var wf := FileAccess.open(json_path, FileAccess.WRITE)
 	if wf == null:
-		GLogger.error("刷新谱面失败：无法写入 %s" % json_path, "FileSystemMGR")
+		GLogger.error("刷新谱面失败: 无法写入 %s (err=%d)" % [json_path, FileAccess.get_open_error()], "FileSystemManager")
 		return result
 	wf.store_string(JSON.stringify(json, "	", false))
 	wf.close()
@@ -2570,10 +2554,10 @@ func update_chart_from_server(chart_id: String, data: Dictionary) -> Dictionary:
 		if not meta.audio_path.is_empty() and meta.audio_path.begins_with(builtin_dir):
 			meta.audio_path = writable_dir.path_join(meta.audio_path.get_file())
 			db_fields["audio_path"] = meta.audio_path
-		GLogger.info("Chart copied to user dir for write: %s -> %s" % [folder_name, writable_dir], "FileSystemMGR")
-	if ChartDB != null and ChartDB.IsOpen():
+		GLogger.info("谱面已复制到用户目录以供写入: %s -> %s" % [folder_name, writable_dir], "FileSystemManager")
+	if ChartDB.IsOpen():
 		ChartDB.UpdateChartInfo(folder_name, db_fields, json_mtime)
-	if DataMGR != null and DataMGR.midis.has(folder_name):
+	if DataMGR.midis.has(folder_name):
 		var midi: MidiData = DataMGR.midis[folder_name]
 		if midi != null:
 			_apply_meta_to_hydrated_midi(midi, json, flat, folder_name)
@@ -2595,11 +2579,11 @@ func update_chart_from_server(chart_id: String, data: Dictionary) -> Dictionary:
 	result["stats_changed"] = stats_changed
 	result["chart_key"] = folder_name
 	if meta_changed:
-		GLogger.info("Refreshed chart metadata: %s" % folder_name, "FileSystemMGR")
+		GLogger.info("已刷新谱面元数据: %s" % folder_name, "FileSystemManager")
 	if stats_changed:
-		GLogger.info("Refreshed chart stats: %s (downloads=%d plays=%d likes=%d dislikes=%d)" % [
+		GLogger.info("已刷新谱面统计: %s (downloads=%d plays=%d likes=%d dislikes=%d)" % [
 			folder_name, int(json.get("downloadCount", 0)), int(json.get("trialCount", 0)),
-			int(json.get("upCount", 0)), int(json.get("downCount", 0))], "FileSystemMGR")
+			int(json.get("upCount", 0)), int(json.get("downCount", 0))], "FileSystemManager")
 	return result
 
 ## 兼容旧调用：只关心是否有字段变化（统计/元数据任一）
@@ -2642,7 +2626,7 @@ func _load_chart_metadata(chart_path: String, folder_name: String) -> Dictionary
 
 	var dir = DirAccess.open(chart_path)
 	if dir == null:
-		warnings.append("Failed to open chart folder: %s" % chart_path)
+		warnings.append("打开谱面文件夹失败: %s (err=%d)" % [chart_path, DirAccess.get_open_error()])
 		return {"_warnings": warnings}
 
 	# 旧命名音频格式映射（小写匹配，避免大小写问题）
@@ -2710,7 +2694,7 @@ func _load_chart_metadata(chart_path: String, folder_name: String) -> Dictionary
 
 	# === 检查必需文件 ===
 	if json_path.is_empty():
-		warnings.append("Chart folder %s missing JSON file: %s" % [folder_name, chart_path.path_join(json_name)])
+		warnings.append("谱面文件夹 %s 缺少 JSON 文件: %s" % [folder_name, chart_path.path_join(json_name)])
 		return {"_warnings": warnings}
 
 	# === 读取 JSON 元数据 ===
@@ -2720,7 +2704,7 @@ func _load_chart_metadata(chart_path: String, folder_name: String) -> Dictionary
 
 	# === MIDI 文件检查 ===
 	if mid_path.is_empty():
-		warnings.append("Chart %s missing MIDI file: %s" % [chart_id, chart_path.path_join(mid_name)])
+		warnings.append("谱面 %s 缺少 MIDI 文件: %s" % [chart_id, chart_path.path_join(mid_name)])
 		metadata["is_complete"] = false
 		metadata["_warnings"] = warnings
 		return metadata
@@ -2757,7 +2741,7 @@ func _load_chart_metadata(chart_path: String, folder_name: String) -> Dictionary
 func _load_chart_from_json(json_path: String, chart_id: String, warnings: Array = []) -> Dictionary:
 	var file = FileAccess.open(json_path, FileAccess.READ)
 	if file == null:
-		warnings.append("Failed to open chart JSON: %s" % json_path)
+		warnings.append("打开谱面 JSON 失败: %s (err=%d)" % [json_path, FileAccess.get_open_error()])
 		return {}
 	
 	var content = file.get_as_text()
@@ -2765,11 +2749,11 @@ func _load_chart_from_json(json_path: String, chart_id: String, warnings: Array 
 	var parser := JSON.new()
 	var parse_err := parser.parse(content)
 	if parse_err != OK:
-		warnings.append("Failed to parse chart JSON: %s (%s)" % [json_path, parser.get_error_message()])
+		warnings.append("解析谱面 JSON 失败: %s (%s)" % [json_path, parser.get_error_message()])
 		return {}
 	var json: Variant = parser.data
 	if not (json is Dictionary):
-		warnings.append("Chart JSON root is not an object: %s" % json_path)
+		warnings.append("谱面 JSON 根节点不是对象: %s" % json_path)
 		return {}
 	
 	# Normalize JSON format (merge song/album/author + source* into 3 fields)
@@ -2780,6 +2764,8 @@ func _load_chart_from_json(json_path: String, chart_id: String, warnings: Array 
 			if wf:
 				wf.store_string(JSON.stringify(json, "\t", false))
 				wf.close()
+			else:
+				warnings.append("写回规范化谱面 JSON 失败: %s (err=%d)" % [json_path, FileAccess.get_open_error()])
 	
 	var flat := _extract_chart_fields(json)
 	flat["id"] = chart_id
@@ -2852,11 +2838,11 @@ func scan_soundfonts() -> void:
 	WorkerThreadPool.wait_for_task_completion(task_id)
 	soundfonts_index = rw.get("soundfonts", {})
 	for w in rw.get("warnings", []):
-		GLogger.warning(w, "FileSystemMGR")
+		GLogger.warning(w, "FileSystemManager")
 	var t_end := Time.get_ticks_usec()
-	GLogger.info("Scanned %d soundfonts in %.0fms" % [
+	GLogger.info("扫描音源完成: %d 个，耗时 %.0fms" % [
 		soundfonts_index.size(), (t_end - t_start) / 1000.0
-	], "FileSystemMGR")
+	], "FileSystemManager")
 
 ## 在 worker 线程中扫描音源目录
 ## 扫描 SOUNDFONT_DIR（用户）和 res://Resources/Soundfont/（内置）
@@ -2870,6 +2856,7 @@ func _scan_soundfonts_worker(result_wrapper: Dictionary) -> void:
 	var _scan_dir = func(dir_path: String, is_builtin: bool):
 		var dir = DirAccess.open(dir_path)
 		if dir == null:
+			local_warnings.append("打开音源目录失败: %s (err=%d)" % [dir_path, DirAccess.get_open_error()])
 			return
 		dir.list_dir_begin()
 		var file_name = dir.get_next()
@@ -2888,6 +2875,8 @@ func _scan_soundfonts_worker(result_wrapper: Dictionary) -> void:
 				if f:
 					size_mb = snapped(f.get_length() / 1048576.0, 0.1)
 					f.close()
+				else:
+					local_warnings.append("打开音源文件失败，大小按 0 记录: %s (err=%d)" % [sf_path, FileAccess.get_open_error()])
 
 				local_soundfonts[sf_name] = {
 					"path": sf_path,
@@ -2918,11 +2907,11 @@ func scan_backgrounds() -> void:
 	WorkerThreadPool.wait_for_task_completion(task_id)
 	backgrounds_index = rw.get("backgrounds", {})
 	for w in rw.get("warnings", []):
-		GLogger.warning(w, "FileSystemMGR")
+		GLogger.warning(w, "FileSystemManager")
 	var t_end := Time.get_ticks_usec()
-	GLogger.info("Scanned %d backgrounds in %.0fms" % [
+	GLogger.info("扫描背景图完成: %d 个，耗时 %.0fms" % [
 		backgrounds_index.size(), (t_end - t_start) / 1000.0
-	], "FileSystemMGR")
+	], "FileSystemManager")
 
 ## 在 worker 线程中扫描背景图目录
 ## 纯文件 I/O，结果通过 result_wrapper 回传，主线程合并
@@ -2932,7 +2921,7 @@ func _scan_backgrounds_worker(result_wrapper: Dictionary) -> void:
 
 	var dir = DirAccess.open(BACKGROUND_DIR)
 	if dir == null:
-		local_warnings.append("Failed to open background directory: %s" % BACKGROUND_DIR)
+		local_warnings.append("打开背景图目录失败: %s (err=%d)" % [BACKGROUND_DIR, DirAccess.get_open_error()])
 		result_wrapper["backgrounds"] = local_backgrounds
 		result_wrapper["warnings"] = local_warnings
 		return
@@ -2980,7 +2969,7 @@ func get_audio_files_index() -> Array[Dictionary]:
 ## 内存索引为空时的兜底：一次表扫描远快于遍历 Charts/ 全部子目录
 ## 返回: Array[Dictionary] 含 path/file_name/format/song_name/chart_id/folder_name/is_vocal
 func load_audio_files_from_db() -> Array:
-	if ChartDB == null or not ChartDB.IsOpen():
+	if not ChartDB.IsOpen():
 		return []
 	return ChartDB.GetAllAudioFiles()
 
@@ -2990,7 +2979,7 @@ func get_vocal_path(chart_id: String) -> String:
 	var p := _vocal_path_of_folder(chart_id)
 	if not p.is_empty():
 		return p
-	if ChartDB == null or not ChartDB.IsOpen():
+	if not ChartDB.IsOpen():
 		return ""
 	var db_path: String = ChartDB.GetVocalPath(chart_id)
 	if db_path.is_empty() or not FileAccess.file_exists(db_path):
@@ -3020,8 +3009,6 @@ func _vocal_path_of_folder(chart_key: String) -> String:
 ## dirty_folders：本次发生变化的谱面（后台缓存校验传入），用于第 2 层。
 ## 全量重扫传空：变化面过大，且增删已由 RemoveCharts / hydrate 覆盖。
 func _refresh_vocal_paths(dirty_folders: Array = []) -> void:
-	if DataMGR == null:
-		return
 	var fixed := 0
 	var filled := 0
 	var cleared := 0
@@ -3049,42 +3036,38 @@ func _refresh_vocal_paths(dirty_folders: Array = []) -> void:
 		if not _has_saved_vocal_enabled(chart_key):
 			midi.vocal_enabled = not new_path.is_empty()
 		# 只 patch 人声字段，不动轨道配置
-		if MidiCore != null:
-			MidiCore.UpdateConfig(chart_key, {"vocal_file_path": midi.vocal_file_path})
+		MidiCore.UpdateConfig(chart_key, {"vocal_file_path": midi.vocal_file_path})
 
 	# ---- 第 2 层：未水合、但持久化配置里存过人声路径的变更谱面 ----
 	# 未水合的谱面其路径只存在于 chart_runtime，自己不会刷新；不处理的话下次水合会拿到失效旧路径，
 	# 靠 resolve_vocal_path / ApplyChartVocal 兜底虽能播，但库里一直留着脏路径。
-	if MidiCore != null:
-		for folder in dirty_folders:
-			var key := str(folder)
-			if DataMGR.midis.has(key):
-				continue  # 第 1 层已处理
-			var cfg: Variant = MidiCore.GetConfig(key)
-			if not (cfg is Dictionary):
-				continue
-			var c := cfg as Dictionary
-			if not c.has("vocal_file_path"):
-				continue  # 从未配置过人声 → 交给 hydrate 的自动判定，不落盘
-			var saved: String = str(c.get("vocal_file_path", ""))
-			if not saved.is_empty() and FileAccess.file_exists(saved):
-				continue
-			var new_path := _vocal_path_of_folder(key)
-			if new_path.is_empty() or new_path == saved:
-				continue
-			MidiCore.UpdateConfig(key, {"vocal_file_path": new_path})
-			persisted += 1
+	for folder in dirty_folders:
+		var key := str(folder)
+		if DataMGR.midis.has(key):
+			continue  # 第 1 层已处理
+		var cfg: Variant = MidiCore.GetConfig(key)
+		if not (cfg is Dictionary):
+			continue
+		var c := cfg as Dictionary
+		if not c.has("vocal_file_path"):
+			continue  # 从未配置过人声 → 交给 hydrate 的自动判定，不落盘
+		var saved: String = str(c.get("vocal_file_path", ""))
+		if not saved.is_empty() and FileAccess.file_exists(saved):
+			continue
+		var new_path := _vocal_path_of_folder(key)
+		if new_path.is_empty() or new_path == saved:
+			continue
+		MidiCore.UpdateConfig(key, {"vocal_file_path": new_path})
+		persisted += 1
 
 	if fixed > 0 or filled > 0 or cleared > 0 or persisted > 0:
-		GLogger.info("Vocal path refresh: %d re-pointed, %d filled, %d cleared, %d persisted" % [
+		GLogger.info("人声路径刷新: 重指 %d, 补齐 %d, 清空 %d, 持久化 %d" % [
 			fixed, filled, cleared, persisted
-		], "FileSystemMGR")
+		], "FileSystemManager")
 
 ## 该谱面的 vocal_enabled 是否被用户显式配置过（runtime 配置里存在该键）
 ## 用于区分「用户选过」与「系统按有无音频自动判定的默认值」，后者可随文件变化自动翻转
 func _has_saved_vocal_enabled(chart_key: String) -> bool:
-	if MidiCore == null:
-		return false
 	var cfg: Variant = MidiCore.GetConfig(chart_key)
 	return cfg is Dictionary and (cfg as Dictionary).has("vocal_enabled")
 
@@ -3213,7 +3196,7 @@ func chart_exists_on_disk(chart_id: String) -> bool:
 func get_chart_folder_path(chart_id: String) -> String:
 	# 事先检查 charts_index 是否已初始化
 	if charts_index.is_empty():
-		GLogger.warning("charts_index is empty, cannot locate chart folder", "FileSystemMGR")
+		GLogger.warning("定位谱面文件夹失败: charts_index 为空 chart_id=%s" % chart_id, "FileSystemManager")
 		return ""
 	
 	var result = lookup_chart(chart_id)
@@ -3221,7 +3204,7 @@ func get_chart_folder_path(chart_id: String) -> String:
 		var path: String = result["metadata"].path
 		if not path.is_empty():
 			return path
-	GLogger.warning("Chart folder path not found for ID: %s" % chart_id, "FileSystemMGR")
+	GLogger.warning("未找到谱面文件夹路径: chart_id=%s" % chart_id, "FileSystemManager")
 	return ""
 
 ## 验证文件是否为有效的音频文件
@@ -3235,7 +3218,7 @@ func is_valid_audio_file(file_path: String) -> bool:
 	# 检查文件是否不是空文件
 	var file = FileAccess.open(file_path, FileAccess.READ)
 	if file == null:
-		GLogger.warning("Cannot access audio file: %s" % file_path, "FileSystemMGR")
+		GLogger.warning("无法读取音频文件: %s (err=%d)" % [file_path, FileAccess.get_open_error()], "FileSystemManager")
 		return false
 	
 	var file_size = file.get_length()
@@ -3269,7 +3252,7 @@ func register_chart_hash(chart_hash: String, folder_name: String) -> void:
 ## 重新扫描资源（热重载）
 ## 协程：内部 await _scan_all_resources()，调用方需 await 此函数
 func rescan_resources() -> void:
-	GLogger.info("Rescanning resources...", "FileSystemMGR")
+	GLogger.info("开始重新扫描资源", "FileSystemManager")
 	clear_cover_cache()
 	await _scan_all_resources()
 
@@ -3291,7 +3274,7 @@ func reinitialize_after_storage_change() -> void:
 
 ## 重置内置资源：重新复制默认皮肤、背景图到 user:// 目录；内置谱面直接读取 res://，无需复制
 func reload_default_resources() -> void:
-	GLogger.info("Reloading built-in resources...", "FileSystemMGR")
+	GLogger.info("开始重载内置资源", "FileSystemManager")
 	await await_busy_done()
 
 	# 强制覆盖会重新落一大批封面/背景图；标记缺失时先补上，否则它们会出现在系统相册里
@@ -3309,11 +3292,11 @@ func reload_default_resources() -> void:
 	_task_progress_begin(copy_total)
 
 	# 复制默认皮肤（强制）
-	GLogger.info("Copying default skins...", "FileSystemMGR")
+	GLogger.info("复制默认皮肤", "FileSystemManager")
 	await _copy_directory_recursive_async(SkinManager.DEFAULT_SKINS_SRC, SKINS_DIR, copy_progress)
 
 	# 复制默认背景图（强制）
-	GLogger.info("Copying default backgrounds...", "FileSystemMGR")
+	GLogger.info("复制默认背景图", "FileSystemManager")
 	await _copy_directory_contents_async(DEFAULT_BACKGROUND_SRC, BACKGROUND_DIR, "jpg,jpeg,png,webp", copy_progress)
 	_task_progress_end()
 
@@ -3321,7 +3304,7 @@ func reload_default_resources() -> void:
 	force_full_rescan = true
 	await _scan_all_resources(false)
 
-	GLogger.info("Built-in resources reloaded", "FileSystemMGR")
+	GLogger.info("内置资源重载完成", "FileSystemManager")
 
 ## 验证谱面完整性
 func validate_chart(chart_id: String) -> bool:
@@ -3358,17 +3341,19 @@ func default_cover_if_missing(path: String) -> String:
 ## 返回是否成功；失败记录错误不静默。
 func update_chart_cover_path(chart_id: String, cover_path: String) -> bool:
 	if chart_id.is_empty() or cover_path.is_empty():
-		GLogger.error("update_chart_cover_path: chart_id/cover_path 为空", "FileSystemMGR")
+		GLogger.error("更新谱面封面路径失败: chart_id 或 cover_path 为空 (chart_id=%s)" % chart_id, "FileSystemManager")
 		return false
 	var found := lookup_chart(chart_id)
 	if found.is_empty():
-		GLogger.error("update_chart_cover_path: 找不到谱面 %s" % chart_id, "FileSystemMGR")
+		GLogger.error("更新谱面封面路径失败: 找不到谱面 %s" % chart_id, "FileSystemManager")
 		return false
 	var folder_name := str(found.get("folder_name", ""))
 	var meta: ChartMetadata = found["metadata"]
 	meta.cover_path = cover_path
-	if ChartDB != null and ChartDB.IsOpen():
+	if ChartDB.IsOpen():
 		ChartDB.UpdateChartInfo(folder_name, {"cover_path": cover_path}, 0)
+	else:
+		GLogger.warning("封面路径只更新内存索引，未写入 DB: ChartDB 未打开 folder=%s" % folder_name, "FileSystemManager")
 	invalidate_cover_path_memo()
 	clear_cover_cache()
 	return true
@@ -3456,13 +3441,13 @@ func load_cover_with_cache(path: String) -> Texture2D:
 		texture = load(path)
 	else:
 		if not FileAccess.file_exists(path):
-			GLogger.warning("Cover file not found: %s" % path, "FileSystemMGR")
+			GLogger.warning("封面文件不存在，回退默认封面: %s" % path, "FileSystemManager")
 			return load_cover_with_cache(DEFAULT_COVER_PATH)
 		var image := ImageUtil.load_image_file(path)
 		if image:
 			texture = ImageUtil.create_display_texture(image)
 		else:
-			GLogger.warning("Failed to load cover image: %s" % path, "FileSystemMGR")
+			GLogger.warning("封面图片加载失败，回退默认封面: %s" % path, "FileSystemManager")
 			return load_cover_with_cache(DEFAULT_COVER_PATH)
 
 	if texture:
@@ -3516,7 +3501,7 @@ func get_chart_json_path(chart_id: String) -> String:
 			if FileAccess.file_exists(info_path):
 				return info_path
 			return chart_path.path_join(meta.id + ".json")
-	GLogger.warning("Chart JSON path not found for ID: %s (charts_index has %d entries)" % [chart_id, charts_index.size()], "FileSystemMGR")
+	GLogger.warning("未找到谱面 JSON 路径: chart_id=%s (charts_index 共 %d 条)" % [chart_id, charts_index.size()], "FileSystemManager")
 	return ""
 
 ## 删除单个文件
@@ -3524,19 +3509,19 @@ func get_chart_json_path(chart_id: String) -> String:
 ## 返回: 是否成功删除
 func delete_file(absolute_path: String) -> bool:
 	if absolute_path.is_empty():
-		GLogger.warning("delete_file: path is empty", "FileSystemMGR")
+		GLogger.warning("删除文件失败: 路径为空", "FileSystemManager")
 		return false
 	if absolute_path.begins_with("res://"):
-		GLogger.warning("delete_file: refusing to delete read-only builtin resource: %s" % absolute_path, "FileSystemMGR")
+		GLogger.warning("删除文件失败: 拒绝删除只读内置资源 %s" % absolute_path, "FileSystemManager")
 		return false
 	if not FileAccess.file_exists(absolute_path):
-		GLogger.warning("delete_file: file not found: %s" % absolute_path, "FileSystemMGR")
+		GLogger.warning("删除文件失败: 文件不存在 %s" % absolute_path, "FileSystemManager")
 		return false
 	var err = DirAccess.remove_absolute(absolute_path)
 	if err != OK:
-		GLogger.error("delete_file: failed to delete %s (err %d)" % [absolute_path, err], "FileSystemMGR")
+		GLogger.error("删除文件失败: %s (err=%d)" % [absolute_path, err], "FileSystemManager")
 		return false
-	GLogger.info("Deleted file: %s" % absolute_path, "FileSystemMGR")
+	GLogger.info("已删除文件: %s" % absolute_path, "FileSystemManager")
 	return true
 
 ## 递归删除整个目录及其所有内容
@@ -3544,10 +3529,10 @@ func delete_file(absolute_path: String) -> bool:
 ## 返回: 是否成功删除
 func delete_directory_recursive(absolute_path: String) -> bool:
 	if absolute_path.is_empty():
-		GLogger.warning("delete_directory_recursive: path is empty", "FileSystemMGR")
+		GLogger.warning("删除目录失败: 路径为空", "FileSystemManager")
 		return false
 	if absolute_path.begins_with("res://"):
-		GLogger.warning("delete_directory_recursive: refusing to delete read-only builtin directory: %s" % absolute_path, "FileSystemMGR")
+		GLogger.warning("删除目录失败: 拒绝删除只读内置目录 %s" % absolute_path, "FileSystemManager")
 		return false
 
 	# 手动递归删除（不再依赖外部 rm 命令，避免平台/权限依赖；
@@ -3555,9 +3540,9 @@ func delete_directory_recursive(absolute_path: String) -> bool:
 	var dir = DirAccess.open(absolute_path)
 	if dir == null:
 		if not DirAccess.dir_exists_absolute(absolute_path):
-			GLogger.info("Directory already gone: %s" % absolute_path, "FileSystemMGR")
+			GLogger.debug("目录已不存在: %s" % absolute_path, "FileSystemManager")
 			return true
-		GLogger.warning("delete_directory_recursive: cannot open dir: %s" % absolute_path, "FileSystemMGR")
+		GLogger.warning("删除目录失败: 无法打开目录 %s (err=%d)" % [absolute_path, DirAccess.get_open_error()], "FileSystemManager")
 		return false
 
 	var failed_count := 0
@@ -3571,7 +3556,7 @@ func delete_directory_recursive(absolute_path: String) -> bool:
 			else:
 				var err_f := DirAccess.remove_absolute(full_path)
 				if err_f != OK:
-					GLogger.warning("delete_directory_recursive: failed to remove file (err %d): %s" % [err_f, full_path], "FileSystemMGR")
+					GLogger.warning("删除目录时移除文件失败: %s (err=%d)" % [full_path, err_f], "FileSystemManager")
 					failed_count += 1
 		entry_name = dir.get_next()
 	dir.list_dir_end()
@@ -3579,11 +3564,11 @@ func delete_directory_recursive(absolute_path: String) -> bool:
 	var err = DirAccess.remove_absolute(absolute_path)
 	if err != OK:
 		if failed_count > 0:
-			GLogger.warning("delete_directory_recursive: could not delete dir %s (%d files remain, err %d)" % [absolute_path, failed_count, err], "FileSystemMGR")
+			GLogger.warning("删除目录未完成: %s（%d 个文件未删除, err=%d）" % [absolute_path, failed_count, err], "FileSystemManager")
 		else:
-			GLogger.error("delete_directory_recursive: failed to remove dir %s (err %d)" % [absolute_path, err], "FileSystemMGR")
+			GLogger.error("删除目录失败: %s (err=%d)" % [absolute_path, err], "FileSystemManager")
 		return false
-	GLogger.info("Deleted directory: %s" % absolute_path, "FileSystemMGR")
+	GLogger.info("已删除目录: %s" % absolute_path, "FileSystemManager")
 	return true
 
 ## 从 charts_index 中移除指定 chart_id 对应的条目
@@ -3607,9 +3592,9 @@ func remove_from_charts_index(chart_id: String) -> void:
 				_repoint_hash_after_remove(hash_key, folder_name)
 		# 封面路径记忆按 id 全局存，删一条就要整体作废（见 invalidate_cover_path_memo）
 		invalidate_cover_path_memo()
-		GLogger.info("Removed chart from index: %s (folder: %s)" % [chart_id, folder_name], "FileSystemMGR")
+		GLogger.info("已从索引移除谱面: %s (folder=%s)" % [chart_id, folder_name], "FileSystemManager")
 		return
-	GLogger.warning("remove_from_charts_index: chart_id not found: %s" % chart_id, "FileSystemMGR")
+	GLogger.warning("从索引移除谱面失败: 未找到 chart_id=%s" % chart_id, "FileSystemManager")
 ## 在目录中查找匹配通配符模式（如 "*.mp3"）的所有文件名
 ## 返回文件名列表（非完整路径）
 func find_files_in_dir(dir_path: String, pattern: String) -> PackedStringArray:
@@ -3618,7 +3603,7 @@ func find_files_in_dir(dir_path: String, pattern: String) -> PackedStringArray:
 		return result
 	var d := DirAccess.open(dir_path)
 	if d == null:
-		GLogger.warning("find_files_in_dir: cannot open dir: %s" % dir_path, "FileSystemMGR")
+		GLogger.warning("打开目录失败: %s (err=%d)" % [dir_path, DirAccess.get_open_error()], "FileSystemManager")
 		return result
 	var ext := pattern.replace("*.", ".")
 	d.list_dir_begin()
@@ -3642,11 +3627,11 @@ func delete_chart(chart_id: String) -> bool:
 		return false
 	# 同步移除 DB 中的 chart（含 chart_runtime + 聚合重算），修复原删除残留缓存的洞
 	# 用 folder_name 而非 meta.id/hash 定位：同 hash 可能有多份同名 MIDI 目录，避免误删另一条记录
-	if ChartDB and ChartDB.IsOpen():
+	if ChartDB.IsOpen():
 		ChartDB.RemoveChart(info["folder_name"])
 	clear_cover_cache()
 	invalidate_cover_path_memo()
-	GLogger.info("Deleted chart: %s (folder: %s)" % [chart_id, info["folder_name"]], "FileSystemMGR")
+	GLogger.info("已删除谱面: %s (folder=%s)" % [chart_id, info["folder_name"]], "FileSystemManager")
 	return true
 
 ## 批量删除谱面（DelView 批量删除用）：逐条删目录 + 清内存索引，最后一次性写 DB
@@ -3670,13 +3655,13 @@ func delete_charts_batch(chart_ids: Array) -> Array:
 		_task_progress_set(i)
 		if i % 3 == 0:
 			await get_tree().process_frame
-	if ChartDB and ChartDB.IsOpen() and not db_keys.is_empty():
+	if ChartDB.IsOpen() and not db_keys.is_empty():
 		ChartDB.RemoveAudioFiles(folders)
 		ChartDB.RemoveCharts(db_keys)
 	clear_cover_cache()
 	invalidate_cover_path_memo()
 	_task_progress_end()
-	GLogger.info("Batch deleted %d charts" % removed.size(), "FileSystemMGR")
+	GLogger.info("批量删除谱面完成: %d 个" % removed.size(), "FileSystemManager")
 	return removed
 
 ## 删除单个谱面的文件目录 + 清内存索引（不触碰 DB；DB 由调用方单次/批量提交）
@@ -3686,13 +3671,13 @@ func delete_charts_batch(chart_ids: Array) -> Array:
 func _delete_single_chart_files(chart_id: String, persist_audio: bool = true) -> Dictionary:
 	var result = lookup_chart(chart_id)
 	if result.is_empty():
-		GLogger.warning("delete_chart: chart not found: %s" % chart_id, "FileSystemMGR")
+		GLogger.warning("删除谱面失败: 未找到谱面 %s" % chart_id, "FileSystemManager")
 		return {}
 
 	var folder_name: String = result["folder_name"]
 	var meta: ChartMetadata = result["metadata"]
 	if meta.path.begins_with("res://"):
-		GLogger.warning("delete_chart: builtin chart is read-only: %s" % chart_id, "FileSystemMGR")
+		GLogger.warning("删除谱面失败: 内置谱面只读 %s" % chart_id, "FileSystemManager")
 		return {}
 	var folder_path := meta.path if not meta.path.is_empty() else CHARTS_DIR.path_join(folder_name)
 
@@ -3720,7 +3705,7 @@ func _delete_single_chart_files(chart_id: String, persist_audio: bool = true) ->
 	for i in range(_audio_file_entries.size() - 1, -1, -1):
 		if _audio_file_entries[i].get("folder_name", "") == folder_name:
 			_audio_file_entries.remove_at(i)
-	if ChartDB and ChartDB.IsOpen() and persist_audio:
+	if ChartDB.IsOpen() and persist_audio:
 		ChartDB.RemoveAudioFiles([folder_name])
 
 	# 从 charts_index 移除；哈希映射仅在仍指向被删目录时才清理，并尝试指向同 hash 的剩余目录
@@ -3788,7 +3773,7 @@ func release_vocal_lock(chart_id: String) -> void:
 func _release_vocal_lock(chart_keys: Array) -> void:
 	if chart_keys.is_empty():
 		return
-	if MeltySynth == null or not MeltySynth.has_method("get_current_key"):
+	if not MeltySynth.has_method("get_current_key"):
 		return
 	var current_key: String = str(MeltySynth.get_current_key())
 	if current_key.is_empty() or not chart_keys.has(current_key):
@@ -3797,12 +3782,12 @@ func _release_vocal_lock(chart_keys: Array) -> void:
 		MeltySynth.stop_transport()
 	if MeltySynth.has_method("unload_vocal"):
 		MeltySynth.unload_vocal()
-	GLogger.info("Released player vocal lock before delete: %s" % current_key, "FileSystemMGR")
+	GLogger.info("删除前已释放播放器人声占用: %s" % current_key, "FileSystemManager")
 
 ## 删除音频文件，并从 audio_files_index 移除；同步清理引用该文件的 MidiData 人声配置
 func delete_audio(file_path: String) -> bool:
 	if file_path.begins_with("res://"):
-		GLogger.warning("delete_audio: refusing to delete read-only builtin audio: %s" % file_path, "FileSystemMGR")
+		GLogger.warning("删除音频失败: 拒绝删除只读内置音频 %s" % file_path, "FileSystemManager")
 		return false
 	# 先只读解析引用关系（folder + chart_id），用于删文件前释放播放锁——
 	# 人声正在播放时 Windows 上文件删不掉（err 1），必须先让播放器卸载 decoder。
@@ -3846,7 +3831,7 @@ func delete_audio(file_path: String) -> bool:
 				vocal_files_index.erase(fn)
 			else:
 				vocal_files_index[fn] = next_path
-	if ChartDB and ChartDB.IsOpen():
+	if ChartDB.IsOpen():
 		ChartDB.RemoveAudioFileByPath(file_path)
 	_clear_vocal_config_for_deleted_audio(file_path, affected_chart_ids)
 	return true
@@ -3856,16 +3841,18 @@ func _clear_vocal_config_for_deleted_audio(file_path: String, chart_ids: Array[S
 	if chart_ids.is_empty():
 		return
 	for chart_id in chart_ids:
-		var midi = DataMGR.get_midi_by_id(chart_id) if DataMGR != null else null
+		var midi = DataMGR.get_midi_by_id(chart_id)
 		if midi == null:
-			GLogger.warning("Cannot find MIDI data for deleted audio: %s (chart: %s)" % [file_path, chart_id], "FileSystemMGR")
+			GLogger.warning("已删音频找不到对应 MIDI 数据，无法清理人声配置: %s (chart=%s)" % [file_path, chart_id], "FileSystemManager")
 			continue
 		if midi.vocal_file_path != file_path:
 			continue
 		midi.vocal_file_path = ""
 		midi.vocal_enabled = false
-		if MidiCore != null and MidiCore.UpdateConfig(chart_id, midi.export_runtime_config()):
-			GLogger.info("Cleared vocal config for chart %s after audio deletion: %s" % [chart_id, file_path], "FileSystemMGR")
+		if MidiCore.UpdateConfig(chart_id, midi.export_runtime_config()):
+			GLogger.info("已清除谱面 %s 的人声配置（音频已删除）: %s" % [chart_id, file_path], "FileSystemManager")
+		else:
+			GLogger.warning("清除谱面人声配置失败: chart=%s" % chart_id, "FileSystemManager")
 
 ## 删除 SF2 音源文件，并从 soundfonts_index 移除
 func delete_soundfont(file_path: String) -> bool:

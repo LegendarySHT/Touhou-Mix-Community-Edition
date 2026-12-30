@@ -60,8 +60,7 @@ func _ready() -> void:
 		return
 	add_to_group("singleton")
 	_load_config_parameters()
-	if EvtBus:
-		EvtBus.config_changed.connect(_on_config_changed)
+	EvtBus.config_changed.connect(_on_config_changed)
 
 func set_screen_size(width: float) -> void:
 	screen_width = width
@@ -132,9 +131,14 @@ func get_current_chart_fingerprint() -> String:
 ## 诊断用：导出当前输出谱面音符数组（与桌面复算工具同格式）。仅本地诊断开关开启时调用。
 func dump_current_chart_array(path: String) -> bool:
 	if _core == null or _output_snapshot.is_empty():
+		GLogger.warning("回放谱面诊断导出跳过: 核心或输出快照未就绪", "KeySequenceManager")
 		return false
 	var config: Dictionary = _output_snapshot.get("config", {})
 	if not config.has("lane_count"):
+		GLogger.warning("回放谱面诊断导出跳过: 输出快照缺少 lane_count", "KeySequenceManager")
+		return false
+	if _core.GameSeqCount <= 0:
+		GLogger.warning("回放谱面诊断导出跳过: 输出谱面为空", "KeySequenceManager")
 		return false
 	return _core.DumpChartArray(path, int(config["lane_count"]))
 
@@ -202,13 +206,13 @@ func _run_generate(chart_path: String, enabled_indices: PackedInt32Array,
 	var core := _get_core()
 	_configure_core(core, config, timebase, bpm_timeline_data)
 	if not core.RunGenerateGatherFromPath(chart_path, enabled_indices):
-		push_error("[KSM] generate failed: MidiCore has no parse cache for %s" % chart_path)
+		GLogger.error("键序列生成失败: MidiCore 缺少解析缓存 %s" % chart_path, "KeySequenceManager")
 		_cache_key = ""
 		_output_snapshot = {}
 		return
 	_cache_key = cache_key
 	_output_snapshot = snapshot
-	GLogger.debug("KSM generate done, seq=%d" % core.GameSeqCount, "KSM")
+	GLogger.debug("键序列生成完成: seq=%d" % core.GameSeqCount, "KeySequenceManager")
 
 func _build_cache_key(midi_id: String, enabled_indices: PackedInt32Array, config: Dictionary) -> String:
 	# 自定义 Godot 构建的 PackedInt32Array 无 hash()；用手动滚动哈希（确定性，同内容必同键）
@@ -261,7 +265,7 @@ func generate_keys_async(chart_path: String, enabled_indices: PackedInt32Array,
 					bpm_timeline_data, snapshot)
 			)
 		_output_snapshot = snapshot
-		GLogger.debug("KSM generate HIT cache, seq=%d" % _get_core().GameSeqCount, "KSM")
+		GLogger.debug("键序列生成命中缓存: seq=%d" % _get_core().GameSeqCount, "KeySequenceManager")
 		return -1
 	return await _launch_generate_task(func():
 		_run_generate(chart_path, packed, cache_key, config, timebase, bpm_timeline_data, snapshot)

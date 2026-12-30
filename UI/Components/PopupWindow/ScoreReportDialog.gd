@@ -31,21 +31,15 @@ func _ready() -> void:
 	for node in [_title_label, _message_label, _hint_label]:
 		(node as Control).auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	_input_edit.set_auto_translate_mode(Control.AUTO_TRANSLATE_MODE_DISABLED)
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
-	else:
-		push_warning("ScoreReportDialog: ThemeMGR 不可用，未能注册主题刷新")
+	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 
 func _exit_tree() -> void:
-	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+	if I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.disconnect(_on_language_changed)
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
-	else:
-		push_warning("ScoreReportDialog: ThemeMGR 不可用，跳过主题注销")
+	ThemeMGR.unregister_theme_applier(self)
 
 ## 打开举报弹窗：title/message/placeholder 为界面词条模板（raw key），message_args 为格式化参数；重置输入与提示
 func open(title: String = "举报成绩",
@@ -62,9 +56,7 @@ func open(title: String = "举报成绩",
 	_input_edit.text = ""
 	_set_hint("")
 	visible = true
-	if FocusMGR == null:
-		push_warning("ScoreReportDialog: FocusMGR 不可用，跳过焦点设置")
-	elif FocusMGR.is_keyboard_mode():
+	if FocusMGR.is_keyboard_mode():
 		call_deferred(&"_focus_input")
 
 ## 按当前语言刷新标题/正文/输入框占位

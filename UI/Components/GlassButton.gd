@@ -8,14 +8,12 @@ const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 
 
 func _ready() -> void:
-	if ThemeMGR != null:
-		ThemeMGR.register_theme_applier(self)
+	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 
 
 func _exit_tree() -> void:
-	if ThemeMGR != null:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 
 func apply_theme() -> void:

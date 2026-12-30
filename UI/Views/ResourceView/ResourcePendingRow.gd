@@ -15,10 +15,9 @@ func _ready() -> void:
 	%Name.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	%RemoveBtn.icon = StoreIconsLib.close()
 	%RemoveBtn.pressed.connect(func() -> void: remove_requested.emit(item))
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
-		apply_theme()
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	ThemeMGR.register_theme_applier(self)
+	apply_theme()
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 	if not item.is_empty():
 		_apply()
@@ -43,7 +42,7 @@ func _on_language_changed(_language_index: int) -> void:
 
 
 func apply_theme() -> void:
-	if not _has_ready or not ThemeMGR:
+	if not _has_ready:
 		return
 	custom_minimum_size.y = 40.0
 	%Name.offset_left = 12.0
@@ -108,5 +107,4 @@ func _remove_box(state: String) -> StyleBoxFlat:
 
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)

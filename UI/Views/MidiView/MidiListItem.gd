@@ -59,9 +59,8 @@ func _ready() -> void:
 	# 状态、作者与上传信息为业务数据，关闭自动翻译原样显示
 	for node in [%State, %Author, %UploadInfo, %MidiName]:
 		(node as Control).auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
-	if EvtBus:
-		EvtBus.config_changed.connect(_on_config_changed)
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	EvtBus.config_changed.connect(_on_config_changed)
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 	ThemeMGR.register_theme_applier(self)
 	apply_theme()
@@ -69,7 +68,7 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	ThemeMGR.unregister_theme_applier(self)
-	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+	if I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.disconnect(_on_language_changed)
 
 

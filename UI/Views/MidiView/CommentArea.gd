@@ -45,7 +45,7 @@ func _ready() -> void:
 	_was_online_ready = _is_online_ready()
 	_set_interaction_enabled(false)
 	_set_counts(0, 0)
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 	ThemeMGR.register_theme_applier(self)
 	apply_theme()
@@ -53,7 +53,7 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
-	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+	if I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.disconnect(_on_language_changed)
 	ThemeMGR.unregister_theme_applier(self)
 

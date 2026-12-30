@@ -29,7 +29,7 @@ func _ready():
 	%DifficultySelect.get_popup().about_to_popup.connect(_on_difficulty_popup_about_to_show)
 	%TrackPresetSelect.get_popup().about_to_popup.connect(_on_track_preset_popup_about_to_show)
 
-	if EvtBus and not EvtBus.config_changed.is_connected(_on_config_changed):
+	if not EvtBus.config_changed.is_connected(_on_config_changed):
 		EvtBus.config_changed.connect(_on_config_changed)
 
 	_sync_mode_from_config()
@@ -42,7 +42,7 @@ func _ready():
 
 
 func _exit_tree() -> void:
-	if EvtBus and EvtBus.config_changed.is_connected(_on_config_changed):
+	if EvtBus.config_changed.is_connected(_on_config_changed):
 		EvtBus.config_changed.disconnect(_on_config_changed)
 	ThemeMGR.unregister_theme_applier(self)
 
@@ -361,9 +361,9 @@ func _on_mode_selected(index: int) -> void:
 	ServiceHub.config.set_value_and_notify("auto_mode", value)
 	var save_ok := ServiceHub.config.save_config(ConfigManager.USER_CONFIG_PATH)
 	if not save_ok:
-		GLogger.warning("Failed to persist Playback.auto_mode to user config", "OptionUI")
+		GLogger.warning("保存 auto_mode 到用户配置失败", "OptionPanel")
 	else:
-		GLogger.info("Playback.auto_mode set to %d" % value, "OptionUI")
+		GLogger.info("auto_mode 已设为 %d" % value, "OptionPanel")
 
 ## 刷新难度预设下拉项并恢复当前选中态
 func _sync_difficulty_from_config() -> void:
@@ -377,7 +377,7 @@ func _sync_difficulty_from_config() -> void:
 		%DifficultySelect.add_item(String(preset.get("name", "")), int(preset.get("id", -1)))
 		%DifficultySelect.set_item_auto_translate_mode(i, Control.AUTO_TRANSLATE_MODE_DISABLED)
 	if %DifficultySelect.item_count == 0:
-		GLogger.warning("没有可显示的难度预设", "OptionUI")
+		GLogger.warning("没有可显示的难度预设", "OptionPanel")
 	else:
 		var idx: int = %DifficultySelect.get_item_index(difficulty_id)
 		if idx < 0:
@@ -407,7 +407,7 @@ func _on_difficulty_selected(index: int) -> void:
 	var applied := GameplayPresets.apply_preset(difficulty_id, true)
 	_is_syncing_difficulty_ui = false
 	if not applied:
-		GLogger.warning("应用难度预设失败: %d" % difficulty_id, "OptionUI")
+		GLogger.warning("应用难度预设失败: id=%d" % difficulty_id, "OptionPanel")
 		_sync_difficulty_from_config()
 
 ## 刷新音轨预设选项（显示各档位对应的启用音轨编号）
@@ -458,9 +458,9 @@ func _on_track_preset_selected(index: int) -> void:
 		return
 	var result := TrackPresets.apply_to_midi(midi, level, true)
 	if not bool(result.get("ok", false)):
-		GLogger.warning("应用音轨预设失败: level=%d" % level, "OptionUI")
+		GLogger.warning("应用音轨预设失败: level=%d" % level, "OptionPanel")
 	if not bool(result.get("persisted", false)):
-		GLogger.warning("保存音轨预设配置失败: %s" % midi.chart_key, "OptionUI")
+		GLogger.warning("保存音轨预设配置失败: %s" % midi.chart_key, "OptionPanel")
 	refresh_track_preset()
 	if GlobalNodes.midi_view != null and is_instance_valid(GlobalNodes.midi_view) \
 			and GlobalNodes.midi_view.has_method("_refresh_selected_note_stats"):
@@ -504,6 +504,6 @@ func _on_limit_selected(index: int) -> void:
 	ServiceHub.config.set_value_and_notify(LIMIT_CFG_KEY, selected_id)
 	var save_ok := ServiceHub.config.save_config(ConfigManager.USER_CONFIG_PATH)
 	if not save_ok:
-		GLogger.warning("Failed to persist limit mode to user config", "OptionUI")
+		GLogger.warning("保存 limit_mode 到用户配置失败", "OptionPanel")
 	else:
-		GLogger.info("Limit mode set to %d" % selected_id, "OptionUI")
+		GLogger.info("limit_mode 已设为 %d" % selected_id, "OptionPanel")

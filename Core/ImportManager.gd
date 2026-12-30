@@ -100,7 +100,7 @@ func process_startup_files() -> bool:
 	_startup_done = true
 	if files.is_empty():
 		return true
-	GLogger.info("启动导入文件 %d 个：%s" % [files.size(), str(files)], "ImportMGR")
+	GLogger.info("启动导入文件 %d 个: %s" % [files.size(), str(files)], "ImportManager")
 
 	var result := await _process_files(files, true)
 	_drain_queue.call_deferred()
@@ -119,9 +119,10 @@ func _on_files_dropped(files: PackedStringArray) -> void:
 
 ## AndroidBridge 推送的文件路径（content:// 已在 Java 侧复制为本地缓存文件）
 func _on_android_file_open(path: String) -> void:
-	GLogger.info("收到 Android 导入文件：%s（存在=%s）" % [path, str(FileAccess.file_exists(path))], "ImportMGR")
 	if path.is_empty() or not FileAccess.file_exists(path):
+		GLogger.warning("忽略无效的 Android 导入文件: %s" % path, "ImportManager")
 		return
+	GLogger.info("收到 Android 导入文件: %s" % path, "ImportManager")
 	_enqueue_files([path])
 
 ## 把运行期文件放入串行队列
@@ -150,8 +151,7 @@ func _process_files(files: Array, startup: bool) -> Dictionary:
 	_busy = true
 	_startup_import_active = startup
 	# 打歌页等监听方收到后先正常退出（PlayView 会走中途退出流程）
-	if EvtBus != null:
-		EvtBus.emit_import_started()
+	EvtBus.emit_import_started()
 	var acc := {
 		"ok": true,
 		"changed": false,
@@ -216,7 +216,7 @@ func _process_files(files: Array, startup: bool) -> Dictionary:
 
 func _import_path(path: String, startup: bool) -> Dictionary:
 	if not FileAccess.file_exists(path):
-		_notify("导入失败：文件不存在（%s）", [path.get_file()])
+		_notify("导入失败：文件不存在（%s）", [path.get_file()], true)
 		return {"ok": false}
 
 	var ext := path.get_extension().to_lower()
@@ -229,7 +229,7 @@ func _import_path(path: String, startup: bool) -> Dictionary:
 	if AUDIO_EXTS.has(ext):
 		return _import_audio_file(path)
 
-	_notify("导入失败：不支持的文件类型（%s）", [path.get_file()])
+	_notify("导入失败：不支持的文件类型（%s）", [path.get_file()], true)
 	return {"ok": false}
 
 # ============================================================
@@ -240,12 +240,12 @@ func _import_path(path: String, startup: bool) -> Dictionary:
 func _import_midi_file(path: String) -> Dictionary:
 	var entry_hash := FileAccess.get_md5(path).to_lower()
 	if entry_hash.is_empty():
-		_notify("导入失败：无法读取 MIDI 文件（%s）", [path.get_file()])
+		_notify("导入失败：无法读取 MIDI 文件（%s）", [path.get_file()], true)
 		return {"ok": false}
 
 	var existing := _find_chart_folder_by_hash(entry_hash)
 	if not existing.is_empty():
-		_notify("导入失败：谱面已存在（%s）", [path.get_file()])
+		_notify("导入失败：谱面已存在（%s）", [path.get_file()], true)
 		# 已存在也算“目标明确”：失败提示照常弹，但仍跳到已有谱面的 MidiView
 		return {
 			"ok": false,
@@ -256,7 +256,7 @@ func _import_midi_file(path: String) -> Dictionary:
 
 	var folder := _create_chart_folder_from_file(path, entry_hash, path.get_file().get_basename())
 	if folder.is_empty():
-		_notify("导入失败：无法创建谱面文件夹（%s）", [path.get_file()])
+		_notify("导入失败：无法创建谱面文件夹（%s）", [path.get_file()], true)
 		return {"ok": false}
 
 	_notify("已导入歌曲：%s", [path.get_file().get_basename()])
@@ -271,14 +271,16 @@ func _import_soundfont_file(path: String) -> Dictionary:
 	var file_name := path.get_file()
 	var dest := FileSystemManager.SOUNDFONT_DIR.path_join(file_name)
 	if _is_same_path(path, dest):
-		_notify("导入失败：音源已存在（%s）", [file_name])
+		_notify("导入失败：音源已存在（%s）", [file_name], true)
 		return {"ok": false}
 	if FileAccess.file_exists(dest):
 		if _files_equal(path, dest):
-			_notify("导入失败：音源已存在（%s）", [file_name])
+			_notify("导入失败：音源已存在（%s）", [file_name], true)
 			return {"ok": false}
-	if DirAccess.copy_absolute(path, dest) != OK:
-		_notify("导入失败：无法写入音源目录（%s）", [file_name])
+	var copy_err := DirAccess.copy_absolute(path, dest)
+	if copy_err != OK:
+		_notify("导入失败：无法写入音源目录（%s）", [file_name], true)
+		GLogger.warning("复制音源失败: %s -> %s (错误码 %d)" % [path, dest, copy_err], "ImportManager")
 		return {"ok": false}
 	_notify("已导入音源：%s", [file_name])
 	return {"ok": true, "soundfonts": [file_name.get_basename()]}
@@ -289,7 +291,7 @@ func _import_audio_file(path: String) -> Dictionary:
 	var entry_hash := stem.to_lower()
 	var folder := _find_chart_folder_by_hash(entry_hash)
 	if folder.is_empty():
-		_notify("导入失败：找不到与文件名匹配的谱面（文件名需为 MIDI 哈希）")
+		_notify("导入失败：找不到与文件名匹配的谱面（文件名需为 MIDI 哈希）", [], true)
 		return {"ok": false}
 
 	var ext := path.get_extension().to_lower()
@@ -297,7 +299,7 @@ func _import_audio_file(path: String) -> Dictionary:
 	var dest := chart_dir.path_join("vocal." + ext)
 	if FileAccess.file_exists(dest):
 		if _files_equal(path, dest):
-			_notify("导入失败：人声音频已存在（%s）", [path.get_file()])
+			_notify("导入失败：人声音频已存在（%s）", [path.get_file()], true)
 			return {
 				"ok": false,
 				"chart_folders": [folder],
@@ -305,8 +307,10 @@ func _import_audio_file(path: String) -> Dictionary:
 				"nav_folder": folder,
 			}
 
-	if DirAccess.copy_absolute(path, dest) != OK:
-		_notify("导入失败：无法写入人声音频（%s）", [path.get_file()])
+	var copy_err := DirAccess.copy_absolute(path, dest)
+	if copy_err != OK:
+		_notify("导入失败：无法写入人声音频（%s）", [path.get_file()], true)
+		GLogger.warning("复制人声音频失败: %s -> %s (错误码 %d)" % [path, dest, copy_err], "ImportManager")
 		return {"ok": false}
 	_notify("已导入人声音频：%s", [path.get_file()])
 	return {
@@ -329,14 +333,13 @@ func _apply_nav_target(nav: Variant, startup: bool) -> void:
 	if startup:
 		NavigationState.save(album_id, song_id, midi_id)
 		return
-	if DataMGR != null and DataMGR.is_loading:
+	if DataMGR.is_loading:
 		await DataMGR.data_loaded
 	for _i in range(10):
-		if UiStatMGR != null and UiStatMGR._data_ready:
+		if UiStatMGR._data_ready:
 			break
 		await get_tree().process_frame
-	if UiStatMGR != null:
-		UiStatMGR.navigate_to_album_song(album_id, song_id, midi_id)
+	UiStatMGR.navigate_to_album_song(album_id, song_id, midi_id)
 
 ## 新导入的本地 MIDI：info.json 固定使用 album_local / song_{hash} / hash
 func _local_chart_nav(hash_str: String) -> Dictionary:
@@ -356,6 +359,8 @@ func _read_chart_nav(folder: String, fallback_hash: String) -> Dictionary:
 	if f != null:
 		var parsed = JSON.parse_string(f.get_as_text())
 		f.close()
+		if not (parsed is Dictionary):
+			GLogger.warning("解析谱面 info.json 失败: %s" % info_path, "ImportManager")
 		if parsed is Dictionary:
 			var data: Dictionary = parsed
 			var song = data.get("song")
@@ -369,7 +374,7 @@ func _read_chart_nav(folder: String, fallback_hash: String) -> Dictionary:
 				h = str(data.get("_id", ""))
 			if not h.is_empty():
 				midi_id = h
-	if (album_id.is_empty() or song_id.is_empty()) and ChartDB != null and ChartDB.IsOpen():
+	if (album_id.is_empty() or song_id.is_empty()) and ChartDB.IsOpen():
 		var jd: Dictionary = ChartDB.GetChartJson(folder)
 		if not jd.is_empty():
 			if album_id.is_empty():
@@ -390,7 +395,7 @@ func _read_chart_nav(folder: String, fallback_hash: String) -> Dictionary:
 func _import_zip(path: String, startup: bool) -> Dictionary:
 	var plan := await _scan_zip_plan(path)
 	if not bool(plan.get("ok", false)):
-		_notify("导入失败：%s", [I18n.t(str(plan.get("error", "压缩包结构异常")))])
+		_notify("导入失败：%s", [I18n.t(str(plan.get("error", "压缩包结构异常")))], true)
 		return {"ok": false}
 
 	if not await _confirm_zip_import(plan, startup):
@@ -399,7 +404,7 @@ func _import_zip(path: String, startup: bool) -> Dictionary:
 
 	var result := await _execute_zip_plan(path, plan)
 	if result.has("error"):
-		_notify("导入失败：%s", [I18n.t(str(result.get("error", "压缩包内容写入失败")))])
+		_notify("导入失败：%s", [I18n.t(str(result.get("error", "压缩包内容写入失败")))], true)
 		return result
 	_notify(_build_zip_result_text(plan, result))
 
@@ -413,6 +418,7 @@ func _import_zip(path: String, startup: bool) -> Dictionary:
 func _scan_zip_plan(path: String) -> Dictionary:
 	var zip := ZIPReader.new()
 	if zip.open(path) != OK:
+		GLogger.warning("无法打开压缩包: %s" % path, "ImportManager")
 		return {"ok": false, "error": "无法打开压缩包"}
 	var entries := _collect_zip_entries(zip)
 	if entries.is_empty():
@@ -435,7 +441,7 @@ func _scan_zip_plan(path: String) -> Dictionary:
 		return plan
 	if _counts_total(plan.get("counts", {})) == 0 and not bool(plan.get("has_config", false)):
 		return {"ok": false, "error": "压缩包内没有可导入内容"}
-	GLogger.info("压缩包解析完成：%s，配置文件=%s" % [str(plan.get("counts", {})), str(plan.get("has_config", false))], "ImportMGR")
+	GLogger.info("压缩包解析完成: %s, 配置文件=%s" % [str(plan.get("counts", {})), str(plan.get("has_config", false))], "ImportManager")
 	return plan
 
 ## 收集并规范化 ZIP 内文件条目（忽略目录项、系统垃圾文件、越界路径）
@@ -767,6 +773,7 @@ func _execute_zip_plan(path: String, plan: Dictionary) -> Dictionary:
 
 	var zip := ZIPReader.new()
 	if zip.open(path) != OK:
+		GLogger.warning("无法打开压缩包: %s" % path, "ImportManager")
 		return {"ok": false, "error": "无法打开压缩包", "skipped": 0, "failed": 1}
 
 	var ui := _show_progress("正在导入，请稍后", jobs.size())
@@ -857,7 +864,7 @@ func _build_zip_jobs(plan: Dictionary) -> Array[Dictionary]:
 			"theme.ini":
 				cfg_dest = PathHelper.get_user_theme_path()
 			_:
-				GLogger.error("未知配置文件名: %s" % cfg_name, "ImportMGR")
+				GLogger.error("未知配置文件名: %s" % cfg_name, "ImportManager")
 				continue
 		jobs.append({"kind": "file", "orig": cfg["orig"], "dest": cfg_dest})
 	return jobs
@@ -953,14 +960,14 @@ func _prompt_restart() -> void:
 func _refresh_resources(acc: Dictionary) -> void:
 	var fsm := ServiceHub.fs
 	if fsm == null:
+		GLogger.warning("FileSystemManager 未就绪，跳过导入后的资源刷新", "ImportManager")
 		return
 
 	# 覆盖过 MIDI 时清掉解析缓存，避免继续使用旧音符数据
 	var chart_folders: Array = acc.get("chart_folders", [])
-	if MidiCore != null:
-		for folder in chart_folders:
-			var midi_path := FileSystemManager.CHARTS_DIR.path_join(str(folder)).path_join("song.mid")
-			MidiCore.DropParsed(midi_path)
+	for folder in chart_folders:
+		var midi_path := FileSystemManager.CHARTS_DIR.path_join(str(folder)).path_join("song.mid")
+		MidiCore.DropParsed(midi_path)
 
 	var ui := _show_progress("正在更新资源，请稍后", 1)
 	var bar: ProgressBar = ui.get("bar")
@@ -1067,14 +1074,18 @@ func _collect_existing_chart_hashes() -> Dictionary:
 func _create_chart_folder_from_file(midi_src: String, hash_str: String, chart_name: String) -> String:
 	var folder := _new_chart_folder_name(hash_str, chart_name)
 	var chart_dir := FileSystemManager.CHARTS_DIR.path_join(folder)
-	if DirAccess.make_dir_recursive_absolute(chart_dir) != OK:
+	var mkdir_err := DirAccess.make_dir_recursive_absolute(chart_dir)
+	if mkdir_err != OK:
+		GLogger.warning("创建谱面目录失败: %s (错误码 %d)" % [chart_dir, mkdir_err], "ImportManager")
 		return ""
 	var info_path := chart_dir.path_join("info.json")
 	if not _write_chart_info(info_path, hash_str, chart_name):
 		_cleanup_failed_chart(chart_dir, info_path)
 		return ""
 	var midi_dst := chart_dir.path_join("song.mid")
-	if DirAccess.copy_absolute(midi_src, midi_dst) != OK:
+	var copy_err := DirAccess.copy_absolute(midi_src, midi_dst)
+	if copy_err != OK:
+		GLogger.warning("复制谱面 MIDI 失败: %s -> %s (错误码 %d)" % [midi_src, midi_dst, copy_err], "ImportManager")
 		_cleanup_failed_chart(chart_dir, info_path)
 		return ""
 	return folder
@@ -1083,7 +1094,9 @@ func _create_chart_folder_from_file(midi_src: String, hash_str: String, chart_na
 func _create_chart_folder_from_bytes(hash_str: String, chart_name: String, bytes: PackedByteArray) -> String:
 	var folder := _new_chart_folder_name(hash_str, chart_name)
 	var chart_dir := FileSystemManager.CHARTS_DIR.path_join(folder)
-	if DirAccess.make_dir_recursive_absolute(chart_dir) != OK:
+	var mkdir_err := DirAccess.make_dir_recursive_absolute(chart_dir)
+	if mkdir_err != OK:
+		GLogger.warning("创建谱面目录失败: %s (错误码 %d)" % [chart_dir, mkdir_err], "ImportManager")
 		return ""
 	var info_path := chart_dir.path_join("info.json")
 	if not _write_chart_info(info_path, hash_str, chart_name):
@@ -1135,6 +1148,7 @@ func _write_chart_info(info_path: String, hash_str: String, chart_name: String) 
 	ChartNormalizer.cleanup_types_recursive(data)
 	var f := FileAccess.open(info_path, FileAccess.WRITE)
 	if f == null:
+		GLogger.warning("写入谱面 info.json 失败: %s (错误码 %d)" % [info_path, FileAccess.get_open_error()], "ImportManager")
 		return false
 	f.store_string(JSON.stringify(data, "\t", false))
 	f.close()
@@ -1152,11 +1166,13 @@ func _patch_chart_info_hash(info_path: String, hash_str: String, chart_name: Str
 		return
 	var f := FileAccess.open(info_path, FileAccess.READ)
 	if f == null:
+		GLogger.warning("读取谱面 info.json 失败，跳过 hash 补写: %s (错误码 %d)" % [info_path, FileAccess.get_open_error()], "ImportManager")
 		return
 	var text := f.get_as_text()
 	f.close()
 	var parsed = JSON.parse_string(text)
 	if parsed == null or not parsed is Dictionary:
+		GLogger.warning("谱面 info.json 无法解析，改用新元数据覆盖: %s" % info_path, "ImportManager")
 		_write_chart_info(info_path, hash_str, chart_name)
 		return
 	var data: Dictionary = parsed
@@ -1171,6 +1187,7 @@ func _patch_chart_info_hash(info_path: String, hash_str: String, chart_name: Str
 		return
 	var out := FileAccess.open(info_path, FileAccess.WRITE)
 	if out == null:
+		GLogger.warning("补写谱面 info.json 的 hash 失败: %s (错误码 %d)" % [info_path, FileAccess.get_open_error()], "ImportManager")
 		return
 	out.store_string(JSON.stringify(data, "\t", false))
 	out.close()
@@ -1187,10 +1204,13 @@ func _zip_chart_target_folder(folder: String, hash_str: String) -> String:
 func _write_bytes_chunked(bytes: PackedByteArray, dest: String) -> bool:
 	var parent := dest.get_base_dir()
 	if not parent.is_empty() and not DirAccess.dir_exists_absolute(parent):
-		if DirAccess.make_dir_recursive_absolute(parent) != OK:
+		var mkdir_err := DirAccess.make_dir_recursive_absolute(parent)
+		if mkdir_err != OK:
+			GLogger.warning("创建导入目标目录失败: %s (错误码 %d)" % [parent, mkdir_err], "ImportManager")
 			return false
 	var f := FileAccess.open(dest, FileAccess.WRITE)
 	if f == null:
+		GLogger.warning("写入导入文件失败: %s (错误码 %d)" % [dest, FileAccess.get_open_error()], "ImportManager")
 		return false
 	var total := bytes.size()
 	if total == 0:
@@ -1215,6 +1235,7 @@ func _read_zip_json_hash(zip: ZIPReader, entry: String) -> String:
 		bytes = bytes.slice(3)
 	var parsed = JSON.parse_string(bytes.get_string_from_utf8())
 	if parsed == null or not parsed is Dictionary:
+		GLogger.warning("解析压缩包内 info.json 失败，回退按 MIDI 计算 hash: %s" % entry, "ImportManager")
 		return ""
 	var data: Dictionary = parsed
 	var h := str(data.get("hash", ""))
@@ -1230,6 +1251,7 @@ func _md5_bytes(bytes: PackedByteArray) -> String:
 		return ""
 	var ctx := HashingContext.new()
 	if ctx.start(HashingContext.HASH_MD5) != OK:
+		GLogger.error("初始化 MD5 哈希上下文失败", "ImportManager")
 		return ""
 	ctx.update(bytes)
 	return ctx.finish().hex_encode().to_lower()
@@ -1269,10 +1291,10 @@ func _connect_android_plugin() -> void:
 		if _android_retry_frames < ANDROID_PLUGIN_RETRY_FRAMES:
 			_connect_android_plugin.call_deferred()
 		else:
-			GLogger.warning("AndroidBridge singleton never became available; 打开方式导入不可用", "ImportMGR")
+			GLogger.warning("AndroidBridge 单例不可用，打开方式导入功能不可用", "ImportManager")
 		return
 	var plugin := _android_plugin
-	GLogger.info("AndroidBridge 已就绪（file_open_requested=%s）" % str(plugin.has_signal("file_open_requested")), "ImportMGR")
+	GLogger.info("AndroidBridge 已就绪（file_open_requested=%s）" % str(plugin.has_signal("file_open_requested")), "ImportManager")
 	if plugin.has_signal("file_open_requested"):
 		if not plugin.is_connected("file_open_requested", _on_android_file_open):
 			plugin.connect("file_open_requested", _on_android_file_open)
@@ -1292,7 +1314,7 @@ func _pull_android_pending() -> void:
 		return
 	var path := str(_android_plugin.call("consume_pending_open_file"))
 	if not path.is_empty():
-		GLogger.info("拉取 Android 待导入文件：%s" % path, "ImportMGR")
+		GLogger.info("拉取 Android 待导入文件: %s" % path, "ImportManager")
 		_on_android_file_open(path)
 
 ## 等待插件方法注册完成后再拉取（单例注册早于方法注册）
@@ -1308,7 +1330,7 @@ func _pull_android_pending_when_ready() -> void:
 			_pull_android_pending()
 			return
 		await get_tree().process_frame
-	GLogger.warning("AndroidBridge 未暴露 consume_pending_open_file，无法拉取启动文件", "ImportMGR")
+	GLogger.warning("AndroidBridge 未暴露 consume_pending_open_file，无法拉取启动文件", "ImportManager")
 
 ## Android 侧插件是 JNISingleton：@UsedByGodot 方法不在 get_method_list 里，
 ## 不能用 has_method 判断，必须走它绑定的 has_java_method。
@@ -1321,10 +1343,13 @@ func _plugin_has_java_method(method: String) -> bool:
 
 ## 统一提示：顶部横幅 + 日志
 ## text 为原文模板 key，args 为格式化参数；横幅在显示时按当前语言格式化
-func _notify(text: String, args: Array = []) -> void:
-	GLogger.info(I18n.fmt(text, args), "ImportMGR")
-	if EvtBus != null:
-		EvtBus.notify(text, Callable(), args)
+func _notify(text: String, args: Array = [], is_warning: bool = false) -> void:
+	var message := I18n.fmt(text, args)
+	if is_warning:
+		GLogger.warning(message, "ImportManager")
+	else:
+		GLogger.info(message, "ImportManager")
+	EvtBus.notify(text, Callable(), args)
 
 func _append_unique(arr: Array, value: String) -> void:
 	if value.is_empty():

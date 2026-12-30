@@ -85,7 +85,7 @@ func load_album_for_split(album_id: String) -> void:
 func _ready() -> void:
 	# 获取管理器引用
 	if not data_manager or not event_bus:
-		push_error("SongView: Missing manager instances")
+		GLogger.error("管理器实例缺失: data_manager 或 event_bus 为空", "SongView")
 		return
 
 	work_state = UIStateManager.UIState.SONG_VIEW
@@ -125,9 +125,8 @@ func _ready() -> void:
 	super._ready()
 
 	# 注册主题色应用器，由 ThemeManager 在主题切换时广播调用
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
-		apply_theme()
+	ThemeMGR.register_theme_applier(self)
+	apply_theme()
 
 ## 应用主题色（由 ThemeManager 广播调用 + _ready 首次自调）
 func apply_theme() -> void:
@@ -157,8 +156,7 @@ func _apply_item_accent() -> void:
 			song_item.midi_count_accent = accent
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 ## 加载指定专辑的歌曲
 func _load_songs(album_id: String) -> void:
@@ -212,7 +210,7 @@ func _set_no_items_visible(should_show: bool) -> void:
 	if label == null:
 		label = get_node_or_null("../NoItems") as Control
 	if label == null:
-		push_error("SongView: NoItems node not found")
+		GLogger.error("NoItems 节点未找到", "SongView")
 		return
 	label.visible = should_show
 
@@ -292,7 +290,7 @@ func on_item_button_confirmed(index: int):
 	if index < 0 or index >= current_songs.size():
 		return
 	var song: Dictionary = current_songs[index]
-	GLogger.info("Select Song: %s" % song.get("name", ""), "SongView")
+	GLogger.info("选择歌曲: %s" % song.get("name", ""), "SongView")
 	last_confirmed_song_id = String(song.get("id", ""))
 	# 记录导航位置：进入 MidiView 时记录歌曲（保留 album；midi 由 MidiList 选中变化记录）
 	NavigationState.save(current_album_id, last_confirmed_song_id, "")
@@ -312,7 +310,7 @@ func _restore_selected_song(song_id: String, wait_transition: bool = true) -> vo
 			idx = i
 			break
 	if idx < 0:
-		GLogger.info("RestoreSong: id=%s not in list" % song_id, "SongView")
+		GLogger.info("恢复选中歌曲: id=%s 不在列表中" % song_id, "SongView")
 		return
 	# 等 Song_List 入场动画播完（此时列表布局已稳定），避免过早定位把目标算成 0
 	if wait_transition:
@@ -332,7 +330,7 @@ func _center_snap_to(index: int) -> void:
 	var center := maxf((size.y - item.size.y) / 2.0, 0.0)
 	var maxv := int(get_v_scroll_bar().max_value)
 	var target_scroll := clampi(int(item.position.y - center), 0, maxv)
-	GLogger.info("RestoreSong: target=%d max=%d" % [target_scroll, maxv], "SongView")
+	GLogger.debug("恢复选中歌曲滚动: target=%d max=%d" % [target_scroll, maxv], "SongView")
 	# 平滑吸附动画：直接补间 scroll_vertical 到位
 	var tween := create_tween()
 	tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)

@@ -23,9 +23,7 @@ static func get_default_level() -> int:
 ## 档位显示名称
 static func level_label(level: int) -> String:
 	var raw := LEVEL_NAME_KEYS[clampi(level, 0, LEVEL_COUNT - 1)]
-	if I18n != null:
-		return I18n.t(raw)
-	return raw
+	return I18n.t(raw)
 
 ## 将任意来源的轨预设字典规整为 {easy: [], normal: [], hard: []}（0-based 轨道号、去重、升序）
 static func normalize_presets(raw: Variant) -> Dictionary:
@@ -88,8 +86,6 @@ static func current_level(midi: MidiData) -> int:
 static func get_pairs(midi: MidiData) -> Array:
 	if midi == null or midi.midi_file_path.is_empty():
 		return []
-	if PlaybackDisplay == null:
-		return []
 	return PlaybackDisplay.soa_pairs_of(midi)
 
 ## 从 pairs 中提取实际生效的轨道编号列表（升序）
@@ -115,6 +111,7 @@ static func assign_preset(midi: MidiData, level: int, desc_presets: Variant) -> 
 	var pairs := get_pairs(midi)
 	if pairs.is_empty():
 		# 无法取得轨道-通道对时不改动现有配置，避免把启用集合清空
+		GLogger.warning("无法获取曲目的轨道-通道对，保留现有轨道配置: %s" % (midi.chart_key if midi != null else ""), "TrackPresets")
 		return {
 			"ok": false,
 			"requested_level": requested,
@@ -160,14 +157,19 @@ static func assign_preset(midi: MidiData, level: int, desc_presets: Variant) -> 
 
 ## 持久化曲目轨道配置到 ChartDb
 static func persist_midi(midi: MidiData) -> bool:
-	if midi == null or MidiCore == null:
+	if midi == null:
+		GLogger.warning("持久化音轨配置失败: MidiData 为空", "TrackPresets")
 		return false
 	var chart_id_cfg: String = midi.chart_key
 	if chart_id_cfg.is_empty():
 		chart_id_cfg = midi.file_hash if not midi.file_hash.is_empty() else midi.id
 	if chart_id_cfg.is_empty():
+		GLogger.error("持久化音轨配置失败: 谱面标识为空", "TrackPresets")
 		return false
-	return MidiCore.UpdateConfig(chart_id_cfg, midi.export_runtime_config())
+	if not MidiCore.UpdateConfig(chart_id_cfg, midi.export_runtime_config()):
+		GLogger.error("持久化音轨配置失败: 数据库写入失败 (%s)" % chart_id_cfg, "TrackPresets")
+		return false
+	return true
 
 ## 供 UI 调用：应用音轨预设并落盘
 static func apply_to_midi(midi: MidiData, level: int, persist := true) -> Dictionary:

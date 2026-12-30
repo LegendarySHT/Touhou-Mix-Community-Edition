@@ -29,9 +29,8 @@ func _ready() -> void:
 	# MainInfo 由 _update_main_info 写入格式化后的文本，关闭自动翻译避免二次翻译
 	%MainInfo.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	%Button.pressed.connect(_on_detail_pressed)
-	if ThemeMGR != null:
-		ThemeMGR.register_theme_applier(self)
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	ThemeMGR.register_theme_applier(self)
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 	apply_theme()
 
@@ -44,8 +43,7 @@ func _on_language_changed(_language_index: int) -> void:
 
 
 func _exit_tree() -> void:
-	if ThemeMGR != null:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 
 ## 毛玻璃记录行 + 统一字体/配色，随主题刷新

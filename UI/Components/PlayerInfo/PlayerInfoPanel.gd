@@ -267,7 +267,7 @@ func _sync_tip_text_layout(p: Dictionary, vp: Vector2) -> void:
 	var font := tip.get_theme_font("font")
 	var font_size := tip.get_theme_font_size("font_size")
 	if font == null:
-		push_error("PlayerInfoPanel: TipText 缺少主题字体")
+		GLogger.error("TipText 缺少主题字体", "PlayerInfoPanel")
 		return
 	var text_size := font.get_string_size(tip.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 	var font_height := font.get_height(font_size)
@@ -317,7 +317,7 @@ func _collapsed_reference_geometry(vp: Vector2) -> Dictionary:
 func _sync_character_layout(vp: Vector2) -> void:
 	var chara := GlobalNodes.character
 	if chara == null:
-		push_error("PlayerInfoPanel: 角色立绘节点未注册")
+		GLogger.error("角色立绘节点未注册", "PlayerInfoPanel")
 		return
 	var ref := _collapsed_reference_geometry(vp)
 	var triangle_base := RB_Btn.get_triangle_base_length()
@@ -329,7 +329,7 @@ func _sync_character_layout(vp: Vector2) -> void:
 	chara.offset_right = 0.0
 	var dialog := chara.get_node_or_null("Dialog") as Label
 	if dialog == null:
-		push_error("PlayerInfoPanel: 角色立绘缺少 Dialog 节点")
+		GLogger.error("角色立绘缺少 Dialog 节点", "PlayerInfoPanel")
 		return
 	var chara_top := chara.anchor_top * vp.y + chara.offset_top
 	var chara_height := (chara.anchor_bottom - chara.anchor_top) * vp.y + chara.offset_bottom - chara.offset_top

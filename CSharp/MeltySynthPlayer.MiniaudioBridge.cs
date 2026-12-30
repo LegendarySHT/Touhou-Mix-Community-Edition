@@ -127,6 +127,9 @@ public partial class MeltySynthPlayer
 
 			/// <summary>音频回调内的异常次数（诊断/回归用；回调把异常吞成静音，不计数就不可见）</summary>
 			private long _callbackExceptionCount = 0;
+			// 回调异常限流：首次立即输出完整异常，之后每满间隔次汇总一条（带累计计数）
+			private const long CallbackExceptionLogInterval = 100;
+			private long _seekExceptionCount = 0;
 			public long CallbackExceptionCount => Interlocked.Read(ref _callbackExceptionCount);
 
 			/// <summary>慢回调比例（回调耗时 &gt; 回调周期），用于验证欠载是否被根治</summary>
@@ -178,7 +181,6 @@ public partial class MeltySynthPlayer
 			public void SetDecodeFrames(int frames)
 			{
 				_targetDecodeFrames = Math.Clamp(frames, MIN_DECODE_FRAMES, MAX_DECODE_FRAMES);
-				ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] Target decode frames: {_targetDecodeFrames}");
 			}
 
 			/// <summary>
@@ -189,7 +191,6 @@ public partial class MeltySynthPlayer
 			{
 				_periodSizeInFrames = Math.Max(periodSizeInFrames, 64u);
 				_periodCount = (uint)Math.Clamp(periodCount, 2, 4);
-				ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] Period size target: {_periodSizeInFrames}×{_periodCount}");
 			}
 
 			/// <summary>设置后端 (Default/Wasapi/CoreAudio/Aaudio 等)</summary>
@@ -202,10 +203,6 @@ public partial class MeltySynthPlayer
 			public void SetWASAPIExclusive(bool exclusive)
 			{
 				_wasapiExclusive = exclusive;
-				if (exclusive)
-				{
-					ThreadSafeLog.Print("[MeltySynthPlayer][miniaudio] WASAPI exclusive mode enabled");
-				}
 			}
 
 			/// <summary>启用 AAudio 低延迟独占模式 (Android only)</summary>
@@ -218,7 +215,6 @@ public partial class MeltySynthPlayer
 			public void UseDeviceNativeSampleRate(bool useNative)
 			{
 				_useDeviceNativeSampleRate = useNative;
-				ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] Device native sample rate mode: {(useNative ? "enabled (sampleRate=0)" : "disabled")}");
 			}
 
 			public void SetSynthesizers(MidiFileSequencer sequencer, Synthesizer autoSynth, Synthesizer manualSynth, bool useSeparateSynth)
@@ -229,7 +225,6 @@ public partial class MeltySynthPlayer
 					_autoSynth = autoSynth;
 					_manualSynth = manualSynth;
 					_useSeparateSynth = useSeparateSynth;
-					ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] SetSynthesizers: seq={sequencer!=null}, auto={autoSynth!=null}, manual={manualSynth!=null}, separate={useSeparateSynth}");
 				}
 			}
 
@@ -263,12 +258,12 @@ public partial class MeltySynthPlayer
 				var r = MiniaudioNative.ma_bridge_vocal_load(_bridgeHandle, utf8Path);
 				if (r != MiniaudioNative.Result.Ok)
 				{
-					ThreadSafeLog.PrintErr($"[MeltySynthPlayer][miniaudio] ma_bridge_vocal_load failed: {r} ({path})");
+					ThreadSafeLog.PrintErr($"[MeltySynthPlayer][miniaudio] 加载人声失败: ma_bridge_vocal_load={r} ({path})");
 					return false;
 				}
 				_vocalLoaded = true;
 				ApplyVocalVolume();
-				ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] Vocal loaded: {path}");
+				ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] 人声已加载: {path}");
 				return true;
 			}
 
@@ -293,7 +288,7 @@ public partial class MeltySynthPlayer
 				var r = MiniaudioNative.ma_bridge_vocal_play(_bridgeHandle);
 				if (r != MiniaudioNative.Result.Ok)
 				{
-					ThreadSafeLog.PrintErr($"[MeltySynthPlayer][miniaudio] ma_bridge_vocal_play failed: {r}");
+					ThreadSafeLog.PrintErr($"[MeltySynthPlayer][miniaudio] 启动人声播放失败: ma_bridge_vocal_play={r}");
 				}
 			}
 
@@ -303,7 +298,7 @@ public partial class MeltySynthPlayer
 				var r = MiniaudioNative.ma_bridge_vocal_pause(_bridgeHandle);
 				if (r != MiniaudioNative.Result.Ok)
 				{
-					ThreadSafeLog.PrintErr($"[MeltySynthPlayer][miniaudio] ma_bridge_vocal_pause failed: {r}");
+					ThreadSafeLog.PrintErr($"[MeltySynthPlayer][miniaudio] 暂停人声失败: ma_bridge_vocal_pause={r}");
 				}
 			}
 
@@ -318,7 +313,7 @@ public partial class MeltySynthPlayer
 				var r = MiniaudioNative.ma_bridge_vocal_stop(_bridgeHandle);
 				if (r != MiniaudioNative.Result.Ok)
 				{
-					ThreadSafeLog.PrintErr($"[MeltySynthPlayer][miniaudio] ma_bridge_vocal_stop failed: {r}");
+					ThreadSafeLog.PrintErr($"[MeltySynthPlayer][miniaudio] 停止人声失败: ma_bridge_vocal_stop={r}");
 				}
 			}
 
@@ -346,7 +341,7 @@ public partial class MeltySynthPlayer
 					// 「人声比伴奏短，目标越界」还是「解码器异常」—— 后者才需要看别的线索。
 					if (VocalSeekFailStreak <= 3 || VocalSeekFailStreak % 30 == 0)
 					{
-						ThreadSafeLog.PrintErr($"[MeltySynthPlayer][miniaudio] vocal seek failed: {r} " +
+						ThreadSafeLog.PrintErr($"[MeltySynthPlayer][miniaudio] 人声 seek 失败: {r} " +
 							$"(target={positionMs:F0}ms, streak={VocalSeekFailStreak}, " +
 							$"vocalPos={GetVocalPositionMs():F0}ms, vocalFinished={IsVocalFinished()}, " +
 							$"nativeVocalLenMs={GetVocalLengthMs():F0})");
@@ -375,7 +370,7 @@ public partial class MeltySynthPlayer
 				var r = MiniaudioNative.ma_bridge_vocal_set_volume(_bridgeHandle, _vocalVolumeLinear);
 				if (r != MiniaudioNative.Result.Ok)
 				{
-					ThreadSafeLog.PrintErr($"[MeltySynthPlayer][miniaudio] ma_bridge_vocal_set_volume failed: {r}");
+					ThreadSafeLog.PrintErr($"[MeltySynthPlayer][miniaudio] 设置人声音量失败: ma_bridge_vocal_set_volume={r}");
 				}
 			}
 
@@ -495,7 +490,7 @@ public partial class MeltySynthPlayer
 			return;
 		}
 		Volatile.Write(ref _endOfSequenceFlag, 1);
-		ThreadSafeLog.Print($"[MeltySynthPlayer] end-of-sequence latched (t={System.Environment.TickCount64})");
+		ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] 曲终已闩锁 (t={System.Environment.TickCount64})");
 	}
 
 /// <summary>
@@ -629,7 +624,7 @@ public void ResetEndOfSequence()
 			}
 			if (SeekVocal(targetVocalPosMs))
 			{
-				ThreadSafeLog.Print($"[MeltySynthPlayer] start-up align: vocal {vocalMs:F0} -> {targetVocalPosMs:F0} ms");
+				ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] 起播对齐人声: {vocalMs:F0} -> {targetVocalPosMs:F0} ms");
 			}
 		}
 
@@ -657,14 +652,19 @@ public void ResetEndOfSequence()
 		}
 		// seek 后新位置未必在末尾：清掉"已播完"标志，由下一次回调按 EndOfSequence 重判。
 		Interlocked.Exchange(ref _endOfSequenceFlag, 0);
-			try
+		try
+		{
+			_sequencer.Seek(TimeSpan.FromMilliseconds(targetMs));
+		}
+		catch (Exception ex)
+		{
+			// 回调线程只经 ThreadSafeLog 入队，由主线程输出，不直接碰引擎；高频时汇总限流
+			long repeats = Interlocked.Increment(ref _seekExceptionCount);
+			if (repeats == 1 || repeats % CallbackExceptionLogInterval == 0)
 			{
-				_sequencer.Seek(TimeSpan.FromMilliseconds(targetMs));
+				ThreadSafeLog.PrintErr($"[MeltySynthPlayer][miniaudio] 回调内 seek 失败（累计 {repeats} 次）: {ex}");
 			}
-			catch (Exception)
-			{
-				// 音频线程内不打印（会争用打印锁拖慢回调）；失败留给主线程的诊断
-			}
+		}
 		Interlocked.Exchange(ref _seekAppliedToken, token);
 		// 人声定位不在这里做：上层 MidiPlaybackManager.seek() 已按目标位置调用
 		// _seek_vocal_to_midi_position(pos)，这里再拉回 0 会覆盖掉正确结果，
@@ -730,7 +730,7 @@ public void ResetEndOfSequence()
 				if (_sampleRate != systemSampleRate)
 				{
 					// 用 Print 而非 PushWarning，避免每次启动都误报为异常。
-					ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] Sample rate: synth={_sampleRate}Hz, system={systemSampleRate}Hz (intentional, SRC will handle)");
+					ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] 采样率不一致（有意为之，由 SRC 处理）: synth={_sampleRate}Hz, system={systemSampleRate}Hz");
 				}
 
 				_decodeFrames = Math.Max(MIN_DECODE_FRAMES, Math.Min(MAX_DECODE_FRAMES, _targetDecodeFrames));
@@ -748,14 +748,12 @@ public void ResetEndOfSequence()
 				Array.Clear(_manualRight, 0, _manualRight.Length);
 				Array.Clear(_outputBuffer, 0, _outputBuffer.Length);
 
-				ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] System audio: mix_rate={systemSampleRate}Hz");
-				ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] Initializing: " +
-					$"sample_rate={_sampleRate}, decode_buffer={_decodeFrames}f ({_decodeFrames * 1000.0 / _sampleRate:F1}ms), " +
+				ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] 初始化音频: " +
+					$"sample_rate={_sampleRate}, system_mix_rate={systemSampleRate}, decode_buffer={_decodeFrames}f ({_decodeFrames * 1000.0 / _sampleRate:F1}ms), " +
 					$"period={_periodSizeInFrames}×{_periodCount}");
 
 				if (!MiniaudioNative.TryLoadNativeLibrary())
 				{
-					GD.PushWarning("[MeltySynthPlayer][miniaudio] Native library could not be loaded.");
 					return false;
 				}
 
@@ -772,7 +770,6 @@ public void ResetEndOfSequence()
 				{
 					// _decodeFrames 不上调到 actualPeriod，保持小批量渲染以降低 RingBuffer 稳态延迟。
 					// 渲染线程用 SpinWait 循环，生产速率高于回调消耗速率，小批量填充更平滑。
-					ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] Decode frames: {_decodeFrames} (actualPeriod={actualPeriod}, not adjusted up)");
 				}
 
 				_initialized = true;
@@ -807,8 +804,6 @@ public void ResetEndOfSequence()
 				if (!_wasapiExclusive && _backend == MiniaudioNative.Backend.Wasapi)
 				{
 					cfg.NoAutoConvertSRC = 1;
-					ThreadSafeLog.Print("[MeltySynthPlayer][miniaudio] Low-latency shared mode: noAutoConvertSRC=true " +
-						"(enables IAudioClient3, target period=" + _periodSizeInFrames + "×" + _periodCount + ")");
 				}
 
 				// 设置设备名称 (用于独占模式选择正确的端点)
@@ -818,7 +813,7 @@ public void ResetEndOfSequence()
 				string deviceName = System.Environment.GetEnvironmentVariable("MINIAUDIO_DEVICE_NAME");
 				if (!string.IsNullOrEmpty(deviceName))
 				{
-					ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] Setting device name: {deviceName}");
+					ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] 使用指定设备名: {deviceName}");
 					MiniaudioNative.ma_bridge_set_device_name(MiniaudioNative.StringToUtf8NullTerminated(deviceName));
 				}
 				else
@@ -839,14 +834,14 @@ public void ResetEndOfSequence()
 					// (旧版 DLL 可能没有 C 层回退逻辑, 这里作为双保险)
 					if (_wasapiExclusive)
 					{
-						GD.PushWarning($"[MeltySynthPlayer][miniaudio] ma_bridge_init failed with WASAPI exclusive: {result}, retrying shared mode");
+						GD.PushWarning($"[MeltySynthPlayer][miniaudio] WASAPI 独占模式初始化失败，回退共享模式: {result}");
 						_wasapiExclusive = false;
 						cfg.WasapiExclusive = 0;
 						result = MiniaudioNative.ma_bridge_init(ref cfg, _dataCallback, userData, out _bridgeHandle);
 					}
 					if (result != MiniaudioNative.Result.Ok || _bridgeHandle == IntPtr.Zero)
 					{
-						GD.PushWarning($"[MeltySynthPlayer][miniaudio] ma_bridge_init failed: {result}");
+						GD.PushError($"[MeltySynthPlayer][miniaudio] 音频桥初始化失败: {result}");
 						_selfHandle.Free();
 						return false;
 					}
@@ -859,12 +854,12 @@ public void ResetEndOfSequence()
 				if (qSr == MiniaudioNative.Result.Ok)
 				{
 					_actualSampleRate = actualSr;
-					ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] Actual sample rate: {actualSr}Hz");
+					ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] 实际采样率: {actualSr}Hz");
 					if (_useDeviceNativeSampleRate && actualSr > 0)
 					{
 						if (actualSr != (uint)_sampleRate)
 						{
-							ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] Device native rate {actualSr}Hz differs from requested {_sampleRate}Hz; using native rate");
+							ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] 设备原生采样率 {actualSr}Hz 与请求的 {_sampleRate}Hz 不同，改用设备原生采样率");
 						}
 						_sampleRate = (int)actualSr;
 					}
@@ -872,14 +867,13 @@ public void ResetEndOfSequence()
 					{
 						// 独占模式: 设备使用原生采样率 (可能是 48000Hz), 而合成器用 _sampleRate (44100Hz).
 						// 如果两者不匹配, 会导致音高偏高/偏低.
-						GD.PushWarning($"[MeltySynthPlayer][miniaudio] Sample rate mismatch in exclusive mode: " +
-							$"synth={_sampleRate}Hz, device={actualSr}Hz. " +
-							$"Pitch will be off. Need to recreate synthesizer at device sample rate.");
+						GD.PushWarning($"[MeltySynthPlayer][miniaudio] 独占模式采样率不匹配: " +
+							$"synth={_sampleRate}Hz, device={actualSr}Hz，音高会偏移，需要按设备采样率重建合成器");
 					}
 				}
 				else if (_useDeviceNativeSampleRate)
 				{
-					GD.PushWarning($"[MeltySynthPlayer][miniaudio] Failed to query actual sample rate ({qSr}); synthesizer may not match device");
+					GD.PushWarning($"[MeltySynthPlayer][miniaudio] 查询实际采样率失败 ({qSr})，合成器可能不匹配设备");
 				}
 
 				// 采样率已更新为设备真实率，设备延迟缓存随之失效
@@ -894,18 +888,18 @@ public void ResetEndOfSequence()
 					_actualPeriodCount = actualCount;
 					_cachedDeviceLatencyMs = 0f;
 					_deviceLatencyCached = false;
-					ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] Actual period: {actualPeriod}×{actualCount} " +
-						$"(≈{actualPeriod * actualCount / (double)_sampleRate * 1000:F1}ms total, " +
-						$"≈{actualPeriod * (actualCount - 0.5) / _sampleRate * 1000:F1}ms avg latency)");
+					ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] 实际 period: {actualPeriod}×{actualCount} " +
+						$"(≈{actualPeriod * actualCount / (double)_sampleRate * 1000:F1}ms 总延迟, " +
+						$"≈{actualPeriod * (actualCount - 0.5) / _sampleRate * 1000:F1}ms 平均延迟)");
 				}
 
 				IntPtr namePtr = MiniaudioNative.ma_bridge_get_backend_name(_bridgeHandle);
 				string backendName = MiniaudioNative.PtrToStringAnsiSafe(namePtr);
-				ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] Backend: {backendName}");
+				ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] 后端: {backendName}");
 
 				IntPtr verPtr = MiniaudioNative.ma_bridge_get_version();
 				string ver = MiniaudioNative.PtrToStringAnsiSafe(verPtr);
-				ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] miniaudio version: {ver}");
+				ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] miniaudio 版本: {ver}");
 
 				// 枚举可用播放设备 (用于诊断独占模式无声音问题)
 				// 独占模式可能打开错误的端点 (如 HDMI), 通过设备列表可以确认.
@@ -926,18 +920,17 @@ public void ResetEndOfSequence()
 				_deviceEnumCallback = (userData, namePtr, isDefault) =>
 				{
 					string name = MiniaudioNative.PtrToStringUtf8Safe(namePtr);
-					ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio]   Device: {name}{(isDefault != 0 ? " (DEFAULT)" : "")}");
+					ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio]   设备: {name}{(isDefault != 0 ? " (默认)" : "")}");
 					return 1; // 继续枚举
 				};
 
-				ThreadSafeLog.Print("[MeltySynthPlayer][miniaudio] Available playback devices:");
+				ThreadSafeLog.Print("[MeltySynthPlayer][miniaudio] 可用播放设备:");
 				int count = MiniaudioNative.ma_bridge_enumerate_devices(_bridgeHandle, _deviceEnumCallback, IntPtr.Zero);
-				ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] Total: {count} device(s)");
+				ThreadSafeLog.Print($"[MeltySynthPlayer][miniaudio] 共 {count} 个设备");
 
 				if (string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MINIAUDIO_DEVICE_NAME")))
 				{
-					ThreadSafeLog.Print("[MeltySynthPlayer][miniaudio] Tip: If exclusive mode has no sound, " +
-						"set MINIAUDIO_DEVICE_NAME env var to the correct device name above.");
+					ThreadSafeLog.Print("[MeltySynthPlayer][miniaudio] 提示: 若独占模式无声，可将环境变量 MINIAUDIO_DEVICE_NAME 设为上面列出的正确设备名");
 				}
 			}
 
@@ -965,7 +958,7 @@ public void ResetEndOfSequence()
 					{
 						// Play() 会从后台换曲线程调用 → 不能走 GD.PushWarning（引擎调用，
 						// 主线程冻结时会阻塞）。ThreadSafeLog 主线程直接打、非主线程入队。
-						ThreadSafeLog.PrintErr($"[MeltySynthPlayer][miniaudio] ma_bridge_start failed: {r}");
+						ThreadSafeLog.PrintErr($"[MeltySynthPlayer][miniaudio] 启动音频设备失败: ma_bridge_start={r}");
 						// 记下来供上层判断：ma_device_start 失败说明这条 AAudio stream 已经永久失效
 						// （通话抢焦点后的典型结果），此时任何重试都没用，只能整桥重建。
 						// 上层（PlayView / 暂停恢复）据此决定是否走重建，而不是靠"音频钟停滞"事后推断。
@@ -977,7 +970,7 @@ public void ResetEndOfSequence()
 					_lastRenderTimestampTicks = _lastCallbackEntryTicks;
 					AudioStartFailed = false;
 
-				ThreadSafeLog.Print("[MeltySynthPlayer][miniaudio] Playback started (DIRECT MODE)");
+				ThreadSafeLog.Print("[MeltySynthPlayer][miniaudio] 播放已启动（直连模式）");
 				}
 			}
 
@@ -1202,11 +1195,11 @@ public void ResetEndOfSequence()
 				{
 					AudioStartFailed = true;
 				}
-				_audioLogQueue.Enqueue($"[MeltySynthPlayer][miniaudio] device stall {gapMs:F0}ms detected " +
+				_audioLogQueue.Enqueue($"[MeltySynthPlayer][miniaudio] 检测到设备停顿 {gapMs:F0}ms " +
 					$"(clock={(systemClock ? "system" : "rendered")}, seqRunning={seqRunning}): " +
 					$"midi render={renderMs:F0}ms, vocalPos={GetVocalPositionMs():F0}ms, " +
-					(realigned ? $"vocal realign: applied {appliedFrames}/{wantFrames} frames ({appliedMs:F0}ms), " : "vocal untouched, ") +
-					$"total stalls={_stallCount} t={System.Environment.TickCount64}");
+					(realigned ? $"人声 realign: 应用 {appliedFrames}/{wantFrames} 帧 ({appliedMs:F0}ms), " : "人声未处理, ") +
+					$"累计停顿={_stallCount} t={System.Environment.TickCount64}");
 			}
 
 			/// <summary>
@@ -1234,14 +1227,14 @@ public void ResetEndOfSequence()
 					// 音频线程禁止任何引擎调用（GD.PushWarning 会争用引擎/打印锁，
 					// 主线程冻结时甚至永久阻塞回调）。与其它音频线程诊断一致：只入队，
 					// 由主线程 Update() 统一打出去。
-					_audioLogQueue.Enqueue($"[MeltySynthPlayer][miniaudio] WARN framesRequested={framesRequested} exceeds MAX_DECODE_FRAMES={MAX_DECODE_FRAMES}, clamping");
+					_audioLogQueue.Enqueue($"[MeltySynthPlayer][miniaudio] framesRequested={framesRequested} 超过 MAX_DECODE_FRAMES={MAX_DECODE_FRAMES}，已截断");
 					framesRequested = MAX_DECODE_FRAMES;
 				}
 
 				// 首次回调诊断（音频线程只入队，主线程打印）
 				if (_perfTotalCallbackCount == 0)
 				{
-					_audioLogQueue.Enqueue($"[MeltySynthPlayer][miniaudio] First callback (DIRECT MODE): framesRequested={framesRequested}, " +
+					_audioLogQueue.Enqueue($"[MeltySynthPlayer][miniaudio] 首次回调（直连模式）: framesRequested={framesRequested}, " +
 						$"actualPeriod={_actualPeriod}, sampleRate={_sampleRate}Hz");
 				}
 
@@ -1365,40 +1358,23 @@ public void ResetEndOfSequence()
 				{
 					// 计数供 smoke 断言：音频回调里的异常会被吞成静音，光看"还能播"是发现不了的。
 					// 典型成因是主线程无锁直写合成器与回调 voices 遍历并发（见 WithSynthLock 的注释）。
-					Interlocked.Increment(ref _callbackExceptionCount);
-					ThreadSafeLog.PrintErr($"[MeltySynthPlayer][miniaudio] FillDataDirect exception: {ex}");
+					long repeats = Interlocked.Increment(ref _callbackExceptionCount);
+					if (repeats == 1 || repeats % CallbackExceptionLogInterval == 0)
+					{
+						ThreadSafeLog.PrintErr($"[MeltySynthPlayer][miniaudio] FillDataDirect 回调异常（累计 {repeats} 次）: {ex}");
+					}
 					FillWithSilence(pOutput, framesRequested);
 				}
 
 				_perfStopwatch.Stop();
 				_perfTotalCallbackCount++;
 
-				// 非零数据诊断: 前 3 次回调 + 之后每 10000 次（音频线程只入队，主线程打印）
-				if (_perfTotalCallbackCount <= 3 || _perfTotalCallbackCount % 10000 == 0)
-				{
-					float maxAbs = 0f;
-					int checkLen = Math.Min(framesRequested * 2, 64);
-					for (int i = 0; i < checkLen; i++)
-					{
-						float a = Math.Abs(_outputBuffer[i]);
-						if (a > maxAbs) maxAbs = a;
-					}
-					_audioLogQueue.Enqueue($"[MeltySynthPlayer][miniaudio] Callback #{_perfTotalCallbackCount}: " +
-						$"frames={framesRequested}, maxAbs={maxAbs:F4} (first {checkLen} samples)");
-				}
-
 				double elapsedMs = _perfStopwatch.Elapsed.TotalMilliseconds;
-				// budget 即回调周期（frames/sampleRate）。
+				// budget 即回调周期（frames/sampleRate）；仅统计慢回调比例，不在回调内刷日志。
 				double budgetMs = (double)framesRequested / _sampleRate * 1000.0;
 				if (elapsedMs > budgetMs)
 				{
 					_perfSlowCallbackCount++;
-					if (_perfSlowCallbackCount <= 1 || _perfSlowCallbackCount % 300 == 0)
-					{
-						_audioLogQueue.Enqueue($"[MeltySynthPlayer][miniaudio] PERF: callback {elapsedMs:F3}ms " +
-							$"(budget={budgetMs:F2}ms, frames={framesRequested}, " +
-							$"slow={_perfSlowCallbackCount}/{_perfTotalCallbackCount})");
-					}
 				}
 			}
 
@@ -1559,7 +1535,7 @@ public void ResetEndOfSequence()
 					{
 						// 旧版 DLL 无此导出, 不再尝试
 						_nativeGetLatencyAvailable = false;
-						ThreadSafeLog.Print("[MeltySynthPlayer][miniaudio] ma_bridge_get_latency not found in DLL, using estimate");
+						ThreadSafeLog.Print("[MeltySynthPlayer][miniaudio] DLL 中缺少 ma_bridge_get_latency，改用估算值");
 						return EstimateDeviceLatencyMs();
 					}
 				}

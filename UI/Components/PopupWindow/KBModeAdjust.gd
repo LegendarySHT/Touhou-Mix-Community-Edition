@@ -67,7 +67,7 @@ func _ready() -> void:
 	set_process(false)
 	# KeyName 接收 I18n 译文或原文 key 的翻译结果，关闭自动翻译避免二次翻译
 	%KeyName.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 
 
@@ -312,8 +312,7 @@ func _start_recording() -> void:
 	_recording = true
 	%KeyConfigBtn.text = "等待输入..."
 	# 录入期间独占键盘：焦点导航不接管方向键 / Tab
-	if FocusMGR:
-		FocusMGR.set_capture_disabled(true)
+	FocusMGR.set_capture_disabled(true)
 	# 实体键盘、MIDI 键盘、鼠标键、手柄都能录入，提示里点明，避免玩家以为只认实体按键
 	%KeyName.text = I18n.t("请按下按键、鼠标键、手柄按钮或扳机，或弹奏 MIDI 音符")
 	# 释放 LineEdit 焦点，避免按键被吞
@@ -324,8 +323,7 @@ func _cancel_recording() -> void:
 	if not _recording:
 		return
 	_recording = false
-	if FocusMGR:
-		FocusMGR.set_capture_disabled(false)
+	FocusMGR.set_capture_disabled(false)
 	%KeyConfigBtn.text = "输入按键"
 	# 取消录入（ESC 等）时把「当前按键」那行还原成选中项的真实绑定
 	_refresh_detail_panel()
@@ -421,7 +419,7 @@ func _handle_recording_event(event: InputEvent) -> void:
 	if _is_blacklisted(token):
 		var blocked := ConfigParser.binding_to_display_name(token)
 		%KeyName.text = I18n.fmt("不可用： %s", [I18n.t(blocked)])
-		GLogger.warning("Binding '%s' is blacklisted" % blocked, "KBModeAdjust")
+		GLogger.warning("按键绑定在黑名单中，已拒绝: %s" % blocked, "KBModeAdjust")
 		return
 	_apply_recorded_token(token)
 
@@ -447,7 +445,7 @@ func _apply_recorded_token(token: int) -> void:
 			continue
 		if int(_items[i].get("token", ConfigParser.BINDING_NONE)) == token:
 			%KeyName.text = I18n.fmt("已绑定到第 %d 个按键", [i + 1])
-			GLogger.warning("Binding '%s' is already bound to item %d" % [label, i],
+			GLogger.warning("按键已绑定到其他槽位: %s -> item %d" % [label, i],
 				"KBModeAdjust")
 			_cancel_recording()
 			return

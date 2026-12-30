@@ -60,7 +60,7 @@ var _saved_volume_db: float = NAN
 
 func _ready() -> void:
 	%BtStatus.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 
 

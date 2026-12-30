@@ -212,7 +212,6 @@ func _filter_midis_by_status(
 
 ## 给UI获取Midi列表用
 func get_midis() -> Array[MidiData]:
-	GLogger.info("当前midi数量: %d" % current_midis.size(), "SortEngine")
 	return current_midis
 
 ## 获取当前排序结果的轻量投影（DB 路径，SortedMidiView 直接消费）
@@ -289,7 +288,7 @@ func _sort_mode_task(
 
 	# 兼容路径：显式传入的 midis 列表走原内存排序
 	if midis != null:
-		GLogger.info("开始排序任务(内存): %s" % _describe_sort(status, sort_field, sort_direction), "SortEngine")
+		GLogger.debug("开始排序任务(内存): %s" % _describe_sort(status, sort_field, sort_direction), "SortingEngine")
 		var source_midis: Array = midis
 		if await _yield_for_sort_step(request_id):
 			return
@@ -303,7 +302,7 @@ func _sort_mode_task(
 		_finish_sort_task(request_id, true)
 		return
 
-	GLogger.info("开始排序任务(DB): %s 搜索=[%s]" % [_describe_sort(status, sort_field, sort_direction), query], "SortEngine")
+	GLogger.debug("开始排序任务(DB): %s 搜索=[%s]" % [_describe_sort(status, sort_field, sort_direction), query], "SortingEngine")
 
 	# DB 全量排序：状态过滤 + 字段排序 +（可选）搜索词在 C# 一次完成，返回有序轻量投影
 	# 列表项直接消费（不再全量水合 MidiData，点击时才水合单条）
@@ -319,12 +318,11 @@ func _on_sorted_items_ready(items: Array) -> void:
 	if not is_inside_tree():
 		return
 	current_items = items
-	GLogger.info("DB 排序返回 %d 个项" % items.size(), "SortEngine")
+	GLogger.debug("DB 排序返回 %d 个项" % items.size(), "SortingEngine")
 	_finish_sort_task(_sort_request_id, true)
 
 ## 发射排序完成信号
 func _emit_sort_finished() -> void:
-	GLogger.info("排序完成", "SortEngine")
 	EvtBus.sort_finished.emit()
 
 ## 清空缓存

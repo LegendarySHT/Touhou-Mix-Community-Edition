@@ -262,7 +262,7 @@ func from_json(json_data: Dictionary, cfg_chart_key: String = "") -> void:
 	# 水合路径，两条并存会分歧。传入 chart_key 时从权威取；未传则回退旧注入字段
 	# （调用方若不提供 key，至少仍能按原路径水合，不会静默丢配置）。
 	var runtime_config: Variant = {}
-	if not cfg_chart_key.is_empty() and MidiCore != null:
+	if not cfg_chart_key.is_empty():
 		var cfg: Variant = MidiCore.GetConfig(cfg_chart_key)
 		if cfg is Dictionary:
 			runtime_config = cfg
@@ -492,7 +492,7 @@ func set_track_channel_mute(track_index: int, channel: int, muted: bool) -> void
 	if not track_channel_mute_state.has(track_index):
 		track_channel_mute_state[track_index] = {}
 	track_channel_mute_state[track_index][channel] = muted
-	GLogger.info("Track %d Channel %d: %s" % [track_index, channel, "muted" if muted else "unmuted"], "MidiData")
+	GLogger.debug("轨道 %d 通道 %d 静音状态: %s" % [track_index, channel, "静音" if muted else "取消静音"], "MidiData")
 
 ## 查询 (track, channel) 对是否被静音
 func get_track_channel_mute(track_index: int, channel: int) -> bool:
@@ -572,7 +572,7 @@ func set_track_channel_instrument_override(track_idx: int, channel: int, bank: i
 		"program": program,
 		"name": nm
 	}
-	GLogger.info("Track %d Channel %d: 覆盖乐器 %s (Bank %d Program %d)" % [track_idx, channel, name, bank, program], "MidiData")
+	GLogger.info("轨道 %d 通道 %d 乐器覆盖: %s (Bank %d Program %d)" % [track_idx, channel, nm, bank, program], "MidiData")
 
 ## 获取用户自定义的轨道-通道乐器覆盖
 func get_track_channel_instrument_override(track_idx: int, channel: int) -> Dictionary:
@@ -587,7 +587,7 @@ func clear_track_channel_instrument_override(track_idx: int, channel: int) -> vo
 		track_channel_instrument_overrides[track_idx].erase(channel)
 		if track_channel_instrument_overrides[track_idx].is_empty():
 			track_channel_instrument_overrides.erase(track_idx)
-	GLogger.info("Track %d Channel %d: 已清除乐器覆盖" % [track_idx, channel], "MidiData")
+	GLogger.info("轨道 %d 通道 %d 已清除乐器覆盖" % [track_idx, channel], "MidiData")
 
 ## 清除所有乐器覆盖
 func clear_all_instrument_overrides() -> void:

@@ -32,10 +32,9 @@ func _ready() -> void:
 	button_down.connect(func() -> void: _press_pos = get_global_mouse_position())
 	pressed.connect(_on_pressed)
 	%SelectedMark.texture = StoreIconsLib.check()
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
-		apply_theme()
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	ThemeMGR.register_theme_applier(self)
+	apply_theme()
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 	if not item.is_empty():
 		_apply(false)
@@ -163,7 +162,7 @@ func _on_pressed() -> void:
 
 
 func apply_theme() -> void:
-	if not _has_ready or not ThemeMGR:
+	if not _has_ready:
 		return
 	var is_light := GlassStyle.is_light()
 	var primary := GlassStyle.text_primary()
@@ -291,5 +290,4 @@ func _cover_box() -> StyleBoxFlat:
 
 func _exit_tree() -> void:
 	CoverLoader.cancel("resource_card_%d" % get_instance_id())
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)

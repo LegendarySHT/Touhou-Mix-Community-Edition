@@ -82,7 +82,7 @@ func _on_view_ready() -> void:
 	_load_config_from_file()
 
 	# 语言切换后刷新关于页动态文本（标签页标题/按钮文本由引擎自动翻译）
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 
 
@@ -362,9 +362,9 @@ func _play_exit() -> Tween:
 	if has_pending_changes():
 		var ok := save_config_to_file()
 		if ok:
-			GLogger.info("Settings applied successfully", "SettingView")
+			GLogger.info("设置已应用", "SettingView")
 		else:
-			push_warning("[SettingView] Failed to apply settings")
+			GLogger.warning("设置应用失败", "SettingView")
 
 	AniMGR.animate_offset_to(%ShortCutBtns, AniMGR.offscreen_left_offset(%ShortCutBtns, 40.0), 0.35, "sv_btns")
 	AniMGR.animate_offset_to(%SettingList, AniMGR.offscreen_left_offset(%SettingList, 40.0), 0.25, "sv_info")
@@ -402,7 +402,7 @@ func _load_config_from_file() -> void:
 	var ini_config = config_manager.load_config(config_path)
 
 	if ini_config.is_empty():
-		push_error("[SettingView] Failed to load config from: %s" % config_path)
+		GLogger.error("加载配置失败: %s" % config_path, "SettingView")
 		# 使用空字典，让 SettingList 使用默认值
 		%SettingList.load_settings({})
 		return
@@ -429,7 +429,7 @@ func _load_config_from_file() -> void:
 	# 加载到 SettingList（内部会触发 options_provider 自动填充下拉选项、应用可见性等）
 	%SettingList.load_settings(settings_dict)
 
-	GLogger.info("Loaded %d settings from: %s" % [settings_dict.size(), config_path], "SettingView")
+	GLogger.info("已加载 %d 项设置: %s" % [settings_dict.size(), config_path], "SettingView")
 
 ## 保存配置到文件（由 AnimationManager 在退出时调用）
 ## 同步：构造待写盘配置（内存计算，含 soundfont 回退 + 类型化→字符串，颜色转 hex）+ 应用运行时变更。
@@ -473,7 +473,7 @@ func save_config_to_file() -> bool:
 		# soundfont 文件存在性校验，不存在则回退默认
 		if setting_id == "soundfont_select":
 			if not %SettingList._verify_soundfont_exists(str(value)):
-				GLogger.warning("Soundfont '%s' not found, falling back to default" % value, "SettingView")
+				GLogger.warning("SoundFont 不存在，回退默认: %s" % value, "SettingView")
 				value = "GeneralUser-GS"
 				pending[setting_id] = value  # 同步待保存值：通知与写盘须一致
 
@@ -481,25 +481,24 @@ func save_config_to_file() -> bool:
 		# ini 分组怎么重排，这里都跟着走。
 		var section := config_manager.get_section_of(key)
 		if section.is_empty():
-			GLogger.warning("Save diff: key 未登记，跳过写入: %s" % key, "SettingView")
+			GLogger.warning("配置键未登记，跳过写入: %s" % key, "SettingView")
 			continue
 		if not (base_config.get(section) is Dictionary):
 			base_config[section] = {}
 		base_config[section][key] = value
-		GLogger.info("Save diff: [%s] %s = %s" % [section, key, str(value)], "SettingView")
+		GLogger.debug("保存变更项 [%s] %s = %s" % [section, key, str(value)], "SettingView")
 
 	# 版本号同样按键写入（原先写死 [Game] 段，导致 [System] 里的版本号永远不更新）
 	config_manager.set_value("config_version", ConfigManager.CONFIG_VERSION, "System", base_config)
 
 	# 2. 先统一 emit config_changed（运行时即时生效），再写盘。
 	var applied_count = %SettingList.apply_pending_config_updates(false)
-	GLogger.info("Applied %d deferred config updates" % applied_count, "SettingView")
+	GLogger.debug("已应用 %d 项延迟配置变更" % applied_count, "SettingView")
 
 	# 同步发出 settings_changed：必须在退场动画之前。
 	#    PlaybackDisplay 据此异步重载音源，重载完成回调在 is_playing=false（退场/暂停态）时
 	#    会跳过人声 resync；若推迟到下一帧，TrackView 已 resume 并启动人声，重载完成会再次重启人声
-	if EvtBus:
-		EvtBus.settings_changed.emit("*", null)
+	EvtBus.settings_changed.emit("*", null)
 
 	# 3. 磁盘写入较重，推迟到下一帧，避免阻塞退场动画首帧导致卡顿
 	call_deferred("_persist_config_to_disk", base_config)
@@ -511,10 +510,10 @@ func _persist_config_to_disk(base_config: Dictionary) -> void:
 	var config_manager = ServiceHub.config
 	var success = config_manager.save_config(CONFIG_PATH, base_config)
 	if success:
-		GLogger.info("Saved config to: %s" % CONFIG_PATH, "SettingView")
+		GLogger.info("配置已保存到: %s" % CONFIG_PATH, "SettingView")
 		%SettingList.sync_applied_config_snapshot()
 	else:
-		push_error("[SettingView] Failed to save config to: %s" % CONFIG_PATH)
+		GLogger.error("保存配置失败: %s" % CONFIG_PATH, "SettingView")
 
 var _snap_tween: Tween = null
 # 左侧快速跳转按钮的事件
@@ -787,7 +786,7 @@ func _on_link_clicked(meta: Variant) -> void:
 		return
 	var err := OS.shell_open(url)
 	if err != OK:
-		GLogger.warning("打开链接失败(%d): %s" % [err, url], "SettingView")
+		GLogger.warning("打开链接失败（错误码 %d）: %s" % [err, url], "SettingView")
 
 ## 生成版本历史的 BBCode。
 ## 没有数据时明确说明未获取（而不是退回到内置的旧版本条目），并区分「网络没通」与
@@ -949,7 +948,7 @@ func _on_download_update_pressed() -> void:
 	for url in _pending_download_urls:
 		if OS.shell_open(url) == OK:
 			return
-	GLogger.warning("打开更新下载链接失败（全部地址不可用）", "SettingView")
+	GLogger.warning("打开更新下载链接失败，全部地址不可用", "SettingView")
 	_set_update_status(I18n.t("无法打开下载链接，请手动访问项目发布页"))
 
 func _friendly_update_reason(reason: String) -> String:
@@ -993,7 +992,7 @@ func _sync_auto_update_toggle() -> void:
 ## 优先从 SettingList 的 _pending_config 读取（包含本次会话的修改），未命中则回退到配置文件
 func get_setting_value(setting_id: String) -> Variant:
 	if %SettingList == null:
-		push_warning("[SettingView] SettingList not initialized when querying: %s" % setting_id)
+		GLogger.warning("查询设置值时 SettingList 尚未初始化: %s" % setting_id, "SettingView")
 		return null
 
 	# 优先从待保存配置中读取（已转换好类型）
@@ -1015,7 +1014,7 @@ func get_setting_value(setting_id: String) -> Variant:
 						return int(value_str)
 			return value_str
 
-	GLogger.warning("Setting not found: %s" % setting_id, "SettingView")
+	GLogger.warning("未找到设置项: %s" % setting_id, "SettingView")
 	return null
 
 func switch_page(direction: int = 0):

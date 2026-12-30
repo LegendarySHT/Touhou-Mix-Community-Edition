@@ -143,12 +143,20 @@ func _detect() -> Variant:
 ## Windows: C# AudioRouteDetector 子节点（COM 检测，内部自带失败兜底）
 func _detect_windows() -> Dictionary:
 	var detector := _ensure_windows_detector()
-	if detector == null or not detector.has_method("IsBluetoothOutput"):
+	if detector == null or not detector.has_method("GetRouteInfo"):
 		return {"is_bt": false, "source": "no_detector", "name": ""}
 	# refresh=true：缓存频率由本类 TTL 控制，透传时绕过 C# 侧缓存
-	var is_bt: bool = detector.call("IsBluetoothOutput", true)
-	var dev_name: String = str(detector.call("GetOutputName", true))
-	return {"is_bt": is_bt, "source": "windows_com", "name": dev_name}
+	# 一次调用同时取蓝牙判定/端点名/来源，避免同轮询重复触发 COM 失败日志
+	var info: Variant = detector.call("GetRouteInfo", true)
+	if not (info is Dictionary):
+		return {"is_bt": false, "source": "detect_error", "name": ""}
+	# C# 侧 source 取值 com/registry/failed/unsupported_platform；failed 视为检测失败，其余保持枚举来源
+	var source := str(info.get("source", ""))
+	if source == "failed":
+		source = "detect_error"
+	elif source.is_empty():
+		source = "windows_com"
+	return {"is_bt": bool(info.get("is_bt", false)), "source": source, "name": str(info.get("name", ""))}
 
 ## 懒实例化 C# 检测器：只有 Windows 走到这里才会加载 .cs / 建节点。
 ## C# 常驻节点，没理由占用每个平台的启动预算。

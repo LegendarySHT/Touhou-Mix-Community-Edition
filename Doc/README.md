@@ -26,6 +26,7 @@
 - `pitfalls.md`：踩坑与长期规范长文（`AGENTS.md` 的细节分册）
 - `MIDI_PERSISTENCE_QUICK_REFERENCE.md`：`MidiData._runtime` 持久化
 - `FILESYSTEM_MANAGER_GUIDE.md`：资源目录与文件系统初始化
+- `logging_conventions.md`：日志入口、context 标签、中英文风格、级别语义与不可删除标记串
 
 ### 4) 发布与 CI
 - `release_workflow.md`：**怎么发版**（GitHub Actions 一键发布 / 本机应急）、发布说明格式、出事回退

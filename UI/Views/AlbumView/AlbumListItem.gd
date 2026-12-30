@@ -87,7 +87,7 @@ func _ready() -> void:
 	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 	_apply_scale_layout()
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 	# 显示填充由宿主调用 fill_display() 驱动，_ready 不再阻塞等待信号
 	if _is_header() and self.button_pressed:
@@ -362,7 +362,7 @@ func _on_language_changed(_language_index: int) -> void:
 
 func _refresh_labels() -> void:
 	if item_dict.is_empty():
-		push_error("AlbumListItem: Missing album data")
+		GLogger.error("专辑数据为空，无法刷新标签", "AlbumListItem")
 		return
 	album_name_label.set_scroll_text(" %s" % String(item_dict.get("name", "")) if item_dict.get("name", "") else I18n.t("未知"))
 	# Abbr：专辑有 abbr 字段则显示，否则隐藏

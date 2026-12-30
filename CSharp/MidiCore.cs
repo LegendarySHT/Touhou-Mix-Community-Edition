@@ -146,7 +146,7 @@ public partial class MidiCore : Node
             {
                 Save();   // 补一次：SetRepeatMode 当时 Save 被 !_loaded 门挡掉了
             }
-            ThreadSafeLog.Print($"[MidiCore] playlist loaded: {_keys.Count} songs, index={_index}, repeat={_repeat_mode}{(_repeat_mode_dirty ? ", mode overridden by user" : "")}{(reordered ? ", order normalized to canonical" : "")}");
+            ThreadSafeLog.Print($"[MidiCore] 播放列表已加载: {_keys.Count} 首, index={_index}, repeat={_repeat_mode}{(_repeat_mode_dirty ? ", 模式已由用户覆盖" : "")}{(reordered ? ", 顺序已规范化为规范序" : "")}");
             PublishSnapshot();
             return true;
         }
@@ -263,7 +263,7 @@ public partial class MidiCore : Node
             if (_index >= _keys.Count) _index = Mathf.Max(0, _keys.Count - 1);
             if (_keys.Count == 0) _index = -1;
             Save();
-            ThreadSafeLog.Print($"[MidiCore] playlist pruned: {_keys.Count} songs remain");
+            ThreadSafeLog.Print($"[MidiCore] 播放列表已清理: 剩余 {_keys.Count} 首");
             PublishSnapshot();
         }
     }
@@ -766,7 +766,7 @@ public partial class MidiCore : Node
         current["_track_config_initialized"] = true;
         Db().SaveRuntime(chartKey, current);
         InvalidateConfigCache(chartKey);
-        ThreadSafeLog.Print($"[MidiCore] defaults initialized once for {chartKey}");
+        ThreadSafeLog.Print($"[MidiCore] 默认配置已首次初始化: {chartKey}");
         return true;
     }
 
@@ -869,15 +869,23 @@ public partial class MidiCore : Node
             }
             catch (Exception e)
             {
-                ThreadSafeLog.PrintErr($"[MidiCore] System.IO read failed: {readPath} ({e.Message})");
+                ThreadSafeLog.PrintErr($"[MidiCore] System.IO 读取失败: {readPath} ({e.Message})");
                 return false;
             }
         }
         else
         {
-            if (!Godot.FileAccess.FileExists(readPath)) return false;
+            if (!Godot.FileAccess.FileExists(readPath))
+            {
+                ThreadSafeLog.PrintErr($"[MidiCore] MIDI 文件不存在: {readPath}");
+                return false;
+            }
             using var f = Godot.FileAccess.Open(readPath, Godot.FileAccess.ModeFlags.Read);
-            if (f == null) return false;
+            if (f == null)
+            {
+                ThreadSafeLog.PrintErr($"[MidiCore] 无法打开 MIDI 文件: {readPath} (error={Godot.FileAccess.GetOpenError()})");
+                return false;
+            }
             bytes = f.GetBuffer((long)f.GetLength());
             f.Close();
         }
@@ -889,11 +897,12 @@ public partial class MidiCore : Node
         }
         catch (Exception e)
         {
-            ThreadSafeLog.PrintErr($"[MidiCore] MIDI parse failed ({readPath}): {e.Message}");
+            ThreadSafeLog.PrintErr($"[MidiCore] MIDI 解析异常 ({readPath}): {e.Message}");
             return false;
         }
         if (!parsed.Success)
         {
+            ThreadSafeLog.PrintErr($"[MidiCore] MIDI 解析失败 ({readPath}): {parsed.Error}");
             return false;
         }
 
@@ -926,7 +935,7 @@ public partial class MidiCore : Node
             TrimParseCacheLocked();
         }
         // 走线程安全出口：后台换曲线程会调到这里解析谱面，而主线程冻结时直接 GD.Print 会阻塞
-        ThreadSafeLog.Print($"[MidiCore] parsed & cached: {entry.Pt.Length} notes, {entry.PairsFlat.Length} pairs ({key})");
+        ThreadSafeLog.Print($"[MidiCore] 解析并已缓存: {entry.Pt.Length} 个音符, {entry.PairsFlat.Length} 个分组 ({key})");
         return true;
     }
 

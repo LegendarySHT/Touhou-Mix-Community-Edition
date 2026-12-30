@@ -38,7 +38,7 @@ func _ready() -> void:
 		_set_mouse_filter_recursive(scroll, Control.MOUSE_FILTER_PASS, true)
 		scroll.gui_input.connect(_on_scroll_gui_input)
 	else:
-		GLogger.warning("TSOB scroll NOT found", "TSOB")
+		GLogger.warning("下拉菜单中未找到 ScrollContainer，触摸滚动不可用", "TouchScrollOptionButton")
 
 func _on_toggled(_pressed: bool) -> void:
 	if _pressed:

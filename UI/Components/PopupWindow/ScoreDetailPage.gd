@@ -223,16 +223,14 @@ func _ready() -> void:
 		btn.tooltip_auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	%ExtraReplayValue.tooltip_auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	_select_tab(0)
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
+	ThemeMGR.register_theme_applier(self)
 	apply_theme()
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 ## 语言切换后按新语言重建动态文本，保留当前页签与滚动位置
 func _on_language_changed(_language_index: int) -> void:
@@ -1422,7 +1420,7 @@ func _track_config_text() -> String:
 		var track_key := _index_key_text(key)
 		var channels = dict[key]
 		if not (channels is Array):
-			GLogger.warning("ScoreDetailPage: 轨道配置通道列表格式异常 (%s)" % str(key), "ScoreDetailPage")
+			GLogger.warning("轨道配置通道列表格式异常: %s" % str(key), "ScoreDetailPage")
 			continue
 		for ch in channels:
 			var channel_key := _index_key_text(ch)

@@ -87,7 +87,7 @@ func ensure_loaded() -> void:
 		_data = {}
 	_loaded = true
 	if _data.is_empty():
-		GLogger.warning("版本文件缺失或解析失败: %s（关于页将显示版本信息未获取）" % HISTORY_PATH, "VerMGR")
+		GLogger.error("版本文件缺失或解析失败: %s" % HISTORY_PATH, "VersionManager")
 
 # ============ 当前版本（展示用） ============
 ## 纯版本号，如 "1.0.0.645"（不含 v 前缀）。读不到或格式非法时返回空串，
@@ -362,6 +362,8 @@ func _finish_check(result: Dictionary) -> Dictionary:
 	_check_state = "idle"
 	result["checked_at"] = Time.get_datetime_string_from_system(false, true)
 	_last_result = result.duplicate(true)
+	if not bool(result.get("ok", false)):
+		GLogger.warning("检查更新失败: %s (url=%s)" % [str(result.get("reason", "")), get_update_manifest_url()], "VersionManager")
 	if result.get("has_update", false):
 		update_available.emit(result)
 	update_check_finished.emit(result)
@@ -509,5 +511,5 @@ func ignore_version(version: String) -> bool:
 	ServiceHub.config.set_value_and_notify(IGNORED_VERSION_KEY, v)
 	var saved := ServiceHub.config.save_config(ConfigManager.USER_CONFIG_PATH)
 	if not saved:
-		GLogger.warning("Failed to persist ignored update version: v%s" % v, "VerMGR")
+		GLogger.error("保存已忽略的更新版本失败: v%s" % v, "VersionManager")
 	return saved

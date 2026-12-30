@@ -66,7 +66,7 @@ func _on_view_ready() -> void:
 		EvtBus.auth_changed.connect(_on_auth_changed)
 	if not get_viewport().size_changed.is_connected(_apply_design_scale):
 		get_viewport().size_changed.connect(_apply_design_scale)
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 	_apply_design_scale.call_deferred()
 	_populate_year_options()
@@ -74,7 +74,7 @@ func _on_view_ready() -> void:
 	_apply_pending_request()
 
 func _on_view_exit() -> void:
-	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+	if I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.disconnect(_on_language_changed)
 	if get_viewport() != null and get_viewport().size_changed.is_connected(_apply_design_scale):
 		get_viewport().size_changed.disconnect(_apply_design_scale)
@@ -157,17 +157,17 @@ func _setup_vlist() -> void:
 func _on_row_ready(node: Control) -> void:
 	var item := node as RankListItem
 	if item == null:
-		GLogger.warning("RankView: 排行榜行项类型不符", "RankView")
+		GLogger.warning("排行榜行项类型不符", "RankView")
 		return
 	item.pressed.connect(_on_row_pressed.bind(item))
 
 func _on_row_bind(node: Control, idx: int) -> void:
 	var item := node as RankListItem
 	if item == null:
-		GLogger.warning("RankView: 排行榜行项类型不符", "RankView")
+		GLogger.warning("排行榜行项类型不符", "RankView")
 		return
 	if idx < 0 or idx >= _entries.size():
-		GLogger.warning("RankView: 排行榜行索引越界 %d" % idx, "RankView")
+		GLogger.warning("排行榜行索引越界: %d" % idx, "RankView")
 		return
 	var entry: Dictionary = _entries[idx]
 	item.setup_entry(entry, _self_username(), _center_username)
@@ -472,7 +472,7 @@ func _request_edge(gen: int, offset: int, limit: int, up: bool) -> void:
 	var data := _extract_page(result)
 	if data.is_empty():
 		# 失败保留已加载内容并允许下次滚动重试，不标记该方向耗尽
-		GLogger.warning("Failed to load leaderboard page (%s offset=%d): %s" % [
+		GLogger.warning("加载排行榜页失败: dir=%s offset=%d error=%s" % [
 			"up" if up else "down", offset, str(result.get("error", ""))], "RankView")
 		return
 	var page_entries: Array = data["entries"]

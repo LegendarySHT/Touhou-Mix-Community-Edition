@@ -27,10 +27,9 @@ func _ready() -> void:
 	GlassStyle.apply_font(%Status, "medium", 18)
 	button_down.connect(func() -> void: _press_pos = get_global_mouse_position())
 	pressed.connect(_on_pressed)
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
-		apply_theme()
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	ThemeMGR.register_theme_applier(self)
+	apply_theme()
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 	if not item.is_empty():
 		apply_theme()
@@ -113,15 +112,15 @@ func apply_theme() -> void:
 			if percent >= 0.0:
 				status_text = I18n.fmt("%s %d%%",
 					[status_text, int(round(percent * 100.0))])
-			color = ThemeMGR.get_color("warning") if ThemeMGR else color
+			color = ThemeMGR.get_color("warning")
 			status_icon_tex = StoreIconsLib.download_cloud()
 		ResourceManager.DownloadState.DOWNLOADED:
 			status_text = I18n.t("已完成")
-			color = ThemeMGR.get_color("success") if ThemeMGR else color
+			color = ThemeMGR.get_color("success")
 			status_icon_tex = StoreIconsLib.check()
 		ResourceManager.DownloadState.FAILED:
 			status_text = I18n.t("下载失败")
-			color = ThemeMGR.get_color("danger") if ThemeMGR else color
+			color = ThemeMGR.get_color("danger")
 			status_icon_tex = StoreIconsLib.close()
 		_:
 			status_text = "—"
@@ -163,5 +162,4 @@ func _on_pressed() -> void:
 	detail_requested.emit(item, get_global_rect())
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)

@@ -13,14 +13,12 @@ var _accent_overridden: bool = false
 
 
 func _ready() -> void:
-	if ThemeMGR != null:
-		ThemeMGR.register_theme_applier(self)
+	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 
 
 func _exit_tree() -> void:
-	if ThemeMGR != null:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 
 ## 动态指定底部强调线颜色（覆盖 accent_key），传入透明色等同于清除覆盖

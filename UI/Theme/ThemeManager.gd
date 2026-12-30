@@ -31,12 +31,10 @@ func _ready() -> void:
 	_save_timer.wait_time = SAVE_DEBOUNCE_SECONDS
 	_save_timer.timeout.connect(_flush_scheduled_save)
 	add_child(_save_timer)
-	if EvtBus:
-		EvtBus.theme_changed.connect(_on_theme_changed)
-		EvtBus.config_changed.connect(_on_ui_scale_config_changed)
+	EvtBus.theme_changed.connect(_on_theme_changed)
+	EvtBus.config_changed.connect(_on_ui_scale_config_changed)
 	# 监听 UI 状态变化，触发主背景交叉淡入淡出
-	if UiStatMGR:
-		UiStatMGR.state_changed.connect(_on_state_changed_for_bg)
+	UiStatMGR.state_changed.connect(_on_state_changed_for_bg)
 	# 延迟初始化主背景节点引用，确保 GlobalNodes.main 已就绪
 	call_deferred("_init_main_bg_nodes")
 
@@ -44,7 +42,7 @@ func _ready() -> void:
 func _install_default_font_fallback() -> void:
 	var default_font: Font = ThemeDB.fallback_font
 	if default_font == null:
-		push_error("ThemeManager: 引擎默认字体不可用，无法挂接标点回退字体")
+		GLogger.error("引擎默认字体不可用，无法挂接标点回退字体", "ThemeManager")
 		return
 	if default_font.fallbacks.has(UI_FALLBACK_FONT):
 		return
@@ -140,20 +138,19 @@ func get_color(key: String, default: Color = Color.WHITE) -> Color:
 	if _palette.has(k):
 		return _palette[k]
 	if SEMANTIC_FALLBACK.has(k):
-		GLogger.warning("Theme color key missing, using fallback: %s" % key, "ThemeManager")
+		GLogger.warning("主题色键缺失，使用回退值: %s" % key, "ThemeManager")
 		return SEMANTIC_FALLBACK[k]
-	GLogger.warning("Theme color key not found: %s" % key, "ThemeManager")
+	GLogger.warning("未找到主题色键: %s" % key, "ThemeManager")
 	return default
 
 func set_color(key: String, value: Color) -> void:
 	# 注意：此方法会立即同步落盘 + 触发完整主题刷新（含 4 帧分帧），
 	# 不适合连接到颜色选择器拖动等高频回调（每帧调用会堆叠 I/O 与 refresh 协程）。
 	_palette[key.to_lower()] = value
-	GLogger.info("Theme color changed: %s = %s" % [key, value.to_html(true)], "ThemeManager")
+	GLogger.debug("主题色已修改: %s = %s" % [key, value.to_html(true)], "ThemeManager")
 	_schedule_save_theme()
 	refresh_theme_only()
-	if EvtBus:
-		EvtBus.theme_changed.emit(_theme_name)
+	EvtBus.theme_changed.emit(_theme_name)
 
 # ============ 预设颜色方案 ============
 
@@ -186,8 +183,7 @@ func apply_preset(preset_name: String) -> void:
 	# _on_theme_changed 收到信号时 _theme_name 已等于 preset_name，会跳过 re-apply 并跳过重复 save/refresh
 	save_theme()
 	refresh_theme_only()
-	if EvtBus:
-		EvtBus.theme_changed.emit(_theme_name)
+	EvtBus.theme_changed.emit(_theme_name)
 
 func set_palette_colors(pri: Color, pri_light: Color, pri_dark: Color) -> void:
 	_palette["primary"] = pri
@@ -199,8 +195,7 @@ func set_palette_colors(pri: Color, pri_light: Color, pri_dark: Color) -> void:
 	GLogger.info("主题色已自定义设置", "ThemeManager")
 	_schedule_save_theme()
 	refresh_theme_only()
-	if EvtBus:
-		EvtBus.theme_changed.emit(_theme_name)
+	EvtBus.theme_changed.emit(_theme_name)
 
 # ============ 外观模式（深色 / 浅色） ============
 
@@ -211,18 +206,17 @@ func get_appearance() -> String:
 ## 因此浅色界面以主题色为主，而非通用灰白；切换同时刷新主题色与背景。
 func set_appearance(mode: String) -> void:
 	if mode != "dark" and mode != "light":
-		GLogger.warning("未知外观模式: %s" % mode, "ThemeManager")
+		GLogger.warning("未知的外观模式: %s，已忽略" % mode, "ThemeManager")
 		return
 	if mode == _appearance:
 		return
 	_appearance = mode
 	_apply_neutral_layer()
-	GLogger.info("外观模式已切换: %s" % _appearance, "ThemeManager")
+	GLogger.debug("外观模式已切换: %s" % _appearance, "ThemeManager")
 	_schedule_save_theme()
 	# refresh_theme_only 末尾会重算默认背景（深浅色变了默认背景也要跟着变）
 	refresh_theme_only()
-	if EvtBus:
-		EvtBus.theme_changed.emit(_theme_name)
+	EvtBus.theme_changed.emit(_theme_name)
 
 ## 根据当前外观模式把中性层并入 _palette：
 ##   dark  → 直接采用 [common] 静态中性色
@@ -283,7 +277,7 @@ func load_theme(file_path: String = "") -> bool:
 
 	var default_cfg := ServiceHub.config.load_config(DEFAULT_THEME_PATH)
 	if default_cfg.is_empty():
-		push_error("ThemeManager: 默认主题配置加载失败: " + DEFAULT_THEME_PATH)
+		GLogger.error("默认主题配置加载失败: %s" % DEFAULT_THEME_PATH, "ThemeManager")
 		return false
 
 	var user_path := file_path if not file_path.is_empty() else USER_THEME_PATH
@@ -307,8 +301,7 @@ func load_theme(file_path: String = "") -> bool:
 	apply_preset(active)
 
 	_loaded = true
-	if EvtBus:
-		EvtBus.theme_changed.emit(_theme_name)
+	EvtBus.theme_changed.emit(_theme_name)
 	return true
 
 ## 把启动图（boot image）底色刷成主界面背景色。
@@ -375,7 +368,7 @@ func save_theme(file_path: String = "") -> bool:
 func get_font_size(key: String, default: int = 32) -> int:
 	if _font_sizes.has(key):
 		return _font_sizes[key]
-	GLogger.warning("Font size key not found: %s" % key, "ThemeManager")
+	GLogger.warning("未找到字号键: %s" % key, "ThemeManager")
 	return default
 
 # ============ UI 缩放 ============
@@ -478,7 +471,7 @@ func set_ui_scale(mode: int) -> void:
 	_apply_ui_scale_resolution()
 	if changed:
 		var res := UI_SCALE_RESOLUTIONS[mode]
-		GLogger.info("UI 缩放档位已切换: %d×%d" % [res.x, res.y], "ThemeManager")
+		GLogger.info("UI 缩放档位已切换为 %d×%d" % [res.x, res.y], "ThemeManager")
 
 func _apply_ui_scale_resolution() -> void:
 	get_window().content_scale_size = UI_SCALE_RESOLUTIONS[_ui_scale_mode]
@@ -505,7 +498,7 @@ func set_view_background(view_name: String, config: Dictionary) -> void:
 	var prefix := "bg_" + view_name + "_"
 	for key in config:
 		_backgrounds[prefix + key] = config[key]
-	GLogger.info("背景设置已更新: %s" % view_name, "ThemeManager")
+	GLogger.info("视图背景设置已更新: %s" % view_name, "ThemeManager")
 	save_theme()
 	# 仅刷新背景（不 emit theme_changed，避免触发 refresh_theme_only 完整主题刷新导致卡顿）
 	refresh_backgrounds()
@@ -649,7 +642,7 @@ func _flush_scheduled_save() -> void:
 		return
 	_save_pending = false
 	if not save_theme():
-		GLogger.error("Theme save failed after debounce", "ThemeManager")
+		GLogger.error("主题延迟保存失败", "ThemeManager")
 
 ## 清除背景图片缓存（删除背景文件后调用，避免缓存指向已删除的文件）
 ## 传空字符串清空全部缓存，否则只清除指定 file_name
@@ -1023,7 +1016,7 @@ func refresh_theme_only() -> void:
 	# 第三阶段：默认背景由主题色衍生，强调色/深浅色变了必须重算
 	# （配了 solid/gradient/image/cover 的节点指纹未变，apply 直接返回，不会重建纹理）
 	refresh_backgrounds()
-	GLogger.info("主题刷新完成: %s" % _theme_name, "ThemeManager")
+	GLogger.debug("主题刷新完成: %s" % _theme_name, "ThemeManager")
 
 func _on_theme_changed(preset_name: String) -> void:
 	# 如果信号携带的预设名在配置中存在且与当前不同，应用它
@@ -1518,7 +1511,7 @@ func _parse_theme_config(cfg: Dictionary) -> void:
 			var _name: String = (section as String).replace("preset_", "")
 			_presets[_name] = cfg[section].duplicate()
 
-	GLogger.info("加载了 %d 个主题预设" % _presets.size(), "ThemeManager")
+	GLogger.debug("加载了 %d 个主题预设" % _presets.size(), "ThemeManager")
 
 	if cfg.has("backgrounds"):
 		for key in cfg["backgrounds"]:

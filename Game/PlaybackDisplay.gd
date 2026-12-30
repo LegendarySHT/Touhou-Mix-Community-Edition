@@ -66,7 +66,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_is_android = OS.get_name() == "Android"
 	# C# 传输层换曲 → 重建显示
-	if MeltySynth != null and MeltySynth.has_signal("current_song_changed"):
+	if MeltySynth.has_signal("current_song_changed"):
 		MeltySynth.current_song_changed.connect(_on_current_song_changed)
 	# 转发 C# 信号，订阅点名与旧 PlaybackDisplay 一致
 	_forward(MeltySynth, "playback_state_changed", func(): playback_state_changed.emit())
@@ -94,7 +94,7 @@ func _ready() -> void:
 
 ## 输出设备变化（插拔蓝牙/有线）：立刻重算延迟预设
 func _on_audio_output_changed() -> void:
-	GLogger.info("Audio output device changed, refreshing delay preset", "PlaybackDisplay")
+	GLogger.info("音频输出设备已变化，重新计算延迟预设", "PlaybackDisplay")
 	refresh_audio_delay()
 
 ## 把全局播放配置推给 C# 播放器（启动、配置加载完成、相关配置变更时调用）。
@@ -106,7 +106,7 @@ func _on_audio_output_changed() -> void:
 ## 系统时钟 use_system_stopwatch（永远关，而配置默认是开）、人声同步阈值（从不应用）。
 ## 改为由显示侧推纯标量：C# 不依赖场景树、不需要跨语言轮询，后台换曲线程也能安全读。
 func push_global_playback_config() -> void:
-	if MeltySynth == null or not MeltySynth.has_method("set_global_playback_config"):
+	if not MeltySynth.has_method("set_global_playback_config"):
 		return
 	var cfg := ServiceHub.config
 	if cfg == null:
@@ -119,7 +119,7 @@ func push_global_playback_config() -> void:
 		cfg.get_int("use_system_stopwatch") != 0,
 		float(cfg.get_int("audio_sync_threshold")),
 		default_vocal)
-	GLogger.info("Playback config pushed: default_midi=%.3f default_vocal=%.3f soundfont=%s" % [
+	GLogger.info("播放全局配置已下发: default_midi=%.3f default_vocal=%.3f soundfont=%s" % [
 		default_midi, default_vocal, str(cfg.get_value("soundfont_file"))], "PlaybackDisplay")
 	# 恢复"播放器页音量"：它只属于播放器页会话（换曲模式 Playlist），与谱面配置互不覆盖。
 	# 不接这一步，存进 [Playback] 的值永远读不回来
@@ -134,7 +134,7 @@ func _on_current_song_changed(key: String) -> bool:
 		return false
 	var data: MidiData = DataMGR.get_midi_by_id(key)
 	if data == null:
-		GLogger.warning("PlaybackDisplay: no MidiData for key=%s" % key, "PlaybackDisplay")
+		GLogger.warning("找不到 MidiData: key=%s" % key, "PlaybackDisplay")
 		return false
 	if not set_current(data):
 		return false
@@ -144,7 +144,7 @@ func _on_current_song_changed(key: String) -> bool:
 
 ## 统一解析入口：是否命中缓存、是否需要重新解析由 C# EnsureParsed 判定。
 func _ensure_core_parsed(midi_path: String) -> bool:
-	if midi_path.is_empty() or MidiCore == null:
+	if midi_path.is_empty():
 		return false
 	var pp := _resolve_parse_paths(midi_path)
 	var ok: bool = MidiCore.EnsureParsed(pp["read"], pp["key"])
@@ -244,12 +244,12 @@ func ensure_parsed(midi_data: MidiData) -> bool:
 
 	var midi_file_path := _locate_midi_file(midi_data)
 	if midi_file_path.is_empty():
-		GLogger.warning("PlaybackDisplay: cannot locate MIDI for: %s" % midi_data.id, "PlaybackDisplay")
+		GLogger.warning("无法定位 MIDI 文件: %s" % midi_data.id, "PlaybackDisplay")
 		return false
 	midi_data.midi_file_path = midi_file_path
 
 	if not _ensure_core_parsed(midi_file_path):
-		GLogger.warning("PlaybackDisplay: parse failed: %s" % midi_file_path, "PlaybackDisplay")
+		GLogger.warning("MIDI 解析失败: %s" % midi_file_path, "PlaybackDisplay")
 		return false
 
 	_hydrate_from_core(midi_data, midi_file_path)
@@ -319,10 +319,11 @@ func ensure_track_config_initialized(midi_data: MidiData, _notes: Array) -> void
 	var chart_id_cfg: String = midi_data.chart_key
 	if chart_id_cfg.is_empty():
 		chart_id_cfg = midi_data.file_hash if not midi_data.file_hash.is_empty() else midi_data.id
-	if MidiCore == null:
-		GLogger.warning("MidiCore 未就绪，跳过默认轨道配置写入: %s" % chart_id_cfg, "PlaybackDisplay")
-	elif not MidiCore.EnsureDefaultsOnce(chart_id_cfg, midi_data.export_runtime_config()):
-		GLogger.warning("写入默认轨道配置失败: %s" % chart_id_cfg, "PlaybackDisplay")
+	# 已初始化过属正常幂等，不记日志；仅真正写入失败（ChartDB 未就绪等）才告警
+	var existing_cfg: Variant = MidiCore.GetConfig(chart_id_cfg)
+	if not (existing_cfg is Dictionary and bool((existing_cfg as Dictionary).get("_track_config_initialized", false))):
+		if not MidiCore.EnsureDefaultsOnce(chart_id_cfg, midi_data.export_runtime_config()):
+			GLogger.warning("默认轨道配置写入失败: %s" % chart_id_cfg, "PlaybackDisplay")
 
 func set_selected_tracks(tracks_data) -> void:
 	if current_midi_data == null:
@@ -396,14 +397,12 @@ func calculate_tick_from_position_with_bpm_timeline(target_time_ms: float, timeb
 ## 统一解析 MIDI 主音量：per-midi 显式值优先，未配置（<0）回退全局，clamp 到 [0,1]
 func get_effective_midi_volume(midi_volume: float) -> float:
 	# 全局默认的读取与回退都在 C#（播放侧唯一口径），GDScript 只转发
-	if MeltySynth != null and MeltySynth.has_method("get_effective_midi_volume"):
+	if MeltySynth.has_method("get_effective_midi_volume"):
 		return float(MeltySynth.get_effective_midi_volume(midi_volume))
 	return clampf(midi_volume, 0.0, 1.0)
 
 ## 统一把 UI 线性音量应用到后端合成器（TrackView / MidiConfigPersistence / PlayView 共用）
 func apply_ui_midi_volume(ui_linear: float) -> void:
-	if MeltySynth == null:
-		return
 	MeltySynth.set_volume_db(maxf(linear_to_db(ui_linear * PlaybackTypesLib.MIDI_VOLUME_GAIN), PlaybackTypesLib.MIN_VOLUME_DB))
 
 # ===================== 路径定位 =====================
@@ -472,7 +471,7 @@ var midi_player_config: Dictionary = {"max_polyphony": 256}
 
 ## 后端当前 MIDI 音量（dB）。真值在 C#（ApplyChartMidiVolume / 播放器页滑块都会改写）。
 func get_backend_volume_db() -> float:
-	return MeltySynth.get_volume_db() if MeltySynth != null else -20.0
+	return MeltySynth.get_volume_db()
 
 func load_soundfont_from_config() -> void:
 	var sf_name: String = str(ServiceHub.config.get_value("soundfont_file"))
@@ -488,8 +487,7 @@ func set_soundfont(soundfont_name: String) -> bool:
 		if path.is_empty():
 			path = DEFAULT_SOUNDFONT_PATH
 	current_soundfont_path = path
-	if MeltySynth != null:
-		MeltySynth.set_soundfont(path)
+	MeltySynth.set_soundfont(path)
 	return true
 
 func _locate_soundfont(soundfont_name: String) -> String:
@@ -504,20 +502,19 @@ func _locate_soundfont(soundfont_name: String) -> String:
 ## 启动时下发音源到后端（后台异步解析，不阻塞主线程）
 ## 配置为空时 load_soundfont_from_config 只设置了路径，这里补一次下发
 func preload_soundfont() -> void:
-	if current_soundfont_path.is_empty() or MeltySynth == null:
+	if current_soundfont_path.is_empty():
 		return
 	MeltySynth.set_soundfont(current_soundfont_path)
 
 ## 供即时音符（DelayAdjust 校准等）确保音源已就绪：等待后台解析完成
 func ensure_soundfont_loaded() -> void:
 	preload_soundfont()
-	if MeltySynth != null:
-		MeltySynth.wait_for_soundfont_ready()
+	MeltySynth.wait_for_soundfont_ready()
 
 # ===================== 手动音符（从 KeySequenceCore 组装下发 C#） =====================
 
 func set_manual_control_from_core(ksm) -> void:
-	if ksm == null or MeltySynth == null:
+	if ksm == null:
 		return
 	var manually_controlled: Dictionary = {}
 	for i in range(ksm.manual_count()):
@@ -537,8 +534,7 @@ func set_manual_control_from_core(ksm) -> void:
 	MeltySynth.set_manually_controlled_notes(manually_controlled)
 
 func clear_manual_control_notes() -> void:
-	if MeltySynth != null:
-		MeltySynth.set_manually_controlled_notes({})
+	MeltySynth.set_manually_controlled_notes({})
 
 # ===================== 音频校准延迟（视觉位置补偿） =====================
 
@@ -563,9 +559,9 @@ func refresh_audio_delay() -> void:
 	_bt_state_initialized = true
 	_delay_using_bt = is_bt
 	# Android 蓝牙输出切换到宽缓冲，非安卓平台由 C# 侧忽略
-	if MeltySynth != null and MeltySynth.has_method("set_audio_output_bluetooth"):
+	if MeltySynth.has_method("set_audio_output_bluetooth"):
 		MeltySynth.set_audio_output_bluetooth(is_bt)
-	if output_changed and not first_check and OS.get_name() == "Windows" and MeltySynth != null:
+	if output_changed and not first_check and OS.get_name() == "Windows":
 		# 输出端点换了：WASAPI 流绑定的是打开时的默认设备，必须重建才能跟随。
 		# 走统一内核：它会先试就地重启、失败再整桥重建，并还原 MIDI 位置
 		#（旧写法先 recreate 再 play_transport，位置会丢 —— 这是"换输出后从头播"的来源）。
@@ -590,13 +586,12 @@ func _apply_delay_preset() -> void:
 	var default_value := 200 if _delay_using_bt else 0
 	# 校准弹窗输入范围为 ±1000ms，配置被手改或旧值越界时在此兜底
 	audio_delay_ms = clampf(float(ServiceHub.config.get_int(key, default_value)), -1000.0, 1000.0)
-	if MeltySynth != null:
-		MeltySynth.set_audio_delay_ms(audio_delay_ms)
+	MeltySynth.set_audio_delay_ms(audio_delay_ms)
 	# 生效值只在"预设键或数值变化"时打一条：设备切换后能直接从 logcat 看到最终生效的延迟
 	if key != _last_delay_log_key or not is_equal_approx(audio_delay_ms, _last_delay_log_ms):
 		_last_delay_log_key = key
 		_last_delay_log_ms = audio_delay_ms
-		GLogger.info("Audio delay preset [%s] = %.0f ms" % [key, audio_delay_ms], "PlaybackDisplay")
+		GLogger.info("音频延迟预设已生效: [%s] = %.0f ms" % [key, audio_delay_ms], "PlaybackDisplay")
 
 ## 输出设备切换提示：顶部横幅，5 秒自动收起，不需要点击动作
 func _notify_output_switched(is_bt: bool) -> void:
@@ -615,31 +610,31 @@ func _notify_output_switched(is_bt: bool) -> void:
 # ===================== 传输门面（转发 C# MeltySynth，保持旧调用点） =====================
 
 var is_playing: bool:
-	get: return MeltySynth.is_playing() if MeltySynth != null else false
+	get: return MeltySynth.is_playing()
 var is_paused: bool:
-	get: return MeltySynth.is_paused() if MeltySynth != null else false
+	get: return MeltySynth.is_paused()
 var position_ms: float:
-	get: return MeltySynth.get_visual_position_ms() if MeltySynth != null else 0.0
+	get: return MeltySynth.get_visual_position_ms()
 var position: float:
 	get:
-		if MeltySynth == null or midi_timebase <= 0:
+		if midi_timebase <= 0:
 			return 0.0
 		return calculate_tick_from_position_with_bpm_timeline(MeltySynth.get_visual_position_ms(), midi_timebase)
 var repeat_mode: int:
-	get: return MeltySynth.get_repeat_mode() if MeltySynth != null else 0
+	get: return MeltySynth.get_repeat_mode()
 var playlist_index: int:
-	get: return MeltySynth.get_playlist_index() if MeltySynth != null else -1
+	get: return MeltySynth.get_playlist_index()
 var deferred_play_pending: bool:
-	get: return MeltySynth.get_deferred_play_pending() if MeltySynth != null else false
+	get: return MeltySynth.get_deferred_play_pending()
 var midi_player: Node:
 	get: return MeltySynth
 
 # ---- 传输 ----
 func play() -> void:
 	request_audio_focus()
-	if MeltySynth != null: MeltySynth.play_transport()
+	MeltySynth.play_transport()
 func pause() -> void:
-	if MeltySynth != null: MeltySynth.pause_with_vocal()
+	MeltySynth.pause_with_vocal()
 ## 【设备恢复的唯一入口】上层在"可能出问题"的时机调它，由 C# 自己判断该不该恢复、怎么恢复。
 ##
 ## 为什么要收敛成这一个：此前"顺序 try 就地 Play、失败再整桥重建"这段逻辑被复制到
@@ -647,7 +642,7 @@ func pause() -> void:
 ## （典型：曲终后误判成待恢复、预卷期间误启动设备导致假曲终）。
 ## 现在上层只负责"在正确的时机触发"，判断与执行都在 C# 内部。
 func evaluate_audio_device_health(trigger: String) -> bool:
-	if MeltySynth == null or not MeltySynth.has_method("evaluate_audio_device_health"):
+	if not MeltySynth.has_method("evaluate_audio_device_health"):
 		return false
 	return bool(MeltySynth.evaluate_audio_device_health(trigger, true, true))
 
@@ -666,13 +661,13 @@ func evaluate_audio_device_health(trigger: String) -> bool:
 ## 不要在每个判定入口里现取（判定入口每帧可能调用多次）。
 ## 返回 null 表示播放器尚未就绪。
 func get_playback_snapshot() -> RefCounted:
-	if MeltySynth == null or not MeltySynth.has_method("get_playback_snapshot"):
+	if not MeltySynth.has_method("get_playback_snapshot"):
 		return null
 	return MeltySynth.get_playback_snapshot()
 
 ## 只要位置时用这个（同样每次新建对象，理由同上）
 func get_playback_position() -> RefCounted:
-	if MeltySynth == null or not MeltySynth.has_method("get_playback_position"):
+	if not MeltySynth.has_method("get_playback_position"):
 		return null
 	return MeltySynth.get_playback_position()
 
@@ -686,9 +681,9 @@ func resume() -> void:
 	# 曾经在这里加过一句 resume_audio_output_in_place_or_recreate()，结果在预卷期间把设备
 	# 提前拉起来 → 回调渲染全 0 → 被判成 end-of-sequence → 一进打歌页就被抬去结算。
 	# 设备恢复只属于"打断/焦点归还"语境，那是 C# 与焦点监听的事。
-	if MeltySynth != null: MeltySynth.resume_with_vocal()
+	MeltySynth.resume_with_vocal()
 func stop() -> void:
-	if MeltySynth != null: MeltySynth.stop_transport()
+	MeltySynth.stop_transport()
 	abandon_audio_focus()
 
 # ---- 音频焦点（Android）----
@@ -740,11 +735,11 @@ func _ensure_focus_listener() -> void:
 		if err != OK:
 			return
 	_focus_listener_ready = true
-	GLogger.info("Audio focus listener attached (AndroidBridge.audio_focus_changed)", "PlaybackDisplay")
+	GLogger.info("音频焦点监听已挂载 (AndroidBridge.audio_focus_changed)", "PlaybackDisplay")
 
 ## Java 侧焦点事件 → 本 autoload 信号（PlayView 消费）
 func _on_java_audio_focus_changed(state: int) -> void:
-	GLogger.info("Audio focus changed: state=%d (%s)" % [
+	GLogger.info("音频焦点变化: state=%d (%s)" % [
 		state,
 		"GAIN" if state == _ANDROID_FOCUS_GAIN else ("LOSS" if state == 3 else "LOSS_TRANSIENT/DUCK"),
 	], "PlaybackDisplay")
@@ -753,35 +748,26 @@ func _on_java_audio_focus_changed(state: int) -> void:
 ## 主动回收托管堆（C# CoreCLR）。供 Core/MemoryGC.gd 在后台内存压力时调用。
 ## 停顿在几十毫秒级，只在后台/无实时性要求的时机调用。
 func collect_managed_garbage() -> void:
-	if MeltySynth != null and MeltySynth.has_method("collect_managed_garbage"):
+	if MeltySynth.has_method("collect_managed_garbage"):
 		MeltySynth.collect_managed_garbage()
 
 ## 按视觉位置跳转（与 position_ms / get_visual_position_ms 同口径）。
 func seek(pos: float) -> void:
-	if MeltySynth != null: MeltySynth.seek_visual_ms(pos)
-	else: GLogger.warning("PlaybackDisplay.seek: MeltySynth 不可用", "PlaybackDisplay")
+	MeltySynth.seek_visual_ms(pos)
 ## 按视觉位置跳转（别名，供语义明确的调用点使用）。
 func seek_visual(pos: float) -> void:
-	if MeltySynth != null: MeltySynth.seek_visual_ms(pos)
-	else: GLogger.warning("PlaybackDisplay.seek_visual: MeltySynth 不可用", "PlaybackDisplay")
+	MeltySynth.seek_visual_ms(pos)
 ## 按可听（净）位置跳转（与 get_audible_position_ms 同口径）。
 func seek_audible(pos: float) -> void:
-	if MeltySynth != null: MeltySynth.seek_ms(pos)
-	else: GLogger.warning("PlaybackDisplay.seek_audible: MeltySynth 不可用", "PlaybackDisplay")
+	MeltySynth.seek_ms(pos)
 func set_playback_speed(speed: float) -> void:
-	if MeltySynth != null:
-		MeltySynth.set_playback_speed(speed)
-	else:
-		GLogger.warning("PlaybackDisplay.set_playback_speed: MeltySynth 不可用", "PlaybackDisplay")
+	MeltySynth.set_playback_speed(speed)
 func get_playback_speed() -> float:
-	if MeltySynth != null:
-		return MeltySynth.get_playback_speed()
-	GLogger.warning("PlaybackDisplay.get_playback_speed: MeltySynth 不可用", "PlaybackDisplay")
-	return 1.0
+	return MeltySynth.get_playback_speed()
 func handle_media_command(action: String, pos_ms: float = -1.0) -> bool:
-	return MeltySynth.handle_media_command(action, pos_ms) if MeltySynth != null else false
+	return MeltySynth.handle_media_command(action, pos_ms)
 func get_position_ms() -> float:
-	return MeltySynth.get_visual_position_ms() if MeltySynth != null else 0.0
+	return MeltySynth.get_visual_position_ms()
 ## 音频当前**可听**位置（毫秒）＝ C# 判定钟（墙钟锚点推进 + 音源参考慢速校准，已扣设备延迟）。
 ##
 ## 与 position_ms / get_visual_position_ms 的区别：那两个额外扣了**视觉校准延迟**
@@ -789,19 +775,17 @@ func get_position_ms() -> float:
 ## 用带校准延迟的位置去"从哪儿继续播"，会把音频往回倒一个校准延迟（听感上的小回退），
 ## 所以"切视图保持进度""暂停后续播"这类**恢复播放位置**的场景必须用本访问器。
 func get_audible_position_ms() -> float:
-	return MeltySynth.get_position_ms() if MeltySynth != null else 0.0
+	return MeltySynth.get_position_ms()
 func get_realtime_position_ms() -> float:
-	return MeltySynth.get_visual_position_ms() if MeltySynth != null else 0.0
+	return MeltySynth.get_visual_position_ms()
 func get_raw_position_ms() -> float:
-	return MeltySynth.get_raw_position_ms() if MeltySynth != null else 0.0
+	return MeltySynth.get_raw_position_ms()
 # 每帧热路径方法是否存在：首次查询后缓存，避免每帧 has_method 反射
 var _has_healthy_method: int = -1
 var _has_failed_method: int = -1
 
 ## 音频输出设备是否健康（设备已启动且未发生起播失败）
 func get_audio_output_healthy() -> bool:
-	if MeltySynth == null:
-		return true
 	if _has_healthy_method < 0:
 		_has_healthy_method = 1 if MeltySynth.has_method("get_audio_output_healthy") else 0
 	if _has_healthy_method == 0:
@@ -809,8 +793,6 @@ func get_audio_output_healthy() -> bool:
 	return MeltySynth.get_audio_output_healthy()
 
 func is_audio_output_failed() -> bool:
-	if MeltySynth == null:
-		return false
 	if _has_failed_method < 0:
 		_has_failed_method = 1 if MeltySynth.has_method("is_audio_output_failed") else 0
 	if _has_failed_method == 0:
@@ -818,96 +800,96 @@ func is_audio_output_failed() -> bool:
 	return MeltySynth.is_audio_output_failed()
 
 func get_visual_position_ms() -> float:
-	return MeltySynth.get_visual_position_ms() if MeltySynth != null else 0.0
+	return MeltySynth.get_visual_position_ms()
 func get_backend_duration_ms() -> float:
-	return MeltySynth.get_duration_ms() if MeltySynth != null else 0.0
+	return MeltySynth.get_duration_ms()
 func get_position_tick() -> float:
 	return position
 
 # ---- 换曲 / 列表 ----
 func play_playlist_index(index: int) -> void:
-	if MeltySynth != null: MeltySynth.play_index(index)
+	MeltySynth.play_index(index)
 func play_next(user_initiated: bool = true) -> bool:
-	return MeltySynth.play_next(user_initiated) if MeltySynth != null else false
+	return MeltySynth.play_next(user_initiated)
 func play_previous() -> bool:
-	return MeltySynth.play_previous() if MeltySynth != null else false
+	return MeltySynth.play_previous()
 func play_by_key(key: String) -> bool:
-	return MeltySynth.play_by_key(key) if MeltySynth != null else false
+	return MeltySynth.play_by_key(key)
 func shuffle_playlist_from_head() -> bool:
-	return MeltySynth.shuffle_playlist_from_head() if MeltySynth != null else false
+	return MeltySynth.shuffle_playlist_from_head()
 func playlist_count() -> int:
-	return MeltySynth.playlist_count() if MeltySynth != null else 0
+	return MeltySynth.playlist_count()
 func playlist_keys() -> Array:
-	return MeltySynth.playlist_keys() if MeltySynth != null else []
+	return MeltySynth.playlist_keys()
 func has_playlist() -> bool:
-	return MeltySynth.has_playlist() if MeltySynth != null else false
+	return MeltySynth.has_playlist()
 func playlist_has_key(k: String) -> bool:
-	return MeltySynth.playlist_has_key(k) if MeltySynth != null else false
+	return MeltySynth.playlist_has_key(k)
 func append_to_playlist(items: Array) -> void:
-	if MeltySynth != null: MeltySynth.append_to_playlist(items)
+	MeltySynth.append_to_playlist(items)
 ## 收 Variant：MidiData 或规范键字符串都行（C# KeyOfVariant 两种都认）。
 ## 曲库卡片传 key 即可，省掉"为取一个 key 先水合整份谱面 JSON"的主线程读库。
 func insert_next_in_playlist(data: Variant) -> bool:
-	return MeltySynth.insert_next_in_playlist(data) if MeltySynth != null else false
+	return MeltySynth.insert_next_in_playlist(data)
 func remove_from_playlist(index: int) -> void:
-	if MeltySynth != null: MeltySynth.remove_from_playlist(index)
+	MeltySynth.remove_from_playlist(index)
 func move_in_playlist(from_idx: int, to_idx: int) -> void:
-	if MeltySynth != null: MeltySynth.move_in_playlist(from_idx, to_idx)
+	MeltySynth.move_in_playlist(from_idx, to_idx)
 func clear_playlist() -> void:
-	if MeltySynth != null: MeltySynth.clear_playlist()
+	MeltySynth.clear_playlist()
 func set_playlist_keys(keys: Array, start_index: int = 0) -> void:
-	if MeltySynth != null: MeltySynth.set_playlist_keys(keys, start_index)
+	MeltySynth.set_playlist_keys(keys, start_index)
 func restore_playlist() -> void:
-	if MeltySynth != null: MeltySynth.restore_playlist()
+	MeltySynth.restore_playlist()
 func ensure_user_playlist() -> void:
-	if MeltySynth != null: MeltySynth.ensure_user_playlist()
+	MeltySynth.ensure_user_playlist()
 func adopt_single_into_playlist() -> bool:
-	return MeltySynth.adopt_single_into_playlist() if MeltySynth != null else false
+	return MeltySynth.adopt_single_into_playlist()
 func begin_user_session() -> void:
-	if MeltySynth != null: MeltySynth.begin_user_session()
+	MeltySynth.begin_user_session()
 func end_user_session() -> void:
-	if MeltySynth != null: MeltySynth.end_user_session()
+	MeltySynth.end_user_session()
 func enter_user_playlist_from_head() -> bool:
-	return MeltySynth.enter_user_playlist_from_head() if MeltySynth != null else false
+	return MeltySynth.enter_user_playlist_from_head()
 func align_index_to_current() -> void:
-	if MeltySynth != null: MeltySynth.align_index_to_current()
+	MeltySynth.align_index_to_current()
 ## 页面换曲唯一入口：载入 + 应用谱面配置 + 按模式装配会话 + 起播，一步完成。
 ## 显示侧对齐（set_current）仍由调用方负责 —— 那是 UI 数据源，不过信号水合，
 ## 且必须在 play_song 之前调（它才是重活：解析、建缓存、通知界面刷新）。
 func play_song(chart_key: String, mode: int, resume_pos_ms: float = -1.0) -> bool:
-	return MeltySynth.play_song(chart_key, mode, resume_pos_ms) if MeltySynth != null else false
+	return MeltySynth.play_song(chart_key, mode, resume_pos_ms)
 ## 仅装配单曲试听会话（不载入、不起播）。起播型换曲请用 play_song(SongMode.PREVIEW)。
 func begin_preview_session(chart_key: String) -> void:
-	if MeltySynth != null: MeltySynth.begin_preview_session(chart_key)
+	MeltySynth.begin_preview_session(chart_key)
 
 ## 消费方（FlowArea）解析完音符配置后推来"生成提前量"（= 下落窗口时长，毫秒）
 func set_note_generation_lead_ms(ms: float) -> void:
-	if MeltySynth != null and MeltySynth.has_method("set_note_generation_lead_ms"):
+	if MeltySynth.has_method("set_note_generation_lead_ms"):
 		MeltySynth.set_note_generation_lead_ms(ms)
 ## 开局预卷时长（正值 = 提前量，毫秒）。由 C# 按"生成窗口 + 余量"推出，见 C# 侧说明。
 func get_pre_roll_duration_ms() -> float:
-	if MeltySynth != null and MeltySynth.has_method("get_pre_roll_duration_ms"):
+	if MeltySynth.has_method("get_pre_roll_duration_ms"):
 		return float(MeltySynth.get_pre_roll_duration_ms())
 	return 1500.0
 ## 预卷倒计时需要保留的最小时长（毫秒）：提前起播量（输出延迟 + 视觉校准延迟）+ 最小剩余。
 ## 倒计时的空白余量可以据此裁剪，避免剩余时长不足时提前起播被截断。
 func get_preroll_required_remaining_ms() -> float:
-	if MeltySynth != null and MeltySynth.has_method("get_preroll_required_remaining_ms"):
+	if MeltySynth.has_method("get_preroll_required_remaining_ms"):
 		return float(MeltySynth.get_preroll_required_remaining_ms())
 	return 0.0
 
 func start_session_keys(keys: Array, start_index: int = 0) -> void:
-	if MeltySynth != null: MeltySynth.start_session_keys(keys, start_index)
+	MeltySynth.start_session_keys(keys, start_index)
 func set_repeat_mode(mode: int) -> void:
-	if MeltySynth != null: MeltySynth.set_repeat_mode(mode)
+	MeltySynth.set_repeat_mode(mode)
 func cycle_repeat_mode() -> void:
-	if MeltySynth != null: MeltySynth.cycle_repeat_mode()
+	MeltySynth.cycle_repeat_mode()
 
 # ---- 音量 / 轨道 ----
 func set_volume_db(db: float) -> void:
-	if MeltySynth != null: MeltySynth.set_volume_db(db)
+	MeltySynth.set_volume_db(db)
 func get_volume_db() -> float:
-	return MeltySynth.get_volume_db() if MeltySynth != null else 0.0
+	return MeltySynth.get_volume_db()
 ## 播放器页音量的持久化位置。
 ## 注意：这两个键**刻意不写进默认 config.ini**——读取时用 -1.0 作「从未存过」哨兵，
 ## 一旦默认文件里有值，就会把「没设置过」误判成「存过」，从而覆盖全局音量默认。
@@ -923,8 +905,7 @@ func set_player_volumes(midi_linear: float, vocal_db: float) -> void:
 	var v := clampf(vocal_db, -80.0, 12.0)
 	apply_ui_midi_volume(m)
 	set_vocal_volume_db(v)
-	if MeltySynth != null:
-		MeltySynth.set_player_volumes(m, clampf(db_to_linear(v), 0.0, 4.0))
+	MeltySynth.set_player_volumes(m, clampf(db_to_linear(v), 0.0, 4.0))
 	var cfg := ServiceHub.config
 	if cfg != null:
 		cfg.set_value(PLAYER_MIDI_KEY, m, PLAYER_VOL_SECTION)
@@ -935,7 +916,7 @@ func set_player_volumes(midi_linear: float, vocal_db: float) -> void:
 ## 启动时恢复上次的播放器页音量（没有存过则不覆盖，走全局默认/0dB）
 func _load_player_volumes() -> void:
 	var cfg := ServiceHub.config
-	if cfg == null or MeltySynth == null:
+	if cfg == null:
 		return
 	# 这两个键刻意不在默认 config.ini 里（-1.0 哨兵表示「从未存过」）。
 	# 玩家没在播放器页调过音量时，用户 ini 里也没有 ⇒ 别走 get_float：
@@ -945,11 +926,11 @@ func _load_player_volumes() -> void:
 	if cfg.has_key(PLAYER_MIDI_KEY):
 		m = cfg.get_float(PLAYER_MIDI_KEY, -1.0)
 	if m < 0.0:
-		GLogger.info("Player volume: nothing stored yet (using global default)", "PlaybackDisplay")
+		GLogger.debug("玩家音量尚未保存，使用全局默认音量", "PlaybackDisplay")
 		return
 	var v := cfg.get_float(PLAYER_VOCAL_KEY, 0.0)
 	MeltySynth.set_player_volumes(clampf(m, 0.0, 1.0), clampf(db_to_linear(clampf(v, -80.0, 12.0)), 0.0, 4.0))
-	GLogger.info("Player volume loaded: midi=%.2f vocal=%.1fdB" % [m, v], "PlaybackDisplay")
+	GLogger.info("玩家音量已加载: midi=%.2f vocal=%.1fdB" % [m, v], "PlaybackDisplay")
 
 ## 音量落盘防抖：拖动会高频触发，合并成 1 秒后一次整文件写
 var _vol_save_pending: bool = false
@@ -989,7 +970,7 @@ func _tick_volume_save(delta: float) -> void:
 	if _vol_save_timer < 1.0:
 		return
 	_vol_save_pending = false
-	GLogger.info("Player volume saved: midi=%.2f vocal=%.1fdB" % [
+	GLogger.info("玩家音量已保存: midi=%.2f vocal=%.1fdB" % [
 		ServiceHub.config.get_float(PLAYER_MIDI_KEY, -1.0),
 		ServiceHub.config.get_float(PLAYER_VOCAL_KEY, 0.0)], "PlaybackDisplay")
 	var cfg := ServiceHub.config
@@ -998,54 +979,53 @@ func _tick_volume_save(delta: float) -> void:
 
 ## 播放器页 MIDI 音量（UI 线性值）；尚未由页面设置过时回退全局默认（与滑块初值同源）
 func get_player_midi_linear() -> float:
-	var v: float = float(MeltySynth.get_player_midi_linear()) if MeltySynth != null else -1.0
+	var v: float = float(MeltySynth.get_player_midi_linear())
 	return v if v >= 0.0 else get_effective_midi_volume(-1.0)
 
 ## 播放器页人声音量（dB）
 func get_player_vocal_db() -> float:
-	return MeltySynth.get_player_vocal_db() if MeltySynth != null else 0.0
+	return MeltySynth.get_player_vocal_db()
 func set_vocal_volume_db(db: float) -> void:
-	if MeltySynth != null: MeltySynth.set_vocal_volume_db(db)
+	MeltySynth.set_vocal_volume_db(db)
 func get_vocal_volume_db() -> float:
-	return MeltySynth.get_vocal_volume_db() if MeltySynth != null else -80.0
+	return MeltySynth.get_vocal_volume_db()
 func set_track_channel_volume(track_index: int, channel: int, volume_linear: float) -> void:
-	if MeltySynth != null: MeltySynth.set_track_channel_volume(track_index, channel, volume_linear)
+	MeltySynth.set_track_channel_volume(track_index, channel, volume_linear)
 func get_track_channel_volume(track_index: int, channel: int) -> float:
-	return MeltySynth.get_track_channel_volume(track_index, channel) if MeltySynth != null else 1.0
+	return MeltySynth.get_track_channel_volume(track_index, channel)
 func set_track_channel_mute_runtime(track_index: int, channel: int, muted: bool) -> void:
-	if MeltySynth != null: MeltySynth.set_track_channel_mute(track_index, channel, muted)
+	MeltySynth.set_track_channel_mute(track_index, channel, muted)
 func is_track_channel_muted(track_index: int, channel: int) -> bool:
-	return MeltySynth.is_track_channel_muted(track_index, channel) if MeltySynth != null else false
+	return MeltySynth.is_track_channel_muted(track_index, channel)
 func set_track_channel_instrument(track_index: int, channel: int, bank: int, program: int) -> void:
-	if MeltySynth != null: MeltySynth.set_track_channel_instrument(track_index, channel, bank, program)
+	MeltySynth.set_track_channel_instrument(track_index, channel, bank, program)
 func get_track_channel_instrument(track_index: int, channel: int) -> Dictionary:
-	return MeltySynth.get_track_channel_instrument(track_index, channel) if MeltySynth != null else {}
+	return MeltySynth.get_track_channel_instrument(track_index, channel)
 func get_presets_list() -> Array:
-	return MeltySynth.get_presets_list() if MeltySynth != null else []
+	return MeltySynth.get_presets_list()
 func get_preset_name(program: int, bank: int = 0) -> String:
-	return MeltySynth.get_preset_name(program, bank) if MeltySynth != null else ""
+	return MeltySynth.get_preset_name(program, bank)
 func set_max_polyphony(v: int) -> void:
 	midi_player_config["max_polyphony"] = v
-	if MeltySynth != null: MeltySynth.set_max_polyphony(v)
+	MeltySynth.set_max_polyphony(v)
 
 ## 按当前音源重建合成器并保住播放位置/播放态（复音数等创建期参数改完后调用）
 func reload_soundfont_preserving_position() -> void:
-	if MeltySynth != null: MeltySynth.reload_soundfont_preserving_position()
+	MeltySynth.reload_soundfont_preserving_position()
 func warmup_manual_path() -> void:
-	if MeltySynth != null: MeltySynth.warmup_manual_path(cached_track_channel_instruments)
+	MeltySynth.warmup_manual_path(cached_track_channel_instruments)
 func trigger_note_on(pitch: int, velocity: int, channel: int, track_index: int = 0) -> void:
-	if MeltySynth != null: MeltySynth.trigger_note_on(pitch, velocity, channel, track_index)
+	MeltySynth.trigger_note_on(pitch, velocity, channel, track_index)
 func trigger_note_off(pitch: int, velocity: int, channel: int, track_index: int = 0) -> void:
-	if MeltySynth != null: MeltySynth.trigger_note_off(pitch, velocity, channel, track_index)
+	MeltySynth.trigger_note_off(pitch, velocity, channel, track_index)
 func trigger_notes_on(events: Array) -> void:
-	if MeltySynth != null: MeltySynth.trigger_notes_on(events)
+	MeltySynth.trigger_notes_on(events)
 
 # ---- 轨道静音（显示侧同时更新 MidiData 状态） ----
 func set_track_channel_mute(track_index: int, channel: int, muted: bool) -> void:
 	if current_midi_data != null:
 		current_midi_data.set_track_channel_mute(track_index, channel, muted)
-	if MeltySynth != null:
-		MeltySynth.set_track_channel_mute(track_index, channel, muted)
+	MeltySynth.set_track_channel_mute(track_index, channel, muted)
 
 ## 清空后端的运行时静音集（不换曲、不动音量/乐器/人声）。
 ##
@@ -1058,19 +1038,16 @@ func set_track_channel_mute(track_index: int, channel: int, muted: bool) -> void
 ## 否则会反过来把用户设的静音丢掉 —— 见 TrackView._load_midi 的
 ## `_apply_persisted_track_mutes()`。
 func clear_track_channel_mutes() -> void:
-	if MeltySynth != null:
-		MeltySynth.clear_track_channel_mutes()
+	MeltySynth.clear_track_channel_mutes()
 
 ## 清空后端的运行时乐器覆盖表（不换曲）。同曲续播快路径不经过 LoadMidiFile，
 ## 清空后需由调用方按 MidiData 的持久化覆盖重新下发。
 func clear_track_channel_instruments() -> void:
-	if MeltySynth != null:
-		MeltySynth.clear_track_channel_instruments()
+	MeltySynth.clear_track_channel_instruments()
 
 ## 移除单个 (track, channel) 的运行时覆盖，并把合成器通道恢复为指定的原始乐器
 func reset_track_channel_instrument(track_index: int, channel: int, bank: int, program: int) -> void:
-	if MeltySynth != null:
-		MeltySynth.reset_track_channel_instrument(track_index, channel, bank, program)
+	MeltySynth.reset_track_channel_instrument(track_index, channel, bank, program)
 
 func get_original_track_channel_instrument(track_index: int, channel: int) -> Dictionary:
 	if cached_track_channel_instruments.has(track_index):
@@ -1099,31 +1076,31 @@ func get_effective_track_channel_instrument(track_index: int, channel: int) -> D
 
 # ---- 人声 ----
 func set_vocal_offset_ms(offset_ms: float) -> void:
-	if MeltySynth != null: MeltySynth.set_vocal_offset_ms(offset_ms)
+	MeltySynth.set_vocal_offset_ms(offset_ms)
 func get_vocal_position() -> float:
-	return MeltySynth.get_vocal_position() if MeltySynth != null else 0.0
+	return MeltySynth.get_vocal_position()
 func seek_vocal(pos_ms: float) -> void:
-	if MeltySynth != null: MeltySynth.seek_vocal(pos_ms)
+	MeltySynth.seek_vocal(pos_ms)
 func set_vocal_playing(on: bool) -> void:
-	if MeltySynth != null: MeltySynth.set_vocal_playing(on)
+	MeltySynth.set_vocal_playing(on)
 func play_vocal_file(path: String, offset_ms: float = 0.0) -> bool:
-	return MeltySynth.play_vocal_file(path, offset_ms) if MeltySynth != null else false
+	return MeltySynth.play_vocal_file(path, offset_ms)
 func stop_vocal_file() -> void:
-	if MeltySynth != null: MeltySynth.stop_vocal_file()
+	MeltySynth.stop_vocal_file()
 func unload_vocal() -> void:
-	if MeltySynth != null: MeltySynth.unload_vocal()
+	MeltySynth.unload_vocal()
 func is_vocal_playing() -> bool:
-	return MeltySynth.is_vocal_playing() if MeltySynth != null else false
+	return MeltySynth.is_vocal_playing()
 func is_vocal_finished() -> bool:
-	return MeltySynth.is_vocal_finished() if MeltySynth != null else false
+	return MeltySynth.is_vocal_finished()
 func get_vocal_length_ms() -> float:
-	return MeltySynth.get_vocal_length_ms() if MeltySynth != null else -1.0
+	return MeltySynth.get_vocal_length_ms()
 func get_vocal_underrun_count() -> int:
-	return MeltySynth.get_vocal_underrun_count() if MeltySynth != null else 0
+	return MeltySynth.get_vocal_underrun_count()
 func get_audio_debug_info() -> Dictionary:
-	return MeltySynth.get_audio_debug_info() if MeltySynth != null else {}
+	return MeltySynth.get_audio_debug_info()
 func reset_sync_state() -> void:
-	if MeltySynth != null: MeltySynth.reset_vocal_sync()
+	MeltySynth.reset_vocal_sync()
 
 ## 列表导航 / 杂项
 ## 【本轮删除两处死符号】
@@ -1137,14 +1114,12 @@ func apply_vocal_offset() -> void:
 	var data: MidiData = current_midi_data
 	if data == null or data.vocal_file_path.is_empty() or not data.vocal_enabled:
 		return
-	if MeltySynth != null: MeltySynth.apply_vocal_offset()
+	MeltySynth.apply_vocal_offset()
 
 ## 播放中启用/导入人声后立即对齐起播（TrackView 的人声按钮与人声导入用）。
 ## 偏移与路径由显示侧传入：TrackView 刚改过的人声可能还没落盘到 chart_runtime，
 ## 而"该用哪个文件"此刻只有显示侧的 MidiData 知道。起始位置默认取当前原始播放位置。
 func start_vocal_playback(start_ms_override: float = -1.0) -> void:
-	if MeltySynth == null:
-		return
 	# 先解除"用户已关闭人声"的抑制，否则后续自动同步不会把人声拉回来
 	if MeltySynth.has_method("set_vocal_enabled_runtime"):
 		MeltySynth.set_vocal_enabled_runtime(true)
@@ -1157,8 +1132,6 @@ func start_vocal_playback(start_ms_override: float = -1.0) -> void:
 ## 关闭人声（TrackView 的人声开关）。除了停播，还要抑制自动同步把人声又拉起来
 ## ——旧实现靠检查 MidiData.vocal_enabled 达到同一效果。
 func stop_vocal_playback() -> void:
-	if MeltySynth == null:
-		return
 	if MeltySynth.has_method("set_vocal_enabled_runtime"):
 		MeltySynth.set_vocal_enabled_runtime(false)
 	else:
@@ -1176,36 +1149,30 @@ func prepare_vocal_playback() -> void:
 ## 人声就从 ring 头部满音量瞬入 —— 人声文件开头非静音的曲目听感为"呲的一声"。
 ## 播放器页 / TrackView 的"载入即起播"路径 ring 不会预填，无需调用。
 func reset_vocal_prefill() -> void:
-	if MeltySynth != null: MeltySynth.reset_vocal_prefill()
+	MeltySynth.reset_vocal_prefill()
 
 ## 预启输出设备：把开流的 ~30ms 阻塞 native 调用挪到音符下落期间，起播那一帧就只剩置位标志。
 ## 幂等。见 C# prewarm_audio_device 注释。
 func prewarm_audio_device() -> void:
-	if MeltySynth != null and MeltySynth.has_method("prewarm_audio_device"):
+	if MeltySynth.has_method("prewarm_audio_device"):
 		MeltySynth.prewarm_audio_device()
 
 # ========== 开局预卷：时钟接力 ==========
 ## 任何"先倒计时、再进正片"的模式都走这三件套，别自己算起播时刻
 ## 详见 C# MeltySynthPlayer.Preroll.cs。
 func begin_preroll(remaining_ms: float) -> float:
-	if MeltySynth != null:
-		return float(MeltySynth.begin_preroll(remaining_ms))
-	return 0.0
+	return float(MeltySynth.begin_preroll(remaining_ms))
 
 func tick_preroll(remaining_ms: float) -> void:
-	if MeltySynth != null:
-		MeltySynth.tick_preroll(remaining_ms)
+	MeltySynth.tick_preroll(remaining_ms)
 
 ## 倒计时归零：返回 true = 位置已越过 0，视觉钟可直接交回软锚；
 ## false = 仍被钳在 0，上层需保留一小段硬锚（提前量估小）。
 func end_preroll() -> bool:
-	if MeltySynth != null:
-		return bool(MeltySynth.end_preroll())
-	return true
+	return bool(MeltySynth.end_preroll())
 
 func cancel_preroll() -> void:
-	if MeltySynth != null:
-		MeltySynth.cancel_preroll()
+	MeltySynth.cancel_preroll()
 
 # ---- 页面生命周期（旧 SystemMediaSession 语义：注册=通知可见，注销=退出播放并撤下通知）----
 ## 注册播放页面：立刻推一次媒体状态，让通知/锁屏卡片马上出现
@@ -1215,8 +1182,6 @@ func register_view(view: Node = null) -> void:
 	# C# 侧置位后立刻推一次，并让周期推送重新生效。
 	if view != null:
 		claim_session(view)
-	if MeltySynth == null:
-		return
 	if MeltySynth.has_method("register_media_view"):
 		MeltySynth.register_media_view()
 	elif MeltySynth.has_method("refresh_media_state"):
@@ -1230,7 +1195,7 @@ func unregister_view(view: Node = null) -> void:
 	if view != null and _session_owner != null and _session_owner.get_ref() == view:
 		_session_owner = null
 	stop()
-	if MeltySynth != null and MeltySynth.has_method("clear_media_notification"):
+	if MeltySynth.has_method("clear_media_notification"):
 		MeltySynth.clear_media_notification()
 
 # ---- 会话所有权 ----------------------------------------------------------
@@ -1271,7 +1236,7 @@ func is_session_owner(view: Node) -> bool:
 		if owner_view != null:
 			return owner_view == view
 		_session_owner = null   # 页面已释放
-	if UiStatMGR == null or not ("work_state" in view):
+	if not ("work_state" in view):
 		return false
 	return UiStatMGR.current_state == view.work_state
 
@@ -1285,9 +1250,9 @@ func has_session_owner() -> bool:
 # 设备恢复只有 evaluate_audio_device_health() 一个入口：上层在正确时机触发，
 # 由 C# 判断"就地重启还是整桥重建"。留着这两个转发等于给设备决策又开了后门。
 func set_sync_threshold(ms: float) -> void:
-	if MeltySynth != null: MeltySynth.set_sync_threshold(ms)
+	MeltySynth.set_sync_threshold(ms)
 func is_soundfont_reload_pending() -> bool:
-	return MeltySynth.is_soundfont_reload_pending() if MeltySynth != null else false
+	return MeltySynth.is_soundfont_reload_pending()
 ## 【已删除 load_midi(midi_data, display_only)】原"set_current + MeltySynth.load_midi +
 ## apply_chart_audio_config"三步壳（不起播，配置与起播全靠调用方补）随 C# 侧
 ## load_midi 一并删除：前台"载入 + 应用配置 + 起播"收敛到 play_song(SongMode)，
@@ -1308,9 +1273,8 @@ func _key_of(m: MidiData) -> String:
 ## 历史对照：旧实现（已删除的 AudioManager 门面）在同一位置调 unload_vocal() 释放原生
 ## decoder / ring buffer；现在直接走 C# 播放器，故此处显式调 MeltySynth.unload_vocal()。
 func unload_midi() -> void:
-	if MeltySynth != null:
-		MeltySynth.stop_transport()
-		MeltySynth.unload_vocal()
+	MeltySynth.stop_transport()
+	MeltySynth.unload_vocal()
 	unload()
 ## 对账：把显示侧对齐到 C# 的当前曲。
 ##
@@ -1319,7 +1283,7 @@ func unload_midi() -> void:
 ## （UI 状态切换发生在 _Process 补发之前）。故进入播放器页等时机显式对账一次。
 ## 幂等：两边一致时零开销直接返回。
 func reconcile_current_song() -> bool:
-	if MeltySynth == null or not MeltySynth.has_method("get_current_key"):
+	if not MeltySynth.has_method("get_current_key"):
 		return false
 	var key: String = str(MeltySynth.get_current_key())
 	if key.is_empty():

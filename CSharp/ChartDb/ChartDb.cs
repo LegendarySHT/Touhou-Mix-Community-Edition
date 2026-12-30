@@ -118,7 +118,7 @@ public partial class ChartDb : Node
                     int schema = schemaDoc != null ? (int)schemaDoc["version"].AsInt32 : 0;
                     if (schema != SchemaVersion)
                     {
-                        ThreadSafeLog.Print($"[ChartDb] Schema v{schema} != v{SchemaVersion}, rebuilding...");
+                        ThreadSafeLog.Print($"[ChartDb] Schema v{schema} != v{SchemaVersion}, 重建集合...");
                         _db.DropCollection("charts");
                         _db.DropCollection("albums");
                         _db.DropCollection("songs");
@@ -132,12 +132,19 @@ public partial class ChartDb : Node
                     // 修复旧版元数据刷新写入空 album/song ID 后落入 __unknown 分组的记录
                     RepairEmptyGroupIds();
                     _isOpen = true;
-                    ThreadSafeLog.Print($"[ChartDb] Opened, charts={CountCharts()} albums={CountAlbums()} songs={CountSongs()}");
+                    ThreadSafeLog.Print($"[ChartDb] 已打开, charts={CountCharts()} albums={CountAlbums()} songs={CountSongs()}");
                     // 主线程解析 res:// zstd 路径；Opencc 静态构造强制从 BaseDirectory/dicts/ 加载默认词典，
                     // 因此必须在主线程先把 zstd 就位（安卓从 res:// 抽取）再触碰 Opencc 类型。
                     // 用 CallDeferred 延迟到下一帧初始化，避开启动主路径卡顿（~0.5s 一次）。
                     _mainThreadId = System.Environment.CurrentManagedThreadId;
-                    try { _resZstdPath = ProjectSettings.GlobalizePath("res://CSharp/ChartDb/dicts/dictionary_maxlength.zstd"); } catch { }
+                    try
+                    {
+                        _resZstdPath = ProjectSettings.GlobalizePath("res://CSharp/ChartDb/dicts/dictionary_maxlength.zstd");
+                    }
+                    catch (Exception ex)
+                    {
+                        ThreadSafeLog.PrintErr($"[ChartDb][Norm] 解析 zstd 路径失败: {ex.Message}");
+                    }
                     CallDeferred(nameof(_DeferredInitNormalizer));
                     _dbLogPath = dbPath.EndsWith(".ldb", StringComparison.OrdinalIgnoreCase)
                         ? dbPath.Substring(0, dbPath.Length - 4) + "-log.ldb"
@@ -146,8 +153,15 @@ public partial class ChartDb : Node
                 }
                 catch (Exception e)
                 {
-                    ThreadSafeLog.PrintErr($"[ChartDb] Open failed (attempt {attempt + 1}): {e.Message}");
-                    try { _db?.Dispose(); } catch { }
+                    ThreadSafeLog.PrintErr($"[ChartDb] 打开失败 (第 {attempt + 1} 次尝试): {e.Message}");
+                    try
+                    {
+                        _db?.Dispose();
+                    }
+                    catch (Exception ex)
+                    {
+                        ThreadSafeLog.PrintErr($"[ChartDb] 关闭旧数据库连接失败: {ex.Message}");
+                    }
                     _db = null;
                     // 区分「占用」与「损坏」，避免误删用户数据（chart_runtime/收藏）：
                     // - 文件被占用（另一实例/杀软，Win32 ERROR_SHARING_VIOLATION = 32）→ 保留文件，
@@ -186,7 +200,7 @@ public partial class ChartDb : Node
         }
         catch (Exception ex)
         {
-            ThreadSafeLog.PrintErr($"[ChartDb] Failed to back up corrupt db: {ex.Message}");
+            ThreadSafeLog.PrintErr($"[ChartDb] 备份损坏数据库失败: {ex.Message}");
         }
         try
         {
@@ -196,7 +210,7 @@ public partial class ChartDb : Node
         }
         catch (Exception ex)
         {
-            ThreadSafeLog.PrintErr($"[ChartDb] Failed to remove stale log file: {ex.Message}");
+            ThreadSafeLog.PrintErr($"[ChartDb] 删除残留日志文件失败: {ex.Message}");
         }
     }
 
@@ -229,7 +243,7 @@ public partial class ChartDb : Node
             }
             catch (Exception e)
             {
-                ThreadSafeLog.PrintErr($"[ChartDb] Shutdown checkpoint failed: {e.Message}");
+                ThreadSafeLog.PrintErr($"[ChartDb] 关闭时 checkpoint 失败: {e.Message}");
             }
             try
             {
@@ -241,7 +255,7 @@ public partial class ChartDb : Node
                 _isOpen = false;
             }
             long after = GetFileSize(_dbLogPath);
-            ThreadSafeLog.Print($"[ChartDb] Shutdown checkpoint done, log {before} -> {after} bytes");
+            ThreadSafeLog.Print($"[ChartDb] 关闭时 checkpoint 完成, log {before} -> {after} bytes");
         }
     }
 
@@ -267,12 +281,12 @@ public partial class ChartDb : Node
             }
             catch (Exception e)
             {
-                ThreadSafeLog.PrintErr($"[ChartDb] Checkpoint failed: {e.Message}");
+                ThreadSafeLog.PrintErr($"[ChartDb] checkpoint 失败: {e.Message}");
                 return;
             }
             long after = GetFileSize(_dbLogPath);
             if (before > 0 || after > 0)
-                ThreadSafeLog.Print($"[ChartDb] Checkpoint done, log {before} -> {after} bytes");
+                ThreadSafeLog.Print($"[ChartDb] checkpoint 完成, log {before} -> {after} bytes");
         }
     }
 
@@ -283,8 +297,9 @@ public partial class ChartDb : Node
             var info = new System.IO.FileInfo(path);
             return info.Exists ? info.Length : 0;
         }
-        catch
+        catch (Exception ex)
         {
+            ThreadSafeLog.PrintErr($"[ChartDb] 读取日志文件大小失败: {path}: {ex.Message}");
             return 0;
         }
     }
@@ -344,7 +359,7 @@ public partial class ChartDb : Node
                 catch (Exception e)
                 {
                     result["error"] = e.Message;
-                    ThreadSafeLog.PrintErr($"[ChartDb] Merge aborted, cannot open target db: {e.Message}");
+                    ThreadSafeLog.PrintErr($"[ChartDb] 合并中止，无法打开目标数据库: {e.Message}");
                     return result;
                 }
                 // 源库打不开（损坏/被占用）= 放弃合并但继续迁移：目标侧记录仍完整，
@@ -355,7 +370,7 @@ public partial class ChartDb : Node
                 }
                 catch (Exception e)
                 {
-                    ThreadSafeLog.PrintErr($"[ChartDb] Merge skipped, cannot open source db: {e.Message}");
+                    ThreadSafeLog.PrintErr($"[ChartDb] 跳过合并，无法打开源数据库: {e.Message}");
                     result["ok"] = true;
                     return result;
                 }
@@ -380,23 +395,44 @@ public partial class ChartDb : Node
                     }
                     target.Commit();
                 }
-                catch
+                catch (Exception transactionException)
                 {
-                    try { target.Rollback(); } catch { }
+                    try
+                    {
+                        target.Rollback();
+                    }
+                    catch (Exception rollbackException)
+                    {
+                        ThreadSafeLog.PrintErr($"[ChartDb] 回滚合并事务失败: {rollbackException.Message} (原异常: {transactionException.Message})");
+                    }
                     throw;
                 }
                 result["ok"] = true;
-                ThreadSafeLog.Print($"[ChartDb] Merged storage DB from {sourceDbPath}");
+                ThreadSafeLog.Print($"[ChartDb] 已合并存储数据库: {sourceDbPath}");
             }
             catch (Exception e)
             {
                 result["error"] = e.Message;
-                ThreadSafeLog.PrintErr($"[ChartDb] Merge storage DB failed: {e.Message}");
+                ThreadSafeLog.PrintErr($"[ChartDb] 合并存储数据库失败: {e.Message}");
             }
             finally
             {
-                try { source?.Dispose(); } catch { }
-                try { target?.Dispose(); } catch { }
+                try
+                {
+                    source?.Dispose();
+                }
+                catch (Exception ex)
+                {
+                    ThreadSafeLog.PrintErr($"[ChartDb] 释放源数据库对象失败: {ex.Message}");
+                }
+                try
+                {
+                    target?.Dispose();
+                }
+                catch (Exception ex)
+                {
+                    ThreadSafeLog.PrintErr($"[ChartDb] 释放目标数据库对象失败: {ex.Message}");
+                }
             }
         }
         return result;
@@ -488,8 +524,9 @@ public partial class ChartDb : Node
                 }
                 _db.Commit();
             }
-            catch
+            catch (Exception ex)
             {
+                ThreadSafeLog.PrintErr($"[ChartDb] 批量写入谱面事务失败: {ex.Message}");
                 _db.Rollback();
                 throw;
             }
@@ -871,8 +908,9 @@ public partial class ChartDb : Node
             }
             _db.Commit();
         }
-        catch
+        catch (Exception ex)
         {
+            ThreadSafeLog.PrintErr($"[ChartDb] 增量写入聚合事务失败: {ex.Message}");
             _db.Rollback();
             throw;
         }
@@ -940,8 +978,9 @@ public partial class ChartDb : Node
                 }
                 _db.Commit();
             }
-            catch
+            catch (Exception ex)
             {
+                ThreadSafeLog.PrintErr($"[ChartDb] 批量删除谱面事务失败: {ex.Message}");
                 _db.Rollback();
                 throw;
             }
@@ -1496,7 +1535,7 @@ public partial class ChartDb : Node
             }
             catch (System.Exception e)
             {
-                GD.PushError($"[ChartDb] 异步排序失败: {e}");
+                ThreadSafeLog.PrintErr($"[ChartDb] 异步排序失败: {e.Message}");
                 result = new Godot.Collections.Array();
             }
             // 期间又发了新请求 → 这份结果已过期，丢掉，免得旧列表盖掉新列表
@@ -1908,7 +1947,12 @@ public partial class ChartDb : Node
                 InsertAudioEntries(entries);
                 _db.Commit();
             }
-            catch { _db.Rollback(); throw; }
+            catch (Exception ex)
+            {
+                ThreadSafeLog.PrintErr($"[ChartDb] 替换音频文件事务失败: {ex.Message}");
+                _db.Rollback();
+                throw;
+            }
         }
     }
 
@@ -1928,7 +1972,12 @@ public partial class ChartDb : Node
                 InsertAudioEntries(entries);
                 _db.Commit();
             }
-            catch { _db.Rollback(); throw; }
+            catch (Exception ex)
+            {
+                ThreadSafeLog.PrintErr($"[ChartDb] 增量写入音频文件事务失败: {ex.Message}");
+                _db.Rollback();
+                throw;
+            }
         }
     }
 
@@ -1944,7 +1993,12 @@ public partial class ChartDb : Node
                 DeleteAudioFilesLocked(folderNames);
                 _db.Commit();
             }
-            catch { _db.Rollback(); throw; }
+            catch (Exception ex)
+            {
+                ThreadSafeLog.PrintErr($"[ChartDb] 删除音频文件事务失败: {ex.Message}");
+                _db.Rollback();
+                throw;
+            }
         }
     }
 
@@ -2311,13 +2365,23 @@ public partial class ChartDb : Node
                 if (!System.IO.File.Exists(_oldCachePath + ".bak"))
                     System.IO.File.Copy(_oldCachePath, _oldCachePath + ".bak");
             }
-            catch { }
-            try { System.IO.File.Delete(_oldCachePath); } catch { }
-            ThreadSafeLog.Print($"[ChartDb] Migrated {count} charts from old cache");
+            catch (Exception ex)
+            {
+                ThreadSafeLog.PrintErr($"[ChartDb] 备份旧缓存失败: {ex.Message}");
+            }
+            try
+            {
+                System.IO.File.Delete(_oldCachePath);
+            }
+            catch (Exception ex)
+            {
+                ThreadSafeLog.PrintErr($"[ChartDb] 删除旧缓存失败: {ex.Message}");
+            }
+            ThreadSafeLog.Print($"[ChartDb] 已从旧缓存迁移 {count} 张谱面");
         }
         catch (Exception e)
         {
-            ThreadSafeLog.PrintErr($"[ChartDb] Migration failed: {e.Message}");
+            ThreadSafeLog.PrintErr($"[ChartDb] 旧缓存迁移失败: {e.Message}");
         }
     }
 
@@ -2376,7 +2440,7 @@ public partial class ChartDb : Node
             if (fixedCount > 0)
             {
                 RebuildAlbumsSongs();
-                ThreadSafeLog.Print($"[ChartDb] Repaired {fixedCount} chart group ids");
+                ThreadSafeLog.Print($"[ChartDb] 已修复 {fixedCount} 条谱面分组 id");
             }
         }
     }
@@ -2427,7 +2491,7 @@ public partial class ChartDb : Node
             if (toFix.Count > 0)
             {
                 _runtimeRevision++;
-                ThreadSafeLog.Print($"[ChartDb] Re-keyed {toFix.Count} chart_runtime docs to folder_name");
+                ThreadSafeLog.Print($"[ChartDb] 已将 {toFix.Count} 条 chart_runtime 文档重键为 folder_name");
             }
         }
     }
@@ -2609,7 +2673,7 @@ public partial class ChartDb : Node
         if (!_searchDiagLogged)
         {
             _searchDiagLogged = true;
-            ThreadSafeLog.Print($"[ChartDb][Norm] FilterSearch: query='{query}' normQuery='{normQuery}' 命中 {result.Count}/{docs.Count}");
+            ThreadSafeLog.Print($"[ChartDb][Norm] 搜索过滤: query='{query}' normQuery='{normQuery}' 命中 {result.Count}/{docs.Count}");
         }
         return result;
     }
@@ -2727,7 +2791,7 @@ public partial class ChartDb : Node
     private void _DeferredInitNormalizer()
     {
         try { EnsureNormalizer(); }
-        catch (Exception e) { ThreadSafeLog.Print($"[ChartDb][Norm] 延迟初始化异常: {e.Message}"); }
+        catch (Exception e) { ThreadSafeLog.PrintErr($"[ChartDb][Norm] 延迟初始化异常: {e.Message}"); }
         // 词典就绪 → 后台预热全库规范化缓存（缓存被 RebuildAlbumsSongs 清空时按世代号自取消）
         if (_normT2S == null) return;
         try
@@ -2738,7 +2802,7 @@ public partial class ChartDb : Node
                     PrewarmNormCache(_charts.FindAll().ToList());
             }
         }
-        catch (Exception e) { ThreadSafeLog.Print($"[ChartDb][Norm] 预热启动失败: {e.Message}"); }
+        catch (Exception e) { ThreadSafeLog.PrintErr($"[ChartDb][Norm] 预热启动失败: {e.Message}"); }
     }
 
     private static bool TryCreateNormalizer()
@@ -2807,7 +2871,11 @@ public partial class ChartDb : Node
                     _normCache.TryAdd(key, fresh);
                 }
             }
-            catch { /* 后台预热失败不致命，缺口由惰性补上 */ }
+            catch (Exception ex)
+            {
+                // 后台预热失败不致命，缺口由惰性补上
+                ThreadSafeLog.Print($"[ChartDb][Norm] 预热规范化缓存失败: {ex.Message}");
+            }
         });
     }
 
@@ -2838,7 +2906,10 @@ public partial class ChartDb : Node
                 TryCreateNormalizer();
             }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            ThreadSafeLog.PrintErr($"[ChartDb][Norm] 抽取词典到 user:// 失败: {ex.Message}");
+        }
     }
 
     /// <summary>
@@ -2982,8 +3053,9 @@ public partial class ChartDb : Node
                 _songs.Upsert(kv.Value);
             _db.Commit();
         }
-        catch
+        catch (Exception ex)
         {
+            ThreadSafeLog.PrintErr($"[ChartDb] 重建 albums/songs 事务失败: {ex.Message}");
             _db.Rollback();
             throw;
         }

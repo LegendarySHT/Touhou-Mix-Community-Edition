@@ -57,16 +57,16 @@ func _ready() -> void:
 	%NotiBannerBtn.mouse_exited.connect(_resume_tween)
 	if not EvtBus.notify_requested.is_connected(_on_notify_requested):
 		EvtBus.notify_requested.connect(_on_notify_requested)
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 
 func _exit_tree() -> void:
 	ThemeMGR.unregister_theme_applier(self)
-	if EvtBus and EvtBus.notify_requested.is_connected(_on_notify_requested):
+	if EvtBus.notify_requested.is_connected(_on_notify_requested):
 		EvtBus.notify_requested.disconnect(_on_notify_requested)
-	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+	if I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.disconnect(_on_language_changed)
 
 ## 弹一条通知
@@ -125,11 +125,7 @@ func apply_theme() -> void:
 func _format_item_text(item: Dictionary) -> String:
 	var template := str(item.get("text", ""))
 	var args: Array = item.get("args", [])
-	if I18n != null:
-		return I18n.fmt(template, args)
-	if args.is_empty():
-		return template
-	return template % args
+	return I18n.fmt(template, args)
 
 ## 语言切换后按当前条目重新计算显示文本并重新量宽
 func _on_language_changed(_language_index: int) -> void:

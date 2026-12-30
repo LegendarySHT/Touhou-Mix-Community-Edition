@@ -59,15 +59,13 @@ var _playlist_total: int = 0
 var _setup_done: bool = false
 
 func _ready() -> void:
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
+	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 	if not visible:
 		ServiceHub.textScroll.suspend_page(self)
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 func _ensure_setup() -> void:
 	if _setup_done:

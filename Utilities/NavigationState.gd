@@ -18,7 +18,7 @@ static var _loaded: bool = false
 ## DB 未就绪时返回空而不置缓存标记，下次调用会重试（不缓存"未就绪"的空结果）
 static func load_state() -> Dictionary:
 	if not _loaded:
-		if ChartDB and ChartDB.IsOpen():
+		if ChartDB.IsOpen():
 			_cache = ChartDB.GetNavigation()
 			_loaded = true
 		else:
@@ -60,5 +60,5 @@ static func _set_state(state: Dictionary) -> void:
 		"midi_id": str(state.get("midi_id", "")),
 	}
 	_loaded = true
-	if ChartDB and ChartDB.IsOpen():
+	if ChartDB.IsOpen():
 		ChartDB.SaveNavigation(_cache)

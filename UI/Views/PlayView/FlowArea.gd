@@ -268,12 +268,12 @@ func init_flow_area():
 	# 清空手动 NoteOff 挂起队列（上一局的定时器/代数不应残留到下一局）
 	_manual_off_scheduler.reset()
 
-	if EvtBus and not EvtBus.config_changed.is_connected(_on_config_changed):
+	if not EvtBus.config_changed.is_connected(_on_config_changed):
 		EvtBus.config_changed.connect(_on_config_changed)
 
 	auto_mode = ServiceHub.config.get_int("auto_mode") == 1
 	limit_mode = ServiceHub.config.get_int("limit_mode", LIMIT_NONE)
-	GLogger.info("FlowArea limit mode = %d" % limit_mode, "FlowArea")
+	GLogger.debug("Limit 模式 = %d，auto_mode = %s" % [limit_mode, str(auto_mode)], "FlowArea")
 	
 	# 从配置读取判定方式（默认：最佳时机(先现先判)）
 	judge_mode = clampi(ServiceHub.config.get_int("judge_criteria", NoteJudger.DEFAULT_MODE),
@@ -427,11 +427,11 @@ func _on_config_changed(key: String, value: Variant) -> void:
 		"auto_mode":
 			auto_mode = int(value) == 1
 			judge_state_dirty = true
-			GLogger.info("FlowArea auto_mode updated: %s" % ("ON" if auto_mode else "OFF"), "FlowArea")
+			GLogger.debug("auto_mode 更新为 %s" % ("开启" if auto_mode else "关闭"), "FlowArea")
 		"limit_mode":
 			limit_mode = int(value)
 			judge_state_dirty = true
-			GLogger.info("FlowArea limit_mode updated: %d" % limit_mode, "FlowArea")
+			GLogger.debug("limit_mode 更新为 %d" % limit_mode, "FlowArea")
 		"judge_window_ms":
 			var idx = clampi(int(value), 0, _JUDGE_WINDOW_OPTIONS.size() - 1)
 			judge_window_ms = _JUDGE_WINDOW_OPTIONS[idx]
@@ -444,7 +444,7 @@ func _on_config_changed(key: String, value: Variant) -> void:
 			# 判定方式热更新：只影响后续点击，不影响已判定的音符
 			judge_mode = clampi(int(value), 0, NoteJudger.MAX_MODE)
 			judge_state_dirty = true
-			GLogger.info("FlowArea judge_mode updated: %d" % judge_mode, "FlowArea")
+			GLogger.debug("judge_mode 更新为 %d" % judge_mode, "FlowArea")
 		"judge_line_position":
 			_apply_judge_line_position()
 			judge_state_dirty = true
@@ -476,7 +476,7 @@ func _on_config_changed(key: String, value: Variant) -> void:
 			_apply_note_fall_config_from_settings()
 			_recompute_fall_constants()
 			judge_state_dirty = true
-			GLogger.info("Note fall config hot-reloaded: %s=%s" % [key, str(value)], "FlowArea")
+			GLogger.debug("音符下落配置热更新: %s=%s" % [key, str(value)], "FlowArea")
 		_:
 			# 粒子特效配置（spark_* 一组键）：热更新，暂停中调整立即生效
 			if key.ends_with("_spark_preset") or key.ends_with("_spark_emitter") \
@@ -496,13 +496,13 @@ func _recalculate_note_dimensions() -> void:
 	note_judge_width = max(10.0, note_visual_width * block_judge_ratio)
 
 	set_note_width(note_visual_width)
-	GLogger.info("Note dimensions recalculated: visual_width=%d, judge_width=%d" % [int(note_visual_width), int(note_judge_width)], "FlowArea")
+	GLogger.debug("音符尺寸已重算: visual_width=%d, judge_width=%d" % [int(note_visual_width), int(note_judge_width)], "FlowArea")
 
 ## 应用音符绘制顺序设置（长条置底 / 长条置顶）到批量绘制器
 func _apply_note_draw_order() -> void:
 	var long_on_top = ServiceHub.config.get_int("note_draw_order", 0) == 1
 	_note_drawer.set_draw_type_order(long_on_top)
-	GLogger.info("Note draw order applied: long_on_top=%s" % str(long_on_top), "FlowArea")
+	GLogger.debug("音符绘制顺序已应用: long_on_top=%s" % str(long_on_top), "FlowArea")
 
 # 修改音符皮肤 数组顺序[短块图片，短块上色区图片，滑块。。。，长条（从头到尾）]
 func set_note_texture(texture_array: Array):
@@ -682,7 +682,7 @@ func load_note_skin(skin_name: String = SkinManager.DEFAULT_SKIN_PRESET) -> void
 	# 同步光效开关到 drawer（Long 与 Block/Slide 同走批量绘制，无需重建对象池）
 	_note_drawer.set_glow_enabled(_is_glow_enabled)
 
-	GLogger.info("Loaded note skin: %s, glow=%s, connect_mode=%s" % [skin_name, _is_glow_enabled, _long_connect_mode], "FlowArea")
+	GLogger.info("已加载音符皮肤: %s (glow=%s, connect_mode=%s)" % [skin_name, str(_is_glow_enabled), str(_long_connect_mode)], "FlowArea")
 
 ## 根据 _skin_config + _random_colors + _global_random_colors 解析出最终音符颜色。
 ## 规则实现集中在 SkinManager.resolve_note_colors（与 NoteSkinAdjust 皮肤预览共用，避免两份逻辑漂移）
@@ -824,7 +824,7 @@ func _begin_limit_fail(note_index: int) -> void:
 	var core := _get_flow_core()
 	%LaneEffect.flash_lane(core.GetLane(note_index), core.GetColor(note_index))
 	limit_failed.emit()
-	GLogger.info("Limit violated by note %d (limit=%d), playing retry animation" % [note_index, limit_mode], "FlowArea")
+	GLogger.info("音符 %d 触发限制失败 (limit=%d)，播放重试动画" % [note_index, limit_mode], "FlowArea")
 ## 失败演出帧驱动：所有屏幕内音符按平滑降到 0 的速度继续下落（不生成/不判定）
 func _process_limit_fail_animation(delta: float) -> void:
 	_limit_anim_elapsed_sec += delta
@@ -932,8 +932,6 @@ func set_replay_recorder(recorder: ReplayRecorderNative) -> void:
 	_replay_recorder = recorder
 	if recorder != null:
 		if not recorder.State(_get_flow_core().GetJudgeStateJson()):
-			GLogger.warning("Failed to record initial replay state: %s"
-				% recorder.GetLastError(), "Replay")
 			_replay_recorder = null
 
 ## 启用/关闭回放查看模式：关闭时释放回放序列缓存。
@@ -1009,7 +1007,7 @@ func _clear_replay_input_state() -> void:
 ## 写入回放谱面的静态序列并重置运行态（进入回放或 seek 重建时调用）。
 func build_replay_sequences(arrays: Dictionary, lane_count: int) -> void:
 	if lane_count <= 0:
-		GLogger.warning("FlowArea.build_replay_sequences: 无效轨道数 %d" % lane_count, "FlowArea")
+		GLogger.warning("回放谱面轨道数无效: %d" % lane_count, "FlowArea")
 		return
 	_replay_lane_count = lane_count
 	_replay_starts = arrays.get("starts", PackedFloat32Array())
@@ -1073,7 +1071,7 @@ func apply_replay_judgment(entry: Dictionary, with_effects: bool) -> void:
 	var core := _flow_core
 	var idx := int(entry.get("noteIndex", -1))
 	if idx < 0 or idx >= core.GetSequenceCount():
-		GLogger.warning("FlowArea.apply_replay_judgment: 音符索引越界 %d" % idx, "FlowArea")
+		GLogger.warning("回放判定音符索引越界: %d" % idx, "FlowArea")
 		return
 	var result := str(entry.get("resultName", ""))
 	if result.is_empty():
@@ -1296,7 +1294,7 @@ func _handle_judge_outputs(outputs: PackedFloat64Array) -> void:
 				if parent_node.play_mode:
 					_manual_off_scheduler.trigger_off_now(int(outputs[offset + OUT_NOTE_INDEX]))
 			_:
-				GLogger.error("Unknown JudgeCore output kind: %d" % kind, "FlowArea")
+				GLogger.error("未知的 JudgeCore 输出类型: %d" % kind, "FlowArea")
 		offset += _JUDGE_OUT_STRIDE
 
 func _apply_judgment_output(outputs: PackedFloat64Array, base: int) -> void:
@@ -1416,7 +1414,7 @@ func _remove_note(note_index: int) -> void:
 		return
 	var held_by: int = core.GetHeldBy(note_index)
 	if not core.RemoveNote(note_index):
-		GLogger.warning("RemoveNote skipped invalid or removed index %d" % note_index, "FlowArea")
+		GLogger.warning("移除音符跳过非法或已移除索引: %d" % note_index, "FlowArea")
 		return
 	_snapshot_dirty = true
 	_note_drawer.request_redraw()
@@ -1464,7 +1462,7 @@ func _gui_input(event: InputEvent) -> void:
 				_touch_judge(event.index, event.position, 2)
 			elif event.index >= 0:
 				# 诊断：收到释放事件但无对应按下记录（可能是极快轻触导致按下事件被丢弃）
-				push_warning("[FlowArea] Orphan touch release: index=%d, no corresponding press found" % event.index)
+				GLogger.warning("孤立触摸释放事件: index=%d，无对应按下记录" % event.index, "FlowArea")
 	
 	# 处理触摸拖动
 	elif event is InputEventScreenDrag:
@@ -1475,7 +1473,6 @@ func _touch_judge(touch_id: int, pos: Vector2, phase: int) -> void:
 	if _replay_mode:
 		return
 	if _replay_recorder != null and not _replay_recorder.Touch(touch_id, pos.x, pos.y, phase):
-		GLogger.warning("Failed to record replay touch: %s" % _replay_recorder.GetLastError(), "Replay")
 		_replay_recorder = null
 	_handle_judge_outputs(_get_flow_core().TouchJudge(touch_id, pos.x, pos.y, phase))
 
@@ -1590,7 +1587,6 @@ func _press_lane(token: int, lane: int) -> void:
 	if _replay_mode:
 		return
 	if _replay_recorder != null and not _replay_recorder.Key(token, lane, true):
-		GLogger.warning("Failed to record replay key down: %s" % _replay_recorder.GetLastError(), "Replay")
 		_replay_recorder = null
 	pressed_keys[token] = lane
 	var outputs: PackedFloat64Array = _get_flow_core().KeyJudge(token, lane, true)
@@ -1610,7 +1606,6 @@ func _release_lane(token: int, lane: int) -> void:
 	if _replay_mode:
 		return
 	if _replay_recorder != null and not _replay_recorder.Key(token, lane, false):
-		GLogger.warning("Failed to record replay key up: %s" % _replay_recorder.GetLastError(), "Replay")
 		_replay_recorder = null
 	pressed_keys.erase(token)
 	_handle_judge_outputs(_get_flow_core().KeyJudge(token, lane, false))
@@ -1710,7 +1705,7 @@ func _ensure_vib_thread() -> void:
 	_vib_stop = false
 	_vib_thread = Thread.new()
 	if _vib_thread.start(_vib_worker) != OK:
-		push_error("[FlowArea] vibration worker thread failed to start; falling back to sync vibrate")
+		GLogger.error("震动工作线程启动失败，回退为主线程同步震动", "FlowArea")
 		_vib_thread = null
 
 ## 工作线程：只做震动投递，不碰任何 SceneTree 状态。
@@ -1789,7 +1784,6 @@ func _exit_tree() -> void:
 ## 同步当前游玩时间（毫秒）：PlayView 每帧传入统一游玩钟，渲染与判定共用同一口径
 func set_current_time(time_ms: float) -> void:
 	if _replay_recorder != null and not _replay_recorder.Tick(time_ms):
-		GLogger.warning("Failed to record replay tick: %s" % _replay_recorder.GetLastError(), "Replay")
 		_replay_recorder = null
 	_game_clock_ms = time_ms
 	_get_flow_core().SetJudgeClock(time_ms)

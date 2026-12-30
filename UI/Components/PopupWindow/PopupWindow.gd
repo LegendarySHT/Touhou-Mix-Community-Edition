@@ -214,7 +214,7 @@ var _entry_rect := Rect2()
 ## 键盘 / 手柄打开时把焦点放进页面：提示页落在确认按钮，其它页落在页面里第一个可聚焦控件。
 ## 鼠标 / 触摸打开时不动焦点，避免触摸操作冒出焦点描边。
 func _focus_current_page(force: bool = false) -> void:
-	if not FocusMGR or not visible:
+	if not visible:
 		return
 	if not force and not FocusMGR.is_keyboard_mode():
 		return
@@ -264,7 +264,7 @@ func _ready() -> void:
 	%WindowTitle.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	%MessageText.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	set_window_title(PAGE_TITLES.get(%Tabs.current_tab, ""))
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 	# 默认窗口按钮
 	%MessageCancelBtn.pressed.connect(_on_cancel_pressed)
@@ -332,9 +332,8 @@ func _ready() -> void:
 	# 记录原始最小尺寸，供尺寸归一使用
 	_capture_orig_min_sizes(self)
 	# 注册主题应用者并首次着色
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
-		apply_theme()
+	ThemeMGR.register_theme_applier(self)
+	apply_theme()
 
 ## 设置界面词条标题（raw key，按当前语言翻译并可随语言切换刷新）
 func set_window_title(text: String) -> void:
@@ -770,9 +769,8 @@ func _apply_popup_ghost_button(button: Button, light: bool) -> void:
 	button.add_theme_color_override("font_pressed_color", accent)
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
-	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+	ThemeMGR.unregister_theme_applier(self)
+	if I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.disconnect(_on_language_changed)
 
 func _on_cancel_pressed() -> void:
@@ -1048,7 +1046,7 @@ func close_chart_detail() -> void:
 ## from_rect：成绩条目在屏幕上的矩形，给了就从条目位置展开
 func show_score_detail(record: Dictionary, from_rect: Rect2 = Rect2()) -> void:
 	if record.is_empty():
-		GLogger.warning("PopupWindow.show_score_detail: 成绩记录为空")
+		GLogger.warning("成绩记录为空，无法打开成绩详情", "PopupWindow")
 		return
 	_score_detail_meta_gen += 1
 	%ScoreDetailPage.setup(record)
@@ -1112,7 +1110,7 @@ func _fetch_score_detail_player_profile(record: Dictionary, gen: int) -> void:
 	if username.is_empty():
 		return
 	if ServiceHub.auth == null:
-		GLogger.warning("PopupWindow._fetch_score_detail_player_profile: AuthManager 不可用", "PopupWindow")
+		GLogger.warning("AuthManager 不可用，无法获取公开玩家资料", "PopupWindow")
 		return
 	if ServiceHub.net == null or not ServiceHub.net.is_online:
 		return
@@ -1129,9 +1127,9 @@ func _fetch_score_detail_player_profile(record: Dictionary, gen: int) -> void:
 			AuthManager.write_cached_public_profile(username, profile_data as Dictionary)
 			page.apply_player_profile(profile_data as Dictionary, {})
 		else:
-			GLogger.warning("PopupWindow: 公开玩家资料格式异常 (%s)" % username, "PopupWindow")
+			GLogger.warning("公开玩家资料格式异常: %s" % username, "PopupWindow")
 	else:
-		GLogger.warning("PopupWindow: 获取公开玩家资料失败 (%s): %s" % [
+		GLogger.warning("获取公开玩家资料失败: user=%s error=%s" % [
 			username, str(profile_res.get("error", ""))], "PopupWindow")
 	if not _score_detail_meta_still_current(gen, page):
 		return
@@ -1144,9 +1142,9 @@ func _fetch_score_detail_player_profile(record: Dictionary, gen: int) -> void:
 			AuthManager.write_cached_public_profile_stats(username, stats_data as Dictionary)
 			page.apply_player_profile({}, stats_data as Dictionary)
 		else:
-			GLogger.warning("PopupWindow: 公开玩家统计格式异常 (%s)" % username, "PopupWindow")
+			GLogger.warning("公开玩家统计格式异常: %s" % username, "PopupWindow")
 	else:
-		GLogger.warning("PopupWindow: 获取公开玩家统计失败 (%s): %s" % [
+		GLogger.warning("获取公开玩家统计失败: user=%s error=%s" % [
 			username, str(stats_res.get("error", ""))], "PopupWindow")
 
 ## 当前是否停在成绩详情页
@@ -1172,7 +1170,7 @@ func _fetch_score_detail_replay_meta(record: Dictionary, gen: int) -> void:
 		return
 	if ServiceHub.score == null:
 		page.set_replay_meta_state("error", "回放信息获取失败")
-		GLogger.warning("PopupWindow._fetch_score_detail_replay_meta: ScoreManager 不可用", "PopupWindow")
+		GLogger.warning("ScoreManager 不可用，无法获取回放元数据", "PopupWindow")
 		return
 	if ServiceHub.net == null or not ServiceHub.net.is_online:
 		# 离线时仅本地回放诊断文件（如 W 中途退出局）可展示回放元数据
@@ -1196,7 +1194,7 @@ func _fetch_score_detail_replay_meta(record: Dictionary, gen: int) -> void:
 				_fetch_score_detail_replay_stats(record, gen)
 		else:
 			page.set_replay_meta_state("error", "回放信息获取失败")
-			GLogger.warning("PopupWindow._fetch_score_detail_replay_meta: 回放元数据格式异常", "PopupWindow")
+			GLogger.warning("回放元数据格式异常", "PopupWindow")
 		return
 	# 服务端无回放或请求失败时，检查本地回放诊断文件（如 W 中途退出局）
 	var local_diag_meta := ReplayLauncherLib.peek_local_diagnostic_meta(score_id)
@@ -1210,7 +1208,7 @@ func _fetch_score_detail_replay_meta(record: Dictionary, gen: int) -> void:
 		page.set_replay_meta_state("not_found")
 		return
 	page.set_replay_meta_state("error", "回放信息获取失败")
-	GLogger.warning("PopupWindow._fetch_score_detail_replay_meta: 获取失败 (%s)" % error_code, "PopupWindow")
+	GLogger.warning("获取回放元数据失败: %s" % error_code, "PopupWindow")
 
 
 ## 异步从回放计算成绩统计（准度曲线、时间偏移）并回填成绩详情页；
@@ -1241,10 +1239,10 @@ func _fetch_score_detail_replay_stats(record: Dictionary, gen: int) -> void:
 			page.apply_replay_stats(stats_variant as Dictionary)
 		else:
 			page.set_replay_stats_state("unavailable")
-			GLogger.warning("PopupWindow: 回放统计结果为空", "PopupWindow")
+			GLogger.warning("回放统计结果为空", "PopupWindow")
 	else:
 		page.set_replay_stats_state("unavailable")
-		GLogger.warning("PopupWindow._fetch_score_detail_replay_stats: 加载失败 (%s)"
+		GLogger.warning("加载回放统计失败: %s"
 			% str(res.get("error_text", "")), "PopupWindow")
 
 
@@ -1258,13 +1256,13 @@ func _score_detail_meta_still_current(gen: int, page: ScoreDetailPage) -> bool:
 
 func _on_score_report_requested(record: Dictionary) -> void:
 	if record.is_empty():
-		GLogger.warning("PopupWindow._on_score_report_requested: 成绩记录为空", "PopupWindow")
+		GLogger.warning("成绩记录为空，无法举报", "PopupWindow")
 		%ScoreDetailPage.show_hint("成绩记录为空，无法举报")
 		return
 	_report_record = record.duplicate(true)
 	var dialog := _ensure_report_dialog()
 	if dialog == null:
-		GLogger.warning("PopupWindow: 举报确认弹窗创建失败", "PopupWindow")
+		GLogger.warning("举报确认弹窗创建失败", "PopupWindow")
 		%ScoreDetailPage.show_hint("无法打开举报确认弹窗")
 		return
 	var player_name := str(record.get("displayName", record.get("display_name", ""))).strip_edges()
@@ -1291,11 +1289,11 @@ func _ensure_report_dialog() -> Control:
 	if dialog.has_signal("submitted"):
 		dialog.connect("submitted", _on_report_reason_submitted)
 	else:
-		GLogger.warning("PopupWindow: 举报确认弹窗缺少 submitted 信号", "PopupWindow")
+		GLogger.error("举报确认弹窗缺少 submitted 信号", "PopupWindow")
 	if dialog.has_signal("cancelled"):
 		dialog.connect("cancelled", _on_report_reason_cancelled)
 	else:
-		GLogger.warning("PopupWindow: 举报确认弹窗缺少 cancelled 信号", "PopupWindow")
+		GLogger.error("举报确认弹窗缺少 cancelled 信号", "PopupWindow")
 	_report_dialog = dialog
 	return dialog
 
@@ -1314,7 +1312,7 @@ func _on_report_reason_submitted(reason: String) -> void:
 	var record := _report_record
 	_report_record = {}
 	if record.is_empty():
-		GLogger.warning("PopupWindow: 举报确认对应成绩记录为空", "PopupWindow")
+		GLogger.warning("举报确认对应的成绩记录为空", "PopupWindow")
 		return
 	var payload := record.duplicate(true)
 	payload["_report_reason"] = reason
@@ -1349,12 +1347,12 @@ func _on_score_chart_requested(record: Dictionary) -> void:
 ## 从成绩详情切换到对应谱面详情（曲库模式），保留成绩记录供「查看成绩」切回
 func _open_chart_detail_from_score(record: Dictionary) -> void:
 	if record.is_empty():
-		GLogger.warning("PopupWindow._open_chart_detail_from_score: 成绩记录为空", "PopupWindow")
+		GLogger.warning("成绩记录为空，无法查看谱面", "PopupWindow")
 		%ScoreDetailPage.show_hint("成绩记录为空，无法查看谱面")
 		return
 	var hash_str := _score_record_midi_hash(record)
 	if hash_str.is_empty():
-		GLogger.warning("PopupWindow._open_chart_detail_from_score: 成绩记录缺少 MIDI 哈希", "PopupWindow")
+		GLogger.warning("成绩记录缺少 MIDI 哈希，无法查看谱面", "PopupWindow")
 		%ScoreDetailPage.show_hint("该成绩缺少谱面信息，无法查看谱面")
 		return
 	show_chart_detail(_chart_item_from_score_record(record, hash_str),
@@ -1415,7 +1413,7 @@ func _score_first_non_empty(values: Array, fallback: String) -> String:
 ## 谱面详情页点「查看成绩」：用打开该谱面详情的成绩记录切回成绩详情页
 func _on_chart_score_requested(record: Dictionary) -> void:
 	if record.is_empty():
-		GLogger.warning("PopupWindow._on_chart_score_requested: 成绩记录为空", "PopupWindow")
+		GLogger.warning("成绩记录为空，无法切回成绩详情", "PopupWindow")
 		return
 	show_score_detail(record, Rect2())
 

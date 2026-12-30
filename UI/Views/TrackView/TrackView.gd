@@ -72,7 +72,7 @@ func _ready() -> void:
 
 	# 检查管理器引用
 	if midi_playback_manager == null:
-		push_error("PlaybackDisplay not initialized in Main! MIDI features will not work.")
+		GLogger.error("PlaybackDisplay 未初始化，MIDI 播放功能不可用", "TrackView")
 		return
 
 	# 反推MIDI音量slider值（映射的逆：UI值 = 后端线性增益 / MIDI_VOLUME_GAIN）
@@ -293,7 +293,7 @@ func _load_midi(midi: MidiData) -> void:
 	await get_tree().process_frame
 	# 预解析 MIDI（同步，命中缓存时几乎零开销），让换曲入口跳过重复解析
 	if not midi_playback_manager.ensure_parsed(midi):
-		push_error("Failed to preparse MIDI: " + midi.name)
+		GLogger.warning("MIDI 预解析失败: %s" % midi.name, "TrackView")
 	midi_playback_manager.ensure_original_instruments(midi)
 
 	var same_song := _is_same_song_loaded(midi)
@@ -301,13 +301,13 @@ func _load_midi(midi: MidiData) -> void:
 	var reuse_paused := same_song and not reuse_playback and midi_playback_manager.is_paused
 	var resume_pos_ms := -1.0
 	if reuse_playback:
-		GLogger.info("TrackView: same song already playing -> reuse playback (no reload / no seek)", "TrackView")
+		GLogger.info("同一首歌正在播放，复用播放状态（不重载、不跳转）", "TrackView")
 	elif reuse_paused:
-		GLogger.info("TrackView: same song paused -> resume in place (no reload / no seek)", "TrackView")
+		GLogger.info("同一首歌已暂停，原地继续播放（不重载、不跳转）", "TrackView")
 	else:
 		resume_pos_ms = _capture_resume_position(midi)
 		if not midi_playback_manager.set_current(midi):
-			push_error("Failed to set current MIDI: " + midi.name)
+			GLogger.error("设置当前 MIDI 失败: %s" % midi.name, "TrackView")
 	# 快路径不经过 play_song → LoadMidiFile，而 C# 的运行时静音集只在 LoadMidiFile 里清空。
 	# 任何运行时静音残留（独奏/中途改动/历史遗留的打歌门控）都会跨页泄漏：
 	# 按钮显示"未静音"却没声音。故先清空后端静音集，稍后由
@@ -338,7 +338,7 @@ func _load_midi(midi: MidiData) -> void:
 	# 加载音符
 	if (current_midi_data.notes_soa == null or current_midi_data.notes_soa.size() == 0) \
 			and current_midi_data.runtime_track_channel_notes.is_empty():
-		push_warning("No track_channel_notes available (preparse may have failed)")
+		GLogger.warning("缺少轨道音符数据 track_channel_notes（预解析可能失败）", "TrackView")
 		return
 	if current_midi_data.notes_soa != null and current_midi_data.notes_soa.size() > 0 \
 			and current_midi_data.runtime_track_channel_notes.is_empty():
@@ -390,13 +390,13 @@ func _load_midi(midi: MidiData) -> void:
 		midi_playback_manager.resume()
 		if midi_playback_manager.deferred_play_pending:
 			_pending_resume_pos_ms = paused_pos_ms
-			GLogger.info("TrackView: deferred resume pending at %.1f ms" % paused_pos_ms, "TrackView")
+			GLogger.debug("延迟恢复播放挂起，位置 %.1f ms" % paused_pos_ms, "TrackView")
 		else:
 			_sync_playheads(paused_pos_ms)
 	else:
 		var midi_key: String = midi_playback_manager.chart_key_of(midi)
 		if not midi_playback_manager.play_song(midi_key, PlaybackTypesLib.SongMode.PREVIEW, resume_pos_ms):
-			push_error("Failed to play song: " + midi.name)
+			GLogger.error("播放歌曲失败: %s" % midi.name, "TrackView")
 
 		# 显示侧对齐：last_position_ms / current_tick / 所有播放头 + 抑制若干帧循环检测。
 		# 音源异步加载时 play_song 被推迟（返回 false，位置会被后续重载再清一次），
@@ -404,7 +404,7 @@ func _load_midi(midi: MidiData) -> void:
 		if resume_pos_ms >= 0.0:
 			if midi_playback_manager.deferred_play_pending:
 				_pending_resume_pos_ms = resume_pos_ms
-				GLogger.info("TrackView: deferred play pending, will resume at %.1f ms" % resume_pos_ms, "TrackView")
+				GLogger.debug("延迟起播挂起，将在 %.1f ms 处恢复" % resume_pos_ms, "TrackView")
 			else:
 				_sync_playheads(resume_pos_ms)
 
@@ -453,7 +453,7 @@ func _create_track_views() -> void:
 		return
 
 	if _all_buckets.is_empty():
-		push_warning("No buckets available")
+		GLogger.warning("无可用音符分组 buckets", "TrackView")
 		return
 
 	# 轨道名统一 "Track %d"（过去 TrackInfo.name 从未填充，恒为此串）
@@ -493,7 +493,7 @@ func _create_track_views() -> void:
 func _on_progress_bar_drag_started() -> void:
 	# 拖拽开始时停止自动更新进度条
 	is_progress_dragging = true
-	GLogger.info("Progress bar drag started", "TrackView")
+	GLogger.debug("进度条拖拽开始", "TrackView")
 
 # 进度条拖拽结束 - 执行跳转
 func _on_progress_bar_drag_ended(_value_changed: bool) -> void:
@@ -505,7 +505,7 @@ func _seek_to(target_ms: float) -> void:
 	if midi_playback_manager == null:
 		return
 
-	GLogger.info("Seek to: %.1f ms" % target_ms, "TrackView")
+	GLogger.debug("跳转到: %.1f ms" % target_ms, "TrackView")
 
 	# 执行跳转
 	midi_playback_manager.seek(target_ms)
@@ -572,7 +572,7 @@ func _reload_for_song(data: MidiData) -> void:
 		return
 	if data == null or data == current_midi_data:
 		return
-	GLogger.info("TrackView: song changed underneath, reloading for %s" % data.id, "TrackView")
+	GLogger.info("当前歌曲已变化，重新加载: %s" % data.id, "TrackView")
 	_load_midi(data)
 
 
@@ -720,7 +720,7 @@ func _on_track_enable_toggled(is_checked: bool, track_index: int, channel: int) 
 
 # 轨道静音切换
 func _on_track_mute_toggled(is_muted: bool, track_index: int, channel: int) -> void:
-	GLogger.info("Track %d Channel %d mute: %s" % [track_index, channel, is_muted], "TrackView")
+	GLogger.info("轨道 %d 通道 %d 静音: %s" % [track_index, channel, is_muted], "TrackView")
 	if midi_playback_manager == null:
 		return
 
@@ -731,7 +731,7 @@ func _on_track_mute_toggled(is_muted: bool, track_index: int, channel: int) -> v
 
 # 轨道独奏切换
 func _on_track_solo_toggled(is_solo: bool, track_index: int, channel: int) -> void:
-	GLogger.info("Track %d Channel %d solo: %s" % [track_index, channel, is_solo], "TrackView")
+	GLogger.info("轨道 %d 通道 %d 独奏: %s" % [track_index, channel, is_solo], "TrackView")
 	if midi_playback_manager == null:
 		return
 
@@ -796,7 +796,7 @@ func _on_track_volume_changed(value: float, track_index: int, channel: int ) -> 
 		# 显式改动：去抖落盘
 		_config_persistence.schedule_save_midi_config()
 	
-	GLogger.info("Track %d Channel %d volume changed: %.1f%%" % [track_index, channel, value], "TrackView")
+	GLogger.debug("轨道 %d 通道 %d 音量变化: %.1f%%" % [track_index, channel, value], "TrackView")
 	
 # 乐器选择（新签名：由 MidiTrack 子菜单直接传乐器数据）
 func _on_track_instrument_changed(track_index: int, channel: int, bank: int, program: int, preset_name: String) -> void:
@@ -824,20 +824,20 @@ func _on_track_instrument_changed(track_index: int, channel: int, bank: int, pro
 	
 	# 2. 立即应用到后端播放器
 	if not midi_playback_manager:
-		push_error("[TrackView] midi_playback_manager is null")
+		GLogger.error("midi_playback_manager 为空，无法设置乐器", "TrackView")
 		return
 
 	var midi_player_ref = midi_playback_manager.midi_player
 
 	if midi_player_ref == null:
-		push_error("[TrackView] midi_player is null - backend probably not initialized")
+		GLogger.error("midi_player 为空，音频后端可能未初始化", "TrackView")
 		return
 
 	if not midi_player_ref.has_method("set_track_channel_instrument"):
-		push_error("[TrackView] midi_player doesn't have set_track_channel_instrument method")
+		GLogger.error("midi_player 缺少 set_track_channel_instrument 方法", "TrackView")
 		return
 	
-	GLogger.info("【调用】 set_track_channel_instrument(track=%d, channel=%d, bank=%d, program=%d)" %
+	GLogger.debug("调用 set_track_channel_instrument(track=%d, channel=%d, bank=%d, program=%d)" %
 		[track_index, channel, instr_data["bank"], instr_data["program"]], "TrackView")
 	
 	midi_player_ref.set_track_channel_instrument(
@@ -847,7 +847,7 @@ func _on_track_instrument_changed(track_index: int, channel: int, bank: int, pro
 		instr_data["program"]
 	)
 	
-	GLogger.info("Track %d Channel %d: 乐器设置为 %s (Bank %d Program %d)" %
+	GLogger.info("轨道 %d 通道 %d: 乐器设置为 %s (Bank %d Program %d)" %
 		[track_index, channel, instr_data["name"], instr_data["bank"], instr_data["program"]], "TrackView")
 
 # 解析乐器字符串 "乐器名 (BX:PY)" 返回 {name, bank, program}
@@ -894,7 +894,7 @@ func _on_track_instrument_reset(track_index: int, channel: int) -> void:
 		if track_ui:
 			_set_track_instrument_from_midi_data(track_ui, track_index, channel)
 	
-	GLogger.info("Track %d Channel %d: 已重置为原始乐器" % [track_index, channel], "TrackView")
+	GLogger.info("轨道 %d 通道 %d: 已重置为原始乐器" % [track_index, channel], "TrackView")
 
 # 更新预览（当轨道或音源改变时）
 func _update_preview() -> void:
@@ -909,7 +909,7 @@ func _update_master_note_displayer() -> void:
 		return
 
 	if _all_buckets.is_empty():
-		push_warning("No buckets available")
+		GLogger.warning("无可用音符分组 buckets", "TrackView")
 		return
 
 	# 传入全部 buckets（未过滤），由 sync_from_midi_data 控制 bucket.is_enabled
@@ -1051,7 +1051,7 @@ func _process(delta: float) -> void:
 		if _seek_suppress_loop_frames > 0:
 			_seek_suppress_loop_frames -= 1
 		elif _is_playback_looped(current_position):
-			GLogger.info("Loop detected: %.1f -> %.1f ms, resetting noteDisplayers" % [last_position_ms, current_position], "TrackView")
+			GLogger.debug("检测到循环播放: %.1f -> %.1f ms，重置音符显示器" % [last_position_ms, current_position], "TrackView")
 			_reset_player()
 
 		# 更新当前时间
@@ -1092,7 +1092,7 @@ func _on_focus_regained() -> void:
 		if track.note_display:
 			track.note_display.reset_playhead_position(last_position_ms)
 	_set_display_current_time(last_position_ms)
-	GLogger.info("Focus regained: resynced loop baseline to %.1f ms" % last_position_ms, "TrackView")
+	GLogger.debug("重获焦点: 循环基线已同步到 %.1f ms" % last_position_ms, "TrackView")
 
 func _notification(what: int) -> void:
 	# 节点初始化早期也会收到这些通知，此时 @onready 成员尚未赋值，访问会中断 autoload 初始化
@@ -1119,31 +1119,31 @@ func _gui_input(event: InputEvent) -> void:
 func _init_master_note_displayer() -> void:
 	
 	if current_midi_data == null:
-		push_warning("No MIDI data loaded")
+		GLogger.warning("未加载 MIDI 数据", "TrackView")
 		return
 	
 	_reset_player()
 
 	# 获取所有音符
 	if _all_buckets.is_empty():
-		push_warning("No notes found in selected tracks")
+		GLogger.warning("所选轨道中没有音符", "TrackView")
 		return
 	
 	# 推荐轨道的首次应用与 _track_config_initialized 标记已在 set_current（显示侧重合）中完成
 	# TrackView 只需根据已恢复的 selected_track_configs 显示 UI（由 restore_midi_ui_config 处理）
 	# 这里仅记录日志，不再重复应用推荐轨道
 	if current_midi_data.is_track_config_initialized():
-		GLogger.info("MIDI config already initialized: %d tracks have enabled channels" %
+		GLogger.debug("MIDI 配置已初始化: %d 个轨道有启用的通道" %
 			current_midi_data.selected_track_configs.size(), "TrackView")
 	else:
 		# 理论上不应走到这里（set_current 已设置 _track_config_initialized=true），防御性日志
-		push_warning("[TrackView] Unexpected: track config not initialized, selected_track_configs may be incomplete")
+		GLogger.warning("轨道配置未初始化，selected_track_configs 可能不完整", "TrackView")
 	
 	# 统计音符总数（从 buckets 汇总）
 	var total_notes = 0
 	for bucket in _all_buckets:
 		total_notes += bucket.notes.size()
-	GLogger.info("Master note displayer: %d total notes across %d buckets" % [total_notes, _all_buckets.size()], "TrackView")
+	GLogger.debug("主音符显示器: 共 %d 个音符，分布于 %d 个分组" % [total_notes, _all_buckets.size()], "TrackView")
 	# 初始化主音符显示器（传入所有 buckets + max_end_tick 从 MidiData 直接读取），随后按 selected_track_configs 过滤可见性
 	%MasterNoteDisplayer.init_displayer_with_buckets(self, _all_buckets, current_midi_data.max_end_tick)
 	if not current_midi_data.selected_track_configs.is_empty():
@@ -1166,7 +1166,7 @@ func _build_buckets() -> void:
 	var group_max_dur: Dictionary = {}
 	var parse_key: String = current_midi_data.midi_file_path
 	var pm = ServiceHub.playback
-	if not parse_key.is_empty() and MidiCore != null and pm != null and pm.ensure_parse_cache(current_midi_data):
+	if not parse_key.is_empty() and pm != null and pm.ensure_parse_cache(current_midi_data):
 		group_max_dur = MidiCore.GetGroupMaxDurationTicks(parse_key)
 	for key in groups:
 		var parts = key.split(":")
@@ -1189,7 +1189,7 @@ func _build_buckets() -> void:
 	var diag_total := 0
 	for b in _all_buckets:
 		diag_total += b.notes.size()
-	GLogger.info("Build buckets: soa_size=%d use_soa=%s buckets=%d total_notes=%d" %
+	GLogger.debug("构建音符分组: soa_size=%d use_soa=%s buckets=%d total_notes=%d" %
 		[soa.size() if soa != null else -1, use_soa, _all_buckets.size(), diag_total], "TrackView")
 
 func _init_track_note_displayer(track_scene: MidiTrack, source_bucket: NoteDisplayer.TrackNoteBucket) -> void:
@@ -1197,7 +1197,7 @@ func _init_track_note_displayer(track_scene: MidiTrack, source_bucket: NoteDispl
 		return
 
 	if source_bucket.notes.is_empty():
-		push_warning("No notes found for track %d channel %d" % [source_bucket.track_index, source_bucket.channel])
+		GLogger.warning("轨道 %d 通道 %d 没有音符" % [source_bucket.track_index, source_bucket.channel], "TrackView")
 		return
 
 	# 子 displayer 不再独立推算：生命周期/计数/计时统一由 master 推进，
@@ -1208,7 +1208,7 @@ func _init_track_note_displayer(track_scene: MidiTrack, source_bucket: NoteDispl
 	child.init_displayer_with_buckets(self, [source_bucket], max_end_tick)
 	%MasterNoteDisplayer.register_child(child, source_bucket.track_index, source_bucket.channel)
 
-	GLogger.info("Track %d Channel %d: %d notes (time-sorted)" %
+	GLogger.debug("轨道 %d 通道 %d: %d 个音符（按时间排序）" %
 		[source_bucket.track_index, source_bucket.channel, source_bucket.notes.size()], "TrackView")
 
 # 重置音符显示器索引
@@ -1247,7 +1247,7 @@ func _initialize_track_volumes_for_new_midi() -> void:
 			current_midi_data.set_track_channel_volume(track_idx, channel, default_volume)
 			initialized_count += 1
 	
-	GLogger.info("Initialized %d tracks with default volume 50%%" % initialized_count, "TrackView")
+	GLogger.debug("已按默认音量 50%% 初始化 %d 个轨道" % initialized_count, "TrackView")
 
 ## 标记一次「用户显式改动」并去抖落盘（供子控制器调用）。
 ## 只有真的改了值才调用它：退出本页时只 flush 这些改动，不会整份重写。
@@ -1318,7 +1318,7 @@ func _resume_after_settings_return() -> void:
 		_set_note_displayers_process(true)
 	# 显式续播跳转后抑制循环检测若干帧，避免回绕被误判为循环而重置到 0
 	_seek_suppress_loop_frames = 30
-	GLogger.info("Reloaded MIDI after returning from settings", "TrackView")
+	GLogger.info("从设置页返回后已重新加载 MIDI", "TrackView")
 
 ## 释放视图内部资源（列表项、音符数据），保留节点壳和信号连接
 func _cleanup() -> void:
@@ -1371,7 +1371,7 @@ func _on_latency_changed(new_text: String) -> void:
 	if midi_playback_manager.is_playing:
 		midi_playback_manager.apply_vocal_offset()
 
-	GLogger.info("vocal offset changed to %d ms" % offset_ms, "TrackView")
+	GLogger.info("人声偏移已调整为 %d ms" % offset_ms, "TrackView")
 
 ## 缓存上次提取乐器列表时使用的 SoundFont 路径
 ## 乐器列表只依赖 SoundFont（与 MIDI 文件无关），同 SoundFont 下无需重复提取
@@ -1391,7 +1391,7 @@ func _extract_instruments_from_midi() -> void:
 	var presets_list = midi_playback_manager.get_presets_list()
 
 	if presets_list.is_empty():
-		GLogger.warning("No presets available from SoundFont", "TrackView")
+		GLogger.warning("SoundFont 中无可用预设，回退默认乐器", "TrackView")
 		instrument_options = ["Unknown (B0:P0)"]
 		regular_instruments = instrument_options.duplicate()
 		drum_instruments = []
@@ -1444,7 +1444,7 @@ func _extract_instruments_from_midi() -> void:
 		# 全局列表包含所有
 		instrument_options.append(entry["display_name"])
 
-	GLogger.info("已提取 %d 个常规乐器, %d 个鼓组乐器" %
+	GLogger.info("已提取 %d 个常规乐器，%d 个鼓组乐器" %
 		[regular_instruments.size(), drum_instruments.size()], "TrackView")
 
 	# 提取成功后记录所用 SoundFont 路径，供下次进入时跳过重复提取
@@ -1468,7 +1468,7 @@ func _set_track_instrument_from_midi_data(track_scene: MidiTrack, track_idx: int
 		preset_name = str(override_instr.get("name", ""))
 		if preset_name.is_empty():
 			preset_name = midi_playback_manager.get_preset_name(program, bank)
-		GLogger.info("Track %d Channel %d: 使用用户覆盖乐器 %s" % [track_idx, channel, preset_name], "TrackView")
+		GLogger.info("轨道 %d 通道 %d: 使用用户覆盖乐器 %s" % [track_idx, channel, preset_name], "TrackView")
 	else:
 		# 只读当前 MIDI 的原始乐器：后端运行时覆盖表在 play_song 重载前仍是上一首的，不能用来显示
 		var instrument_info = midi_playback_manager.get_original_track_channel_instrument(track_idx, channel)
@@ -1492,7 +1492,7 @@ func _set_track_instrument_from_midi_data(track_scene: MidiTrack, track_idx: int
 
 ## 当SoundFont变更时，重新提取乐器列表并更新UI
 func _on_soundfont_changed(soundfont_path: String) -> void:
-	GLogger.info("SoundFont changed: %s" % soundfont_path, "TrackView")
+	GLogger.info("SoundFont 已变更: %s" % soundfont_path, "TrackView")
 
 	# 重新提取乐器列表
 	_extract_instruments_from_midi()
@@ -1516,7 +1516,7 @@ func _on_deferred_play_resumed() -> void:
 
 ## 当乐器列表变更时，快速更新所有MidiTrack的选项
 func _refresh_all_track_instruments() -> void:
-	GLogger.info("Refreshing all track instrument options", "TrackView")
+	GLogger.debug("刷新全部轨道乐器选项", "TrackView")
 
 	if current_midi_data == null:
 		return
@@ -1524,7 +1524,7 @@ func _refresh_all_track_instruments() -> void:
 	for item in list_items:
 		if item is MidiTrack:
 			item.refresh_instrument_options(regular_instruments, drum_instruments)
-			GLogger.info("Updated instrument options for track %d channel %d" % [item.track_index, item.track_channel], "TrackView")
+			GLogger.debug("已更新轨道 %d 通道 %d 的乐器选项" % [item.track_index, item.track_channel], "TrackView")
 
 # ===== 全页唯一的乐器菜单 =====
 

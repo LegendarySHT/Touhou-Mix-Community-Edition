@@ -115,7 +115,7 @@ func _on_view_ready() -> void:
 	for node in [%Album, %Song, %MidiName, %MidiAuthor]:
 		# 歌曲信息为业务数据，关闭自动翻译避免被词典误翻译
 		node.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 
 
@@ -847,7 +847,7 @@ func _do_upload_score() -> void:
 		_set_upload_state("成绩已上传，回放上传失败：%s", "error", [replay_err], [replay_translate])
 		%RetryBtn.visible = true
 	elif outcome == "skipped":
-		GLogger.info("Score upload skipped: %s (midi=%s)" % [
+		GLogger.info("成绩上传已跳过: error=%s midi=%s" % [
 			str(result.get("error", "")), midi.file_hash], "ScoreView")
 		_hide_rank_info()
 		if str(result.get("error", "")) == "draft_chart":

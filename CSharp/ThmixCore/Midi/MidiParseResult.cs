@@ -58,7 +58,6 @@ public sealed class MidiParseResult
     public static MidiParseResult Fail(string msg)
     {
         // 错误信息通过返回值传递给调用方（push_error/日志由调用方决定），不在 C# 侧调 GD.Print
-        System.Diagnostics.Debug.WriteLine($"[MidiParserNative] {msg}");
         return new MidiParseResult { Success = false, Error = msg };
     }
 }

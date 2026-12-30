@@ -464,7 +464,7 @@ func _on_state_changed(old_state: int, new_state: int) -> void:
 				# 否则「回页刷新 + 上传完成刷新」会连刷两次（列表被 clear_items 清空、
 				# 滚动位置弹回顶部，并多打一轮排行榜/统计/评论请求）。
 				if ServiceHub.score != null and ServiceHub.score.is_upload_in_flight(midi.file_hash):
-					GLogger.info("Refresh deferred: score upload in flight (midi=%s)" % midi.file_hash, "MidiView")
+					GLogger.debug("成绩上传进行中，暂缓刷新 (midi=%s)" % midi.file_hash, "MidiView")
 				else:
 					%ScoreList.load_scores(midi)
 					%CommentPanel.load_comments(midi)
@@ -479,7 +479,7 @@ func _refresh_selected_note_stats() -> void:
 	if cur_item != null and cur_item.has_method("refresh_note_stats"):
 		cur_item.call("refresh_note_stats")
 	elif cur_item != null:
-		push_warning("MidiView: selected item cannot refresh note stats")
+		GLogger.warning("当前列表项不支持刷新音符统计: %s" % cur_item.name, "MidiView")
 
 ## 释放视图内部资源（midi 列表项 + 当前 MIDI 运行时缓存），保留节点壳和信号连接
 ## 重新进入时由 song_selected 信号重新加载
@@ -525,7 +525,7 @@ func _on_click_start_btn() -> void:
 	var midi:MidiData = %MidiList.get_selection()
 	if not midi:
 		return
-	GLogger.info("选择歌曲： %s" % midi.name, "MidiView")
+	GLogger.info("选择歌曲: %s" % midi.name, "MidiView")
 
 	# 重复触发防护：连点开始会连续 emit 两次 start_game_with。
 	# 判据用本地标志而不是 current_state —— 本函数是"先 change_state 再 deferred emit"，
@@ -877,6 +877,7 @@ func _on_del_btn_pressed():
 			# 人声可能正被播放器持有（Windows 上打开中的文件删不掉，err 1），先释放再删
 			ServiceHub.fs.release_vocal_lock(chart_id)
 			if not ServiceHub.fs.delete_file(vocal_path):
+				GLogger.warning("删除人声文件失败: %s" % vocal_path, "MidiView")
 				window.show_message("删除人声文件失败")
 				return
 			# 更新内存
@@ -884,7 +885,8 @@ func _on_del_btn_pressed():
 			midi_to_del.vocal_offset_ms = 0
 			midi_to_del.vocal_volume = -1.0  # -1=未配置（跟随全局 default_vocal_volume）
 			# 写回 chart_runtime（权威 DB），经 MidiCore 配置权威入口
-			MidiCore.UpdateConfig(chart_id, midi_to_del.export_runtime_config())
+			if not MidiCore.UpdateConfig(chart_id, midi_to_del.export_runtime_config()):
+				GLogger.warning("清除人声配置写回 chart_runtime 失败: %s" % chart_id, "MidiView")
 			GLogger.info("已删除人声音频: %s" % vocal_path, "MidiView")
 
 		"删除设定": # 重置设定：清除音轨/音量/静音/独奏配置，保留人声路径
@@ -913,6 +915,7 @@ func _on_del_btn_pressed():
 				window.show_message("内置谱面不能删除")
 				return
 			if not ServiceHub.fs.delete_chart(chart_id):
+				GLogger.warning("删除曲包文件夹失败: %s" % chart_id, "MidiView")
 				window.show_message("删除曲包文件夹失败")
 				return
 			# 删除前先记录 song_id 和 album_id，用于判断是否被级联删除
@@ -921,8 +924,8 @@ func _on_del_btn_pressed():
 			var deleted_id: String = midi_to_del.id
 			DataMGR.remove_midi(chart_id)
 			# 判断 Song 和 Album 是否被级联删除（DB 聚合权威，不依赖内存水合缓存）
-			var song_still_exists: bool = not song_id_before.is_empty() and ChartDB and ChartDB.IsOpen() and ChartDB.SongExists(song_id_before)
-			var album_still_exists: bool = not album_id_before.is_empty() and ChartDB and ChartDB.IsOpen() and ChartDB.AlbumExists(album_id_before)
+			var song_still_exists: bool = not song_id_before.is_empty() and ChartDB.IsOpen() and ChartDB.SongExists(song_id_before)
+			var album_still_exists: bool = not album_id_before.is_empty() and ChartDB.IsOpen() and ChartDB.AlbumExists(album_id_before)
 			
 			if song_still_exists:
 				# Song 仍存在，正常返回 SongView

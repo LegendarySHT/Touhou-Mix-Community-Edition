@@ -25,14 +25,14 @@ var _player_name: String = ""
 func _ready() -> void:
 	resized.connect(_update_scale)
 	call_deferred("_update_scale")
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 
 
 func _exit_tree() -> void:
-	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+	if I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.disconnect(_on_language_changed)
 	ThemeMGR.unregister_theme_applier(self)
 
@@ -238,6 +238,6 @@ func set_record(record: Dictionary) -> void:
 # 展开该玩家的相关信息
 func _on_btn_pressed():
 	if _record.is_empty():
-		GLogger.warning("ScoreListItem: 成绩记录为空，无法打开详情")
+		GLogger.warning("成绩记录为空，无法打开详情", "ScoreListItem")
 		return
 	detail_requested.emit(_record, get_global_rect())

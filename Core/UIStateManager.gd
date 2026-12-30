@@ -113,7 +113,7 @@ var _nav_restore_started: bool = false
 func _restore_saved_navigation() -> void:
 	if _nav_restore_started:
 		return
-	if ChartDB == null or not ChartDB.IsOpen():
+	if not ChartDB.IsOpen():
 		return  # DB 未就绪：不消费标志，等 data_loaded 触发时重试
 	_nav_restore_started = true
 	_restore_saved_navigation_impl()
@@ -128,7 +128,7 @@ func _restore_saved_navigation_impl() -> void:
 		_enter_initial_view(UIState.ALBUM_VIEW)
 		return
 	# 校验专辑仍存在（DB 权威；已删则清记录，并回落到 AlbumView 入场）
-	if ChartDB == null or not ChartDB.IsOpen() or ChartDB.GetAlbum(album_id).is_empty():
+	if not ChartDB.IsOpen() or ChartDB.GetAlbum(album_id).is_empty():
 		NavigationState.clear()
 		_enter_initial_view(UIState.ALBUM_VIEW)
 		return
@@ -162,7 +162,7 @@ func navigate_to_album_song(album_id: String, song_id: String = "", midi_id: Str
 		save_navigation: bool = true) -> void:
 	if not _data_ready:
 		return
-	if ChartDB == null or not ChartDB.IsOpen():
+	if not ChartDB.IsOpen():
 		return
 	if album_id.is_empty() or ChartDB.GetAlbum(album_id).is_empty():
 		return
@@ -241,7 +241,7 @@ func _enter_initial_view(state: UIState) -> void:
 func create_view(scene_path: String, state: UIState, layer_override: int = -1) -> Node:
 	var packed: PackedScene = load(scene_path)
 	if packed == null:
-		push_error("Failed to load view: %s" % scene_path)
+		GLogger.error("加载视图场景失败: state=%s path=%s" % [get_state_name(state), scene_path], "UIStateManager")
 		return null
 	var instance: Node = packed.instantiate()
 	instance.visible = false
@@ -261,10 +261,10 @@ func _resolve_layer(instance: Node, state: UIState, override: int = -1) -> ViewL
 		return override as ViewLayer
 	var declared: Variant = instance.get("view_layer")
 	if declared is int and declared >= 0:
-		GLogger.debug("[UiStatMGR] %s layer=%d (场景声明)" % [instance.name, declared], "UiStatMGR")
+		GLogger.debug("%s layer=%d (场景声明)" % [instance.name, declared], "UIStateManager")
 		return declared as ViewLayer
 	var fallback: ViewLayer = LAZY_VIEW_LAYERS.get(state, ViewLayer.SKEW_C)
-	GLogger.debug("[UiStatMGR] %s layer=%d (中央表兜底)" % [instance.name, fallback], "UiStatMGR")
+	GLogger.debug("%s layer=%d (中央表兜底)" % [instance.name, fallback], "UIStateManager")
 	return fallback
 
 ## 把新视图插到 Main / SkewC 的固定位置
@@ -272,19 +272,19 @@ func _place_view(instance: Node, layer: ViewLayer) -> bool:
 	if layer == ViewLayer.SKEW_C:
 		var skew_c := GlobalNodes.skew_c
 		if skew_c == null:
-			push_error("SkewC not found for lazy view")
+			GLogger.error("摆放懒加载视图失败: 未找到 SkewC: %s" % instance.name, "UIStateManager")
 			return false
 		skew_c.add_child(instance)
 		return true
 	var main := GlobalNodes.main
 	if main == null:
-		push_error("Main not found for lazy view")
+		GLogger.error("摆放懒加载视图失败: 未找到 Main: %s" % instance.name, "UIStateManager")
 		return false
 	# 仅 MAIN_BEFORE_LT 以 LT_Btn 为锚点，其余以 RB_Btn 为准：
 	# RB_Btn 之前只挡 LT；RB_Btn 之后覆盖两个角按钮
 	var anchor: Control = (GlobalNodes.lt_btn as Control) if layer == ViewLayer.MAIN_BEFORE_LT else (GlobalNodes.rb_btn as Control)
 	if anchor == null or anchor.get_parent() != main:
-		push_error("Corner button not found under Main for lazy view")
+		GLogger.error("摆放懒加载视图失败: Main 下未找到角按钮锚点 (layer=%d): %s" % [layer, instance.name], "UIStateManager")
 		return false
 	main.add_child(instance)
 	var anchor_index := anchor.get_index()
@@ -303,6 +303,7 @@ func ensure_view_loaded(state: UIState) -> Node:
 		return null
 	var instance: Node = create_view(LAZY_VIEW_PATHS[state], state)
 	if instance == null:
+		# create_view 内部已记录具体失败原因
 		return null
 	_loaded_lazy_views[state] = instance
 	view_loaded.emit(state, instance)
@@ -341,10 +342,11 @@ func get_loaded_view(state: UIState) -> Node:
 ## 转换状态
 func change_state(new_state: UIState, stash_state: bool = true) -> void:
 	if new_state == current_state:
-		GLogger.warning("can not change state", "UiStatMGR")
+		GLogger.debug("忽略状态切换: 请求状态与当前状态相同 %s (%d)" % [get_state_name(new_state), new_state], "UIStateManager")
 		return
 
 	if not _data_ready:
+		GLogger.warning("忽略状态切换: 数据尚未就绪 state=%s (%d)" % [get_state_name(new_state), new_state], "UIStateManager")
 		return
 
 	# 确保目标视图已加载（懒加载）
@@ -365,6 +367,8 @@ func change_state(new_state: UIState, stash_state: bool = true) -> void:
 	previous_state = old_state
 	current_state = new_state
 	transition_version += 1
+	GLogger.debug("状态切换: %s (%d) -> %s (%d), history=%d" % [
+		get_state_name(old_state), old_state, get_state_name(new_state), new_state, state_history.size()], "UIStateManager")
 
 	state_changed.emit(old_state, new_state)
 
@@ -387,6 +391,8 @@ func go_back() -> bool:
 		previous_state = state_history.back()
 	transition_version += 1
 	current_state = back_state
+	GLogger.debug("返回上一状态: %s (%d) -> %s (%d), history=%d" % [
+		get_state_name(old_state), old_state, get_state_name(back_state), back_state, state_history.size()], "UIStateManager")
 	state_changed.emit(old_state, back_state)
 	return true
 
@@ -407,6 +413,8 @@ func go_back_to(target_state: UIState) -> bool:
 	var old_state = current_state
 	current_state = target_state
 	transition_version += 1
+	GLogger.debug("跳转状态: %s (%d) -> %s (%d), history=%d" % [
+		get_state_name(old_state), old_state, get_state_name(target_state), target_state, state_history.size()], "UIStateManager")
 	state_changed.emit(old_state, target_state)
 	return true
 
@@ -452,6 +460,7 @@ func get_state_name(state: UIState) -> String:
 
 ## 打印当前状态（调试）
 func print_state_info() -> void:
-	GLogger.info("Current State: %s (%d)" % [get_state_name(current_state), current_state], "UiStatMGR")
-	GLogger.info("Previous State: %s (%d)" % [get_state_name(previous_state), previous_state], "UiStatMGR")
-	GLogger.info("History Depth: %d" % state_history.size(), "UiStatMGR")
+	GLogger.debug("当前状态=%s (%d), 上一状态=%s (%d), 历史深度=%d" % [
+		get_state_name(current_state), current_state,
+		get_state_name(previous_state), previous_state,
+		state_history.size()], "UIStateManager")

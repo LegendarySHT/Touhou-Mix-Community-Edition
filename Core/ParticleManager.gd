@@ -63,7 +63,7 @@ func _ready() -> void:
 		queue_free()
 		return
 	add_to_group("singleton")
-	GLogger.info("ParticleManager initialized (deferred scan)", "ParticleMGR")
+	GLogger.info("初始化完成（延迟扫描）", "ParticleManager")
 
 ## 清空粒子索引（由 FileSystemManager._scan_all_resources 统一扫描前调用）
 func clear_index() -> void:
@@ -79,13 +79,17 @@ func clear_index() -> void:
 func remove_particle_pack(pack_key: String) -> bool:
 	var data: Dictionary = particles_index.get(pack_key, {})
 	if data.is_empty():
+		GLogger.warning("删除粒子包失败: 未找到粒子包 %s" % pack_key, "ParticleManager")
 		return false
 	if bool(data.get("is_builtin", false)):
+		GLogger.warning("删除粒子包失败: 内置粒子包不可删除 %s" % pack_key, "ParticleManager")
 		return false
 	var path := str(data.get("path", ""))
 	var deleted := true
 	if not path.is_empty() and DirAccess.dir_exists_absolute(path):
 		deleted = ServiceHub.fs.delete_directory_recursive(path)
+	if not deleted:
+		GLogger.error("删除粒子包目录失败: %s" % path, "ParticleManager")
 	particles_index.erase(pack_key)
 	_base_texture_cache.erase(pack_key)
 	_emitter_texture_cache.erase(pack_key)
@@ -110,6 +114,10 @@ func _build_particles_index_worker(result_wrapper: Dictionary) -> void:
 func _scan_dir_worker(dir_path: String, is_builtin: bool, local_particles: Dictionary, local_logs: Array) -> void:
 	var dir := DirAccess.open(dir_path)
 	if dir == null:
+		if is_builtin:
+			local_logs.append({"msg": "无法打开内置粒子目录: %s (err=%d)" % [dir_path, DirAccess.get_open_error()], "level": "error"})
+		else:
+			local_logs.append({"msg": "无法打开用户粒子目录: %s (err=%d)" % [dir_path, DirAccess.get_open_error()], "level": "warning"})
 		return
 	dir.list_dir_begin()
 	var folder_name := dir.get_next()
@@ -134,6 +142,7 @@ func _load_pack_worker(pack_path: String, pack_key: String, is_builtin: bool, lo
 
 	var file := FileAccess.open(config_path, FileAccess.READ)
 	if file == null:
+		local_logs.append({"msg": "无法读取粒子包配置: %s (err=%d)" % [config_path, FileAccess.get_open_error()], "level": "warning"})
 		return {}
 	var content := file.get_as_text()
 	file.close()
@@ -141,16 +150,17 @@ func _load_pack_worker(pack_path: String, pack_key: String, is_builtin: bool, lo
 	# 复用项目通用 INI 解析逻辑（段→键→字符串值）
 	var raw := IniParser.parse(content)
 	if raw.is_empty():
+		local_logs.append({"msg": "粒子包配置解析失败: %s" % config_path, "level": "warning"})
 		return {}
 
 	var normalized := _normalize_pack_config(raw, local_logs)
 	if normalized.is_empty():
-		local_logs.append({"msg": "Particle pack config invalid (missing size): %s" % config_path, "is_warning": true})
+		local_logs.append({"msg": "粒子包配置无效（缺少 size）: %s" % config_path, "level": "warning"})
 		return {}
 
 	# 校验至少存在一张精灵图（基础或发射器任一角色），否则视为无效包
 	if not _has_any_sprite(pack_path, normalized.get("base_files", []), normalized.get("emitter_files", [])):
-		local_logs.append({"msg": "Particle pack has no sprites: %s" % pack_path, "is_warning": true})
+		local_logs.append({"msg": "粒子包没有可用精灵图: %s" % pack_path, "level": "warning"})
 		return {}
 
 	return {
@@ -252,8 +262,8 @@ func _parse_rotation(value: Variant, local_logs: Array) -> Variant:
 		if a.is_valid_float() and b.is_valid_float():
 			if parts.size() > 2:
 				local_logs.append({
-					"msg": "particle rotation=%s 含 %d 个逗号分隔值，按前两个作连续范围，多余忽略" % [text, parts.size()],
-					"is_warning": true,
+					"msg": "粒子旋转配置 rotation=%s 含 %d 个逗号分隔值，按前两个作连续范围，多余忽略" % [text, parts.size()],
+					"level": "warning",
 				})
 			var lo := minf(float(a), float(b))
 			var hi := maxf(float(a), float(b))
@@ -445,6 +455,9 @@ func _try_load_sprite(pack_path: String, file_name: String) -> Texture2D:
 		var image := ImageUtil.load_image_file(file_path)
 		if image:
 			return ImageTexture.create_from_image(image)
+		GLogger.warning("加载粒子精灵图失败: %s" % file_path, "ParticleManager")
+		return null
+	GLogger.warning("粒子精灵图不存在: %s" % file_path, "ParticleManager")
 	return null
 
 ## 清空精灵图缓存（粒子包重扫时调用）

@@ -183,6 +183,7 @@ public partial class HttpConnectionPool : Node
 		if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
 			|| (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
 		{
+			ThreadSafeLog.PrintErr($"[HttpConnectionPool] 非法 URL: {verb} {url}");
 			_completed[id] = new PoolResult(ResultRequestFailed, 0, Array.Empty<byte>(), "invalid_url: " + url, "", 0);
 			return id;
 		}
@@ -195,6 +196,7 @@ public partial class HttpConnectionPool : Node
 		}
 		catch (Exception ex)
 		{
+			ThreadSafeLog.PrintErr($"[HttpConnectionPool] 构建请求失败: {verb} {url}: {ex.Message}");
 			_completed[id] = new PoolResult(ResultRequestFailed, 0, Array.Empty<byte>(),
 				"build_request: " + ex.Message, "", 0);
 			return id;
@@ -204,6 +206,7 @@ public partial class HttpConnectionPool : Node
 		HttpClient? client = EnsureClient(useUploadClient);
 		if (client == null)
 		{
+			ThreadSafeLog.PrintErr($"[HttpConnectionPool] 连接池不可用（已关闭）: {verb} {url}");
 			request.Dispose();
 			_completed[id] = new PoolResult(ResultRequestFailed, 0, Array.Empty<byte>(), "pool_unavailable", "", 0);
 			return id;
@@ -299,6 +302,7 @@ public partial class HttpConnectionPool : Node
 			}
 			catch (ObjectDisposedException)
 			{
+				// 请求结束时会释放 CTS，取消请求时的释放竞态无需处理
 			}
 		}
 	}
@@ -317,6 +321,7 @@ public partial class HttpConnectionPool : Node
 				}
 				catch (ObjectDisposedException)
 				{
+					// 请求结束时会释放 CTS，退出清理时的释放竞态无需处理
 				}
 			}
 		}
@@ -480,7 +485,7 @@ public partial class HttpConnectionPool : Node
 				resultCode = ResultSuccess;
 			}
 		}
-		catch (OperationCanceledException)
+		catch (OperationCanceledException ex)
 		{
 			if (state.CancelledByUser)
 			{
@@ -491,16 +496,19 @@ public partial class HttpConnectionPool : Node
 			{
 				resultCode = ResultTimeout;
 				error = "timeout";
+				ThreadSafeLog.PrintErr($"[HttpConnectionPool] 请求超时: id={id} {request.Method} {request.RequestUri}: {ex.Message}");
 			}
 		}
 		catch (HttpRequestException ex)
 		{
 			(resultCode, error) = MapHttpRequestException(ex);
+			ThreadSafeLog.PrintErr($"[HttpConnectionPool] HTTP 请求失败: id={id} {request.Method} {request.RequestUri} result_code={resultCode} error={error}: {ex.Message}");
 		}
 		catch (Exception ex)
 		{
 			resultCode = ResultRequestFailed;
 			error = ex.GetType().Name + ": " + ex.Message;
+			ThreadSafeLog.PrintErr($"[HttpConnectionPool] 请求异常: id={id} {request.Method} {request.RequestUri}: {ex.GetType().Name}: {ex.Message}");
 		}
 		finally
 		{

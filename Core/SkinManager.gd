@@ -57,7 +57,7 @@ func _ready() -> void:
 	add_to_group("singleton")
 	# 不在 _ready 中主动扫描。扫描由 FileSystemManager._scan_all_resources()
 	# 在目录结构初始化完成后统一触发，确保默认皮肤已复制到位。
-	GLogger.info("SkinManager initialized (deferred scan)", "SkinMGR")
+	GLogger.info("初始化完成（延迟扫描）", "SkinManager")
 
 ## 清空皮肤索引（由 FileSystemManager._scan_all_resources 在统一扫描前调用）
 ## 避免外部直接写 skins_index.clear()
@@ -86,17 +86,23 @@ func scan_skins() -> void:
 	for skin_key in skins_data:
 		skins_index[skin_key] = SkinMetadata.from_dict(skins_data[skin_key])
 
-	# 打印收集的 logs（主线程安全调用 GLogger）
+	# 合并 worker 收集的日志（主线程安全调用 GLogger）
 	for log_entry in rw.get("logs", []):
-		if log_entry.get("is_warning", true):
-			GLogger.warning(log_entry.msg, "SkinMGR")
-		else:
-			GLogger.info(log_entry.msg, "SkinMGR")
+		var level := str(log_entry.get("level", "warning" if log_entry.get("is_warning", true) else "info"))
+		match level:
+			"error":
+				GLogger.error(log_entry.msg, "SkinManager")
+			"warning":
+				GLogger.warning(log_entry.msg, "SkinManager")
+			"debug":
+				GLogger.debug(log_entry.msg, "SkinManager")
+			_:
+				GLogger.info(log_entry.msg, "SkinManager")
 
 	var t_end := Time.get_ticks_usec()
-	GLogger.info("Scanned %d skins in %.0fms" % [
+	GLogger.info("扫描皮肤完成: %d 套，耗时 %.0fms" % [
 		skins_index.size(), (t_end - t_start) / 1000.0
-	], "SkinMGR")
+	], "SkinManager")
 
 ## 在 worker 线程中扫描皮肤目录（内置 + 用户）
 ## 纯文件 I/O + Dictionary 操作，结果通过 result_wrapper 回传
@@ -119,7 +125,9 @@ func _scan_skins_from_dir_worker(dir_path: String, is_builtin: bool, local_skins
 	var dir = DirAccess.open(dir_path)
 	if dir == null:
 		if is_builtin:
-			local_logs.append({"msg": "Failed to open built-in skins directory: %s" % dir_path, "is_warning": true})
+			local_logs.append({"msg": "无法打开内置皮肤目录: %s (err=%d)" % [dir_path, DirAccess.get_open_error()], "level": "error"})
+		else:
+			local_logs.append({"msg": "无法打开用户皮肤目录: %s (err=%d)" % [dir_path, DirAccess.get_open_error()], "level": "warning"})
 		return
 
 	dir.list_dir_begin()
@@ -176,14 +184,19 @@ func _load_or_generate_skin_config(skin_path: String, is_builtin: bool, logs: Va
 	var config_path = skin_path.path_join(SKIN_CONFIG_FILE)
 
 	# 内部辅助：日志输出，根据 logs 是否为 Array 决定走收集还是直接调用 GLogger
-	var _log = func(msg: String, is_warning: bool = true):
+	var _log = func(msg: String, level: String = "warning"):
 		if logs is Array:
-			(logs as Array).append({"msg": msg, "is_warning": is_warning})
+			(logs as Array).append({"msg": msg, "level": level})
 		else:
-			if is_warning:
-				GLogger.warning(msg, "SkinMGR")
-			else:
-				GLogger.info(msg, "SkinMGR")
+			match level:
+				"error":
+					GLogger.error(msg, "SkinManager")
+				"warning":
+					GLogger.warning(msg, "SkinManager")
+				"debug":
+					GLogger.debug(msg, "SkinManager")
+				_:
+					GLogger.info(msg, "SkinManager")
 
 	# 1. 尝试加载已存在的 skin.ini
 	var config: Dictionary = {}
@@ -191,7 +204,7 @@ func _load_or_generate_skin_config(skin_path: String, is_builtin: bool, logs: Va
 		config = _load_skin_config_from_file(config_path)
 		if config.is_empty():
 			# 加载失败（文件损坏等）：回退到自动生成，并打印警告
-			_log.call("Skin config corrupted, regenerating: %s" % config_path, true)
+			_log.call("皮肤配置损坏，重新生成: %s" % config_path, "warning")
 			config = _generate_default_skin_config(skin_path)
 	else:
 		# 2. 自动生成默认配置
@@ -199,7 +212,7 @@ func _load_or_generate_skin_config(skin_path: String, is_builtin: bool, logs: Va
 		# 用户皮肤写入磁盘；内置皮肤跳过（res:// 在导出后为只读）
 		if not is_builtin:
 			_save_skin_config_to_file(config_path, config, logs)
-			_log.call("Generated skin config: %s" % config_path, false)
+			_log.call("已生成皮肤配置: %s" % config_path, "debug")
 
 	# 3. 内置皮肤：检查覆盖配置，存在则用其替代
 	if is_builtin:
@@ -208,9 +221,9 @@ func _load_or_generate_skin_config(skin_path: String, is_builtin: bool, logs: Va
 		if PathHelper.file_exists(override_path):
 			var override = _load_skin_config_from_file(override_path)
 			if not override.is_empty():
-				_log.call("Loaded builtin skin override config: %s" % override_path, false)
+				_log.call("已加载内置皮肤覆盖配置: %s" % override_path, "debug")
 				return override
-			_log.call("Builtin skin override config corrupted, using default: %s" % override_path, true)
+			_log.call("内置皮肤覆盖配置损坏，使用默认配置: %s" % override_path, "warning")
 
 	return config
 
@@ -318,11 +331,11 @@ func _save_skin_config_to_file(config_path: String, config: Dictionary, logs: Va
 	var content = _serialize_skin_config(config)
 	var file = FileAccess.open(config_path, FileAccess.WRITE)
 	if file == null:
-		var msg = "Failed to write skin config: %s" % config_path
+		var msg = "写入皮肤配置失败: %s (err=%d)" % [config_path, FileAccess.get_open_error()]
 		if logs is Array:
-			(logs as Array).append({"msg": msg, "is_warning": true})
+			(logs as Array).append({"msg": msg, "level": "error"})
 		else:
-			GLogger.warning(msg, "SkinMGR")
+			GLogger.error(msg, "SkinManager")
 		return false
 	file.store_string(content)
 	file.close()
@@ -368,7 +381,7 @@ func get_skin_config(skin_name: String) -> Dictionary:
 			var pure_name = skin_name.substr(0, skin_name.length() - 8)
 			skin_data = skins_index.get(pure_name, null)
 		if skin_data == null:
-			GLogger.warning("Skin config not found: %s" % skin_name, "SkinMGR")
+			GLogger.warning("未找到皮肤配置: %s" % skin_name, "SkinManager")
 			return {}
 	return skin_data.config
 
@@ -432,7 +445,7 @@ func save_skin_config(skin_name: String, config: Dictionary) -> bool:
 			var pure_name = skin_name.substr(0, skin_name.length() - 8)
 			skin_data = skins_index.get(pure_name, null)
 		if skin_data == null:
-			GLogger.warning("save_skin_config: skin not found: %s" % skin_name, "SkinMGR")
+			GLogger.warning("保存皮肤配置失败: 未找到皮肤 %s" % skin_name, "SkinManager")
 			return false
 
 	# 规范化一次，确保字段完整
@@ -452,18 +465,18 @@ func save_skin_config(skin_name: String, config: Dictionary) -> bool:
 		var override_path = _get_builtin_config_path(pure_name)
 		# 确保覆盖目录存在
 		if not PathHelper.ensure_dir_exists(BUILTIN_CONFIG_DIR):
-			GLogger.error("Failed to create builtin config dir: %s" % BUILTIN_CONFIG_DIR, "SkinMGR")
+			GLogger.error("创建内置皮肤配置目录失败: %s" % BUILTIN_CONFIG_DIR, "SkinManager")
 			return false
 		if not _save_skin_config_to_file(override_path, normalized):
 			return false
-		GLogger.info("Saved builtin skin override config: %s" % override_path, "SkinMGR")
+		GLogger.info("已保存内置皮肤覆盖配置: %s" % override_path, "SkinManager")
 		return true
 
 	# 用户皮肤写入皮肤包目录
 	var config_path = skin_data.path.path_join(SKIN_CONFIG_FILE)
 	if not _save_skin_config_to_file(config_path, normalized):
 		return false
-	GLogger.info("Saved skin config: %s" % config_path, "SkinMGR")
+	GLogger.info("已保存皮肤配置: %s" % config_path, "SkinManager")
 	return true
 
 ## 获取所有可用皮肤列表
@@ -511,7 +524,7 @@ func get_skin_textures(skin_name: String) -> Dictionary:
 			skin_data = skins_index.get(pure_name, null)
 
 		if skin_data == null:
-			GLogger.warning("Skin not found: %s" % skin_name, "SkinMGR")
+			GLogger.warning("获取皮肤贴图失败: 未找到皮肤 %s" % skin_name, "SkinManager")
 			return result
 
 	var skin_path = skin_data.path
@@ -651,12 +664,12 @@ func get_skins_index() -> Dictionary:
 ## 删除皮肤及其目录，并从 skins_index 移除
 func remove_skin(skin_name: String) -> bool:
 	if not skins_index.has(skin_name):
-		GLogger.warning("remove_skin: skin not found: %s" % skin_name, "SkinMGR")
+		GLogger.warning("删除皮肤失败: 未找到皮肤 %s" % skin_name, "SkinManager")
 		return false
 
 	var meta: SkinMetadata = skins_index[skin_name]
 	if meta.is_builtin:
-		GLogger.warning("remove_skin: cannot delete builtin skin: %s" % skin_name, "SkinMGR")
+		GLogger.warning("删除皮肤失败: 内置皮肤不可删除 %s" % skin_name, "SkinManager")
 		return false
 
 	var deleted := false
@@ -664,11 +677,11 @@ func remove_skin(skin_name: String) -> bool:
 	if PathHelper.dir_exists(meta.path):
 		deleted = ServiceHub.fs.delete_directory_recursive(meta.path)
 		if not deleted:
-			GLogger.warning("remove_skin: failed to delete dir: %s" % meta.path, "SkinMGR")
+			GLogger.error("删除皮肤目录失败: %s" % meta.path, "SkinManager")
 	else:
 		deleted = true  # 目录已不存在，算成功
 
 	# 索引总是清理，避免残留条目
 	skins_index.erase(skin_name)
-	GLogger.info("Removed skin from index: %s (files deleted: %s)" % [skin_name, deleted], "SkinMGR")
+	GLogger.info("已删除皮肤: %s (目录已删除=%s)" % [skin_name, deleted], "SkinManager")
 	return deleted

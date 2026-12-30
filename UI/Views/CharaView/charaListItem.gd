@@ -20,18 +20,16 @@ func _ready() -> void:
 	# 角色名与解锁方式为业务数据，关闭自动翻译原样显示
 	name_label.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	info_label.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
-	if ThemeMGR != null:
-		ThemeMGR.register_theme_applier(self)
+	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 
 
 func _exit_tree() -> void:
-	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+	if I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.disconnect(_on_language_changed)
-	if ThemeMGR != null:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 
 ## 语言切换：内置角色标签按当前语言刷新

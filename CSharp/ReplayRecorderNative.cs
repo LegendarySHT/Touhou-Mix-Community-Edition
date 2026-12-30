@@ -11,6 +11,10 @@ public partial class ReplayRecorderNative : RefCounted
 {
     private readonly ReplayRecorder _recorder = new();
     private string _lastError = string.Empty;
+    // 相同状态写入错误首次输出后按固定次数汇总，避免高频状态同步刷屏
+    private string _stateErrorSignature = string.Empty;
+    private int _stateErrorRepeats;
+    private const int StateErrorLogInterval = 100;
 
     public string GetLastError() => _lastError;
 
@@ -27,6 +31,8 @@ public partial class ReplayRecorderNative : RefCounted
         try
         {
             _lastError = string.Empty;
+            _stateErrorSignature = string.Empty;
+            _stateErrorRepeats = 0;
             if (string.IsNullOrEmpty(runtimeChartFingerprint))
             {
                 throw new ArgumentException("runtime chart fingerprint is empty");
@@ -53,6 +59,7 @@ public partial class ReplayRecorderNative : RefCounted
         catch (Exception exception)
         {
             _lastError = exception.GetType().Name + ": " + exception.Message;
+            ThreadSafeLog.PrintErr($"[ReplayRecorderNative] 开始录制失败: {_lastError}");
             return false;
         }
     }
@@ -67,6 +74,7 @@ public partial class ReplayRecorderNative : RefCounted
         catch (Exception exception)
         {
             _lastError = exception.GetType().Name + ": " + exception.Message;
+            ThreadSafeLog.PrintErr($"[ReplayRecorderNative] 录制 Tick 失败: {_lastError}");
             return false;
         }
     }
@@ -81,6 +89,7 @@ public partial class ReplayRecorderNative : RefCounted
         catch (Exception exception)
         {
             _lastError = exception.GetType().Name + ": " + exception.Message;
+            ThreadSafeLog.PrintErr($"[ReplayRecorderNative] 录制按键失败: {_lastError}");
             return false;
         }
     }
@@ -95,6 +104,7 @@ public partial class ReplayRecorderNative : RefCounted
         catch (Exception exception)
         {
             _lastError = exception.GetType().Name + ": " + exception.Message;
+            ThreadSafeLog.PrintErr($"[ReplayRecorderNative] 录制触摸失败: {_lastError}");
             return false;
         }
     }
@@ -104,12 +114,31 @@ public partial class ReplayRecorderNative : RefCounted
         try
         {
             _recorder.State(stateJson);
+            _stateErrorSignature = string.Empty;
+            _stateErrorRepeats = 0;
             return true;
         }
         catch (Exception exception)
         {
             _lastError = exception.GetType().Name + ": " + exception.Message;
+            LogStateError();
             return false;
+        }
+    }
+
+    private void LogStateError()
+    {
+        if (_lastError != _stateErrorSignature)
+        {
+            _stateErrorSignature = _lastError;
+            _stateErrorRepeats = 1;
+            ThreadSafeLog.PrintErr($"[ReplayRecorderNative] 录制状态写入失败: {_lastError}");
+            return;
+        }
+        _stateErrorRepeats++;
+        if (_stateErrorRepeats % StateErrorLogInterval == 0)
+        {
+            ThreadSafeLog.PrintErr($"[ReplayRecorderNative] 录制状态写入失败（相同错误已重复 {_stateErrorRepeats} 次）: {_lastError}");
         }
     }
 
@@ -160,6 +189,7 @@ public partial class ReplayRecorderNative : RefCounted
         catch (Exception exception)
         {
             _lastError = exception.GetType().Name + ": " + exception.Message;
+            ThreadSafeLog.PrintErr($"[ReplayRecorderNative] 收尾录制失败: {_lastError}");
             result["error"] = _lastError;
             result["diffs"] = ToGodotArray(new[] { _lastError });
             return result;

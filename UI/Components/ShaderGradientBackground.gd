@@ -31,17 +31,15 @@ func _ready() -> void:
 		add_child(_field)
 		_shader_ok = true
 	else:
-		GLogger.warning("ShaderGradient shader missing, fallback to static gradient", "ShaderGradientBackground")
-	if ThemeMGR != null:
-		ThemeMGR.register_theme_applier(self)
+		GLogger.warning("ShaderGradient 着色器缺失，回退到静态渐变", "ShaderGradientBackground")
+	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 	visibility_changed.connect(_on_visibility_changed)
 	_apply_realtime_state()
 	_sync_size()
 
 func _exit_tree() -> void:
-	if ThemeMGR != null:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 func apply_theme() -> void:
 	_palette = GlassStyle.gradient_palette()

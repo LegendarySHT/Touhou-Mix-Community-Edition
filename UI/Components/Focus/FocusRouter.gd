@@ -45,8 +45,7 @@ var _last_focus: Control = null
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	get_viewport().gui_focus_changed.connect(_on_focus_changed)
-	if UiStatMGR:
-		UiStatMGR.state_changed.connect(_on_state_changed)
+	UiStatMGR.state_changed.connect(_on_state_changed)
 	# PopupWindow 是 Main 的子节点，_ready 晚于本节点
 	call_deferred("_bind_popup_window")
 
@@ -199,7 +198,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if not (event is InputEventKey or event is InputEventJoypadButton or event is InputEventJoypadMotion):
 		return
-	if UiStatMGR and UiStatMGR.current_state == UiStatMGR.UIState.PLAY_VIEW:
+	if UiStatMGR.current_state == UiStatMGR.UIState.PLAY_VIEW:
 		return
 	# 弹窗是独立窗口，弹窗内的焦点由弹窗自己的视口处理
 	var popup := PopupWindow.instance

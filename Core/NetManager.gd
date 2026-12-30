@@ -130,15 +130,14 @@ func _ready() -> void:
 		return
 	add_to_group("singleton")
 	_load_server_url()
-	if EvtBus:
-		EvtBus.config_changed.connect(_on_config_changed)
-	GLogger.info("NetManager initialized, server_url=%s" % server_url, "NetMGR")
+	EvtBus.config_changed.connect(_on_config_changed)
+	GLogger.info("初始化完成, server_url=%s" % server_url, "NetManager")
 
 ## 从配置加载服务器地址
 func _load_server_url() -> void:
 	var addr = ServiceHub.config.get_string("server_address", FALLBACK_SERVER_URL)
 	server_url = _normalize_server_url(addr)
-	GLogger.info("Server URL loaded: %s" % server_url, "NetMGR")
+	GLogger.info("服务器地址已加载: %s" % server_url, "NetManager")
 
 ## 规范化服务器地址：去除首尾空白/引号；无协议前缀时按主机自动补全。
 ## 本机地址（localhost/127.0.0.1）用 http，其余域名默认 https，避免裸域名被静默改写成 localhost。
@@ -151,13 +150,13 @@ func _normalize_server_url(addr: String) -> String:
 	if url.begins_with("http://") or url.begins_with("https://"):
 		if _is_valid_host(_extract_host(url)):
 			return url
-		GLogger.warning("Invalid server address (bad host), falling back to %s: %s" % [FALLBACK_SERVER_URL, addr], "NetMGR")
+		GLogger.warning("服务器地址主机无效, 回退到 %s: %s" % [FALLBACK_SERVER_URL, addr], "NetManager")
 		return FALLBACK_SERVER_URL
 	if url.begins_with("localhost") or url.begins_with("127.0.0.1") or url.begins_with("0.0.0.0"):
 		return "http://" + url
 	if _is_valid_host(url):
 		return "https://" + url
-	GLogger.warning("Invalid server address, falling back to %s: %s" % [FALLBACK_SERVER_URL, addr], "NetMGR")
+	GLogger.warning("服务器地址无效, 回退到 %s: %s" % [FALLBACK_SERVER_URL, addr], "NetManager")
 	return FALLBACK_SERVER_URL
 
 ## 从 URL 中提取主机部分（去掉 scheme 与路径/端口校验前的部分）
@@ -308,7 +307,7 @@ func upload_chart_draft(midi: MidiData) -> Dictionary:
 		if not folder.is_empty():
 			midi_path = folder.path_join("song.mid")
 	if midi_path.is_empty() or not FileAccess.file_exists(midi_path):
-		GLogger.warning("草稿上传失败：找不到 MIDI 文件 midi=%s" % midi_path, "NetMGR")
+		GLogger.warning("草稿上传失败: 找不到 MIDI 文件 midi=%s" % midi_path, "NetManager")
 		return {"ok": false, "error": "midi_missing", "code": "", "status": 0, "data": null}
 	var midi_bytes := FileAccess.get_file_as_bytes(midi_path)
 	if midi_bytes.is_empty():
@@ -326,7 +325,7 @@ func upload_chart_draft(midi: MidiData) -> Dictionary:
 			if FileAccess.file_exists(vocal_path):
 				vocal_bytes = FileAccess.get_file_as_bytes(vocal_path)
 			else:
-				GLogger.warning("草稿上传：内置人声资源无法通过 FileAccess 读取，已跳过: %s" % vocal_path, "NetMGR")
+				GLogger.warning("草稿上传: 内置人声资源无法通过 FileAccess 读取，已跳过: %s" % vocal_path, "NetManager")
 		elif FileAccess.file_exists(vocal_path):
 			vocal_bytes = FileAccess.get_file_as_bytes(vocal_path)
 		if vocal_bytes.size() > DRAFT_MAX_VOCAL_BYTES:
@@ -351,7 +350,7 @@ func upload_chart_draft(midi: MidiData) -> Dictionary:
 							cover_bytes = cover_img.save_png_to_buffer()
 							cover_ext = "png"
 				if cover_bytes.is_empty():
-					GLogger.warning("草稿上传：内置封面资源无法读取，已跳过: %s" % cover_path, "NetMGR")
+					GLogger.warning("草稿上传: 内置封面资源无法读取，已跳过: %s" % cover_path, "NetManager")
 			elif FileAccess.file_exists(cover_path):
 				cover_bytes = FileAccess.get_file_as_bytes(cover_path)
 				cover_ext = cover_path.get_extension().to_lower()
@@ -389,10 +388,10 @@ func upload_chart_draft(midi: MidiData) -> Dictionary:
 		DRAFT_UPLOAD_TIMEOUT)
 
 	if bool(result.get("ok", false)):
-		GLogger.info("草稿上传成功：midi=%s vocal=%s cover=%s" % [
+		GLogger.info("草稿上传成功: midi=%s vocal=%s cover=%s" % [
 			midi_path,
 			"有(%d B)" % vocal_bytes.size() if not vocal_bytes.is_empty() else "无",
-			"有(%d B)" % cover_bytes.size() if not cover_bytes.is_empty() else "无"], "NetMGR")
+			"有(%d B)" % cover_bytes.size() if not cover_bytes.is_empty() else "无"], "NetManager")
 		return {"ok": true, "error": "", "code": "", "status": int(result.get("status", 0)),
 			"data": result.get("data")}
 
@@ -401,8 +400,8 @@ func upload_chart_draft(midi: MidiData) -> Dictionary:
 	var data: Variant = result.get("data")
 	if data is Dictionary:
 		code = str(data.get("error", ""))
-	GLogger.warning("草稿上传失败：status=%d code=%s error=%s" % [
-		int(result.get("status", 0)), code, str(result.get("error", ""))], "NetMGR")
+	GLogger.warning("草稿上传失败: status=%d code=%s error=%s" % [
+		int(result.get("status", 0)), code, str(result.get("error", ""))], "NetManager")
 	return {"ok": false, "error": str(result.get("error", "")), "code": code,
 		"status": int(result.get("status", 0)), "data": data}
 
@@ -478,6 +477,7 @@ func _request_multipart(url: String, parts: Array, auth_token: String = "",
 	# 第 3 个参数是 method，第 4 个是 PackedByteArray body（request() 的 body 是 String）
 	var err := http.request_raw(url, headers, _method_to_http_client("POST"), body)
 	if err != OK:
+		GLogger.warning("草稿上传请求发起失败: url=%s err=%d" % [url, err], "NetManager")
 		EvtBus.online_request_finished.emit(url, false)
 		http.queue_free()
 		return {"ok": false, "status": 0, "data": null, "result_code": -1,
@@ -497,8 +497,8 @@ func _request_multipart(url: String, parts: Array, auth_token: String = "",
 		data = JSON.parse_string(raw_text)
 		if data == null and not raw_text.strip_edges().is_empty():
 			json_parse_failed = true
-			GLogger.warning("Draft response is not valid JSON (status=%d, first 200 chars): %s" % [
-				response_code, raw_text.substr(0, 200)], "NetMGR")
+			GLogger.warning("草稿响应不是有效 JSON (status=%d, 前 200 字符): %s" % [
+				response_code, raw_text.substr(0, 200)], "NetManager")
 
 	var ok: bool = result_code == HTTPRequest.RESULT_SUCCESS \
 		and response_code >= 200 and response_code < 300 and not json_parse_failed
@@ -532,12 +532,12 @@ static func is_online_mode() -> bool:
 func set_online_mode(enabled: bool) -> void:
 	_online_mode_enabled = enabled
 	if enabled:
-		GLogger.info("Online mode enabled, starting quick retry", "NetMGR")
+		GLogger.info("在线模式已开启，开始快速重试", "NetManager")
 		_health_fail_streak = 0
 		_periodic_retry_delay = PERIODIC_RETRY_INTERVAL
 		_start_quick_retry()
 	else:
-		GLogger.info("Online mode disabled, stopping all network activity", "NetMGR")
+		GLogger.info("在线模式已关闭，停止所有网络活动", "NetManager")
 		_attempt_generation += 1
 		_stop_all_timers()
 		is_online = false
@@ -559,13 +559,13 @@ func set_activity_suspended(suspended: bool, reason: String = "default") -> void
 			_attempt_generation += 1
 			_stop_all_timers()
 			_health_fail_streak = 0
-			GLogger.info("Network probing suspended (%s)" % reason, "NetMGR")
+			GLogger.info("网络探测已挂起 (%s)" % reason, "NetManager")
 	else:
 		if not _suspend_reasons.has(reason):
 			return
 		_suspend_reasons.erase(reason)
 		if _suspend_reasons.is_empty():
-			GLogger.info("Network probing resumed (%s)" % reason, "NetMGR")
+			GLogger.info("网络探测已恢复 (%s)" % reason, "NetManager")
 			_resume_activity()
 
 ## 是否处于挂起状态
@@ -702,24 +702,21 @@ func _on_latency_timer_timeout() -> void:
 		return
 	if ok:
 		if _health_fail_streak > 0:
-			if GLogger:
-				GLogger.info(
-					"Health check recovered after %d failed probe(s)" % _health_fail_streak,
-					"NetMGR"
-				)
+			GLogger.info(
+				"健康检查在连续 %d 次探测失败后恢复" % _health_fail_streak,
+				"NetManager"
+			)
 		_health_fail_streak = 0
 		# 仅更新延迟数值，状态保持 ONLINE
-		if EvtBus:
-			EvtBus.online_state_changed.emit(connect_state, _latency_ms)
+		EvtBus.online_state_changed.emit(connect_state, _latency_ms)
 	else:
 		_health_fail_streak += 1
-		if GLogger:
-			GLogger.warning(
-				"Health check failed (%d/%d), keeping current state" % [
-					_health_fail_streak, HEALTH_FAILURE_THRESHOLD
-				],
-				"NetMGR"
-			)
+		GLogger.warning(
+			"健康检查失败 (%d/%d), 保持当前状态" % [
+				_health_fail_streak, HEALTH_FAILURE_THRESHOLD
+			],
+			"NetManager"
+		)
 		if _health_fail_streak < HEALTH_FAILURE_THRESHOLD:
 			# 单次/短时抖动不判离线，等下一次 10 秒健康检查确认
 			return
@@ -754,7 +751,7 @@ func _do_connect_attempt(keep_online_on_failure: bool = false) -> bool:
 		_last_fail_reason = ""
 		_last_fail_detail = ""
 		_last_fail_result = {}
-		GLogger.info("Connection ok (latency=%dms, url=%s)" % [elapsed, server_url], "NetMGR")
+		GLogger.info("连接成功 (latency=%dms, url=%s)" % [elapsed, server_url], "NetManager")
 	else:
 		if not keep_online_on_failure or not is_online:
 			_latency_ms = -1
@@ -769,7 +766,7 @@ func _do_connect_attempt(keep_online_on_failure: bool = false) -> bool:
 		]
 		# 玩家报障只能拿到这一行：失败原因必须落到日志，否则无法区分
 		# DNS 污染 / 进程被拦 / 证书 / IPv6 超时 / 边缘质询 这几种完全不同的根因
-		GLogger.warning("Connection failed: %s | %s" % [_last_fail_reason, _last_fail_detail], "NetMGR")
+		GLogger.warning("连接失败: %s | %s" % [_last_fail_reason, _last_fail_detail], "NetManager")
 	return success
 
 ## 把 _request 的失败结果翻译成玩家能看懂、且足以判断根因的短句
@@ -926,7 +923,8 @@ func _request_bytes(method: String, url: String, headers: PackedStringArray = Pa
 ## 归一化原始字节响应并发出 online_request_finished；_request_bytes 使用。
 func _finalize_raw_bytes(url: String, raw: Dictionary) -> Dictionary:
 	if int(raw.get("result_code", -1)) == -1:
-		# 仅 HTTPRequest 兜底路径会出现：没能发起请求，归一化为与连接池失败相同的结构
+		# 仅 HTTPRequest 兜底路径会出现：没能发起请求（发起失败已在 _request_via_http_request_raw 记录），
+		# 归一化为与连接池失败相同的结构
 		_emit_request_finished(url, false)
 		return {
 			"ok": false,
@@ -945,10 +943,7 @@ func _finalize_raw_bytes(url: String, raw: Dictionary) -> Dictionary:
 		body_bytes = response_body
 	else:
 		body_bytes = PackedByteArray()
-		if GLogger:
-			GLogger.warning("Unexpected non-binary response body type (status=%d)" % response_code, "NetMGR")
-		else:
-			push_warning("NetManager: unexpected non-binary response body type (status=%d)" % response_code)
+		GLogger.warning("响应体不是二进制类型 (status=%d)" % response_code, "NetManager")
 
 	var ok: bool = body_type_valid 			and result_code == HTTPRequest.RESULT_SUCCESS 			and response_code >= 200 and response_code < 300
 	var error_text := ""
@@ -973,8 +968,8 @@ func _finalize_raw_bytes(url: String, raw: Dictionary) -> Dictionary:
 ## 统一解析原始响应并发出 online_request_finished；_request/_request_binary 共用。
 func _finalize_raw_response(url: String, raw: Dictionary) -> Dictionary:
 	if int(raw.get("result_code", -1)) == -1:
-		# 仅 HTTPRequest 兜底路径会出现：没能发起请求。保留原返回结构，
-		# result_code 用 -1 与 HTTPRequest.Result 的取值区间区分开
+		# 仅 HTTPRequest 兜底路径会出现：没能发起请求（发起失败已在 _request_via_http_request 记录）。
+		# 保留原返回结构，result_code 用 -1 与 HTTPRequest.Result 的取值区间区分开
 		_emit_request_finished(url, false)
 		return raw
 
@@ -995,8 +990,7 @@ func _finalize_raw_response(url: String, raw: Dictionary) -> Dictionary:
 			data = json.data
 		if data == null:
 			json_parse_failed = true
-			if GLogger:
-				GLogger.warning("Response is not valid JSON (status=%d, first 200 chars): %s" % [response_code, raw_text.substr(0, 200)], "NetMGR")
+			GLogger.warning("响应不是有效 JSON (status=%d, 前 200 字符): %s" % [response_code, raw_text.substr(0, 200)], "NetManager")
 
 	var ok = result_code == HTTPRequest.RESULT_SUCCESS and response_code >= 200 and response_code < 300 and not json_parse_failed
 	_emit_request_finished(url, ok)
@@ -1009,14 +1003,12 @@ func _finalize_raw_response(url: String, raw: Dictionary) -> Dictionary:
 	}
 
 ## 在线请求事件统一出口（时间点：请求发起前 started，完成后 finished）。
-## 单独成方法：GUT 里 autoload 可能不可用，测试可覆写这两个钩子断言事件语义。
+## 单独成方法，测试可覆写这两个钩子断言事件语义。
 func _emit_request_started(url: String) -> void:
-	if EvtBus:
-		EvtBus.online_request_started.emit(url)
+	EvtBus.online_request_started.emit(url)
 
 func _emit_request_finished(url: String, ok: bool) -> void:
-	if EvtBus:
-		EvtBus.online_request_finished.emit(url, ok)
+	EvtBus.online_request_finished.emit(url, ok)
 
 ## HTTPRequest 回退路径（连接池不可用时）。返回与 NetworkPool.request 同构的原始结果：
 ##   { result_code, status, body, error }；连请求都发不出去时 result_code = -1 并带 ok/data。
@@ -1027,6 +1019,7 @@ func _request_via_http_request(method: String, url: String, all_headers: PackedS
 	http.timeout = timeout
 	var err = http.request(url, all_headers, _method_to_http_client(method), body_str)
 	if err != OK:
+		GLogger.warning("请求发起失败: method=%s url=%s err=%d" % [method, url, err], "NetManager")
 		http.queue_free()
 		return { "ok": false, "status": 0, "data": null, "result_code": -1, "error": "request_failed: %d" % err }
 	var resp = await http.request_completed
@@ -1046,6 +1039,7 @@ func _request_via_http_request_raw(method: String, url: String, all_headers: Pac
 	http.timeout = timeout
 	var err = http.request_raw(url, all_headers, _method_to_http_client(method), body)
 	if err != OK:
+		GLogger.warning("请求发起失败: method=%s url=%s err=%d" % [method, url, err], "NetManager")
 		http.queue_free()
 		return { "ok": false, "status": 0, "data": null, "result_code": -1, "error": "request_failed: %d" % err }
 	var resp = await http.request_completed
@@ -1075,7 +1069,7 @@ func retry_now() -> bool:
 	if not _online_mode_enabled:
 		return is_online
 	if is_activity_suspended():
-		GLogger.info("Manual retry ignored: network probing suspended", "NetMGR")
+		GLogger.info("忽略手动重试: 网络探测已挂起", "NetManager")
 		return is_online
 	_attempt_generation += 1
 	_stop_all_timers()

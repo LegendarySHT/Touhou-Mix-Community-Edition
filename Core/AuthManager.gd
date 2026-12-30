@@ -41,7 +41,7 @@ func _ready() -> void:
 		return
 	add_to_group("singleton")
 	_load_session()
-	GLogger.info("AuthManager initialized, logged_in=%s" % is_logged_in, "AuthMGR")
+	GLogger.info("初始化完成, logged_in=%s" % is_logged_in, "AuthManager")
 
 ## 从本地加载已保存的会话
 func _load_session() -> void:
@@ -96,6 +96,7 @@ func _try_refresh(timeout: float = 0.0) -> bool:
 	if current_user != null:
 		refresh_token = current_user.get("refresh_token", "")
 	if refresh_token.is_empty():
+		GLogger.warning("刷新令牌为空，清除会话", "AuthManager")
 		_is_refreshing = false
 		_clear_session()
 		return false
@@ -110,7 +111,10 @@ func _try_refresh(timeout: float = 0.0) -> bool:
 		# 仅当服务端明确拒绝凭证（401/400，如 refresh token 失效）时才清除会话，避免误登出
 		var status := int(result.get("status", 0))
 		if status == 401 or status == 400:
+			GLogger.warning("刷新令牌被服务端拒绝，清除会话: status=%d error=%s" % [status, str(result.get("error", ""))], "AuthManager")
 			_clear_session()
+		else:
+			GLogger.warning("刷新令牌请求失败，保留本地会话: status=%d error=%s" % [status, str(result.get("error", ""))], "AuthManager")
 		return false
 	var data: Dictionary = result.data
 	var session := {
@@ -123,7 +127,7 @@ func _try_refresh(timeout: float = 0.0) -> bool:
 	}
 	_save_session(session)
 	_is_refreshing = false
-	GLogger.info("Token refreshed: %s" % session.username, "AuthMGR")
+	GLogger.info("令牌已刷新: %s" % session.username, "AuthManager")
 	return true
 
 ## 确保当前 access token 有效，过期则自动续期
@@ -154,7 +158,7 @@ func register(username: String, password: String) -> Dictionary:
 	)
 	if not result.ok:
 		var rejected := _describe_failure(result)
-		GLogger.info("Register rejected: status=%s code=%s" % [rejected.status, rejected.code], "AuthMGR")
+		GLogger.info("注册被拒绝: status=%s code=%s" % [rejected.status, rejected.code], "AuthManager")
 		return rejected
 	return { "ok": true, "status": 200, "error": "", "code": "", "message": "" }
 
@@ -199,6 +203,7 @@ func login(username: String, password: String) -> Dictionary:
 		return rejected
 	var data = result.data
 	if data == null or not data is Dictionary:
+		GLogger.warning("登录响应格式无效: username=%s" % username, "AuthManager")
 		return { "ok": false, "status": 200, "error": "invalid_response", "code": "invalid_response", "message": "" }
 	var session = {
 		"username": data.get("username", username),
@@ -209,14 +214,14 @@ func login(username: String, password: String) -> Dictionary:
 		"role": data.get("role", "user")
 	}
 	_save_session(session)
-	GLogger.info("Login successful: %s" % username, "AuthMGR")
+	GLogger.info("登录成功: %s" % username, "AuthManager")
 	return { "ok": true, "status": 200, "error": "", "code": "", "message": "" }
 
 ## 登出
 func logout() -> void:
 	ever_authenticated = false
 	_clear_session()
-	GLogger.info("Logged out", "AuthMGR")
+	GLogger.info("已登出", "AuthManager")
 
 ## 带认证的请求（封装 NetManager._request，自动附加 token + 自动续期）
 ## timeout 用于上传这类耗时接口，<=0 时按 NetManager 默认超时
@@ -238,6 +243,7 @@ func verify_token() -> bool:
 	var result = await authed_request("GET", "/api/auth/me")
 	var valid = result.ok
 	if not valid:
+		GLogger.warning("令牌校验失败，清除会话: status=%d error=%s" % [int(result.get("status", 0)), str(result.get("error", ""))], "AuthManager")
 		_clear_session()
 	return valid
 
@@ -353,7 +359,7 @@ static func peek_cached_public_profile_stats(username: String) -> Dictionary:
 static func write_cached_public_profile(username: String, data: Dictionary) -> void:
 	var key := _public_cache_key("public_profile", username)
 	if key.is_empty():
-		GLogger.warning("公开玩家资料缓存 key 为空，忽略写入", "AuthMGR")
+		GLogger.warning("公开玩家资料缓存 key 为空，忽略写入", "AuthManager")
 		return
 	OnlineCache.write("users", key, data, false)
 
@@ -361,7 +367,7 @@ static func write_cached_public_profile(username: String, data: Dictionary) -> v
 static func write_cached_public_profile_stats(username: String, data: Dictionary) -> void:
 	var key := _public_cache_key("public_stats", username)
 	if key.is_empty():
-		GLogger.warning("公开玩家统计缓存 key 为空，忽略写入", "AuthMGR")
+		GLogger.warning("公开玩家统计缓存 key 为空，忽略写入", "AuthManager")
 		return
 	OnlineCache.write("users", key, data, false)
 

@@ -13,7 +13,7 @@ using System.Collections.Concurrent;
 internal static class ThreadSafeLog
 {
 	private static int _mainThreadId = -1;
-	private static readonly ConcurrentQueue<string> _pending = new();
+	private static readonly ConcurrentQueue<(string Message, bool IsError)> _pending = new();
 
 	/// <summary>主线程在 _Ready 里登记自身（只需一次）。</summary>
 	public static void MarkMainThread()
@@ -39,7 +39,7 @@ internal static class ThreadSafeLog
 		}
 		else
 		{
-			_pending.Enqueue(message);
+			_pending.Enqueue((message, false));
 		}
 	}
 
@@ -51,16 +51,23 @@ internal static class ThreadSafeLog
 		}
 		else
 		{
-			_pending.Enqueue("[ERR] " + message);
+			_pending.Enqueue((message, true));
 		}
 	}
 
-	/// <summary>由主线程每帧调用：把后台线程攒下的日志真正打出去。</summary>
+	/// <summary>由主线程每帧调用：把后台线程攒下的日志按等级打出去。</summary>
 	public static void Flush()
 	{
-		while (_pending.TryDequeue(out var m))
+		while (_pending.TryDequeue(out var item))
 		{
-			Godot.GD.Print(m);
+			if (item.IsError)
+			{
+				Godot.GD.PrintErr(item.Message);
+			}
+			else
+			{
+				Godot.GD.Print(item.Message);
+			}
 		}
 	}
 }

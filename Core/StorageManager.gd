@@ -264,33 +264,33 @@ static func _migrate_legacy_storage_file(legacy_path: String, target_path: Strin
 		return
 	var target_dir := target_path.get_base_dir()
 	if not PathHelper.ensure_dir_exists(target_dir):
-		GLogger.warning("Legacy file migration failed: cannot create %s" % target_dir, "StorageMGR")
+		GLogger.warning("旧版布局迁移失败，无法创建目录: %s" % target_dir, "StorageManager")
 		return
 	if FileAccess.file_exists(target_path):
 		if DirAccess.remove_absolute(legacy_path) != OK:
-			GLogger.warning("Legacy file cleanup failed: %s" % legacy_path, "StorageMGR")
+			GLogger.warning("清理旧版配置文件失败: %s" % legacy_path, "StorageManager")
 		return
 	var err := DirAccess.rename_absolute(legacy_path, target_path)
 	if err == OK:
-		GLogger.info("Legacy file migrated: %s -> %s" % [legacy_path, target_path], "StorageMGR")
+		GLogger.info("旧版配置文件已迁移: %s -> %s" % [legacy_path, target_path], "StorageManager")
 		return
 	# 同一存储根内 rename 通常成功；失败时按字节复制后删除源文件
 	var src := FileAccess.open(legacy_path, FileAccess.READ)
 	if src == null:
-		GLogger.warning("Legacy file migration failed: cannot read %s" % legacy_path, "StorageMGR")
+		GLogger.warning("旧版布局迁移失败，无法读取: %s (错误码 %d)" % [legacy_path, FileAccess.get_open_error()], "StorageManager")
 		return
 	var bytes := src.get_buffer(src.get_length())
 	src.close()
 	var dst := FileAccess.open(target_path, FileAccess.WRITE)
 	if dst == null:
-		GLogger.warning("Legacy file migration failed: cannot write %s" % target_path, "StorageMGR")
+		GLogger.warning("旧版布局迁移失败，无法写入: %s (错误码 %d)" % [target_path, FileAccess.get_open_error()], "StorageManager")
 		return
 	dst.store_buffer(bytes)
 	dst.close()
 	if DirAccess.remove_absolute(legacy_path) != OK:
-		GLogger.warning("Legacy file cleanup failed: %s" % legacy_path, "StorageMGR")
+		GLogger.warning("清理旧版配置文件失败: %s" % legacy_path, "StorageManager")
 		return
-	GLogger.info("Legacy file migrated: %s -> %s" % [legacy_path, target_path], "StorageMGR")
+	GLogger.info("旧版配置文件已迁移: %s -> %s" % [legacy_path, target_path], "StorageManager")
 
 
 ## 把旧版 WebCache 的图片按原文件名搬到 OnlineCache/images/（文件名是 URL 的 md5，
@@ -313,7 +313,7 @@ static func _migrate_legacy_web_cache(base: String) -> void:
 		file_name = dir.get_next()
 	dir.list_dir_end()
 	if has_files and not PathHelper.ensure_nomedia_guard_dir(new_dir):
-		GLogger.warning("Legacy WebCache migration failed: cannot prepare %s" % new_dir, "StorageMGR")
+		GLogger.warning("旧版 WebCache 迁移失败，无法准备目标目录: %s" % new_dir, "StorageManager")
 		return
 	var remaining := 0
 	var migrated := 0
@@ -340,10 +340,10 @@ static func _migrate_legacy_web_cache(base: String) -> void:
 	dir.list_dir_end()
 	if remaining == 0:
 		if DirAccess.remove_absolute(legacy_dir.trim_suffix("/")) != OK:
-			GLogger.warning("Legacy WebCache cleanup failed: %s" % legacy_dir, "StorageMGR")
+			GLogger.warning("清理旧版 WebCache 目录失败: %s" % legacy_dir, "StorageManager")
 			return
 		if migrated > 0:
-			GLogger.info("Legacy WebCache migrated %d file(s) to %s" % [migrated, new_dir], "StorageMGR")
+			GLogger.info("旧版 WebCache 已迁移 %d 个文件到 %s" % [migrated, new_dir], "StorageManager")
 
 
 # ============================================================
@@ -375,7 +375,7 @@ func _recover_and_resolve_inner() -> Dictionary:
 			PathHelper.set_storage_root(prev)
 			_write_pointer(prev)
 			_delete_journal()
-			GLogger.warning("Storage rollback: %s" % str(decision.get("reason", "")), "StorageMGR")
+			GLogger.warning("存储迁移回退: %s" % str(decision.get("reason", "")), "StorageManager")
 			var r := _result(false, true, "rollback")
 			r["note"] = str(decision.get("reason", "rollback"))
 			return r
@@ -399,13 +399,13 @@ func _recover_and_resolve_inner() -> Dictionary:
 					cleanup_ok = false
 			if cleanup_ok:
 				_delete_journal()
-				GLogger.info("Storage migration committed, old root cleaned", "StorageMGR")
+				GLogger.info("存储迁移已提交，旧根已清理", "StorageManager")
 			else:
 				var j := _read_journal()
 				j["state"] = "cleanup_pending"
 				j["updated_at"] = Time.get_unix_time_from_system()
 				_write_journal(j)
-				GLogger.warning("Storage migration committed, old root cleanup pending", "StorageMGR")
+				GLogger.warning("存储迁移已提交，旧根清理待下次启动重试", "StorageManager")
 			var res := _result(bool(decision.get("needs_full_rescan", true)), false, "commit")
 			# 配置补写交给调用方（此时 ConfigManager 尚未加载）：确保 settings.ini 记录新根
 			res["needs_config_commit"] = true
@@ -426,7 +426,7 @@ func _resolve_without_journal() -> Dictionary:
 		PathHelper.set_storage_root(cfg)
 		return _result(false, false, "pointer")
 	# 指针指向的路径无效（被删除/无权限）：回退默认根，保留指针不写回
-	GLogger.warning("Storage pointer path invalid, falling back to default: %s" % cfg, "StorageMGR")
+	GLogger.warning("引导指针指向的路径无效，回退到默认存储根: %s" % cfg, "StorageManager")
 	PathHelper.set_storage_root("")
 	return _result(false, true, "pointer_invalid")
 
@@ -547,7 +547,7 @@ func migrate(old_root: String, new_root: String, ui: Dictionary = {},
 	if ServiceHub.playback != null:
 		ServiceHub.playback.stop()
 	var db_closed: bool = false
-	if ChartDB != null and ChartDB.IsOpen():
+	if ChartDB.IsOpen():
 		ChartDB.CloseDb()
 		db_closed = true
 	var old_cache := ProjectSettings.globalize_path(PathHelper.get_base_dir()).path_join(".charts_scan_cache.json")
@@ -559,7 +559,7 @@ func migrate(old_root: String, new_root: String, ui: Dictionary = {},
 	if not overwrite_target:
 		merge_res = _merge_side_data(old_root, new_root)
 	if not bool(merge_res.get("ok", false)):
-		if db_closed and ChartDB != null:
+		if db_closed:
 			ChartDB.OpenDb(ProjectSettings.globalize_path(old_root + DB_FILE), old_cache)
 		_delete_journal()
 		return {"ok": false, "reason": I18n.fmt("数据合并失败：%s", [I18n.t(str(merge_res.get("reason", "未知错误")))])}
@@ -592,11 +592,11 @@ func migrate(old_root: String, new_root: String, ui: Dictionary = {},
 	#    - 常规路径：重开旧根 DB，重启前游戏继续用旧根运行
 	#    - 热切换路径（keep_db_closed=true）：保持关闭，由调用方切根后打开新根库
 	if not verified:
-		if db_closed and ChartDB != null:
+		if db_closed:
 			ChartDB.OpenDb(ProjectSettings.globalize_path(old_root + DB_FILE), old_cache)
 		_delete_journal()
 		return {"ok": false, "reason": I18n.t("迁移复制或校验失败，数据层已恢复，建议重启游戏")}
-	if db_closed and ChartDB != null and not keep_db_closed:
+	if db_closed and not keep_db_closed:
 		ChartDB.OpenDb(ProjectSettings.globalize_path(old_root + DB_FILE), old_cache)
 
 	# 7. 提交：journal → committed，更新引导指针
@@ -609,7 +609,7 @@ func migrate(old_root: String, new_root: String, ui: Dictionary = {},
 	if not _write_pointer(new_root):
 		return {"ok": false, "reason": I18n.t("迁移已完成但无法更新引导指针，请重启游戏")}
 
-	GLogger.info("Storage migration committed: %s -> %s (restart required)" % [old_root, new_root], "StorageMGR")
+	GLogger.info("存储迁移已提交: %s -> %s（需重启生效）" % [old_root, new_root], "StorageManager")
 	return {"ok": true, "reason": "", "inherited_config": inherited_config}
 
 ## 迁移后的全量扫描完成：复位日志中的重扫标记。
@@ -645,7 +645,7 @@ func request_restart() -> bool:
 			else:
 				get_tree().quit()
 		return true
-	GLogger.warning("Auto restart failed (err %d), forcing restart prompt" % err, "StorageMGR")
+	GLogger.warning("自动重启失败，改为提示玩家手动重启 (错误码 %d)" % err, "StorageManager")
 	return false
 
 # ============================================================
@@ -740,11 +740,11 @@ func open_android_permission_settings() -> void:
 				intent.setData(uri)
 				intent.addFlags(0x10000000)  # Intent.FLAG_ACTIVITY_NEW_TASK
 				ctx.startActivity(intent)
-				GLogger.info("Opened all-files-access permission settings via Intent", "StorageMGR")
+				GLogger.info("已通过 Intent 打开所有文件访问权限设置页", "StorageManager")
 				return
 	# 兜底：应用详情页（设置 → 特殊应用权限 → 所有文件访问）
 	OS.shell_open("package:" + PathHelper.PACKAGE_NAME)
-	GLogger.info("Opened app settings page for all-files-access guidance", "StorageMGR")
+	GLogger.info("已打开应用详情页引导开启所有文件访问权限", "StorageManager")
 
 ## 获取 Android Context（复制 AudioBtDetector 模式：AndroidRuntime 插件 → ActivityThread 兜底）
 func _get_android_context() -> Variant:
@@ -779,12 +779,16 @@ func _read_journal() -> Dictionary:
 	if content.is_empty():
 		return {}
 	var parsed = JSON.parse_string(content)
-	return parsed if parsed is Dictionary else {}
+	if parsed is Dictionary:
+		return parsed
+	GLogger.warning("迁移日志解析失败，按无日志处理: %s" % p, "StorageManager")
+	return {}
 
 func _write_journal(journal: Dictionary) -> bool:
 	PathHelper.ensure_dir_exists(PathHelper.get_boot_dir())
 	var f := FileAccess.open(_journal_path(), FileAccess.WRITE)
 	if f == null:
+		GLogger.error("写入迁移日志失败: %s (错误码 %d)" % [_journal_path(), FileAccess.get_open_error()], "StorageManager")
 		return false
 	f.store_string(JSON.stringify(journal))
 	f.close()
@@ -793,7 +797,9 @@ func _write_journal(journal: Dictionary) -> bool:
 func _delete_journal() -> void:
 	var p := _journal_path()
 	if FileAccess.file_exists(p):
-		DirAccess.remove_absolute(p)
+		var err := DirAccess.remove_absolute(p)
+		if err != OK:
+			GLogger.warning("删除迁移日志失败: %s (错误码 %d)" % [p, err], "StorageManager")
 
 func _pointer_path() -> String:
 	return PathHelper.get_boot_dir() + POINTER_FILE
@@ -814,6 +820,7 @@ func _write_pointer(path: String) -> bool:
 	PathHelper.ensure_dir_exists(PathHelper.get_boot_dir())
 	var f := FileAccess.open(_pointer_path(), FileAccess.WRITE)
 	if f == null:
+		GLogger.error("写入引导指针失败: %s (错误码 %d)" % [_pointer_path(), FileAccess.get_open_error()], "StorageManager")
 		return false
 	f.store_string("[%s]\n%s = \"%s\"\n" % [CFG_SECTION, CFG_KEY, path])
 	f.close()
@@ -941,8 +948,8 @@ static func _ensure_media_guard_for_target(new_root: String) -> void:
 		return
 	var created := PathHelper.ensure_nomedia_guard(new_root, false)
 	if created > 0:
-		GLogger.info("Added .nomedia marker to %d media dir(s) under target root %s"
-			% [created, new_root], "StorageMGR")
+		GLogger.info("已为目标根下 %d 个媒体目录补写 .nomedia 标记: %s"
+			% [created, new_root], "StorageManager")
 
 ## 【已删除】_purge_media_index_for_roots()
 ## 原实现委托 AndroidBridge 按路径前缀 delete MediaStore 行来"清旧索引"。
@@ -959,20 +966,18 @@ func _merge_side_data(old_root: String, new_root: String) -> Dictionary:
 	if FileAccess.file_exists(new_root + DB_FILE):
 		var src_db := old_root + DB_FILE
 		if FileAccess.file_exists(src_db):
-			if ChartDB == null:
-				return {"ok": false, "reason": "数据层不可用"}
 			var r: Dictionary = ChartDB.MergeStorageDatabases(
 				ProjectSettings.globalize_path(new_root + DB_FILE),
 				ProjectSettings.globalize_path(src_db))
 			if not bool(r.get("ok", false)):
 				return {"ok": false, "reason": str(r.get("error", "数据库合并失败"))}
-			GLogger.info("Storage DB merged (target wins): %s" % str(r.get("added", {})), "StorageMGR")
+			GLogger.info("存储数据库已合并（目标优先）: %s" % str(r.get("added", {})), "StorageManager")
 	var src_fav := old_root + "Settings/favorites.json"
 	var dst_fav := new_root + "Settings/favorites.json"
 	if FileAccess.file_exists(src_fav) and FileAccess.file_exists(dst_fav):
 		# 收藏夹合并失败不中止迁移：最多是少合并几条旧收藏，没理由让整次搬库失败
 		if not _merge_favorites_file(dst_fav, src_fav):
-			GLogger.warning("Favorites merge failed (target file not writable)", "StorageMGR")
+			GLogger.warning("合并收藏夹失败: 目标文件不可写 (%s)" % dst_fav, "StorageManager")
 	return {"ok": true, "reason": ""}
 
 ## 收藏夹合并：把源侧独有的收藏夹追加到目标侧（同 id 保留目标那份），只写目标文件
@@ -981,11 +986,12 @@ func _merge_favorites_file(dst_path: String, src_path: String) -> bool:
 	var target = JSON.parse_string(FileAccess.get_file_as_string(dst_path))
 	var source = JSON.parse_string(FileAccess.get_file_as_string(src_path))
 	if target is not Dictionary or source is not Dictionary:
-		GLogger.warning("Favorites merge skipped: unparsable json", "StorageMGR")
+		GLogger.warning("跳过收藏夹合并: JSON 无法解析或顶层非对象 (目标=%s 源=%s)" % [dst_path, src_path], "StorageManager")
 		return true
 	var t_list: Array = target.get("favorites", [])
 	var s_list: Array = source.get("favorites", [])
 	if not (t_list is Array) or not (s_list is Array):
+		GLogger.warning("跳过收藏夹合并: favorites 字段不是数组 (目标=%s 源=%s)" % [dst_path, src_path], "StorageManager")
 		return true
 	var known := {}
 	for e in t_list:
@@ -1011,15 +1017,17 @@ func _merge_favorites_file(dst_path: String, src_path: String) -> bool:
 		return false
 	f.store_string(JSON.stringify(target, "\t"))
 	f.close()
-	GLogger.info("Favorites merged: %d list(s) appended from current root" % added, "StorageMGR")
+	GLogger.info("收藏夹已合并: 从当前根追加 %d 个收藏夹" % added, "StorageManager")
 	return true
 
 ## 递归复制目录（跳过已存在文件；每 8 个文件让出一帧保持界面响应）
 func _copy_dir_async(src_dir: String, dst_dir: String, progress_cb: Callable, counter: Dictionary) -> bool:
 	if not PathHelper.ensure_dir_exists(dst_dir):
+		GLogger.warning("迁移复制失败，无法创建目标目录: %s" % dst_dir, "StorageManager")
 		return false
 	var dir := DirAccess.open(src_dir)
 	if dir == null:
+		GLogger.warning("迁移复制失败，无法读取源目录: %s (错误码 %d)" % [src_dir, DirAccess.get_open_error()], "StorageManager")
 		return false
 	dir.list_dir_begin()
 	var entry := dir.get_next()
@@ -1053,11 +1061,13 @@ var _copy_yield_usec: int = 0
 static func _copy_file(src: String, dst: String) -> bool:
 	var f := FileAccess.open(src, FileAccess.READ)
 	if f == null:
+		GLogger.warning("迁移复制失败，无法读取源文件: %s (错误码 %d)" % [src, FileAccess.get_open_error()], "StorageManager")
 		return false
 	var data := f.get_buffer(f.get_length())
 	f.close()
 	var g := FileAccess.open(dst, FileAccess.WRITE)
 	if g == null:
+		GLogger.warning("迁移复制失败，无法写入目标文件: %s (错误码 %d)" % [dst, FileAccess.get_open_error()], "StorageManager")
 		return false
 	g.store_buffer(data)
 	g.close()
@@ -1120,7 +1130,7 @@ func _cleanup_old_root(old_root: String) -> bool:
 	# 刻意不在这里删 .nomedia：旧根是"新根的备份"，只要目录还在（删除失败/热切换不清理），
 	# 里面的封面就仍然是游戏资源，留着标记才不会被相册扫到。目录删干净时标记随之消失。
 	if ok:
-		GLogger.info("Old storage root cleaned: %s" % root, "StorageMGR")
+		GLogger.info("旧存储根已清理: %s" % root, "StorageManager")
 	return ok
 
 ## 独立递归删除目录（不依赖 FileSystemManager，启动恢复期可用）

@@ -126,7 +126,7 @@ func setup(p_scroll: ScrollContainer, p_list: Control, p_row_scene: PackedScene)
 		sync(false)
 	)
 	# UI 缩放换档后行高会变（字号/内边距/触摸热区），重新实测并重建池
-	if EvtBus and not EvtBus.config_changed.is_connected(_on_ui_scale_config_changed):
+	if not EvtBus.config_changed.is_connected(_on_ui_scale_config_changed):
 		EvtBus.config_changed.connect(_on_ui_scale_config_changed)
 	_setup_focus_group()
 
@@ -312,7 +312,7 @@ func release() -> void:
 	_disposed = true
 	_grow_pending = false
 	_reset_sync_cache()
-	if EvtBus and EvtBus.config_changed.is_connected(_on_ui_scale_config_changed):
+	if EvtBus.config_changed.is_connected(_on_ui_scale_config_changed):
 		EvtBus.config_changed.disconnect(_on_ui_scale_config_changed)
 	FocusMGR.unregister_group(focus_group)
 	focus_group = null

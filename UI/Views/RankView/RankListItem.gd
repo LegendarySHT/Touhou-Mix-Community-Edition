@@ -33,17 +33,15 @@ func _ready() -> void:
 	# 显示名与提示统一由 I18n 产出译文，关闭自动翻译避免二次翻译
 	%DisplayName.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	tooltip_auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
-	if ThemeMGR != null:
-		ThemeMGR.register_theme_applier(self)
-		apply_theme()
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	ThemeMGR.register_theme_applier(self)
+	apply_theme()
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 
 func _exit_tree() -> void:
-	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+	if I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.disconnect(_on_language_changed)
-	if ThemeMGR != null:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 ## 语言切换：重算显示名占位词与提示
 func _on_language_changed(_language_index: int) -> void:

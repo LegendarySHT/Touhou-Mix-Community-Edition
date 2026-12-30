@@ -32,10 +32,9 @@ func _ready() -> void:
 	pressed.connect(_on_pressed)
 	%DownloadBtn.pressed.connect(_on_download_pressed)
 
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
-		apply_theme()
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	ThemeMGR.register_theme_applier(self)
+	apply_theme()
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 	if not item.is_empty():
 		_apply_item(false)
@@ -147,11 +146,8 @@ func _load_cover(kind: String) -> void:
 	%Cover.texture = null
 	%Placeholder.visible = true
 	%Placeholder.texture = _placeholder_icon(kind)
-	if ThemeMGR:
-		%Placeholder.modulate = ThemeMGR.get_color("text_dim")
-		%Placeholder.modulate.a = 0.55
-	else:
-		%Placeholder.modulate = Color(1, 1, 1, 0.55)
+	%Placeholder.modulate = ThemeMGR.get_color("text_dim")
+	%Placeholder.modulate.a = 0.55
 
 	var local_tex = item.get("cover_tex")
 	if local_tex is Texture2D:
@@ -338,5 +334,4 @@ func _apply_layout() -> void:
 	(%StateLabel as Control).custom_minimum_size.x = 80.0
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)

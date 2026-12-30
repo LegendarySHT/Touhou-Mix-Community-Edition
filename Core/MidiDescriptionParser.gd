@@ -129,11 +129,11 @@ static func sanitize_url(raw: String) -> String:
 static func open_url(raw: String) -> bool:
 	var url := sanitize_url(raw)
 	if url.is_empty():
-		push_warning("[MidiDescription] 拒绝打开非法链接：%s" % raw)
+		GLogger.warning("拒绝打开非法链接: %s" % raw, "MidiDescriptionParser")
 		return false
 	var err := OS.shell_open(url)
 	if err != OK:
-		push_warning("[MidiDescription] 打开链接失败(%d)：%s" % [err, url])
+		GLogger.warning("打开链接失败(%d): %s" % [err, url], "MidiDescriptionParser")
 		return false
 	return true
 

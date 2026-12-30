@@ -422,7 +422,7 @@ func create_sequence(tween_id: String = "") -> Tween:
 ## 仅创建与清理路径经过 AnimationManager 统一管理。
 func create_managed_tween(target: Node, tween_id: String = "") -> Tween:
 	if not is_instance_valid(target):
-		push_warning("AnimationManager.create_managed_tween: invalid target")
+		GLogger.warning("create_managed_tween: target 节点无效", "AnimationManager")
 		return null
 	if not tween_id.is_empty() and active_tweens.has(tween_id):
 		active_tweens[tween_id].kill()
@@ -584,7 +584,7 @@ func get_comp(ui_part_name: String) -> Node:
 		return node
 	# 懒加载视图未实例化时返回 null 是合法状态（调用方均用 is_instance_valid 检查）
 	# 用 debug 而非 push_error，避免每次切换视图时对未加载视图产生噪音
-	GLogger.debug("[AniMGR] COMP %s Not Found" % ui_part_name, "AniMGR")
+	GLogger.debug("%s 组件节点未找到" % ui_part_name, "AnimationManager")
 	return null
 
 var tan15 = tan(deg_to_rad(15))
@@ -659,7 +659,7 @@ func _scene_transition_enter(old_state: UIStateManager.UIState, new_state: UISta
 		scene_transition_fin.emit()
 
 func animate_ui_out(ui_name: String, _old_state: UIStateManager.UIState, new_state: UIStateManager.UIState) -> Tween:
-	GLogger.info("组件退出动画: %s" % ui_name, "AnimationManager")
+	GLogger.debug("组件退出动画: %s" % ui_name, "AnimationManager")
 	var tween_id = "%s_out" % ui_name
 	var tween : Tween
 
@@ -745,7 +745,7 @@ func animate_ui_out(ui_name: String, _old_state: UIStateManager.UIState, new_sta
 ## 保存设置配置已内联到 SettingView._play_exit（原 _save_settings_on_exit）
 
 func animate_ui_in(ui_name: String, _old_state: UIStateManager.UIState) -> Tween:
-	GLogger.info("组件进入动画: %s" % ui_name, "AnimationManager")
+	GLogger.debug("组件进入动画: %s" % ui_name, "AnimationManager")
 	var tween_id = "%s_in" % ui_name
 	var tween : Tween
 

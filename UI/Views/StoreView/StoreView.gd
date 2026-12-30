@@ -173,7 +173,7 @@ func _on_view_ready() -> void:
 	call_deferred("_update_tab_underline", true)
 	if not get_viewport().size_changed.is_connected(_apply_layout):
 		get_viewport().size_changed.connect(_apply_layout)
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 
 ## 出场：整页淡出
@@ -527,7 +527,7 @@ func _load_songs() -> void:
 		return
 
 	if not result.get("ok", false):
-		GLogger.warning("加载商店列表失败: %s" % str(result.get("error", "")), "StoreView")
+		GLogger.warning("加载商店列表失败: error=%s" % str(result.get("error", "")), "StoreView")
 		if not cache_rendered:
 			_show_songs_message("加载失败，请稍后重试")
 		return
@@ -676,6 +676,8 @@ func _on_card_ready(node) -> void:
 func _on_detail_requested(item: Dictionary, source_rect: Rect2) -> void:
 	if PopupWindow.instance != null:
 		PopupWindow.instance.show_chart_detail(item, 0, source_rect)
+	else:
+		GLogger.warning("PopupWindow 实例不可用，无法打开谱面详情: %s" % str(item.get("hash", "")), "StoreView")
 
 
 ## 详情页评价成功后回写内存条目：翻页 / 重绑时都用新计数，当前已绑定的卡片立即刷新
@@ -1288,7 +1290,7 @@ func _start_download(item: Dictionary, from_batch: bool = false) -> void:
 		_set_entry_state(hash_str, ResourceManager.DownloadState.FAILED,
 			int(entry.get("stage", ResourceManager.DownloadStage.METADATA)),
 			float(entry.get("percent", -1.0)))
-		GLogger.warning("商店谱面下载失败: %s (%s)" % [hash_str, str(result.get("error", ""))], "StoreView")
+		GLogger.warning("商店谱面下载失败: hash=%s error=%s" % [hash_str, str(result.get("error", ""))], "StoreView")
 
 	if _current_tab == Tab.DOWNLOADS:
 		_refresh_downloads_page(false)
@@ -2172,8 +2174,6 @@ func _on_language_changed(_language_index: int) -> void:
 
 
 func apply_theme() -> void:
-	if not ThemeMGR:
-		return
 	var light := GlassStyle.is_light()
 	var primary := GlassStyle.text_primary()
 	var secondary := GlassStyle.text_secondary()

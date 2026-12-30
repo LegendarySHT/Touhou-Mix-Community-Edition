@@ -122,13 +122,13 @@ func _ready() -> void:
 
 func register(def: ServiceDef) -> void:
 	if def == null or def.id.is_empty():
-		push_error("ServiceHub: 服务缺少 id")
+		push_error("服务缺少 id")
 		return
 	# 依赖声明下沉到服务脚本：脚本顶部可用 const SERVICE_ID / SERVICE_DEPS 声明自身 id 与依赖，
 	# 注册时自动读取填入 def；Main 里显式赋的值（如 on_started 相关的动态依赖）优先。
 	_load_decl_from_script(def)
 	if _defs.has(def.id):
-		push_warning("ServiceHub: 服务 %s 重复注册，覆盖" % def.id)
+		push_warning("服务 %s 重复注册，覆盖" % def.id)
 	_defs[def.id] = def
 
 
@@ -147,7 +147,7 @@ func _load_decl_from_script(def: ServiceDef) -> void:
 	if constants.has(&"SERVICE_ID"):
 		var declared_id := str(constants[&"SERVICE_ID"])
 		if declared_id != def.id:
-			push_warning("ServiceHub: 服务 %s 的 SERVICE_ID(%s) 与注册 id 不一致" % [def.id, declared_id])
+			push_warning("服务 %s 的 SERVICE_ID(%s) 与注册 id 不一致" % [def.id, declared_id])
 	# deps：Main 未显式声明才采用脚本的 SERVICE_DEPS
 	if not def.deps_declared and constants.has(&"SERVICE_DEPS"):
 		def.deps = PackedStringArray(constants[&"SERVICE_DEPS"])
@@ -161,7 +161,7 @@ func _load_decl_from_script(def: ServiceDef) -> void:
 ## 返回已收编的节点。
 func adopt(id: String, existing: Node) -> Node:
 	if existing == null:
-		push_error("ServiceHub: adopt %s 传入空节点" % id)
+		push_error("adopt %s 传入空节点" % id)
 		return null
 	if not _defs.has(id):
 		var d := ServiceDef.new()
@@ -184,7 +184,7 @@ func start_phase(phase: String) -> int:
 		_post_phase_started = true
 	var order := _topo_order()
 	if order.is_empty() and not _has_pending():
-		push_error("ServiceHub: 依赖图存在环，无法完成拓扑排序")
+		push_error("依赖图存在环，无法完成拓扑排序")
 		return 0
 	var started_count := 0
 	for id in order:
@@ -203,7 +203,7 @@ func start_phase(phase: String) -> int:
 	if phase == "post":
 		# 最后阶段结束：校验所有非 lazy 服务确已启动，避免依赖缺失时静默半初始化
 		if _has_pending():
-			push_error("ServiceHub: post 阶段结束后仍有未启动的非 lazy 服务")
+			push_error("post 阶段结束后仍有未启动的非 lazy 服务")
 		else:
 			started = true
 			services_ready.emit()
@@ -291,7 +291,7 @@ func _ensure_started(id: String) -> void:
 func service_ready(id: String, timeout: float = 5.0) -> bool:
 	var def: ServiceDef = _defs.get(id, null)
 	if def == null:
-		push_error("ServiceHub: 服务 %s 未注册" % id)
+		push_error("服务 %s 未注册" % id)
 		return false
 	var infinite := timeout <= 0.0
 	var deadline := Time.get_ticks_msec() + int(timeout * 1000.0)
@@ -333,7 +333,7 @@ func _topo_order() -> Array:
 			continue
 		for dep in _defs[id].deps:
 			if not _defs.has(dep):
-				push_warning("ServiceHub: 服务 %s 依赖未注册的 %s，忽略" % [id, dep])
+				push_warning("服务 %s 依赖未注册的 %s，忽略" % [id, dep])
 				continue
 			if _defs[dep].lazy:
 				continue  # lazy 依赖强制在 get 时同步就绪，不进启动图
@@ -363,11 +363,11 @@ func _instantiate(id: String) -> void:
 		return
 	var def: ServiceDef = _defs.get(id, null)
 	if def == null:
-		push_error("ServiceHub: 服务 %s 未注册" % id)
+		push_error("服务 %s 未注册" % id)
 		return
 	var node := ScriptedNodeFactory.create(def)
 	if node == null:
-		push_error("ServiceHub: 服务 %s 创建失败" % id)
+		push_error("服务 %s 创建失败" % id)
 		return
 	if def.node_name.is_empty():
 		node.name = id

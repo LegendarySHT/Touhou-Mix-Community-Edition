@@ -84,18 +84,18 @@ func _connect_pending_plugin() -> void:
 		if _plugin_retry_frames < PLUGIN_RETRY_MAX_FRAMES:
 			_connect_pending_plugin.call_deferred()
 		else:
-			GLogger.warning("MemoryGC: AndroidBridge singleton never became available; trim_memory disabled", "MemoryGC")
+			GLogger.warning("AndroidBridge 单例始终不可用, 已停用 trim_memory", "MemoryGC")
 		return
 
 	if not plugin.has_signal("trim_memory"):
-		GLogger.warning("MemoryGC: AndroidBridge has no trim_memory signal (plugin too old?); disabled", "MemoryGC")
+		GLogger.warning("AndroidBridge 缺少 trim_memory 信号 (插件版本过旧?), 已停用", "MemoryGC")
 		return
 	var err: int = plugin.connect("trim_memory", _on_trim_memory)
 	if err != OK:
-		GLogger.warning("MemoryGC: failed to connect trim_memory (err=%d)" % err, "MemoryGC")
+		GLogger.warning("连接 trim_memory 信号失败: err=%d" % err, "MemoryGC")
 		return
 
-	GLogger.info("MemoryGC ready (threshold level >= %d, background only)" % LEVEL_THRESHOLD, "MemoryGC")
+	GLogger.info("初始化完成 (阈值 level >= %d, 仅后台清理)" % LEVEL_THRESHOLD, "MemoryGC")
 	# 启动兜底：注册监听可能早于引擎就绪，期间到达的档位存在 Java 侧，这里拉一次
 	_drain_pending_level("startup")
 
@@ -120,10 +120,10 @@ func _on_trim_memory(level: int) -> void:
 	_log_pss("before level=%d" % level)
 	if not is_background():
 		# 前台不清理：清的是当前页面周边内容，返回时会看到封面/列表重载
-		GLogger.info("[MEMGC] trim level=%d ignored (foreground)" % level, "MemoryGC")
+		GLogger.debug("前台 trim 忽略: level=%d" % level, "MemoryGC")
 		return
 	if not _meets_threshold(level):
-		GLogger.info("[MEMGC] trim level=%d ignored (below threshold %d)" % [level, LEVEL_THRESHOLD], "MemoryGC")
+		GLogger.debug("trim 低于阈值, 忽略: level=%d 阈值=%d" % [level, LEVEL_THRESHOLD], "MemoryGC")
 		return
 	_apply(level)
 	_log_pss("after level=%d" % level)
@@ -167,9 +167,9 @@ func _drain_pending_level(reason: String) -> void:
 	var level: int = int(plugin.call("consume_pending_trim_level"))
 	if level == 0:
 		return
-	GLogger.info("[MEMGC] drained pending trim level=%d (%s)" % [level, reason], "MemoryGC")
+	GLogger.info("拉取到积压 trim: level=%d (%s)" % [level, reason], "MemoryGC")
 	if not is_background():
-		GLogger.info("[MEMGC] pending level=%d ignored (foreground)" % level, "MemoryGC")
+		GLogger.debug("积压 trim 在前台忽略: level=%d" % level, "MemoryGC")
 		return
 	if _meets_threshold(level):
 		_apply(level)
@@ -184,7 +184,7 @@ func _apply(level: int) -> void:
 	# 冷却窗口只用来吸收"同一次内存压力的多次广播"。
 	var now_ms := Time.get_ticks_msec()
 	if _trimmed and now_ms - _last_apply_ms < APPLY_COOLDOWN_MS:
-		GLogger.debug("[MEMGC] level=%d within cooldown (%dms), skip" %
+		GLogger.debug("冷却期内跳过清理: level=%d 距上次=%dms" %
 			[level, now_ms - _last_apply_ms], "MemoryGC")
 		return
 	_last_apply_ms = now_ms
@@ -192,7 +192,7 @@ func _apply(level: int) -> void:
 	_absorb_count += 1
 	_last_level = level
 	var t0 := Time.get_ticks_usec()
-	GLogger.info("[MEMGC] apply level=%d (background, #%d)" % [level, _absorb_count], "MemoryGC")
+	GLogger.info("开始清理: level=%d (后台, 第 %d 次)" % [level, _absorb_count], "MemoryGC")
 
 	# 顺序有讲究：先丢"最纯的缓存"（几乎不可能出错、收益确定），再动视图内容
 	_drop_texture_caches()
@@ -208,7 +208,7 @@ func _apply(level: int) -> void:
 	# 这里不需要（也无法）判断播放状态。
 	_collect_managed_garbage()
 
-	GLogger.info("[MEMGC] apply done in %.1f ms" % ((Time.get_ticks_usec() - t0) / 1000.0), "MemoryGC")
+	GLogger.info("清理完成, 耗时 %.1f ms" % ((Time.get_ticks_usec() - t0) / 1000.0), "MemoryGC")
 
 ## 纹理类缓存：全部有现成的公开清空 API，且都有按需重载路径
 func _drop_texture_caches() -> void:
@@ -221,23 +221,23 @@ func _drop_texture_caches() -> void:
 		# 没有必要把正在播放的这首也搭上。
 		var keep_cover := _current_cover_path()
 		fs_mgr.clear_cover_cache(keep_cover)
-		GLogger.info("[MEMGC]   cover cache cleared (keep current: %s)" %
-				("yes" if not keep_cover.is_empty() else "no"), "MemoryGC")
+		GLogger.debug("已清理封面缓存 (保留当前: %s)" %
+				("是" if not keep_cover.is_empty() else "否"), "MemoryGC")
 
 	if is_instance_valid(ServiceHub.skin):
 		# 音符皮肤贴图（只留最近两套，清了下次用时重扫）
 		ServiceHub.skin.clear_skin_cache()
-		GLogger.info("[MEMGC]   skin texture cache cleared", "MemoryGC")
+		GLogger.debug("已清理皮肤贴图缓存", "MemoryGC")
 
 	if is_instance_valid(ServiceHub.particle):
 		# 粒子精灵图（基础 + 散射两类）
 		ServiceHub.particle.clear_texture_cache()
-		GLogger.info("[MEMGC]   particle texture cache cleared", "MemoryGC")
+		GLogger.debug("已清理粒子贴图缓存", "MemoryGC")
 
 	if is_instance_valid(ServiceHub.chara):
 		# 立绘合成缓存（每份是一整张合成图，单笔不小）
 		ServiceHub.chara.clear_composite_cache()
-		GLogger.info("[MEMGC]   chara composite cache cleared", "MemoryGC")
+		GLogger.debug("已清理立绘合成缓存", "MemoryGC")
 
 ## 杂项缓存（纯内存字典，无 GPU 资源）
 func _drop_misc_caches() -> void:
@@ -247,7 +247,7 @@ func _drop_misc_caches() -> void:
 	var midi_list_item := load("res://UI/Views/MidiView/MidiListItem.gd")
 	if midi_list_item != null and midi_list_item.has_method("clear_info_cache"):
 		midi_list_item.call("clear_info_cache")
-		GLogger.info("[MEMGC]   midi info cache cleared", "MemoryGC")
+		GLogger.debug("已清理 MIDI 信息缓存", "MemoryGC")
 
 ## 非当前页面的懒加载视图：清内容、留节点壳
 ##
@@ -255,8 +255,6 @@ func _drop_misc_caches() -> void:
 ## clear_items() 走 queue_free，而 queue_free 只入队、帧末才真释放；后台帧停摆，
 ## 真正立刻见效的是"把 Texture 引用放掉"。所以必须先把封面/纹理清掉再销毁节点。
 func _trim_inactive_views() -> void:
-	if UiStatMGR == null:
-		return
 	var current: int = UiStatMGR.current_state
 	var trimmed := 0
 	for state in UiStatMGR.LAZY_VIEW_PATHS.keys():
@@ -267,7 +265,7 @@ func _trim_inactive_views() -> void:
 			continue
 		_trim_view_recursive(view, 0)
 		trimmed += 1
-	GLogger.info("[MEMGC]   inactive views trimmed: %d (current state=%d kept)" % [trimmed, current], "MemoryGC")
+	GLogger.debug("已清理非活动视图: %d 个 (保留当前 state=%d)" % [trimmed, current], "MemoryGC")
 
 ## 递归两层：视图本身 + 其子容器（MusicPlayerView 的曲库/播放列表面板都不是
 ## BaseScrollList，封面与行池在它们内部）
@@ -296,8 +294,6 @@ func _trim_view_recursive(node: Node, depth: int) -> void:
 ## 同一个 MidiData 可能挂在 id / chart_key / 别名等多个键下，按键名保留会漏。
 ## 身份比较保证"正在播放的那一份"一定活着——C# 后台换曲时 GDScript 侧仍要读它。
 func _trim_hydration_cache() -> void:
-	if DataMGR == null:
-		return
 	var midis: Dictionary = DataMGR.midis
 	var before := midis.size()
 	if before <= 1:
@@ -312,7 +308,7 @@ func _trim_hydration_cache() -> void:
 			continue
 		midis.erase(key)
 		dropped += 1
-	GLogger.info("[MEMGC]   hydration cache trimmed: %d -> %d (dropped %d)" %
+	GLogger.debug("已清理水合缓存: %d -> %d (移除 %d 条)" %
 		[before, midis.size(), dropped], "MemoryGC")
 
 func _playback_display() -> Node:
@@ -323,9 +319,9 @@ func _playback_display() -> Node:
 ## 保证 keep_path 能命中缓存里的键）。无曲目/后端未就绪时返回空串（整表清空）。
 func _current_cover_path() -> String:
 	var fs_mgr := ServiceHub.fs
-	var pd := _playback_display()
-	if fs_mgr == null or pd == null:
+	if fs_mgr == null:
 		return ""
+	var pd := _playback_display()
 	var data: MidiData = pd.current_midi_data
 	if data == null:
 		return ""
@@ -337,17 +333,16 @@ func _current_cover_path() -> String:
 ## 设备停着时才做阻塞式全回收（几十毫秒停顿），故调用点无需关心。
 func _collect_managed_garbage() -> void:
 	var pd := _playback_display()
-	if pd == null or not pd.has_method("collect_managed_garbage"):
+	if not pd.has_method("collect_managed_garbage"):
+		GLogger.warning("跳过托管堆回收: PlaybackDisplay 缺少 collect_managed_garbage 方法", "MemoryGC")
 		return
 	var t0 := Time.get_ticks_usec()
 	pd.call("collect_managed_garbage")
-	GLogger.info("[MEMGC]   managed GC requested (%.1f ms)" %
+	GLogger.debug("已请求托管堆回收 (%.1f ms)" %
 		((Time.get_ticks_usec() - t0) / 1000.0), "MemoryGC")
 
 ## 回前台后刷新当前视图的封面（缓存被清了、标记也要复位）
 func _refresh_current_view_after_trim() -> void:
-	if UiStatMGR == null:
-		return
 	var view: Node = UiStatMGR.get_loaded_view(UiStatMGR.current_state)
 	if view == null or not is_instance_valid(view):
 		return

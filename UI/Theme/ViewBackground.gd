@@ -82,13 +82,11 @@ func _ready() -> void:
 	if _shader_bg.has_method("set_realtime_enabled"):
 		_shader_bg.call("set_realtime_enabled", _realtime_motion)
 	_view = view_name
-	if ThemeMGR:
-		ThemeMGR.register_background(self)
+	ThemeMGR.register_background(self)
 	apply()
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_background(self)
+	ThemeMGR.unregister_background(self)
 	_discard_bake()
 
 # ============ 对外接口 ============
@@ -103,7 +101,7 @@ func set_view(view: String) -> void:
 
 ## 按当前配置重新应用背景。配置指纹没变则直接返回。
 func apply(force: bool = false) -> void:
-	if _view.is_empty() or not is_inside_tree() or ThemeMGR == null or not ThemeMGR.is_loaded():
+	if _view.is_empty() or not is_inside_tree() or not ThemeMGR.is_loaded():
 		return
 	var cfg := ThemeMGR.get_view_background(_view)
 	var type := String(cfg.get("type", "default"))
@@ -155,7 +153,7 @@ func set_cover(tex: Texture2D, key: String = "") -> void:
 func has_valid_cover(key: String) -> bool:
 	if _bake_free_pending or _cover_texture == null or key.is_empty() or _cover_key != key:
 		return false
-	if _view.is_empty() or ThemeMGR == null or not ThemeMGR.is_loaded():
+	if _view.is_empty() or not ThemeMGR.is_loaded():
 		return _bake_viewport != null
 	var cfg := ThemeMGR.get_view_background(_view)
 	if String(cfg.get("type", "default")) != "cover":

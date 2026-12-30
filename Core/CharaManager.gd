@@ -47,7 +47,7 @@ func _ready() -> void:
 		queue_free()
 		return
 	add_to_group("singleton")
-	GLogger.info("CharaManager initialized (deferred scan)", "CharaMGR")
+	GLogger.info("初始化完成（延迟扫描）", "CharaManager")
 
 ## 清空人物索引与合成缓存（由 FileSystemManager._scan_all_resources 统一扫描前调用）
 func clear_index() -> void:
@@ -70,7 +70,7 @@ func scan_charas() -> void:
 		await get_tree().process_frame
 	WorkerThreadPool.wait_for_task_completion(task_id)
 	_merge_index_worker_result(rw)
-	GLogger.info("Scanned %d charas" % charas_index.size(), "CharaMGR")
+	GLogger.info("扫描人物完成: %d 个" % charas_index.size(), "CharaManager")
 
 ## worker 线程扫描人物目录（内置 + 用户），结果经 result_wrapper 回传主线程合并
 func _build_charas_index_worker(result_wrapper: Dictionary) -> void:
@@ -86,6 +86,10 @@ func _build_charas_index_worker(result_wrapper: Dictionary) -> void:
 func _scan_dir_worker(dir_path: String, is_builtin: bool, local_charas: Dictionary, local_logs: Array) -> void:
 	var dir := DirAccess.open(dir_path)
 	if dir == null:
+		if is_builtin:
+			local_logs.append({"msg": "无法打开内置人物目录: %s (err=%d)" % [dir_path, DirAccess.get_open_error()], "level": "error"})
+		else:
+			local_logs.append({"msg": "无法打开用户人物目录: %s (err=%d)" % [dir_path, DirAccess.get_open_error()], "level": "warning"})
 		return
 	dir.list_dir_begin()
 	var folder_name := dir.get_next()
@@ -110,13 +114,14 @@ func _load_chara_worker(chara_path: String, chara_key: String, is_builtin: bool,
 
 	var file := FileAccess.open(config_path, FileAccess.READ)
 	if file == null:
+		local_logs.append({"msg": "无法读取人物配置: %s (err=%d)" % [config_path, FileAccess.get_open_error()], "level": "warning"})
 		return {}
 	var content := file.get_as_text()
 	file.close()
 
 	var parsed = JSON.parse_string(content)
 	if not (parsed is Dictionary):
-		local_logs.append({"msg": "Chara config invalid JSON: %s" % config_path, "is_warning": true})
+		local_logs.append({"msg": "人物配置不是有效 JSON 对象: %s" % config_path, "level": "warning"})
 		return {}
 
 	var general: Dictionary = parsed.get("general", {})
@@ -124,7 +129,7 @@ func _load_chara_worker(chara_path: String, chara_key: String, is_builtin: bool,
 
 	var character_image: String = str(general.get("character_image", "")).strip_edges()
 	if character_image.is_empty() or not _image_exists(chara_path, character_image):
-		local_logs.append({"msg": "Chara missing character image: %s" % config_path, "is_warning": true})
+		local_logs.append({"msg": "人物配置缺少有效的 character_image: %s" % config_path, "level": "warning"})
 		return {}
 
 	return {
@@ -165,10 +170,16 @@ func _merge_index_worker_result(result_wrapper: Dictionary) -> void:
 	var charas_data: Dictionary = result_wrapper.get("charas", {})
 	charas_index = charas_data
 	for log_entry in result_wrapper.get("logs", []):
-		if log_entry.get("is_warning", true):
-			GLogger.warning(log_entry.msg, "CharaMGR")
-		else:
-			GLogger.info(log_entry.msg, "CharaMGR")
+		var level := str(log_entry.get("level", "warning" if log_entry.get("is_warning", true) else "info"))
+		match level:
+			"error":
+				GLogger.error(log_entry.msg, "CharaManager")
+			"warning":
+				GLogger.warning(log_entry.msg, "CharaManager")
+			"debug":
+				GLogger.debug(log_entry.msg, "CharaManager")
+			_:
+				GLogger.info(log_entry.msg, "CharaManager")
 
 ## ========== 查询接口 ==========
 
@@ -243,7 +254,7 @@ func get_portrait(chara_key: String, emotion: int) -> Texture2D:
 	var meta: Dictionary = charas_index[chara_key]
 	var chara_img := _load_image(meta.get("path", "").path_join(meta.get("character_image", "")))
 	if chara_img == null:
-		GLogger.warning("Failed to load chara image: %s" % meta.get("path", ""), "CharaMGR")
+		GLogger.warning("加载人物立绘失败: %s" % meta.get("path", "").path_join(meta.get("character_image", "")), "CharaManager")
 		return null
 
 	# 合成基座（emotion 0 只留人物图自身）
@@ -277,7 +288,7 @@ func get_portrait(chara_key: String, emotion: int) -> Texture2D:
 			result_img.blend_rect(region, Rect2i(0, 0, cell_w, cell_h), offset)
 			emos_img = null
 		else:
-			GLogger.warning("Emotion image missing: %s (%d)" % [emos_name, emotion], "CharaMGR")
+			GLogger.warning("表情图片缺失或加载失败: %s (emotion=%d)" % [emos_name, emotion], "CharaManager")
 
 	var texture := ImageTexture.create_from_image(result_img)
 	if texture != null:
@@ -301,6 +312,7 @@ func get_background(chara_key: String) -> Texture2D:
 	# 用户目录：解码为 ImageTexture
 	var img := ImageUtil.load_image_file(file_path)
 	if img == null:
+		GLogger.warning("加载人物背景图失败: %s" % file_path, "CharaManager")
 		return null
 	return ImageTexture.create_from_image(img)
 

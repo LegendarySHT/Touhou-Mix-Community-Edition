@@ -202,7 +202,7 @@ static func binding_event_pressed(event: InputEvent) -> bool:
 ## 无法解析的槽位被跳过；整串都解析失败时回落到默认键位
 static func parse_lane_bindings(binding_string: String) -> Array[int]:
 	if binding_string.is_empty():
-		GLogger.warning("Lane binding string is empty, using default", "ConfigParser")
+		GLogger.warning("轨道绑定串为空，使用默认键位", "ConfigParser")
 		return _build_default_bindings()
 
 	var tokens: Array[int] = []
@@ -212,16 +212,16 @@ static func parse_lane_bindings(binding_string: String) -> Array[int]:
 			continue
 		var token := parse_binding_token(text)
 		if token == BINDING_NONE:
-			GLogger.warning("Cannot parse lane binding: '%s'" % text, "ConfigParser")
+			GLogger.warning("无法解析轨道绑定: '%s'" % text, "ConfigParser")
 			continue
 		if tokens.size() >= MAX_LANE_COUNT:
-			GLogger.warning("Lane bindings exceed %d, extra entries ignored" % MAX_LANE_COUNT, "ConfigParser")
+			GLogger.warning("轨道绑定数量超过上限 %d，多余项已忽略" % MAX_LANE_COUNT, "ConfigParser")
 			break
 		tokens.append(token)
 
 	if tokens.is_empty():
 		GLogger.warning(
-			"Failed to parse any lane binding from '%s', using default" % binding_string,
+			"未能从 '%s' 解析出任何轨道绑定，使用默认键位" % binding_string,
 			"ConfigParser"
 		)
 		return _build_default_bindings()

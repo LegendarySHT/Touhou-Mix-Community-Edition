@@ -74,8 +74,7 @@ func _process(delta: float) -> void:
 	if _data_reload_delay > 0.0:
 		return
 	set_process(false)
-	if DataMGR != null:
-		DataMGR.reload_after_import()
+	DataMGR.reload_after_import()
 
 ## 排一次曲库重载（防抖）：批量下载时只在最后通知一次
 func _schedule_data_reload() -> void:
@@ -126,9 +125,12 @@ func refresh_chart_stats(chart_hash: String, chart_key: String = "") -> void:
 	var result: Dictionary = await ServiceHub.net._request("GET", url, null)
 	_chart_stats_inflight.erase(target_key)
 	if not result.get("ok", false):
+		if int(result.get("status", 0)) != 404:
+			GLogger.warning("刷新谱面统计失败: hash=%s status=%d error=%s" % [hash_key, int(result.get("status", 0)), str(result.get("error", ""))], "ResourceManager")
 		return
 	var data: Variant = result.get("data")
 	if not data is Dictionary:
+		GLogger.warning("刷新谱面统计响应格式无效: hash=%s" % hash_key, "ResourceManager")
 		return
 	if ServiceHub.fs == null:
 		return
@@ -151,27 +153,29 @@ func refresh_chart_stats(chart_hash: String, chart_key: String = "") -> void:
 func _refresh_chart_cover(hash_key: String, data: Dictionary, updated: Dictionary) -> bool:
 	var chart_dir := str(updated.get("chart_dir", ""))
 	if chart_dir.is_empty():
+		GLogger.warning("封面刷新跳过: 谱面目录为空 hash=%s" % hash_key, "ResourceManager")
 		return false
 	if chart_dir.begins_with("res://"):
 		if ServiceHub.fs == null:
 			return false
 		var writable: String = ServiceHub.fs.ensure_writable_chart_folder(chart_dir.get_file())
 		if writable.is_empty():
-			GLogger.error("Cover refresh failed: cannot prepare writable chart dir for %s" % hash_key, "ResMGR")
+			GLogger.error("封面刷新失败: 无法准备可写谱面目录 hash=%s dir=%s" % [hash_key, chart_dir], "ResourceManager")
 			return false
 		chart_dir = writable
 	var cover_url := CoverUrl.from_chart(ServiceHub.net.server_url, hash_key, data)
 	if cover_url.is_empty():
+		GLogger.warning("封面刷新跳过: 无法生成封面地址 hash=%s" % hash_key, "ResourceManager")
 		return false
 	var cover_path := chart_dir.path_join("cover.jpg")
 	var result: Dictionary = await _download_file(cover_url, cover_path, 0, 2,
 		Callable(), Callable(), DownloadStage.COVER)
 	if not result.get("ok", false):
-		GLogger.warning("Cover refresh failed for %s: %s" % [hash_key, str(result.get("error", ""))], "ResMGR")
+		GLogger.warning("封面刷新下载失败: hash=%s error=%s" % [hash_key, str(result.get("error", ""))], "ResourceManager")
 		return false
 	var chart_key := str(updated.get("chart_key", ""))
 	if ServiceHub.fs == null or not ServiceHub.fs.update_chart_cover_path(chart_key, cover_path):
-		GLogger.error("Cover refresh failed: cannot record cover path for %s" % hash_key, "ResMGR")
+		GLogger.error("封面刷新失败: 无法记录封面路径 hash=%s" % hash_key, "ResourceManager")
 		return false
 	return true
 
@@ -189,10 +193,12 @@ func download_chart(chart_hash: String, on_progress: Callable = Callable(),
 	if ServiceHub.net == null or not ServiceHub.net.is_online:
 		return {"ok": false, "error": "offline"}
 	if chart_hash.is_empty():
+		GLogger.warning("下载谱面跳过: hash 为空", "ResourceManager")
 		return {"ok": false, "error": "hash_empty"}
 	
 	var safe_hash := _sanitize_hash(chart_hash)
 	if safe_hash.is_empty():
+		GLogger.error("下载谱面失败: hash 非法 %s" % chart_hash, "ResourceManager")
 		_download_states[chart_hash] = DownloadState.FAILED
 		return {"ok": false, "error": "invalid_hash"}
 	
@@ -224,6 +230,7 @@ func _download_chart_parallel(chart_hash: String, safe_hash: String,
 	var chart_dir := FileSystemManager.CHARTS_DIR.path_join(folder_name)
 	var mkdir_err := DirAccess.make_dir_recursive_absolute(chart_dir)
 	if mkdir_err != OK:
+		GLogger.error("下载谱面失败: 无法创建目录 %s (err=%d)" % [chart_dir, mkdir_err], "ResourceManager")
 		_download_states[chart_hash] = DownloadState.FAILED
 		return {"ok": false, "error": "mkdir_failed"}
 	var created_files: Array[String] = []
@@ -265,7 +272,7 @@ func _download_chart_parallel(chart_hash: String, safe_hash: String,
 	var vocal_path := ""
 	if vocal_needed and vocal_format.is_empty():
 		vocal_needed = false
-		GLogger.warning("hasVocal but vocalFormat empty for %s, skip vocal" % safe_hash, "ResMGR")
+		GLogger.warning("有 vocal 但 vocalFormat 为空，跳过人声下载: hash=%s" % safe_hash, "ResourceManager")
 	_vocal_done = not vocal_needed
 	if vocal_needed:
 		vocal_path = chart_dir.path_join("vocal.%s" % vocal_format)
@@ -299,8 +306,8 @@ func _download_chart_parallel(chart_hash: String, safe_hash: String,
 	# （识别靠 info.json hash），仅 warning；info.json 内容以元数据为准
 	var meta_folder := _folder_name_for(safe_hash, chart_data)
 	if meta_folder != hint_folder:
-		GLogger.warning("hint/metadata folder mismatch: %s vs %s (keep %s)" % [
-			hint_folder, meta_folder, folder_name], "ResMGR")
+		GLogger.warning("hint 与元数据目录名不一致: hint=%s meta=%s (保留 %s)" % [
+			hint_folder, meta_folder, folder_name], "ResourceManager")
 
 	if not _midi_result.get("ok", false):
 		return _fail_download(chart_hash, chart_dir, created_files,
@@ -308,10 +315,10 @@ func _download_chart_parallel(chart_hash: String, safe_hash: String,
 
 	if cover_needed and not _cover_result.get("ok", false):
 		# 封面下载失败不阻塞整体流程
-		GLogger.warning("Cover download failed for %s: %s" % [safe_hash, str(_cover_result.get("error", ""))], "ResMGR")
+		GLogger.warning("封面下载失败: hash=%s error=%s" % [safe_hash, str(_cover_result.get("error", ""))], "ResourceManager")
 	if vocal_needed and not _vocal_result.get("ok", false):
 		# 人声下载失败不阻塞整体流程（与封面同策略）
-		GLogger.warning("Vocal download failed for %s: %s" % [safe_hash, str(_vocal_result.get("error", ""))], "ResMGR")
+		GLogger.warning("人声下载失败: hash=%s error=%s" % [safe_hash, str(_vocal_result.get("error", ""))], "ResourceManager")
 
 	return await _finalize_download(chart_hash, chart_data, chart_dir, created_files, on_progress)
 
@@ -324,6 +331,7 @@ func _download_chart_sequential(chart_hash: String, safe_hash: String,
 	var meta_url := "%s/api/charts/%s" % [ServiceHub.net.server_url, safe_hash]
 	var meta_result := await ServiceHub.net._request("GET", meta_url, null)
 	if not meta_result.get("ok", false):
+		GLogger.error("下载谱面失败: 元数据获取失败 hash=%s status=%d error=%s" % [safe_hash, int(meta_result.get("status", 0)), str(meta_result.get("error", ""))], "ResourceManager")
 		_download_states[chart_hash] = DownloadState.FAILED
 		return {"ok": false, "error": "metadata_fetch_failed: %s" % str(meta_result.get("error", ""))}
 	
@@ -336,6 +344,7 @@ func _download_chart_sequential(chart_hash: String, safe_hash: String,
 	var chart_dir := FileSystemManager.CHARTS_DIR.path_join(folder_name)
 	var mkdir_err := DirAccess.make_dir_recursive_absolute(chart_dir)
 	if mkdir_err != OK:
+		GLogger.error("下载谱面失败: 无法创建目录 %s (err=%d)" % [chart_dir, mkdir_err], "ResourceManager")
 		_download_states[chart_hash] = DownloadState.FAILED
 		return {"ok": false, "error": "mkdir_failed"}
 	# 记录本次新建的文件，下载失败时清理（复用旧目录时不能删旧文件）
@@ -371,7 +380,7 @@ func _download_chart_sequential(chart_hash: String, safe_hash: String,
 	var vocal_path := ""
 	if vocal_needed and vocal_format.is_empty():
 		vocal_needed = false
-		GLogger.warning("hasVocal but vocalFormat empty for %s, skip vocal" % safe_hash, "ResMGR")
+		GLogger.warning("有 vocal 但 vocalFormat 为空，跳过人声下载: hash=%s" % safe_hash, "ResourceManager")
 	_vocal_done = not vocal_needed
 	if vocal_needed:
 		vocal_path = chart_dir.path_join("vocal.%s" % vocal_format)
@@ -402,14 +411,14 @@ func _download_chart_sequential(chart_hash: String, safe_hash: String,
 				created_files.append(cover_path)
 		else:
 			# 封面下载失败不阻塞整体流程
-			GLogger.warning("Cover download failed for %s: %s" % [safe_hash, str(_cover_result.get("error", ""))], "ResMGR")
+			GLogger.warning("封面下载失败: hash=%s error=%s" % [safe_hash, str(_cover_result.get("error", ""))], "ResourceManager")
 	if vocal_needed:
 		if _vocal_result.get("ok", false):
 			if not preexisting_vocal:
 				created_files.append(vocal_path)
 		else:
 			# 人声下载失败不阻塞整体流程（与封面同策略）
-			GLogger.warning("Vocal download failed for %s: %s" % [safe_hash, str(_vocal_result.get("error", ""))], "ResMGR")
+			GLogger.warning("人声下载失败: hash=%s error=%s" % [safe_hash, str(_vocal_result.get("error", ""))], "ResourceManager")
 
 	if not midi_result.get("ok", false):
 		return _fail_download(chart_hash, chart_dir, created_files, "midi_download_failed: %s" % str(midi_result.get("error", "")))
@@ -438,6 +447,7 @@ func download_draft(chart_hash: String, on_progress: Callable = Callable()) -> D
 		return {"ok": false, "error": "offline"}
 	var safe_hash := _sanitize_hash(chart_hash)
 	if safe_hash.is_empty():
+		GLogger.error("下载草稿失败: hash 非法 %s" % chart_hash, "ResourceManager")
 		return {"ok": false, "error": "invalid_hash"}
 	if not await ServiceHub.auth.ensure_valid_token():
 		return {"ok": false, "error": "token_expired"}
@@ -454,10 +464,12 @@ func download_draft(chart_hash: String, on_progress: Callable = Callable()) -> D
 	var meta_result: Dictionary = await ServiceHub.net._request(
 		"GET", meta_url, null, auth_headers)
 	if not meta_result.get("ok", false):
+		GLogger.error("下载草稿失败: 元数据获取失败 hash=%s status=%d error=%s" % [safe_hash, int(meta_result.get("status", 0)), str(meta_result.get("error", ""))], "ResourceManager")
 		_download_states[chart_hash] = DownloadState.FAILED
 		return {"ok": false, "error": "metadata_fetch_failed: %s" % str(meta_result.get("error", ""))}
 	var draft_data_raw: Variant = meta_result.get("data")
 	if not draft_data_raw is Dictionary:
+		GLogger.error("下载草稿失败: 元数据格式无效 hash=%s" % safe_hash, "ResourceManager")
 		_download_states[chart_hash] = DownloadState.FAILED
 		return {"ok": false, "error": "metadata_invalid"}
 	var draft_data: Dictionary = draft_data_raw
@@ -469,6 +481,7 @@ func download_draft(chart_hash: String, on_progress: Callable = Callable()) -> D
 	var chart_dir := FileSystemManager.CHARTS_DIR.path_join(folder_name)
 	var mkdir_err := DirAccess.make_dir_recursive_absolute(chart_dir)
 	if mkdir_err != OK:
+		GLogger.error("下载草稿失败: 无法创建目录 %s (err=%d)" % [chart_dir, mkdir_err], "ResourceManager")
 		_download_states[chart_hash] = DownloadState.FAILED
 		return {"ok": false, "error": "mkdir_failed"}
 
@@ -502,8 +515,8 @@ func download_draft(chart_hash: String, on_progress: Callable = Callable()) -> D
 				if not preexisting_cover:
 					created_files.append(cover_path)
 			else:
-				GLogger.warning("草稿封面下载失败 %s: %s" % [
-					safe_hash, str(cover_result.get("error", ""))], "ResMGR")
+				GLogger.warning("草稿封面下载失败: hash=%s error=%s" % [
+					safe_hash, str(cover_result.get("error", ""))], "ResourceManager")
 
 	# 5. 人声（草稿端点，带鉴权）：失败不阻塞（与商店同策略）
 	var vocal_format := str(draft_data.get("vocalFormat", ""))
@@ -518,8 +531,8 @@ func download_draft(chart_hash: String, on_progress: Callable = Callable()) -> D
 			if not preexisting_vocal:
 				created_files.append(vocal_path)
 		else:
-			GLogger.warning("草稿人声下载失败 %s: %s" % [
-				safe_hash, str(vocal_result.get("error", ""))], "ResMGR")
+			GLogger.warning("草稿人声下载失败: hash=%s error=%s" % [
+				safe_hash, str(vocal_result.get("error", ""))], "ResourceManager")
 
 	# 6. 写 info.json + 刷新索引（与商店下载同一条收尾链路）
 	return await _finalize_download(chart_hash, draft_data, chart_dir, created_files, on_progress)
@@ -543,6 +556,7 @@ func _finalize_download(chart_hash: String, chart_data: Dictionary, chart_dir: S
 	var json_content := JSON.stringify(json_data, "\t", false)
 	var f := FileAccess.open(json_path, FileAccess.WRITE)
 	if f == null:
+		GLogger.error("写入 info.json 失败: path=%s err=%d" % [json_path, FileAccess.get_open_error()], "ResourceManager")
 		return _fail_download(chart_hash, chart_dir, created_files, "json_write_failed")
 	if not json_existed:
 		created_files.append(json_path)
@@ -564,7 +578,7 @@ func _finalize_download(chart_hash: String, chart_data: Dictionary, chart_dir: S
 
 	_download_states[chart_hash] = DownloadState.DOWNLOADED
 	invalidate_local_vocal_cache()
-	GLogger.info("Chart downloaded: %s" % str(chart_data.get("hash", "")), "ResMGR")
+	GLogger.info("谱面下载完成: %s" % str(chart_data.get("hash", "")), "ResourceManager")
 	return {"ok": true}
 
 ## 下载成功后清理不再属于本次谱面数据的旧封面/旧格式人声文件，避免复用旧目录时残留
@@ -658,6 +672,7 @@ func _fail_download(chart_hash: String, chart_dir: String, created_files: Array,
 					(part_file.ends_with(".part") or part_file.ends_with(".part.tmp")):
 				DirAccess.remove_absolute(chart_dir.path_join(part_file))
 	DirAccess.remove_absolute(chart_dir)  # 非空目录删除会失败，忽略
+	GLogger.warning("下载失败并已清理残留: hash=%s dir=%s error=%s" % [chart_hash, chart_dir, error_msg], "ResourceManager")
 	_download_states[chart_hash] = DownloadState.FAILED
 	invalidate_local_vocal_cache()
 	return {"ok": false, "error": error_msg}
@@ -1042,19 +1057,21 @@ func download_vocal(target_hash: String) -> Dictionary:
 	if ServiceHub.fs != null:
 		chart_dir = ServiceHub.fs.ensure_writable_chart_folder(folder_name)
 	if chart_dir.is_empty():
-		GLogger.error("Vocal download failed: chart dir not writable: %s" % folder_name, "ResMGR")
+		GLogger.error("人声下载失败: 谱面目录不可写 %s" % folder_name, "ResourceManager")
 		return {"ok": false, "error": "chart_dir_unwritable"}
 
 	# 元数据：hasVocal / vocalFormat / vocalSize（与列表/详情同源）
 	var meta_url := "%s/api/charts/%s" % [ServiceHub.net.server_url, safe_hash]
 	var meta_result: Dictionary = await ServiceHub.net._request("GET", meta_url, null)
 	if not meta_result.get("ok", false):
+		GLogger.warning("人声下载失败: 元数据获取失败 hash=%s status=%d error=%s" % [safe_hash, int(meta_result.get("status", 0)), str(meta_result.get("error", ""))], "ResourceManager")
 		return {"ok": false, "error": "metadata_fetch_failed: %s" % str(meta_result.get("error", ""))}
 	var chart_data: Dictionary = meta_result.data
 	if not bool(chart_data.get("hasVocal", false)):
 		return {"ok": false, "error": "no_vocal"}
 	var vocal_format := str(chart_data.get("vocalFormat", ""))
 	if vocal_format.is_empty():
+		GLogger.warning("人声下载失败: vocalFormat 为空 hash=%s" % safe_hash, "ResourceManager")
 		return {"ok": false, "error": "vocal_format_missing"}
 	var vocal_path := chart_dir.path_join("vocal.%s" % vocal_format)
 
@@ -1069,12 +1086,13 @@ func download_vocal(target_hash: String) -> Dictionary:
 		int(chart_data.get("vocalSize", 0)), 3)
 	invalidate_local_vocal_cache()
 	if not result.get("ok", false):
+		GLogger.warning("人声下载失败: hash=%s error=%s" % [safe_hash, str(result.get("error", ""))], "ResourceManager")
 		return result
 
 	# 刷新本地索引（vocal_files_index / DB audio_files），让 MidiData 立刻指到新人声
 	if ServiceHub.fs:
 		await ServiceHub.fs.rescan_resources()
-	GLogger.info("Vocal downloaded: %s (%s)" % [safe_hash, vocal_format], "ResMGR")
+	GLogger.info("人声下载完成: %s (%s)" % [safe_hash, vocal_format], "ResourceManager")
 	return {"ok": true}
 
 ## 下载 SF2 音源（预留接口）

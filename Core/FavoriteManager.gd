@@ -61,7 +61,7 @@ func _save_favorites() -> bool:
 	var json_str := JSON.stringify(data, "\t")
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
-		GLogger.error("Failed to save favorites: %s" % path, "FavMGR")
+		GLogger.error("保存收藏夹失败: path=%s err=%d" % [path, FileAccess.get_open_error()], "FavoriteManager")
 		return false
 	file.store_string(json_str)
 	file.close()
@@ -94,8 +94,8 @@ func _on_data_loaded_complete() -> void:
 func _validate_favorites() -> void:
 	# 数据源不可用（DB 未打开，如 charts.ldb 被占用导致初始化失败）时跳过清理：
 	# 收藏是用户数据，唯一副本在 favorites.json，绝不能因数据层临时不可用而误删并覆盖写回
-	if ChartDB == null or not ChartDB.IsOpen():
-		GLogger.warning("Favorites validation skipped (ChartDB not open)", "FavoriteMGR")
+	if not ChartDB.IsOpen():
+		GLogger.warning("收藏夹校验跳过: ChartDB 未打开", "FavoriteManager")
 		EvtBus.favorites_updated.emit()
 		return
 
@@ -104,9 +104,9 @@ func _validate_favorites() -> void:
 	# Charts 目录还没落地）。此时 lookup_chart 必然全部未命中，继续走下去会把所有收藏
 	# 引用清空并写回磁盘，玩家重启后收藏就没了。未完成的扫描不作为"谱面已删除"的证据。
 	if fsm == null or not fsm.resources_scanned or fsm.charts_index.is_empty():
-		GLogger.warning("Favorites validation skipped (charts index not ready, scanned=%s, entries=%d)"
+		GLogger.warning("收藏夹校验跳过: 谱面索引未就绪 scanned=%s entries=%d"
 				% [str(fsm != null and fsm.resources_scanned), 0 if fsm == null else fsm.charts_index.size()],
-				"FavoriteMGR")
+				"FavoriteManager")
 		EvtBus.favorites_updated.emit()
 		return
 
@@ -126,8 +126,8 @@ func _validate_favorites() -> void:
 				canonical_ids.append(key)
 		fav.midi_ids = canonical_ids
 		if fav.midi_ids.size() != original_size:
-			GLogger.info("Favorite '%s': pruned %d stale chart reference(s)"
-					% [fav.name, original_size - fav.midi_ids.size()], "FavoriteMGR")
+			GLogger.info("收藏夹 '%s' 清理了 %d 条失效谱面引用"
+					% [fav.name, original_size - fav.midi_ids.size()], "FavoriteManager")
 			changed = true
 	if changed:
 		_save_favorites()

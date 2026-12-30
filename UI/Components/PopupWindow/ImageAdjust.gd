@@ -360,7 +360,7 @@ func _init_image_controls_from_theme(view_name: String) -> void:
 	var cover_blur := 0.8
 	var cover_style := ViewBackground.DEFAULT_COVER_STYLE
 
-	if not view_name.is_empty() and ThemeMGR:
+	if not view_name.is_empty():
 		var bg := ThemeMGR.get_view_background(view_name)
 		bg_type_str = String(bg.get("type", bg_type_str))
 		image_path = String(bg.get("image_path", image_path))

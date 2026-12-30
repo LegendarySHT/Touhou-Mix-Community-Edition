@@ -85,7 +85,7 @@ func _ready() -> void:
 	EvtBus.online_state_changed.connect(_on_online_state_changed)
 	EvtBus.score_uploaded.connect(_on_score_uploaded)
 	EvtBus.score_upload_failed.connect(_on_score_upload_failed)
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 	# 汇总行文案由本列表按当前语言预翻译，关闭自动翻译避免二次翻译
 	if _stats_label != null:
@@ -129,21 +129,21 @@ func _setup_vlist() -> void:
 func _on_score_row_ready(node: Control) -> void:
 	var item = node
 	if item == null or not item.has_method("setup_score"):
-		GLogger.warning("ScoreList: 排行榜列表项类型不符", "MidiView")
+		GLogger.warning("排行榜列表项类型不符", "ScoreList")
 		return
 	item.detail_requested.connect(_on_score_detail_requested)
 
 func _on_score_row_bind(node: Control, idx: int) -> void:
 	var item = node
 	if item == null or not item.has_method("setup_score"):
-		GLogger.warning("ScoreList: 排行榜列表项类型不符", "MidiView")
+		GLogger.warning("排行榜列表项类型不符", "ScoreList")
 		return
 	if idx < 0 or idx >= _rows.size():
-		GLogger.warning("ScoreList: 排行榜列表项索引越界 (%d)" % idx, "MidiView")
+		GLogger.warning("排行榜列表项索引越界: %d" % idx, "ScoreList")
 		return
 	var raw: Variant = _rows[idx]
 	if not (raw is Dictionary):
-		GLogger.warning("ScoreList: 排行榜列表项数据格式错误 (%d)" % idx, "MidiView")
+		GLogger.warning("排行榜列表项数据格式错误: %d" % idx, "ScoreList")
 		return
 	_apply_score_row(item, raw as Dictionary, idx)
 
@@ -364,6 +364,8 @@ func load_scores(midi: MidiData) -> void:
 	_loading = false
 
 	if not result.get("ok", false):
+		GLogger.warning("加载排行榜失败: midi=%s error=%s" % [
+			midi.file_hash, str(result.get("error", ""))], "ScoreList")
 		_fail_stats(_STATS_UNAVAILABLE)
 		if not _cache_rendered:
 			_show_message("加载失败")
@@ -460,16 +462,16 @@ func _load_more_page() -> void:
 		return  # 切谱面/刷新后旧请求作废，load_scores 已重置状态
 	_loading_more = false
 	if not result.get("ok", false):
-		GLogger.warning("ScoreList: 加载下一页失败 offset=%d: %s" % [
-			offset, str(result.get("error", ""))], "MidiView")
+		GLogger.warning("加载下一页失败: offset=%d error=%s" % [
+			offset, str(result.get("error", ""))], "ScoreList")
 		return
 	var data = result.get("data")
 	if not (data is Dictionary):
-		GLogger.warning("ScoreList: 下一页数据格式错误 offset=%d" % offset, "MidiView")
+		GLogger.warning("下一页数据格式错误: offset=%d" % offset, "ScoreList")
 		return
 	var scores_raw = data.get("scores", [])
 	if not (scores_raw is Array):
-		GLogger.warning("ScoreList: 下一页 scores 字段格式错误 offset=%d" % offset, "MidiView")
+		GLogger.warning("下一页 scores 字段格式错误: offset=%d" % offset, "ScoreList")
 		return
 	var page_scores: Array = scores_raw
 	if page_scores.is_empty():
@@ -504,6 +506,8 @@ func _load_stats(midi_hash: String, request_version: int) -> void:
 			_cached_stats_text = ""
 			_set_stats_placeholder(_STATS_EMPTY)
 		else:
+			GLogger.warning("加载成绩统计失败: midi=%s error=%s" % [
+				midi_hash, str(result.get("error", ""))], "ScoreList")
 			_fail_stats(_STATS_UNAVAILABLE)
 		return
 	var data: Variant = result.get("data")
@@ -602,7 +606,7 @@ func clear_items() -> void:
 ## 点击排行榜条目：从条目矩形展开成绩详情弹窗
 func _on_score_detail_requested(record: Dictionary, source_rect: Rect2) -> void:
 	if PopupWindow.instance == null:
-		GLogger.warning("ScoreList: PopupWindow 实例不可用，无法打开成绩详情")
+		GLogger.warning("PopupWindow 实例不可用，无法打开成绩详情", "ScoreList")
 		return
 	PopupWindow.instance.show_score_detail(record, source_rect)
 

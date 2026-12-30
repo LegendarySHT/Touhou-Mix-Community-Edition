@@ -49,7 +49,7 @@ func _ensure_file_dialog() -> FileDialog:
 func on_vocal_import_btn_pressed() -> void:
 	var current_midi_data = _track_view.current_midi_data
 	if not current_midi_data:
-		push_warning("[TrackView] No MIDI data loaded, cannot import vocal file")
+		GLogger.warning("未加载 MIDI 数据，无法导入人声文件", "VocalTrackController")
 		return
 
 	# 惰性创建 FileDialog（首次调用时初始化，之后复用）
@@ -62,7 +62,7 @@ func on_vocal_import_btn_pressed() -> void:
 
 	if chart_folder.is_empty() or chart_folder.begins_with("res://"):
 		if chart_folder.is_empty():
-			push_warning("[TrackView] Cannot locate chart folder for MIDI: %s" % chart_id)
+			GLogger.warning("未找到 MIDI 对应曲包目录: %s" % chart_id, "VocalTrackController")
 		# 回退/内置谱面：文件对话框从用户 Charts 目录开始浏览，导入时再 copy-on-write
 		chart_folder = FileSystemManager.CHARTS_DIR
 
@@ -75,7 +75,7 @@ func on_vocal_import_btn_pressed() -> void:
 	# 显示对话框（对于原生对话框，直接调用popup_centered_clamped）
 	file_dialog.popup_centered_clamped(Vector2(1024, 768), 0.7)
 
-	GLogger.info("Opening vocal import dialog at: %s" % chart_folder, "TrackView")
+	GLogger.info("打开人声导入对话框，目录: %s" % chart_folder, "VocalTrackController")
 
 
 ## 检查文件名扩展名是否为有效音频格式
@@ -110,7 +110,7 @@ func on_vocal_file_selected(file_path: String) -> void:
 
 	var current_midi_data = _track_view.current_midi_data
 	if not current_midi_data:
-		push_warning("[TrackView] No MIDI data loaded, cannot import vocal file")
+		GLogger.warning("未加载 MIDI 数据，无法导入人声文件", "VocalTrackController")
 		return
 
 	# 获取目标曲包文件夹
@@ -119,15 +119,14 @@ func on_vocal_file_selected(file_path: String) -> void:
 	var chart_folder = filesystem_mgr.get_chart_folder_path(chart_id)
 
 	if chart_folder.is_empty():
-		push_warning("[TrackView] Cannot locate chart folder for MIDI: %s" % chart_id)
-		GLogger.warning("Cannot locate chart folder for MIDI: %s" % chart_id, "TrackView")
+		GLogger.warning("未找到 MIDI 对应曲包目录: %s" % chart_id, "VocalTrackController")
 		return
 
 	# 内置谱面只读，先复制到用户 Charts 目录形成可写覆盖层
 	if chart_folder.begins_with("res://"):
 		var writable_folder: String = filesystem_mgr.ensure_writable_chart_folder(chart_folder.get_file())
 		if writable_folder.is_empty():
-			GLogger.error("Cannot prepare writable chart folder for vocal import: %s" % chart_id, "TrackView")
+			GLogger.error("无法准备可写曲包目录，无法导入人声: %s" % chart_id, "VocalTrackController")
 			return
 		chart_folder = writable_folder
 
@@ -135,20 +134,18 @@ func on_vocal_file_selected(file_path: String) -> void:
 	if not DirAccess.dir_exists_absolute(chart_folder):
 		var error = DirAccess.make_dir_absolute(chart_folder)
 		if error != OK:
-			push_error("[TrackView] Failed to create chart folder: %s (error code: %d)" % [chart_folder, error])
-			GLogger.error("Failed to create chart folder: %s" % chart_folder, "TrackView")
+			GLogger.error("创建曲包目录失败: %s (错误码 %d)" % [chart_folder, error], "VocalTrackController")
 			return
 
 	# 读取源文件
 	var src_file = FileAccess.open(selected_file, FileAccess.READ)
 	if src_file == null:
-		push_error("[TrackView] Failed to open file: %s" % selected_file)
-		GLogger.error("Failed to open audio file: %s" % selected_file, "TrackView")
+		GLogger.error("打开音频文件失败: %s" % selected_file, "VocalTrackController")
 		return
 
 	var file_size = src_file.get_length()
 	if file_size < 1024:
-		push_error("[TrackView] Audio file too small: %d bytes" % file_size)
+		GLogger.error("音频文件过小，无法导入: %s (%d 字节)" % [selected_file, file_size], "VocalTrackController")
 		src_file.close()
 		return
 
@@ -163,8 +160,7 @@ func on_vocal_file_selected(file_path: String) -> void:
 		# Android SAF 无法直接拿到文件名，用 magic bytes 检测格式
 		var ext := detect_audio_format(buffer)
 		if ext.is_empty():
-			push_warning("[TrackView] Cannot detect audio format from content: %s" % selected_file)
-			GLogger.warning("Cannot detect audio format from content URI", "TrackView")
+			GLogger.warning("无法从内容 URI 识别音频格式: %s" % selected_file, "VocalTrackController")
 			return
 		source_file_name = chart_id + "_vocal." + ext
 
@@ -173,7 +169,7 @@ func on_vocal_file_selected(file_path: String) -> void:
 	# 写入本地文件
 	var dst_file = FileAccess.open(destination_path, FileAccess.WRITE)
 	if dst_file == null:
-		push_error("[TrackView] Failed to create destination file: %s" % destination_path)
+		GLogger.error("创建目标音频文件失败: %s" % destination_path, "VocalTrackController")
 		return
 
 	dst_file.store_buffer(buffer)
@@ -194,8 +190,7 @@ func on_vocal_file_selected(file_path: String) -> void:
 	if midi_playback_manager and midi_playback_manager.is_playing:
 		midi_playback_manager.start_vocal_playback()
 
-	GLogger.info("Vocal file imported successfully: %s -> %s" % [selected_file, destination_path], "TrackView")
-	GLogger.info("Vocal file imported to: %s" % destination_path, "VocalTrackController")
+	GLogger.info("人声文件导入成功: %s -> %s" % [selected_file, destination_path], "VocalTrackController")
 
 
 ## 人声启用/禁用按钮回调
@@ -226,10 +221,10 @@ static func resolve_vocal_path(midi_data: MidiData) -> String:
 	# 检查是否已有保存的人声文件路径
 	if not midi_data.vocal_file_path.is_empty():
 		if FileAccess.file_exists(midi_data.vocal_file_path):
-			GLogger.info("Vocal file restored from saved config: %s" % midi_data.vocal_file_path, "TrackView")
+			GLogger.info("已从保存的配置恢复人声文件: %s" % midi_data.vocal_file_path, "VocalTrackController")
 			return midi_data.vocal_file_path
 		# 如果保存的路径已不存在，继续扫描
-		GLogger.warning("Saved vocal file no longer exists: %s" % midi_data.vocal_file_path, "TrackView")
+		GLogger.warning("已保存的人声文件不存在: %s" % midi_data.vocal_file_path, "VocalTrackController")
 		midi_data.vocal_file_path = ""
 
 	# 从 FileSystemManager 的反向索引查找对应谱面（O(1)，统一匹配 id / file_hash / hash）
@@ -241,7 +236,7 @@ static func resolve_vocal_path(midi_data: MidiData) -> String:
 	var indexed_vocal := "" if filesystem_mgr == null else filesystem_mgr.get_vocal_path(chart_id)
 	if not indexed_vocal.is_empty():
 		midi_data.vocal_file_path = indexed_vocal
-		GLogger.info("Vocal file resolved from index: %s" % indexed_vocal, "TrackView")
+		GLogger.info("通过索引定位到人声文件: %s" % indexed_vocal, "VocalTrackController")
 		return indexed_vocal
 
 	var lookup = filesystem_mgr.lookup_chart(chart_id)
@@ -250,13 +245,13 @@ static func resolve_vocal_path(midi_data: MidiData) -> String:
 		var audio_path = metadata.audio_path
 		if not audio_path.is_empty() and FileAccess.file_exists(audio_path):
 			midi_data.vocal_file_path = audio_path
-			GLogger.info("Vocal file detected from chart metadata: %s" % audio_path, "TrackView")
+			GLogger.info("从谱面元数据检测到人声文件: %s" % audio_path, "VocalTrackController")
 			return audio_path
 		elif not audio_path.is_empty():
-			GLogger.warning("Vocal file in chart metadata no longer exists: %s" % audio_path, "TrackView")
+			GLogger.warning("谱面元数据中的人声文件不存在: %s" % audio_path, "VocalTrackController")
 
 	# 未找到人声文件
-	GLogger.info("No vocal file found for MIDI: %s" % chart_id, "TrackView")
+	GLogger.info("未找到 MIDI 对应的人声文件: %s" % chart_id, "VocalTrackController")
 	return ""
 
 

@@ -188,13 +188,13 @@ func _on_view_ready() -> void:
 	# 歌曲/谱面名称、作者与难度为业务数据，关闭自动翻译原样显示
 	for node in [%Album, %Song, %Artist, %MidiName, %MidiAuthor, %Difficulty]:
 		(node as Control).auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 	_load_lane_parameters()
 	_load_note_skin_setting()
 
 	if playback_mgr == null:
-		push_error("PlaybackDisplay not initialized!")
+		GLogger.error("PlaybackDisplay 未初始化，无法创建打歌会话", "PlayView")
 		return
 	_play_session = PlaySessionLib.new(playback_mgr)
 	_play_menu = PlayPauseMenuLib.new(%CenterBackground, %PauseMenu)
@@ -339,7 +339,7 @@ func _process(delta: float) -> void:
 		if _limit_retry_elapsed >= LIMIT_RETRY_DELAY_SEC:
 			_limit_retry_active = false
 			_limit_retry_elapsed = 0.0
-			GLogger.info("Limit retry animation finished, restarting", "PlayView")
+			GLogger.info("限制失败重试动画结束，重新开局", "PlayView")
 			_prepare_game()
 		return
 	# 暂停中音频栈崩溃：设备看门狗会修复音频桥并发 audio_device_recovered，
@@ -400,7 +400,7 @@ func _process(delta: float) -> void:
 							or (backend_ms > 0.0 and current_time >= backend_ms - 100.0)
 					if at_end:
 						if playback_mgr and playback_mgr.is_audio_output_failed():
-							GLogger.warning("Playback position stalled at end %.1fms, awaiting audio recovery" % current_time, "PlayView")
+							GLogger.warning("播放位置停滞在末尾 %.1fms，等待音频恢复" % current_time, "PlayView")
 							_on_audio_output_lost(-1)
 					elif OS.get_name() == "Android":
 						# 安卓设备被系统打断（来电/切后台/被别的应用抢音频焦点）。
@@ -417,15 +417,15 @@ func _process(delta: float) -> void:
 						if playback_mgr and playback_mgr.is_playing:
 							# 就地恢复成功：不打断玩家，硬锚定统一游玩钟后继续
 							_game_clock_needs_anchor = true
-							GLogger.info("Audio stall recovered in place, continuing playback", "PlayView")
+							GLogger.info("音频停滞已就地恢复，继续播放", "PlayView")
 						else:
 							# 真的起不来：弹暂停并记下"是我们的自动暂停"，等焦点归还或用户继续。
 							# 标记只在真的暂停成功时置位，否则曲终后会被误判成待恢复。
 							if _auto_pause_on_background("audio_interrupted"):
 								_interrupted_pause = true
-							GLogger.info("Audio stall: paused and awaiting focus regain / user resume", "PlayView")
+							GLogger.info("音频停滞: 已暂停，等待焦点归还或用户继续", "PlayView")
 					else:
-						GLogger.warning("Playback position stalled at %.1fms, awaiting audio recovery" % current_time, "PlayView")
+						GLogger.warning("播放位置停滞于 %.1fms，等待音频恢复" % current_time, "PlayView")
 						_on_audio_output_lost(-1)
 			else:
 				_position_stall_frames = 0
@@ -468,11 +468,11 @@ func _apply_input_low_latency(enable: bool) -> void:
 		_saved_accumulated_input = Input.use_accumulated_input
 		Input.use_accumulated_input = false
 		_accumulated_input_override_active = true
-		GLogger.info("Input accumulation disabled for low-latency touch", "PlayView")
+		GLogger.debug("已关闭输入的累积处理以降低触摸延迟", "PlayView")
 	elif not enable and _accumulated_input_override_active:
 		Input.use_accumulated_input = _saved_accumulated_input
 		_accumulated_input_override_active = false
-		GLogger.info("Input accumulation restored to %s" % _saved_accumulated_input, "PlayView")
+		GLogger.debug("已恢复输入的累积处理: %s" % str(_saved_accumulated_input), "PlayView")
 
 func get_lane_count() -> int:
 	if _replay_lane_count_override > 0:
@@ -580,7 +580,6 @@ func _on_state_changed(_oldState: UIStateManager.UIState, state: UIStateManager.
 	if enable:
 		# 每次重新进入打歌页都允许再次退出（同一节点会跨局复用）
 		_is_quitting = false
-		GLogger.info("Node: %s , ProcessMode: %s" % [self.name, enable], "PlayView")
 		# 从设置界面切回时，背景配置可能已变更，重新应用 play 背景（含 cover 模式烘焙）
 		if _oldState == UIStateManager.UIState.SETTINGS_VIEW and current_midi != null:
 			bg.set_cover(ServiceHub.fs.get_cover_by_midiData(current_midi), _midi_key(current_midi))
@@ -621,7 +620,7 @@ func _on_config_changed(key: String, value: Variant) -> void:
 		var auto_enabled = int(value) == 1
 		flow_area.auto_mode = auto_enabled
 		%AutoLabel.visible = auto_enabled
-		GLogger.info("PlayView auto mode changed: %s" % ("ON" if auto_enabled else "OFF"), "PlayView")
+		GLogger.debug("auto_mode 已切换为 %s" % ("开启" if auto_enabled else "关闭"), "PlayView")
 		return
 
 	if key == "performing_mode":
@@ -639,18 +638,18 @@ func _on_config_changed(key: String, value: Variant) -> void:
 			# 演奏模式开启：重新应用手动控制notes标记（数据在 C# 端，经访问器读取）
 			if playback_mgr and key_sequence_mgr != null and key_sequence_mgr.seq_count() > 0:
 				playback_mgr.set_manual_control_from_core(key_sequence_mgr)
-				GLogger.info("Performing mode ON: reapplied manual control notes (%d)" % key_sequence_mgr.manual_count(), "PlayView")
+				GLogger.debug("演奏模式开启，重新应用手动控制音符 (%d)" % key_sequence_mgr.manual_count(), "PlayView")
 		else:
 			# 演奏模式关闭：清除手动控制notes标记，恢复全自动播放
 			if playback_mgr:
 				playback_mgr.clear_manual_control_notes()
-				GLogger.info("Performing mode OFF: cleared manual control notes", "PlayView")
+				GLogger.debug("演奏模式关闭，已清除手动控制音符", "PlayView")
 
 
 func _load_note_skin_setting() -> void:
 	# 如果 FileSystemManager 还未完成资源扫描，等待扫描完成
 	if ServiceHub.fs and not ServiceHub.fs.resources_scanned:
-		GLogger.info("Waiting for FileSystemManager to scan resources...", "PlayView")
+		GLogger.debug("等待 FileSystemManager 扫描资源完成", "PlayView")
 		if not ServiceHub.fs.resources_ready.is_connected(_on_skin_resources_ready):
 			ServiceHub.fs.resources_ready.connect(_on_skin_resources_ready)
 		return
@@ -666,7 +665,7 @@ func _do_load_note_skin() -> void:
 
 	# 应用皮肤
 	flow_area.load_note_skin(skin_name)
-	GLogger.info("Loaded note skin: %s" % skin_name, "PlayView")
+	GLogger.debug("打歌页已加载音符皮肤: %s" % skin_name, "PlayView")
 
 ## 根据当前皮肤的 random_color 配置生成随机颜色并推送到 FlowArea
 ## 仅在 custom_color 主开关 + 该类型 enable_color + random_color 均开启时生成
@@ -695,7 +694,7 @@ func _regenerate_random_note_colors() -> void:
 			# （饱和 <1 的粉彩色三个通道都 >0，同色光效叠加会往白里走）
 			random_colors[key] = Color.from_hsv(randf(), 1.0, 1.0)
 	flow_area.set_random_colors(random_colors, false)
-	GLogger.info("Generated random note colors: %s" % str(random_colors.keys()), "PlayView")
+	GLogger.debug("已生成随机音符颜色: %s" % str(random_colors.keys()), "PlayView")
 
 ## 根据全局设置（非键盘模式 + 皮肤 custom_color 关闭时生效）生成随机调色板并推送到 FlowArea
 ## 必须在 flow_area.init_flow_area() 之前调用，使新音符按新颜色生成
@@ -707,7 +706,7 @@ func _regenerate_global_random_colors() -> void:
 	var unified := ServiceHub.config.get_int("sync_color_across_block_type", 0) == 1
 	var palette := NoteColorPalette.generate(unified)
 	flow_area.set_random_colors(palette, true)
-	GLogger.info("Generated global random note colors: %s" % str(palette.keys()), "PlayView")
+	GLogger.debug("已生成全局随机音符颜色: %s" % str(palette.keys()), "PlayView")
 
 ## 是否处于游玩冻结态（准备、等待继续或暂停菜单打开）：FlowArea/HUD 据此冻结表现与输入。
 var is_pause: bool = false:
@@ -717,7 +716,7 @@ var is_pause: bool = false:
 		_last_playback_position = -1.0
 		_position_stall_frames = 0
 		if _play_session == null:
-			GLogger.warning("Pause state changed before play session initialized", "PlayView")
+			GLogger.warning("打歌会话尚未初始化，忽略暂停状态变更", "PlayView")
 			return
 		if was_pause == is_pause:
 			return
@@ -760,10 +759,10 @@ func _resume_from_pause_menu() -> void:
 				playback_mgr.evaluate_audio_device_health("menu_resume")
 		GamePhase.IDLE:
 			_play_menu.close(true)
-			GLogger.warning("Pause menu resumed without an active game", "PlayView")
+			GLogger.warning("暂停菜单继续时没有进行中的对局", "PlayView")
 		_:
 			_play_menu.close(true)
-			GLogger.warning("Unexpected phase on menu resume: %s" % str(_phase), "PlayView")
+			GLogger.warning("暂停菜单继续时处于意外阶段: %s" % str(_phase), "PlayView")
 
 ## 打开暂停菜单：冻结流程并显示遮罩与按钮。
 func _show_pause_menu() -> void:
@@ -775,7 +774,7 @@ func _enter_ready_wait(reason: String) -> void:
 	_phase = GamePhase.READY_WAIT
 	_play_menu.mark_ready_panel_inactive()
 	is_pause = true
-	GLogger.info("Preparation ready, awaiting resume (%s)" % reason, "PlayView")
+	GLogger.info("准备已就绪，等待继续 (%s)" % reason, "PlayView")
 
 ## 准备阶段结束，启动预卷并进入游玩。
 func _start_game_from_ready(stage: String) -> void:
@@ -864,19 +863,19 @@ func _auto_pause_on_background(reason: String) -> bool:
 		if _replay_ended or _replay_paused:
 			return false
 		_set_replay_paused(true)
-		GLogger.info("Replay auto paused by background event: %s" % reason, "PlayView")
+		GLogger.debug("回放因后台事件自动暂停: %s" % reason, "PlayView")
 		return true
 	# 准备阶段自动暂停同样只打开菜单，准备完成后由就绪检查等待继续
 	if _phase == GamePhase.PREPARING:
 		_show_pause_menu()
-		GLogger.info("Auto pause triggered during preparation: %s" % reason, "PlayView")
+		GLogger.debug("准备阶段触发自动暂停: %s" % reason, "PlayView")
 		return true
 	if is_pause:
 		return false
 	if playback_mgr and not playback_mgr.is_playing:
 		return false
 	_show_pause_menu()
-	GLogger.info("Auto pause triggered by background event: %s" % reason, "PlayView")
+	GLogger.debug("后台事件触发自动暂停: %s" % reason, "PlayView")
 	return true
 
 ## 音频输出设备失效：强制暂停并压住结算，等待设备恢复后继续。
@@ -889,7 +888,7 @@ func _on_audio_output_lost(reason: int) -> void:
 		if not _replay_paused:
 			_set_replay_paused(true)
 			_interrupted_pause = true
-			GLogger.warning("Replay audio output lost (reason=%d), paused until recovery" % reason, "PlayView")
+			GLogger.warning("回放音频输出丢失 (reason=%d)，已暂停等待恢复" % reason, "PlayView")
 		# 暂停态下由 C# 修复输出设备，恢复后经 audio_device_recovered 自动续播
 		if playback_mgr != null:
 			playback_mgr.evaluate_audio_device_health("output_lost")
@@ -904,7 +903,7 @@ func _on_audio_output_lost(reason: int) -> void:
 		if _audio_recovery_wait_sec < 0.0:
 			_audio_recovery_wait_sec = 0.0
 		return
-	GLogger.warning("Audio output lost (reason=%d), pausing gameplay until recovery" % reason, "PlayView")
+	GLogger.warning("音频输出丢失 (reason=%d)，暂停游玩等待恢复" % reason, "PlayView")
 	_audio_recovery_wait_sec = 0.0
 	if _auto_pause_on_background("audio_output_lost"):
 		_interrupted_pause = true
@@ -919,10 +918,11 @@ func _on_audio_output_recovered(_rebuilt: bool) -> void:
 		if _interrupted_pause and _replay_paused and not _replay_ended:
 			_interrupted_pause = false
 			_set_replay_paused(false)
+			GLogger.info("回放音频输出已恢复，继续回放", "PlayView")
 		return
 	if not _interrupted_pause or not _play_session.is_active() or not is_pause:
 		return
-	GLogger.info("Audio output recovered, resuming gameplay", "PlayView")
+	GLogger.info("音频输出已恢复，继续游玩", "PlayView")
 	_resume_after_interruption("output_recovered", false)
 
 ## 音频中断恢复后统一收起暂停菜单并解除传输暂停。
@@ -960,7 +960,7 @@ func _on_audio_focus_changed(state: int) -> void:
 				if _play_menu.is_open():
 					_resume_from_pause_menu()
 			return
-		GLogger.info("Audio focus regained: resuming playback", "PlayView")
+		GLogger.info("音频焦点已归还，继续播放", "PlayView")
 		_resume_after_interruption("focus_gain", true)
 		return
 
@@ -983,11 +983,11 @@ func _begin_replay_recording() -> void:
 		return
 	var generation := key_sequence_mgr.get_current_generation_snapshot()
 	if generation.is_empty():
-		GLogger.warning("Replay recording skipped: generation snapshot is empty", "Replay")
+		GLogger.warning("回放录制跳过: 生成快照为空", "PlayView")
 		return
 	var chart_fingerprint := key_sequence_mgr.get_current_chart_fingerprint()
 	if chart_fingerprint.is_empty():
-		GLogger.warning("Replay recording skipped: generated chart fingerprint is empty", "Replay")
+		GLogger.warning("回放录制跳过: 谱面指纹为空", "PlayView")
 		return
 	var recorder := ReplayRecorderNative.new()
 	var client_version := ""
@@ -1005,7 +1005,6 @@ func _begin_replay_recording() -> void:
 		flow_area.get_judge_state_json()
 	)
 	if not started:
-		GLogger.warning("Replay recording failed to start: %s" % recorder.GetLastError(), "Replay")
 		return
 	_replay_recorder = recorder
 	flow_area.set_replay_recorder(recorder)
@@ -1024,13 +1023,13 @@ func _is_replay_diagnostics_enabled() -> bool:
 func _dump_replay_chart_diagnostic(generation: Dictionary, chart_fingerprint: String) -> void:
 	var chart_dir := ReplayDiagnosticsLib.get_dir_path()
 	if not PathHelper.ensure_dir_exists(chart_dir):
+		GLogger.warning("回放谱面诊断目录创建失败: %s" % chart_dir, "PlayView")
 		return
 	var nonce := Time.get_ticks_usec()
 	var file_name := ReplayDiagnosticsLib.build_chart_file_name(
 		current_midi.file_hash, chart_fingerprint, nonce)
 	var chart_path := chart_dir.path_join(file_name)
 	if not key_sequence_mgr.dump_current_chart_array(chart_path):
-		GLogger.warning("Replay chart diagnostic failed: %s" % chart_path, "Replay")
 		return
 	var meta := {
 		"midiHash": current_midi.file_hash,
@@ -1050,10 +1049,12 @@ func _dump_replay_chart_diagnostic(generation: Dictionary, chart_fingerprint: St
 	if runtime_meta is Dictionary:
 		meta["runtime"] = runtime_meta
 	var meta_file := FileAccess.open(chart_path.get_basename() + ".json", FileAccess.WRITE)
-	if meta_file != null:
-		meta_file.store_string(JSON.stringify(meta))
-		meta_file.close()
-	GLogger.info("Replay chart diagnostic saved: %s" % chart_path, "Replay")
+	if meta_file == null:
+		GLogger.warning("回放谱面诊断元数据写入失败: %s (错误码 %d)" % [chart_path.get_basename() + ".json", FileAccess.get_open_error()], "PlayView")
+		return
+	meta_file.store_string(JSON.stringify(meta))
+	meta_file.close()
+	GLogger.info("回放谱面诊断已保存: %s" % chart_path, "PlayView")
 
 func _discard_replay_recording() -> void:
 	if flow_area != null:
@@ -1073,7 +1074,7 @@ func _finalize_replay_recording(snapshot: Dictionary) -> void:
 	var midi_path := current_midi.midi_file_path if current_midi != null else ""
 	var midi_bytes := FileAccess.get_file_as_bytes(midi_path)
 	if midi_bytes.is_empty():
-		GLogger.warning("Replay finalize failed: cannot read MIDI %s" % midi_path, "Replay")
+		GLogger.warning("回放收尾失败: 无法读取 MIDI %s" % midi_path, "PlayView")
 		recorder.Abort()
 		_pending_replay_blob = PackedByteArray()
 		_pending_replay_self_check = {}
@@ -1086,8 +1087,6 @@ func _finalize_replay_recording(snapshot: Dictionary) -> void:
 		"configFingerprint": str(result.get("configFingerprint", "")),
 	}
 	if not bool(result.get("ok", false)):
-		var error := str(result.get("error", recorder.GetLastError()))
-		GLogger.warning("Replay finalize failed: %s" % error, "Replay")
 		_pending_replay_blob = PackedByteArray()
 		return
 	_pending_replay_blob = result.get("replay", PackedByteArray())
@@ -1106,18 +1105,21 @@ func _finalize_replay_recording(snapshot: Dictionary) -> void:
 		Time.get_ticks_usec(),
 		_is_replay_diagnostics_enabled())
 	if not diagnostic_path.is_empty():
-		GLogger.info("Replay diagnostic saved: %s" % diagnostic_path, "Replay")
+		GLogger.info("回放诊断已保存: %s" % diagnostic_path, "PlayView")
 	if bool(result.get("selfCheckOk", false)):
-		GLogger.info("Replay self-check passed: midi=%s events=%d bytes=%d chart=%s config=%s" % [
-			current_midi.file_hash, event_count, compressed_bytes, chart_fp, config_fp], "Replay")
+		GLogger.info("回放自检通过: midi=%s events=%d bytes=%d chart=%s config=%s" % [
+			current_midi.file_hash, event_count, compressed_bytes, chart_fp, config_fp], "PlayView")
 	else:
-		GLogger.warning("Replay self-check failed: midi=%s events=%d bytes=%d chart=%s config=%s diffs=%s" % [
+		GLogger.warning("回放自检未通过: midi=%s events=%d bytes=%d chart=%s config=%s diffs=%s" % [
 			current_midi.file_hash, event_count, compressed_bytes, chart_fp, config_fp,
-			str(result.get("diffs", []))], "Replay")
+			str(result.get("diffs", []))], "PlayView")
 
 func _prepare_game(midi:MidiData = current_midi) -> void:
 	if _replay_active:
 		_exit_replay_state()
+	if midi == null:
+		GLogger.warning("无法开始对局: 未指定谱面", "PlayView")
+		return
 	_game_generation += 1
 	_discard_replay_recording()
 	# 本轮的代次：本方法有多个 await（序列生成 / 准备动画 / 人声预加载），
@@ -1145,7 +1147,6 @@ func _prepare_game(midi:MidiData = current_midi) -> void:
 
 	# 读取“播放准备动画”设置（0=关闭, 1=开启）
 	var play_ready_animation: bool = ServiceHub.config.get_int("play_ready_animation") == 1
-	GLogger.info("Play ready animation: %s" % ("ON" if play_ready_animation else "OFF"), "PlayView")
 	# 歌曲信息面板开始显示的时刻（遮罩期起点，用于动态计算剩余等待时长）
 	var panel_start_ms := Time.get_ticks_msec()
 	# 初始化显示；开启准备动画时显示歌曲信息面板
@@ -1172,7 +1173,7 @@ func _prepare_game(midi:MidiData = current_midi) -> void:
 	# 预解析 MIDI（同步，命中缓存时几乎零开销），
 	# 后续 play_song 直接命中解析缓存，仅做配置应用 + 后端加载
 	if not playback_mgr.ensure_parsed(midi):
-		push_error("Failed to preparse MIDI: " + midi.name)
+		GLogger.error("MIDI 预解析失败: %s" % midi.name, "PlayView")
 	# 加载 MIDI（此时已命中解析缓存，仅做配置应用 + 后端加载）
 	_load_and_convert_midi_notes(midi)
 	# 认领会话所有权：本局由本页驱动，故后端全局信号（midi_finished / 设备类）归本页响应。
@@ -1182,7 +1183,6 @@ func _prepare_game(midi:MidiData = current_midi) -> void:
 	# 新增：从配置读取演奏模式
 	var performing_mode = ServiceHub.config.get_int("performing_mode")
 	play_mode = (performing_mode == 1)
-	GLogger.info("Performing mode: %s" % ("ON" if play_mode else "OFF"), "PlayView")
 
 	# 新增：连接配置变更信号
 	if not EvtBus.config_changed.is_connected(_on_config_changed):
@@ -1204,7 +1204,7 @@ func _prepare_game(midi:MidiData = current_midi) -> void:
 	if sync_threshold == null:
 		sync_threshold = ServiceHub.config.get_int("audio_sync_threshold")
 	playback_mgr.set_sync_threshold(float(sync_threshold))
-	GLogger.info("Audio sync threshold set to %.0f ms" % float(sync_threshold), "PlayView")
+	GLogger.debug("音频同步阈值已设置: %.0fms" % float(sync_threshold), "PlayView")
 
 	# 提前启动 generate_keys 的 worker 线程（主线程筛选音符 + 后台线程跑全量 generate_keys）
 	# 通常 MidiView 已触发过 generate_keys，此处命中缓存直接返回（0ms）
@@ -1222,7 +1222,7 @@ func _prepare_game(midi:MidiData = current_midi) -> void:
 	_begin_replay_recording()
 	_finish_playback_setup()
 	_reuse_session_valid = true
-	GLogger.info("FlowArea prebuilt seq data = %d" % flow_area.get_sequence_count(), "PlayView")
+	GLogger.info("FlowArea 序列数据已构建: %d 条" % flow_area.get_sequence_count(), "PlayView")
 	# 设置进度条最大值
 	%Hud.set_progress_max(current_midi.duration_ms)
 
@@ -1278,7 +1278,7 @@ func _prepare_game(midi:MidiData = current_midi) -> void:
 ## 加载MIDI（不再处理FlowArea初始化，该部分由KeySequenceManager处理）
 func _load_and_convert_midi_notes(midi_data: MidiData) -> void:
 	if playback_mgr == null:
-		push_error("PlaybackDisplay not available!")
+		GLogger.error("PlaybackDisplay 不可用，无法加载谱面", "PlayView")
 		return
 
 	# 打歌一局换曲：统一入口一步完成"载入 + 应用谱面配置 + 装配单曲槽会话（不循环）"。
@@ -1291,26 +1291,27 @@ func _load_and_convert_midi_notes(midi_data: MidiData) -> void:
 	# （没配置才回退全局默认），播放器页音量只属于播放器页会话；同时按音轨启用状态门控发声。
 	if not playback_mgr.play_song(
 			playback_mgr.chart_key_of(midi_data), PlaybackTypesLib.SongMode.PERFORMANCE):
-		push_error("Failed to load MIDI for gameplay")
+		GLogger.error("加载打歌 MIDI 失败: %s" % midi_data.midi_file_path, "PlayView")
 		return
 
-	GLogger.info("MIDI loaded and runtime config applied", "PlayView")
+	GLogger.info("MIDI 已加载并应用运行时配置", "PlayView")
 
 ## 启动游戏序列生成（主线程筛选音符 + 启动 worker 线程跑全量 generate_keys）
 ## 返回 worker task_id（-1 表示未启动/命中缓存/无启用音符，如缺 key_sequence_mgr 或无启用音符）
 ## 生成完成后经 await_generate_keys(task_id) 等待，随后由调用方 build_seq_data 快照平行数组
 func _start_generate_game_sequences(midi_data: MidiData) -> int:
 	if key_sequence_mgr == null:
-		GLogger.warning("KeySequenceManager not available", "PlayView")
+		GLogger.warning("KeySequenceManager 不可用，跳过键序列生成", "PlayView")
 		return -1
 
 	# 音符数据以 SOA 形式存储，parsed_notes 恒为空；改用 has_notes() 判断数据就绪
 	if not midi_data.has_notes():
-		GLogger.warning("No parsed notes available for key generation", "PlayView")
+		GLogger.warning("无可用音符数据，跳过键序列生成: %s" % midi_data.midi_file_path, "PlayView")
 		key_sequence_mgr.clear_sequences()
 		return -1
 
 	if not playback_mgr.ensure_parsed(midi_data):
+		GLogger.warning("MIDI 预解析失败，跳过键序列生成: %s" % midi_data.midi_file_path, "PlayView")
 		key_sequence_mgr.clear_sequences()
 		return -1
 	var path := midi_data.midi_file_path
@@ -1320,7 +1321,7 @@ func _start_generate_game_sequences(midi_data: MidiData) -> int:
 		# 空对语义取决于轨道配置是否已初始化（与 MidiListItem 一致）：
 		# 已初始化 → 用户主动禁用了所有轨道（空局，清序列返回）；未初始化 → 全部启用
 		if midi_data.is_track_config_initialized():
-			GLogger.warning("All (track, channel) pairs disabled", "PlayView")
+			GLogger.warning("所有 (track, channel) 组合均被禁用，跳过键序列生成", "PlayView")
 			key_sequence_mgr.clear_sequences()
 			return -1
 		enabled_indices = MidiCore.GetAllIndices(path)
@@ -1328,7 +1329,7 @@ func _start_generate_game_sequences(midi_data: MidiData) -> int:
 		enabled_indices = MidiCore.GetEnabledIndices(path, midi_data.get_enabled_pair_keys())
 
 	if enabled_indices.is_empty():
-		GLogger.warning("No notes in enabled (track, channel) pairs", "PlayView")
+		GLogger.warning("启用的 (track, channel) 组合中没有音符", "PlayView")
 		key_sequence_mgr.clear_sequences()
 		return -1
 
@@ -1347,7 +1348,7 @@ func _start_generate_game_sequences(midi_data: MidiData) -> int:
 func _is_current_game_gen(gen: int, stage: String) -> bool:
 	if gen == _game_generation:
 		return true
-	GLogger.info("Prepare aborted: superseded by a newer game (%s, gen=%d -> %d)" %
+	GLogger.info("准备流程中止: 已被新一轮开局取代 (%s, gen=%d -> %d)" %
 		[stage, gen, _game_generation], "PlayView")
 	return false
 
@@ -1356,7 +1357,7 @@ func _is_prepare_active(gen: int, stage: String) -> bool:
 	if not _is_current_game_gen(gen, stage):
 		return false
 	if UiStatMGR.current_state != UIStateManager.UIState.PLAY_VIEW:
-		GLogger.info("Prepare aborted: left PLAY_VIEW during %s" % stage, "PlayView")
+		GLogger.info("准备流程中止: 已离开 PLAY_VIEW (%s)" % stage, "PlayView")
 		return false
 	return true
 
@@ -1380,11 +1381,11 @@ func _finish_playback_setup() -> void:
 	if playback_mgr:
 		if play_mode:
 			playback_mgr.set_manual_control_from_core(key_sequence_mgr)
-			GLogger.info("[Performing ON] Submitted notes classification: %d manual, %d auto" %
+			GLogger.debug("演奏模式开启，已提交音符分类: %d 手动, %d 自动" %
 				[manual_count, auto_count], "PlayView")
 		else:
 			playback_mgr.clear_manual_control_notes()
-			GLogger.info("[Performing OFF] Cleared manual control notes: all notes will auto-play (manual=%d, auto=%d)" %
+			GLogger.debug("演奏模式关闭，已清除手动控制音符: 全部自动播放 (manual=%d, auto=%d)" %
 				[manual_count, auto_count], "PlayView")
 
 	# 结算总音符数（长条计 2：头/尾各一次判定）：平行数组快照完成后已确定
@@ -1392,7 +1393,7 @@ func _finish_playback_setup() -> void:
 	if score_calc:
 		score_calc.total_notes = seq_total
 	play_result.total_notes = seq_total
-	GLogger.info("Playback setup finalized: %d judgments (long notes count 2)" % seq_total, "PlayView")
+	GLogger.info("开局装配完成: %d 个判定 (长条计 2)" % seq_total, "PlayView")
 
 ## 判定线偏移合法范围：0 到视口高度，避免越界后下落距离为负
 func _clamp_judge_line_offset(offset: int) -> int:
@@ -1438,8 +1439,8 @@ func _load_lane_parameters() -> void:
 	# 轨道分隔线（仅键盘模式生效）
 	keyboard_lane_separator = config_mgr.get_bool("keyboard_lane_separator", false)
 
-	GLogger.info(
-		"PlayView lane parameters loaded: lane_count=%d, lane_padding=%d, keyboard_mode=%s, lane_tokens=%d" % 
+	GLogger.debug(
+		"轨道参数已加载: lane_count=%d, lane_padding=%d, keyboard_mode=%s, lane_tokens=%d" %
 		[lane_count, lane_padding, str(keyboard_mode), lane_tokens.size()],
 		"PlayView"
 	)
@@ -1465,14 +1466,14 @@ func _on_lane_config_changed(key: String, value: Variant) -> void:
 			judge_line_offset_y = new_offset
 			should_reinit = true
 			flow_area._apply_judge_line_position()
-			GLogger.info("PlayView judge_line_offset_y updated: %d" % judge_line_offset_y, "PlayView")
+			GLogger.debug("judge_line_position 已更新: %d" % judge_line_offset_y, "PlayView")
 
 	if key == "canvas_horizontal_padding":
 		var new_lane_padding = clampi(int(value), 0, 10000)
 		if new_lane_padding != lane_padding:
 			lane_padding = new_lane_padding
 			should_reinit = true
-			GLogger.info("PlayView lane_padding updated: %d" % lane_padding, "PlayView")
+			GLogger.debug("canvas_horizontal_padding 已更新: %d" % lane_padding, "PlayView")
 	
 	match key:
 		"lane_count":
@@ -1482,7 +1483,7 @@ func _on_lane_config_changed(key: String, value: Variant) -> void:
 				# 仅在非键盘模式时需要重初始化轨道显示
 				if not keyboard_mode:
 					should_reinit = true
-				GLogger.info("PlayView lane_count updated: %d" % lane_count, "PlayView")
+				GLogger.debug("lane_count 已更新: %d" % lane_count, "PlayView")
 	
 		"keyboard_mode":
 			if _replay_active:
@@ -1491,7 +1492,7 @@ func _on_lane_config_changed(key: String, value: Variant) -> void:
 			if new_mode != keyboard_mode:
 				keyboard_mode = new_mode
 				should_reinit = true
-				GLogger.info("PlayView keyboard_mode updated: %s" % str(keyboard_mode), "PlayView")
+				GLogger.debug("keyboard_mode 已更新: %s" % str(keyboard_mode), "PlayView")
 	
 		"keyboard_mode_keys":
 			var new_bindings := ConfigParser.parse_lane_bindings(str(value))
@@ -1505,15 +1506,14 @@ func _on_lane_config_changed(key: String, value: Variant) -> void:
 				# 仅在键盘模式时需要重初始化
 				if keyboard_mode:
 					should_reinit = true
-				GLogger.info("PlayView keyboard_mode_keys updated: %d lanes" % lane_tokens.size(),
-					"PlayView")
+				GLogger.debug("keyboard_mode_keys 已更新: %d 个键位" % lane_tokens.size(), "PlayView")
 
 		"keyboard_mode_display_names":
 			key_display_names = ConfigParser.parse_keyboard_display_names(str(value), lane_tokens.size())
 			# 仅在键盘模式时需要重初始化（刷新标签文本）
 			if keyboard_mode:
 				should_reinit = true
-			GLogger.info("PlayView keyboard_mode_display_names updated: %d names" % key_display_names.size(), "PlayView")
+			GLogger.debug("keyboard_mode_display_names 已更新: %d 个名称" % key_display_names.size(), "PlayView")
 
 		"keyboard_alt_color", "keyboard_alt_color_count", "keyboard_alt_colors":
 			var old_alt_color := keyboard_alt_color
@@ -1530,7 +1530,7 @@ func _on_lane_config_changed(key: String, value: Variant) -> void:
 			# 仅键盘模式且颜色配置有变化时重初始化（刷新音符/光束颜色）
 			if keyboard_mode and (keyboard_alt_color != old_alt_color or keyboard_alt_color_count != old_alt_count or keyboard_alt_colors != old_alt_colors):
 				should_reinit = true
-			GLogger.info("PlayView keyboard_alt_color updated: enabled=%s count=%d colors=%s" %
+			GLogger.debug("keyboard_alt_color 已更新: enabled=%s count=%d colors=%s" %
 				[str(keyboard_alt_color), keyboard_alt_color_count, str(keyboard_alt_colors)], "PlayView")
 
 		"keyboard_mode_gap":
@@ -1538,7 +1538,7 @@ func _on_lane_config_changed(key: String, value: Variant) -> void:
 			if new_gap != keyboard_mode_gap:
 				keyboard_mode_gap = new_gap
 				should_reinit = true
-				GLogger.info("PlayView keyboard_mode_gap updated: %d" % keyboard_mode_gap, "PlayView")
+				GLogger.debug("keyboard_mode_gap 已更新: %d" % keyboard_mode_gap, "PlayView")
 
 		"keyboard_lane_separator":
 			var new_sep := int(value) == 1
@@ -1546,7 +1546,7 @@ func _on_lane_config_changed(key: String, value: Variant) -> void:
 				keyboard_lane_separator = new_sep
 				if keyboard_mode:
 					should_reinit = true
-				GLogger.info("PlayView keyboard_lane_separator updated: %s" % str(keyboard_lane_separator), "PlayView")
+				GLogger.debug("keyboard_lane_separator 已更新: %s" % str(keyboard_lane_separator), "PlayView")
 
 		"flash_alpha":
 			beam_alpha = clampf(float(value), 0.0, 1.0)
@@ -1564,7 +1564,7 @@ func _on_lane_config_changed(key: String, value: Variant) -> void:
 func apply_lane_bindings(tokens: Array) -> void:
 	lane_tokens.clear()
 	if tokens.size() > ConfigParser.MAX_LANE_COUNT:
-		GLogger.warning("Lane bindings exceed %d, extra lanes ignored" % ConfigParser.MAX_LANE_COUNT, "PlayView")
+		GLogger.warning("轨道绑定数量超过上限 %d，多余项已忽略 (共 %d 项)" % [ConfigParser.MAX_LANE_COUNT, tokens.size()], "PlayView")
 		for i in range(ConfigParser.MAX_LANE_COUNT):
 			lane_tokens.append(int(tokens[i]))
 	else:
@@ -1598,26 +1598,25 @@ func _reinit_lane_display() -> void:
 	if keyboard_mode and lane_tokens.size() > 0 and lane_tokens.size() <= get_lane_count():
 		%LaneEffect.init_key_display(lane_tokens, key_display_names)
 	
-	GLogger.info("PlayView lane display reinitialized", "PlayView")
+	GLogger.debug("轨道显示已重新初始化: lanes=%d" % get_lane_count(), "PlayView")
 
 ## 从配置加载演奏模式设置
 func _load_play_mode_setting() -> void:
 	var performing_mode = ServiceHub.config.get_int("performing_mode")
 	play_mode = (performing_mode == 1)
-	GLogger.info("PlayView play mode: %s" % ("ON" if play_mode else "OFF"), "PlayView")
 	# 蓝牙输出时自动关闭演奏模式（高延迟下演奏手感不佳）；
 	# 仅当局会话生效（不覆写全局 performing_mode 配置），玩家可在游戏中手动重开
 	if play_mode and ServiceHub.audioBt.is_bluetooth_output() \
 			and ServiceHub.config.get_int("bt_auto_disable_performing_mode") == 1:
 		play_mode = false
-		GLogger.info("Performing mode auto-disabled: bluetooth audio output detected", "PlayView")
+		GLogger.info("检测到蓝牙音频输出，本次会话自动关闭演奏模式", "PlayView")
 
 ## 应用TrackView中保存的MIDI运行时配置（音量、静音、独奏等）
 ## 游戏结束回调
 func _on_game_finished() -> void:
 	# 限制失败演出期间后端若仍排到曲终信号：忽略，本局会由重试流程直接重开
 	if _limit_retry_active:
-		GLogger.info("Game finished ignored: limit retry animation active", "PlayView")
+		GLogger.debug("重试动画进行中，忽略曲终信号", "PlayView")
 		return
 	# 回放模式曲终：停在回放末尾，不进入结算与上传
 	if _replay_active:
@@ -1634,7 +1633,7 @@ func _on_game_finished() -> void:
 	# 记录本次游戏结束开始时的代次，等待期间若用户重试（ _prepare_game 自增代次）则本协程作废
 	var start_generation := _game_generation
 
-	GLogger.info("Game finished!", "PlayView")
+	GLogger.info("对局结束", "PlayView")
 
 	# 【只有本页在驱动这次播放时才允许碰后端】本函数可能被后端全局事件触发，
 	# 而播放器页正在背景播放时那播放不归本页管 —— 停掉它等于把"播完自动下一首"杀死
@@ -1646,7 +1645,7 @@ func _on_game_finished() -> void:
 		# 不归本页管：不碰后端也不跳结算（后端会自行推进下一首）
 		_is_finishing_game = false
 		flow_area.notify_judge_state_changed()
-		GLogger.info("Game finished ignored: session is owned by another view", "PlayView")
+		GLogger.debug("会话归其它视图所有，忽略曲终信号", "PlayView")
 		return
 
 	# 等待所有音符自然消除（被判定或落出屏幕），最长等待10秒
@@ -1693,33 +1692,35 @@ func _on_game_finished() -> void:
 ## 异步上传成绩（失败仅记日志）；未上传时返回空字典
 func _upload_score_async(midi: MidiData, snapshot: Dictionary) -> Dictionary:
 	if midi == null or midi.file_hash.is_empty():
-		GLogger.warning("Score upload skipped: midi is null or file_hash empty (midi=%s hash=%s)" % [str(midi), str(midi.file_hash) if midi else "null"], "PlayView")
+		GLogger.warning("跳过成绩上传: midi 为空或 file_hash 为空 (midi=%s hash=%s)" % [str(midi), str(midi.file_hash) if midi else "null"], "PlayView")
 		return {}
 	if _is_auto_mode_play:
-		GLogger.info("Score upload skipped: auto mode enabled (midi=%s)" % midi.file_hash, "PlayView")
+		GLogger.debug("跳过成绩上传: 自动模式 (midi=%s)" % midi.file_hash, "PlayView")
 		return {}
 	# 本地成绩：无论在线与否都记录（中途退出 W 由 save_local_score 内部过滤）
 	if ServiceHub.score:
 		ServiceHub.score.save_local_score(midi, snapshot)
+	else:
+		GLogger.warning("本地成绩保存跳过: ScoreManager 未就绪 (midi=%s)" % midi.file_hash, "PlayView")
 	# 手动上传模式：不自动上传（结算页改由玩家手动触发；中途退出不做自动补传）
 	if ServiceHub.config != null and ServiceHub.config.get_int("auto_upload_score", 1) != 1:
-		GLogger.info("Score upload skipped: manual mode enabled (midi=%s)" % midi.file_hash, "PlayView")
+		GLogger.debug("跳过成绩上传: 手动上传模式 (midi=%s)" % midi.file_hash, "PlayView")
 		return {}
 	if ServiceHub.net == null or not ServiceHub.net.is_online:
-		GLogger.warning("Score upload skipped: offline (NetManager=%s is_online=%s)" % [str(ServiceHub.net), str(ServiceHub.net.is_online) if ServiceHub.net else "null"], "PlayView")
+		GLogger.warning("跳过成绩上传: 未联网 (NetManager=%s is_online=%s)" % [str(ServiceHub.net), str(ServiceHub.net.is_online) if ServiceHub.net else "null"], "PlayView")
 		return {}
 	if ServiceHub.score == null:
-		GLogger.warning("Score upload skipped: ScoreManager not ready", "PlayView")
+		GLogger.warning("跳过成绩上传: ScoreManager 未就绪", "PlayView")
 		return {}
-	GLogger.info("Score upload starting: midi=%s pp=%s" % [midi.file_hash, str(snapshot.get("pp", 0))], "PlayView")
+	GLogger.info("开始上传成绩: midi=%s pp=%s" % [midi.file_hash, str(snapshot.get("pp", 0))], "PlayView")
 	# 完成事件由 ScoreManager.upload_score 统一发出，调用方离场后也能刷新 MidiView。
 	var result: Dictionary = await ServiceHub.score.upload_score(midi, snapshot)
 	if result.get("ok", false):
-		GLogger.info("Score uploaded: midi=%s pp=%s" % [midi.file_hash, str(snapshot.get("pp", 0))], "PlayView")
+		GLogger.info("成绩上传成功: midi=%s pp=%s" % [midi.file_hash, str(snapshot.get("pp", 0))], "PlayView")
 	elif result.get("skipped", false):
-		GLogger.info("Score upload skipped: chart not found on server (midi=%s)" % midi.file_hash, "PlayView")
+		GLogger.info("跳过成绩上传: 服务端未找到该谱面 (midi=%s)" % midi.file_hash, "PlayView")
 	else:
-		GLogger.warning("Score upload failed: %s (status=%s)" % [result.get("error", "unknown"), str(result.get("status", 0))], "PlayView")
+		GLogger.warning("成绩上传失败: %s (status=%s)" % [result.get("error", "unknown"), str(result.get("status", 0))], "PlayView")
 	return result
 
 ## 外部文件导入开始：打歌中收到导入请求时正常退出打歌页。
@@ -1745,21 +1746,26 @@ func _on_quit_pressed() -> void:
 	# 返回上级界面（_on_state_changed 统一处理 MIDI 停止、音符回收、背景清理等）
 	if not UiStatMGR.go_back():
 		# 无历史可退（异常边界）：放开标记，避免本页退出按钮永久失效
+		GLogger.warning("退出打歌页失败: 无历史页面可退回", "PlayView")
 		_is_quitting = false
 
 ## 中途退出时上传成绩：评级强制 W，cleared=false
 ## 调用方不需要等待；成绩写入后通过 score_uploaded 事件刷新排行榜
 func _upload_score_on_quit() -> void:
 	if current_midi == null or current_midi.file_hash.is_empty():
+		GLogger.warning("中途退出成绩上传跳过: 谱面为空或 file_hash 为空", "PlayView")
 		_discard_replay_recording()
 		return
 	if ServiceHub.net == null or not ServiceHub.net.is_online:
+		GLogger.debug("中途退出成绩上传跳过: 未联网", "PlayView")
 		_discard_replay_recording()
 		return
 	if ServiceHub.score == null:
+		GLogger.warning("中途退出成绩上传跳过: ScoreManager 未就绪", "PlayView")
 		_discard_replay_recording()
 		return
 	if score_calc == null:
+		GLogger.warning("中途退出成绩上传跳过: ScoreCalculator 不可用", "PlayView")
 		_discard_replay_recording()
 		return
 	var snap = score_calc.get_snapshot()
@@ -1781,17 +1787,17 @@ func _upload_score_on_quit() -> void:
 		return
 	var data: Variant = result.get("data", null)
 	if not (data is Dictionary):
-		GLogger.warning("Local replay diagnostic skipped: score upload response has no data", "Replay")
+		GLogger.warning("跳过本地回放诊断: 成绩上传响应缺少 data", "PlayView")
 		return
 	var score_id := int((data as Dictionary).get("id", 0))
 	if score_id <= 0:
-		GLogger.warning("Local replay diagnostic skipped: score id missing", "Replay")
+		GLogger.warning("跳过本地回放诊断: 响应缺少成绩 id", "PlayView")
 		return
 	var saved_path := ReplayDiagnosticsLib.write_local_replay(score_id, local_replay)
 	if saved_path.is_empty():
-		GLogger.warning("Local replay diagnostic write failed: score=%d" % score_id, "Replay")
+		GLogger.warning("本地回放诊断写入失败: score=%d" % score_id, "PlayView")
 	else:
-		GLogger.info("Local replay diagnostic saved: %s" % saved_path, "Replay")
+		GLogger.info("本地回放诊断已保存: %s" % saved_path, "PlayView")
 
 ## 谱面标识（背景封面烘焙的复用判断）
 func _midi_key(midi: MidiData) -> String:
@@ -1838,7 +1844,7 @@ func _init_display(show_ready_animation: bool = true, same_chart: bool = false):
 	var difficulty_id := ServiceHub.config.get_int(DIFFICULTY_CFG_KEY, GameplayPresets.DEFAULT_PRESET_ID)
 	var difficulty_name := GameplayPresets.get_preset_name(GameplayPresets.resolve_id(difficulty_id))
 	if difficulty_name.is_empty():
-		GLogger.warning("无法获取难度预设名称，使用默认显示", "PlayView")
+		GLogger.warning("无法获取难度预设名称 (id=%d)，使用默认显示" % difficulty_id, "PlayView")
 		difficulty_name = "Normal"
 	%Difficulty.text = difficulty_name
 
@@ -1902,10 +1908,10 @@ func _empty_replay_stats() -> Dictionary:
 
 func _on_start_replay_with(payload: Dictionary) -> void:
 	if UiStatMGR.current_state != UIStateManager.UIState.PLAY_VIEW:
-		GLogger.warning("PlayView: 非打歌页状态下收到回放数据，已忽略", "PlayView")
+		GLogger.warning("非打歌页状态下收到回放数据，已忽略", "PlayView")
 		return
 	if payload.is_empty():
-		GLogger.warning("PlayView: 收到空回放数据", "PlayView")
+		GLogger.warning("收到空回放数据，已忽略", "PlayView")
 		return
 	_start_replay(payload)
 
@@ -1918,19 +1924,22 @@ func _start_replay(payload: Dictionary) -> void:
 		exit_hud_edit_mode()
 	_game_generation += 1
 	_discard_replay_recording()
+	if playback_mgr == null:
+		GLogger.error("回放加载失败: PlaybackDisplay 未初始化", "PlayView")
+		return
 
 	var midi_variant: Variant = payload.get("midi")
 	if not (midi_variant is MidiData):
-		GLogger.warning("PlayView: 回放数据缺少谱面", "PlayView")
+		GLogger.warning("回放数据缺少谱面 (midi)", "PlayView")
 		return
 	var midi: MidiData = midi_variant
 	var replay_lane_count := int(payload.get("lane_count", 0))
 	if replay_lane_count <= 0:
-		GLogger.warning("PlayView: 回放轨道数无效: %d" % replay_lane_count, "PlayView")
+		GLogger.warning("回放轨道数无效: %d" % replay_lane_count, "PlayView")
 		return
 	var chart_variant: Variant = payload.get("chart", {})
 	if not (chart_variant is Dictionary):
-		GLogger.warning("PlayView: 回放谱面数据无效", "PlayView")
+		GLogger.warning("回放谱面数据无效 (chart 不是 Dictionary)", "PlayView")
 		return
 
 	var header_variant: Variant = payload.get("header", {})
@@ -2001,13 +2010,13 @@ func _start_replay(payload: Dictionary) -> void:
 	%AutoLabel.visible = false
 
 	if not playback_mgr.ensure_parsed(midi):
-		GLogger.warning("PlayView: 回放谱面解析失败", "PlayView")
+		GLogger.warning("回放谱面解析失败: %s" % midi.midi_file_path, "PlayView")
 		_exit_replay_state()
 		_show_replay_load_failed()
 		return
 	if not playback_mgr.play_song(playback_mgr.chart_key_of(midi),
 			PlaybackTypesLib.SongMode.PERFORMANCE):
-		GLogger.warning("PlayView: 回放加载音频失败", "PlayView")
+		GLogger.warning("回放加载音频失败: %s" % midi.midi_file_path, "PlayView")
 		_exit_replay_state()
 		_show_replay_load_failed()
 		return
@@ -2020,7 +2029,7 @@ func _start_replay(payload: Dictionary) -> void:
 	if is_finite(replay_end_ms) and replay_end_ms > 0.0 and replay_end_ms < _replay_total_ms:
 		_replay_total_ms = replay_end_ms
 	if _replay_total_ms <= 0.0:
-		GLogger.warning("PlayView: 回放总时长无效", "PlayView")
+		GLogger.warning("回放总时长无效: %.1fms" % _replay_total_ms, "PlayView")
 		_exit_replay_state()
 		_show_replay_load_failed()
 		return
@@ -2033,7 +2042,7 @@ func _start_replay(payload: Dictionary) -> void:
 		if vp_w > 0.0 and vp_h > 0.0:
 			src_viewport = Vector2(vp_w, vp_h)
 	else:
-		GLogger.warning("PlayView: 回放缺少判定配置快照，使用本地显示设置", "PlayView")
+		GLogger.warning("回放缺少判定配置快照，使用本地显示设置", "PlayView")
 	flow_area.set_replay_mode(true)
 	var touch_events_variant: Variant = payload.get("touch_events", {})
 	var key_events_variant: Variant = payload.get("key_events", {})
@@ -2041,12 +2050,12 @@ func _start_replay(payload: Dictionary) -> void:
 	if touch_events_variant is Dictionary:
 		touch_events = touch_events_variant
 	else:
-		GLogger.warning("PlayView: 回放触摸事件数据无效，触摸点将不显示", "PlayView")
+		GLogger.warning("回放触摸事件数据无效 (%s)，触摸点将不显示" % type_string(typeof(touch_events_variant)), "PlayView")
 	var key_events: Dictionary = {}
 	if key_events_variant is Dictionary:
 		key_events = key_events_variant
 	else:
-		GLogger.warning("PlayView: 回放按键事件数据无效，按键点将不显示", "PlayView")
+		GLogger.warning("回放按键事件数据无效 (%s)，按键点将不显示" % type_string(typeof(key_events_variant)), "PlayView")
 	flow_area.set_replay_input_events(touch_events, key_events, src_viewport)
 	flow_area.set_replay_touch_points_visible(_replay_touch_points_visible)
 	flow_area.build_replay_sequences(chart_variant as Dictionary, replay_lane_count)
@@ -2088,7 +2097,7 @@ func _start_replay(payload: Dictionary) -> void:
 	is_pause = false
 	playback_mgr.resume()
 	playback_mgr.set_playback_speed(_replay_speed)
-	GLogger.info("Replay started: score=%s total=%.0fms judgments=%d updates=%d" % [
+	GLogger.info("回放已开始: score=%s total=%.0fms judgments=%d updates=%d" % [
 		str(payload.get("score_id", 0)), _replay_total_ms,
 		_replay_judgments.size(), _replay_score_updates.size()], "PlayView")
 
@@ -2097,7 +2106,7 @@ func _show_replay_load_failed() -> void:
 	EvtBus.notify("回放加载失败，请稍后重试")
 	if UiStatMGR.current_state == UIStateManager.UIState.PLAY_VIEW:
 		if not UiStatMGR.go_back():
-			GLogger.warning("Replay load failed and no history to go back", "PlayView")
+			GLogger.warning("回放加载失败且无历史页面可退回", "PlayView")
 
 
 ## 创建回放控制条（全屏设计画布容器，贴底显示），只创建一次。
@@ -2131,7 +2140,7 @@ func _request_exit_replay() -> void:
 		_is_quitting = false
 		return
 	if not UiStatMGR.go_back():
-		GLogger.warning("Replay exit failed: no history to go back", "PlayView")
+		GLogger.warning("退出回放失败: 无历史页面可退回", "PlayView")
 		_is_quitting = false
 		if playback_mgr != null:
 			playback_mgr.stop()
@@ -2174,7 +2183,7 @@ func _exit_replay_state() -> void:
 	if _replay_bar_root != null and is_instance_valid(_replay_bar_root):
 		_replay_bar_root.visible = false
 	if was_active:
-		GLogger.info("Replay exited", "PlayView")
+		GLogger.info("已退出回放", "PlayView")
 
 
 func _process_replay() -> void:
@@ -2204,7 +2213,7 @@ func _process_replay() -> void:
 			_on_replay_finished()
 		else:
 			# 音频意外停止（设备失效等）：暂停并尝试修复设备，恢复后自动续播
-			GLogger.warning("Replay playback stopped unexpectedly at %.1fms" % t, "PlayView")
+			GLogger.warning("回放播放意外停止于 %.1fms" % t, "PlayView")
 			_set_replay_paused(true)
 			_interrupted_pause = true
 			if playback_mgr != null:
@@ -2400,7 +2409,10 @@ func _set_replay_paused(paused: bool) -> void:
 
 ## 曲终后重新起播：后端曲终时已复位速度与 sequencer，需要从指定位置重新装配播放状态。
 func _replay_start_playback_from(start_ms: float) -> void:
-	if not _replay_active or playback_mgr == null:
+	if not _replay_active:
+		return
+	if playback_mgr == null:
+		GLogger.warning("回放重新起播失败: PlaybackDisplay 不可用", "PlayView")
 		return
 	_replay_ended = false
 	_replay_paused = false
@@ -2449,7 +2461,7 @@ func _on_replay_finished() -> void:
 		_replay_bar.set_playing(false)
 		_replay_bar.set_time(total, total)
 		_replay_bar.wake()
-	GLogger.info("Replay finished: score=%d" % int(_replay_stats.get("total_score", 0)), "PlayView")
+	GLogger.info("回放播放结束: score=%d" % int(_replay_stats.get("total_score", 0)), "PlayView")
 
 
 func _apply_replay_claim_stats() -> void:
@@ -2510,7 +2522,7 @@ func _on_limit_failed() -> void:
 	_discard_replay_recording()
 	if playback_mgr:
 		playback_mgr.pause()
-	GLogger.info("Limit mode violated, stopping song for retry animation", "PlayView")
+	GLogger.info("触发限制失败，停止歌曲并播放重试动画", "PlayView")
 
 ## FlowArea 查询入口：本局是否已进入结算流程（结算期间不再触发限制重试）
 func is_finishing_game() -> bool:

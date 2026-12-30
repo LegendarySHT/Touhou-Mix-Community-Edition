@@ -78,7 +78,7 @@ func _ready() -> void:
 	ThemeMGR.register_theme_applier(self)
 	if not get_viewport().size_changed.is_connected(_on_viewport_size_changed):
 		get_viewport().size_changed.connect(_on_viewport_size_changed)
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 	# 资料/概要/提示文本由 I18n 预翻译，关闭自动翻译避免二次翻译
 	for node in [%ProfileLevel, %ProfilePp, %ProfileRank, %ProfileBio,
@@ -505,7 +505,7 @@ func _save_cached_profile() -> void:
 		return
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
-		GLogger.warning("Profile cache write failed: %s" % path, "PlayerInfo")
+		GLogger.warning("公开资料缓存写入失败: %s" % path, "PlayerInfoContent")
 		return
 	f.store_string(JSON.stringify({"users": cache_users}, "\t"))
 	f.close()
@@ -675,7 +675,7 @@ var _hint_is_error: bool = false
 func _on_register_btn_pressed() -> void:
 	var err := OS.shell_open(REGISTER_URL)
 	if err != OK:
-		GLogger.warning("打开注册页失败(%d): %s" % [err, REGISTER_URL], "PlayerInfo")
+		GLogger.warning("打开注册页失败: err=%d url=%s" % [err, REGISTER_URL], "PlayerInfoContent")
 		_show_hint_key("无法打开浏览器，请手动访问 %s", [REGISTER_URL], true)
 		return
 	_show_hint_key("已在浏览器打开注册页，注册完成后回到这里登录即可", [], false)

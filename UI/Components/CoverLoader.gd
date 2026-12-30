@@ -72,7 +72,7 @@ func _ready() -> void:
 		var t := Thread.new()
 		var err := t.start(_thread_loop)
 		if err != OK:
-			GLogger.error("CoverLoader: Failed to start thread %d (err=%d)" % [i, err], "CoverLoader")
+			GLogger.error("启动封面加载线程失败: thread=%d err=%d" % [i, err], "CoverLoader")
 		else:
 			_threads.append(t)
 	set_process(true)
@@ -312,11 +312,11 @@ func _load_image(path: String) -> Image:
 		return null
 
 	if not FileAccess.file_exists(path):
-		call_deferred("_log_warning", "CoverLoader: Cover file not found: %s" % path)
+		call_deferred("_log_warning", "封面文件不存在: %s" % path)
 		return null
 	var img := ImageUtil.load_display_image(path)
 	if img == null:
-		call_deferred("_log_warning", "CoverLoader: Failed to load cover image: %s" % path)
+		call_deferred("_log_warning", "加载封面图片失败: %s" % path)
 	return img
 
 

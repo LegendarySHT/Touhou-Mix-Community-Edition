@@ -46,7 +46,7 @@ func _ready() -> void:
 	%ParticlePreview.add_child(_particle_drawer)
 	_init_particle_preview()
 	_init_value_debounce()
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 
 

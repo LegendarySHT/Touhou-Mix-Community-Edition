@@ -48,7 +48,7 @@ var item_bg: ButtonGroup = null
 
 func _ready() -> void:
 	if not dm or not eb:
-		push_error("SortedMidiView: Missing manager instances")
+		GLogger.error("管理器实例缺失: dm 或 eb 为空", "SortedMidiView")
 		return
 
 	work_state = UIStateManager.UIState.SORTED_VIEW
@@ -110,7 +110,7 @@ func _rebuild_after_enter() -> void:
 ## 加载排序的MIDI列表（重建列表，切换筛选时跳回顶部并播放入场动画）
 func _load_sorted_midis(refectch: bool = true) -> void:
 	if not dm or not se:
-		GLogger.warning("Missing manager instances", "SortedMidiView")
+		GLogger.warning("管理器实例缺失: dm 或 se 为空", "SortedMidiView")
 		return
 
 	if not item_bg:

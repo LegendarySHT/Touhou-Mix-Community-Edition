@@ -24,8 +24,7 @@ func _ready() -> void:
 	# 启动时 FileSystemManager 先从缓存恢复 charts_index 让用户立即操作
 	# 后台校验若发现变化（新增/删除/修改文件夹），清空水合缓存重新加载并 emit data_loaded
 	# 这样 UI 通过已监听的 data_loaded 信号自动刷新，无需额外耦合
-	if EvtBus:
-		EvtBus.charts_cache_validated.connect(_on_charts_cache_validated)
+	EvtBus.charts_cache_validated.connect(_on_charts_cache_validated)
 
 ## charts 缓存校验完成回调
 ## changed=true 表示发现了新增/删除/修改的文件夹，需清空水合缓存并重新加载
@@ -36,10 +35,10 @@ func _on_charts_cache_validated(changed: bool) -> void:
 	# 如果当前正在加载（基于缓存数据的第一次加载），标记待重载
 	# 当前加载完成后会检查此标志并重新加载
 	if is_loading:
-		GLogger.info("Charts cache validated with changes, but data is loading, pending reload", "DataMGR")
+		GLogger.info("缓存校验发现变化但数据正在加载，标记待重载", "DataManager")
 		_pending_reload = true
 		return
-	GLogger.info("Charts cache validated with changes, rebuilding data caches...", "DataMGR")
+	GLogger.info("缓存校验发现变化，重建数据缓存", "DataManager")
 	_rebuild_data_tree()
 
 ## 从 DB 轻量加载门：不再构造全部 MidiData（性能主菜）
@@ -49,7 +48,7 @@ func load_all_midis_async() -> void:
 		return
 
 	if ServiceHub.fs == null:
-		push_error("FileSystemManager not initialized")
+		GLogger.error("FileSystemManager 未初始化，无法加载谱面数据", "DataManager")
 		return
 
 	while not ServiceHub.fs.is_initialized:
@@ -57,19 +56,16 @@ func load_all_midis_async() -> void:
 	_emit_data_loaded()
 
 func _emit_data_loaded():
-	GLogger.info("_emit_data_loaded() called", "DataMGR")
 	is_loading = false
 	# 检查是否在校验期间发现了缓存变化，需要重新加载
 	if _pending_reload:
 		_pending_reload = false
-		GLogger.info("Pending reload triggered by cache validation, rebuilding...", "DataMGR")
+		GLogger.info("校验期间发现缓存变化，重建数据缓存", "DataManager")
 		_rebuild_data_tree()
 		return
 	var stats = get_statistics()
-	GLogger.info("Stats - Albums: %d, Songs: %d, MIDIs: %d" % [stats.total_albums, stats.total_songs, stats.total_midis], "DataMGR")
-	GLogger.info("Emitting data_loaded signal...", "DataMGR")
+	GLogger.info("数据加载完成: 专辑=%d 歌曲=%d 谱面=%d" % [stats.total_albums, stats.total_songs, stats.total_midis], "DataManager")
 	data_loaded.emit()
-	GLogger.info("data_loaded signal emitted!", "DataMGR")
 
 ## 清空旧水合缓存，重新进入轻量加载
 func _rebuild_data_tree() -> void:
@@ -92,7 +88,7 @@ func _reload_from_db(reason: String) -> void:
 	midis.clear()
 	is_loading = false
 	_pending_reload = false
-	GLogger.info("Data caches rebuilt after %s" % reason, "DataMGR")
+	GLogger.info("数据缓存已重建: %s" % reason, "DataManager")
 	data_loaded.emit()
 
 ## ========== 惰性水合 ==========
@@ -103,7 +99,7 @@ func _ensure_midi(chart_key: String) -> MidiData:
 		return null
 	if midis.has(chart_key):
 		return midis[chart_key]
-	if ChartDB == null or not ChartDB.IsOpen():
+	if not ChartDB.IsOpen():
 		return null
 
 	var json_data: Dictionary = ChartDB.GetChartJson(chart_key)
@@ -121,7 +117,7 @@ func _ensure_midi(chart_key: String) -> MidiData:
 	# 守卫是【键存在性】检查而非值检查：用户显式禁用过的谱面，其 _runtime 里存着
 	# vocal_enabled=false，若改成"值为 false 就重新判定"，会把用户的禁用悄悄重置。
 	# 配置从 MidiCore（权威）读，与播放侧/后台换曲同源。
-	var runtime_cfg: Variant = MidiCore.GetConfig(chart_key) if MidiCore != null else null
+	var runtime_cfg: Variant = MidiCore.GetConfig(chart_key)
 	var has_saved_vocal_enabled = runtime_cfg is Dictionary and (runtime_cfg as Dictionary).has("vocal_enabled")
 	if not has_saved_vocal_enabled:
 		var audio_path: String = ChartDB.GetAudioPath(chart_key)
@@ -138,7 +134,7 @@ func _ensure_midi(chart_key: String) -> MidiData:
 
 ## 获取排序后的专辑轻量投影（按 ConfigManager [Browse] 设置排序，C# 内完成）
 func get_sorted_albums() -> Array:
-	if ChartDB == null or not ChartDB.IsOpen():
+	if not ChartDB.IsOpen():
 		return []
 	var method_str := ServiceHub.config.get_string("album_sort_method", "creation_time")
 	# 兼容旧版本设置页写入的选项索引
@@ -146,7 +142,7 @@ func get_sorted_albums() -> Array:
 	var dir_str := ServiceHub.config.get_string("album_sort_direction", "asc")
 	var direction := 0 if dir_str in ["asc", "0"] else 1
 	var albums: Array = ChartDB.GetSortedAlbumItems(method_str, direction)
-	GLogger.info("专辑投影返回 %d 个（C# 排序 %s %s）" % [albums.size(), method_str, dir_str], "DataMGR")
+	GLogger.debug("专辑投影: %d 个（排序 %s %s）" % [albums.size(), method_str, dir_str], "DataManager")
 	return albums
 
 ## 获取所有专辑列表（委托到 get_sorted_albums）
@@ -155,7 +151,7 @@ func get_all_albums() -> Array:
 
 ## 获取专辑下的所有歌曲（轻量投影字典 {id, name, midi_count}）
 func get_songs_by_album(album_id: String) -> Array:
-	if ChartDB == null or not ChartDB.IsOpen():
+	if not ChartDB.IsOpen():
 		return []
 	return ChartDB.GetSongItemsByAlbum(album_id)
 
@@ -164,7 +160,7 @@ func get_songs_by_album(album_id: String) -> Array:
 ## 仅按 song_id 查询会把其它专辑的谱面一并混入
 func get_midis_by_song(song_id: String, album_id: String = "") -> Array[MidiData]:
 	var result: Array[MidiData] = []
-	if ChartDB == null or not ChartDB.IsOpen():
+	if not ChartDB.IsOpen():
 		return result
 	for chart_key: String in ChartDB.GetMidiKeysBySong(song_id):
 		var midi: MidiData = _ensure_midi(chart_key)
@@ -178,7 +174,7 @@ func get_midi_by_id(midi_id: String) -> MidiData:
 		return null
 	if midis.has(midi_id):
 		return midis[midi_id]
-	if ChartDB == null or not ChartDB.IsOpen():
+	if not ChartDB.IsOpen():
 		# DB 未打开：仅在已水合缓存中按别名兜底（chart_key / id / file_hash）
 		for midi: MidiData in midis.values():
 			if midi.chart_key == midi_id or midi.id == midi_id or midi.file_hash == midi_id:
@@ -192,7 +188,7 @@ func get_midi_by_id(midi_id: String) -> MidiData:
 ## 按状态过滤MIDI谱面
 func get_midis_by_status(status: String) -> Array[MidiData]:
 	var result: Array[MidiData] = []
-	if ChartDB == null or not ChartDB.IsOpen():
+	if not ChartDB.IsOpen():
 		return result
 	for chart_key: String in ChartDB.GetChartsByStatus(status):
 		var midi: MidiData = _ensure_midi(chart_key)
@@ -204,7 +200,7 @@ func get_midis_by_status(status: String) -> Array[MidiData]:
 ## 与 ServiceHub.sort.search_midis（当前集内过滤，保持顺序）互补
 func search_all_midis(query: String) -> Array[MidiData]:
 	var result: Array[MidiData] = []
-	if ChartDB == null or not ChartDB.IsOpen() or query.is_empty():
+	if not ChartDB.IsOpen() or query.is_empty():
 		return result
 	for chart_key: String in ChartDB.SearchMidiKeys(query):
 		var midi: MidiData = _ensure_midi(chart_key)
@@ -215,7 +211,7 @@ func search_all_midis(query: String) -> Array[MidiData]:
 ## 预览用：只水合前 N 张谱面（避免全量水合）
 func get_midis_preview(count: int) -> Array[MidiData]:
 	var result: Array[MidiData] = []
-	if ChartDB == null or not ChartDB.IsOpen() or count <= 0:
+	if not ChartDB.IsOpen() or count <= 0:
 		return result
 	var keys: Array = ChartDB.GetAllChartKeys()
 	var limit: int = min(count, keys.size())
@@ -227,7 +223,7 @@ func get_midis_preview(count: int) -> Array[MidiData]:
 
 ## 获取数据统计信息（DB 聚合，零水合）
 func get_statistics() -> Dictionary:
-	if ChartDB == null or not ChartDB.IsOpen():
+	if not ChartDB.IsOpen():
 		return {
 			"total_albums": 0,
 			"total_songs": 0,
@@ -254,11 +250,11 @@ func clear_data() -> void:
 ## 从内存水合缓存中移除指定 MIDI（DB 删除由 FileSystemManager.delete_chart → ChartDB.RemoveChart 完成）
 ## 参数: midi_id - MidiData 的 id 字段或 file_hash
 func remove_midi(midi_id: String) -> void:
-	if ChartDB != null and ChartDB.IsOpen():
+	if ChartDB.IsOpen():
 		var chart_key: String = ChartDB.LookupChartKey(midi_id)
 		if not chart_key.is_empty():
 			midis.erase(chart_key)
-			GLogger.info("Removed midi from memory: %s (key: %s)" % [midi_id, chart_key], "DataMGR")
+			GLogger.info("已从内存移除谱面: %s (key: %s)" % [midi_id, chart_key], "DataManager")
 			return
 	midis.erase(midi_id)
-	GLogger.info("Removed midi from memory: %s" % midi_id, "DataMGR")
+	GLogger.info("已从内存移除谱面: %s" % midi_id, "DataManager")

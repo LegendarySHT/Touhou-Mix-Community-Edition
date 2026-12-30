@@ -103,7 +103,7 @@ func _ready() -> void:
 		resized.connect(_resized_callable)
 	# 注册为主题应用者：外观/主题色切换时重新解析文字色（否则自绘文字会停留在旧颜色）。
 	# 场景显式锁色的标签不会随主题变化，注册了也只是空跑，跳过以减少主题切换的广播量。
-	if ThemeMGR and not _locked_color:
+	if not _locked_color:
 		ThemeMGR.register_theme_applier(self)
 	call_deferred("_measure_and_scroll")
 
@@ -123,7 +123,7 @@ func _refresh_text_color() -> void:
 		text_color = _locked_text_color
 	else:
 		remove_theme_color_override("font_color")
-		if not theme_color_key.is_empty() and ThemeMGR:
+		if not theme_color_key.is_empty():
 			text_color = ThemeMGR.get_color(theme_color_key, get_theme_color("font_color"))
 		else:
 			text_color = get_theme_color("font_color")
@@ -134,8 +134,7 @@ func _refresh_text_color() -> void:
 
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 	if _resized_callable.is_valid() and resized.is_connected(_resized_callable):
 		resized.disconnect(_resized_callable)
 	var scroll_mgr := ServiceHub.textScroll

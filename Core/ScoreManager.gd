@@ -41,7 +41,7 @@ func _ready() -> void:
 		return
 	add_to_group("singleton")
 	_load_or_create_device_id()
-	GLogger.info("ScoreManager initialized (device_id=%s)" % _device_id, "ScoreMGR")
+	GLogger.info("初始化完成 (device_id=%s)" % _device_id, "ScoreManager")
 
 
 ## 加载或生成设备标识
@@ -62,7 +62,9 @@ func _load_or_create_device_id() -> void:
 	var f := FileAccess.open(get_device_id_file(), FileAccess.WRITE)
 	if f:
 		f.store_string(_device_id)
-		GLogger.info("Generated new device_id: %s" % _device_id, "ScoreMGR")
+		GLogger.info("已生成新 device_id: %s" % _device_id, "ScoreManager")
+	else:
+		GLogger.error("写入 device_id 失败: path=%s err=%d" % [get_device_id_file(), FileAccess.get_open_error()], "ScoreManager")
 
 
 ## 生成简化版 UUIDv4（不依赖外部库）
@@ -84,12 +86,13 @@ func _generate_uuid_v4() -> String:
 ## 每首 MIDI 只保留 pp 最高的一条记录；中途退出（W 评级）不计入
 func save_local_score(midi: MidiData, snapshot: Dictionary) -> void:
 	if midi == null or midi.file_hash.is_empty():
+		GLogger.warning("本地成绩保存跳过: 谱面或 hash 为空", "ScoreManager")
 		return
 	var rank := str(snapshot.get("rank", "F"))
 	if rank == "W":
 		return
-	if ChartDB == null or not ChartDB.IsOpen():
-		GLogger.warning("Local score save skipped: ChartDB not ready", "ScoreMGR")
+	if not ChartDB.IsOpen():
+		GLogger.warning("本地成绩保存跳过: ChartDB 未就绪", "ScoreManager")
 		return
 	var midi_hash := midi.file_hash
 	var cur: Dictionary = ChartDB.GetLocalBest(midi_hash)
@@ -109,7 +112,7 @@ func save_local_score(midi: MidiData, snapshot: Dictionary) -> void:
 		record["timingHistogram"] = _plain_int_array(snapshot.get("timing_histogram", []))
 		record["perfectTimingCounts"] = _plain_int_array(snapshot.get("perfect_timing_counts", []))
 	ChartDB.SaveLocalScore(midi_hash, record)
-	GLogger.info("Local score saved: midi=%s pp=%s" % [midi_hash, str(record.get("pp", 0))], "ScoreMGR")
+	GLogger.info("本地成绩已保存: midi=%s pp=%s" % [midi_hash, str(record.get("pp", 0))], "ScoreManager")
 
 
 ## Packed/普通整数数组统一转成普通 Array，便于 JSON 式存储
@@ -123,7 +126,7 @@ static func _plain_int_array(value: Variant) -> Array:
 
 ## 读取某 MIDI 的本地最佳成绩（无记录返回空字典）
 func get_local_best(midi_hash: String) -> Dictionary:
-	if ChartDB == null or not ChartDB.IsOpen():
+	if not ChartDB.IsOpen():
 		return {}
 	return ChartDB.GetLocalBest(midi_hash)
 
@@ -252,8 +255,10 @@ static func replay_error_code(result: Dictionary) -> String:
 func upload_score(midi: MidiData, snapshot: Dictionary,
 		replay_blob: PackedByteArray = PackedByteArray()) -> Dictionary:
 	if midi.file_hash.is_empty():
+		GLogger.warning("成绩上传失败: midi_hash_empty", "ScoreManager")
 		return { "ok": false, "status": 0, "data": null, "error": "midi_hash_empty" }
 	if ServiceHub.net == null:
+		GLogger.warning("成绩上传失败: network_not_ready", "ScoreManager")
 		return { "ok": false, "status": 0, "data": null, "error": "network_not_ready" }
 	var midi_hash := midi.file_hash
 	_uploading_hashes[midi_hash] = int(_uploading_hashes.get(midi_hash, 0)) + 1
@@ -344,7 +349,7 @@ func _upload_score_inner(midi: MidiData, snapshot: Dictionary,
 		score_id = int(data_dict.get("id", 0))
 	if score_id <= 0:
 		GLogger.warning(
-			"Replay upload skipped: score id missing from score response", "ScoreMGR")
+			"回放上传跳过: 成绩响应缺少 id", "ScoreManager")
 		return result
 	_replay_session = build_replay_session(midi_hash, payload_key, score_id, replay_blob)
 	return await _upload_replay_step(score_id, replay_blob, token, result)
@@ -367,6 +372,7 @@ func _resolve_upload_auth() -> Dictionary:
 
 
 func _auth_error_result(error: String) -> Dictionary:
+	GLogger.warning("成绩上传鉴权失败: error=%s" % error, "ScoreManager")
 	return { "ok": false, "status": 0, "data": null, "error": error }
 
 
@@ -402,10 +408,10 @@ func _upload_replay_step(score_id: int, replay_blob: PackedByteArray, token: Str
 		if int(_replay_session.get("score_id", 0)) == score_id:
 			_replay_session = {}
 	var failure := _replay_failure_result(score_id, replay_result, score_result)
-	GLogger.warning("Replay upload failed: score=%d error=%s status=%s result=%d elapsed=%dms" % [
+	GLogger.warning("回放上传失败: score=%d error=%s status=%s result=%d elapsed=%dms" % [
 		score_id, error_code, str(failure.get("status", 0)),
 		int(replay_result.get("result_code", -1)),
-		Time.get_ticks_msec() - replay_started_ms], "ScoreMGR")
+		Time.get_ticks_msec() - replay_started_ms], "ScoreManager")
 	return failure
 
 
@@ -459,9 +465,9 @@ func _check_server_chart(midi_hash: String) -> Dictionary:
 
 
 func _log_upload_failure(stage: String, result: Dictionary, started_ms: int) -> void:
-	GLogger.warning("Score upload stage failed: stage=%s status=%d result=%d error=%s elapsed=%dms" % [
+	GLogger.warning("成绩上传阶段失败: stage=%s status=%d result=%d error=%s elapsed=%dms" % [
 		stage, int(result.get("status", 0)), int(result.get("result_code", -1)),
-		str(result.get("error", "")), Time.get_ticks_msec() - started_ms], "ScoreMGR")
+		str(result.get("error", "")), Time.get_ticks_msec() - started_ms], "ScoreManager")
 
 
 func _chart_not_found_result() -> Dictionary:
@@ -669,10 +675,7 @@ func download_replay(score_id: int, on_progress: Callable = Callable(),
 		result["body"] = raw_body
 	else:
 		result["body"] = PackedByteArray()
-		if GLogger:
-			GLogger.warning("download_replay: unexpected response body type", "ScoreMGR")
-		else:
-			push_warning("ScoreManager: download_replay unexpected response body type")
+		GLogger.warning("下载回放响应体类型异常: score=%d" % score_id, "ScoreManager")
 	_normalize_replay_http_error(result)
 	if result.get("ok", false):
 		var body: PackedByteArray = result["body"]

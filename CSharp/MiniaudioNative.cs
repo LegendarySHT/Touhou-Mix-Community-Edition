@@ -145,8 +145,8 @@ namespace TouhouMix.Midi
                 {
                     var osName = OS.GetName();
                     var arch = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture;
-                    GD.PushWarning($"[MiniaudioNative] No library path resolved for platform: {osName} ({arch}). " +
-                        $"Ensure the native library is compiled and placed in addons/miniaudio/libs/<platform>/.");
+                    GD.PushWarning($"[MiniaudioNative] 无法解析平台对应的原生库路径: {osName} ({arch})。" +
+                        $"请确认原生库已编译并放置到 addons/miniaudio/libs/<platform>/。");
                     return false;
                 }
 
@@ -160,14 +160,14 @@ namespace TouhouMix.Midi
                     }
                     else
                     {
-                        GD.PushWarning($"[MiniaudioNative] NativeLibrary.Load returned zero handle for: {libraryPath}");
+                        GD.PushWarning($"[MiniaudioNative] NativeLibrary.Load 返回空句柄: {libraryPath}");
                     }
                     return _loadSucceeded;
                 }
                 catch (Exception ex)
                 {
                     var osName = OS.GetName();
-                    GD.PushWarning($"[MiniaudioNative] Failed to load '{libraryPath}' on {osName}: {ex.GetType().Name}: {ex.Message}");
+                    GD.PushWarning($"[MiniaudioNative] 在 {osName} 上加载 '{libraryPath}' 失败: {ex.GetType().Name}: {ex.Message}");
                     if (osName == "Android")
                     {
                         GD.PushWarning("[MiniaudioNative] Android 提示: " +
@@ -206,9 +206,10 @@ namespace TouhouMix.Midi
                         _realignProbe = 1;
                     }
                 }
-                catch (Exception)
+                catch (Exception ex)
                 {
                     _realignProbe = 0;
+                    ThreadSafeLog.Print($"[MiniaudioNative] 探测 ma_bridge_vocal_realign_frames 失败，回退旧 seek 路径: {ex.Message}");
                 }
                 return _realignProbe == 1;
             }
@@ -401,9 +402,10 @@ namespace TouhouMix.Midi
             {
                 return Marshal.PtrToStringUTF8(ptr) ?? string.Empty;
             }
-            catch
+            catch (Exception ex)
             {
                 // 旧运行时没有 PtrToStringUTF8, 回退到 Ansi
+                ThreadSafeLog.Print($"[MiniaudioNative] PtrToStringUTF8 不可用，回退 Ansi 解码: {ex.Message}");
                 return ansi;
             }
         }

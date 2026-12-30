@@ -24,7 +24,7 @@ static func create(def: ServiceDef) -> Node:
 	if not def.scene.is_empty():
 		var packed := load(def.scene) as PackedScene
 		if packed == null:
-			push_error("ScriptedNodeFactory: 无法加载场景 %s" % def.scene)
+			push_error("无法加载场景 %s" % def.scene)
 			return null
 		return packed.instantiate()
 	if not def.gd_script.is_empty():
@@ -35,7 +35,7 @@ static func create(def: ServiceDef) -> Node:
 		var n := Node.new()
 		n.set_script(load(def.cs_script))
 		return n
-	push_error("ScriptedNodeFactory: 服务 %s 未配置 script/scene/cs" % def.id)
+	push_error("服务 %s 未配置 script/scene/cs" % def.id)
 	return null
 
 
@@ -46,7 +46,7 @@ static func create(def: ServiceDef) -> Node:
 static func spawn_script(script_path: String, parent: Node,
 		node_name: String = "") -> Node:
 	if parent == null:
-		push_error("ScriptedNodeFactory: parent 为空，无法挂载 %s" % script_path)
+		push_error("parent 为空，无法挂载 %s" % script_path)
 		return null
 	var n := Node.new()
 	n.set_script(load(script_path))
@@ -62,11 +62,11 @@ static func spawn_script(script_path: String, parent: Node,
 static func instantiate_scene(scene_path: String, parent: Node,
 		node_name: String = "") -> Node:
 	if parent == null:
-		push_error("ScriptedNodeFactory: parent 为空，无法实例化 %s" % scene_path)
+		push_error("parent 为空，无法实例化 %s" % scene_path)
 		return null
 	var packed := load(scene_path) as PackedScene
 	if packed == null:
-		push_error("ScriptedNodeFactory: 无法加载场景 %s" % scene_path)
+		push_error("无法加载场景 %s" % scene_path)
 		return null
 	var n := packed.instantiate()
 	if not node_name.is_empty():

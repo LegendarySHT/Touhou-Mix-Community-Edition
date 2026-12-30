@@ -118,6 +118,7 @@ public partial class ReplayViewerNative : RefCounted
         catch (Exception exception)
         {
             _lastError = DescribeError(exception);
+            ThreadSafeLog.PrintErr($"[ReplayViewerNative] 加载回放失败: {_lastError}");
             ResetLoadedState();
             return false;
         }
@@ -223,6 +224,7 @@ public partial class ReplayViewerNative : RefCounted
         catch (Exception exception)
         {
             _lastError = DescribeError(exception);
+            ThreadSafeLog.PrintErr($"[ReplayViewerNative] 生成回放谱面失败: {_lastError}");
             ResetChartState();
             return false;
         }
@@ -456,6 +458,7 @@ public partial class ReplayViewerNative : RefCounted
         catch (Exception exception)
         {
             _lastError = DescribeError(exception);
+            ThreadSafeLog.PrintErr($"[ReplayViewerNative] 模拟回放失败: {_lastError}");
             ResetSimulationState();
             return false;
         }
@@ -545,6 +548,7 @@ public partial class ReplayViewerNative : RefCounted
         catch (Exception exception)
         {
             _lastError = DescribeError(exception);
+            ThreadSafeLog.PrintErr($"[ReplayViewerNative] 统计模拟失败: {_lastError}");
             ResetSimulationState();
             return false;
         }

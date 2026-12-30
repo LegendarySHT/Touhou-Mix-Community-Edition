@@ -68,16 +68,14 @@ func _ready() -> void:
 	EvtBus.online_state_changed.connect(_on_online_state_changed)
 	EvtBus.score_uploaded.connect(_on_score_uploaded)
 	_reaction_was_online = _is_online_ready()
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
-		apply_theme()
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	ThemeMGR.register_theme_applier(self)
+	apply_theme()
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
-	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+	ThemeMGR.unregister_theme_applier(self)
+	if I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.disconnect(_on_language_changed)
 
 ## 换一份数据重填（每次打开详情页调用）
@@ -588,9 +586,9 @@ func _add_rank_message(text: String) -> void:
 	label.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	label.text = I18n.t(text)
 	GlassStyle.apply_font(label, "regular", 17)
-	var is_light := ThemeMGR != null and ThemeMGR.get_appearance() == "light"
+	var is_light := ThemeMGR.get_appearance() == "light"
 	label.add_theme_color_override("font_color",
-		ThemeMGR.get_color("text_secondary") if is_light else (ThemeMGR.get_color("text_dim") if ThemeMGR else Color(0.6, 0.65, 0.72)))
+		ThemeMGR.get_color("text_secondary") if is_light else ThemeMGR.get_color("text_dim"))
 	%RankList.add_child(label)
 
 func _add_rank_row(rank: int, player: String, score: int, grade: String) -> void:
@@ -602,15 +600,14 @@ func _add_rank_row(rank: int, player: String, score: int, grade: String) -> void
 	rank_label.text = "%d" % rank
 	rank_label.custom_minimum_size = Vector2(22, 0)
 	GlassStyle.apply_font(rank_label, "medium", 17)
-	var rank_color := ThemeMGR.get_color("text_dim") if ThemeMGR else Color(0.6, 0.65, 0.72)
-	if ThemeMGR:
-		if rank == 1:
-			rank_color = ThemeMGR.get_color("warning")
-		elif rank == 2:
-			rank_color = ThemeMGR.get_color("primary_dark") \
-				if ThemeMGR.get_appearance() == "light" else ThemeMGR.get_color("primary_light")
-		elif rank == 3:
-			rank_color = ThemeMGR.get_color("info")
+	var rank_color := ThemeMGR.get_color("text_dim")
+	if rank == 1:
+		rank_color = ThemeMGR.get_color("warning")
+	elif rank == 2:
+		rank_color = ThemeMGR.get_color("primary_dark") \
+			if ThemeMGR.get_appearance() == "light" else ThemeMGR.get_color("primary_light")
+	elif rank == 3:
+		rank_color = ThemeMGR.get_color("info")
 	rank_label.add_theme_color_override("font_color", rank_color)
 	row.add_child(rank_label)
 
@@ -620,16 +617,14 @@ func _add_rank_row(rank: int, player: String, score: int, grade: String) -> void
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.clip_text = true
 	GlassStyle.apply_font(name_label, "regular", 17)
-	name_label.add_theme_color_override("font_color",
-		ThemeMGR.get_color("text_secondary") if ThemeMGR else Color(0.8, 0.84, 0.9))
+	name_label.add_theme_color_override("font_color", ThemeMGR.get_color("text_secondary"))
 	row.add_child(name_label)
 
 	var score_label := Label.new()
 	score_label.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	score_label.text = StoreIconsLib.format_score(score)
 	GlassStyle.apply_font(score_label, "medium", 17)
-	score_label.add_theme_color_override("font_color",
-		ThemeMGR.get_color("text_primary") if ThemeMGR else Color.WHITE)
+	score_label.add_theme_color_override("font_color", ThemeMGR.get_color("text_primary"))
 	row.add_child(score_label)
 
 	if not grade.is_empty():
@@ -651,9 +646,9 @@ func _add_info_row(key: String, value: String, value_translated: bool = false) -
 	key_label.text = I18n.t(key)
 	key_label.custom_minimum_size = Vector2(56, 0)
 	GlassStyle.apply_font(key_label, "regular", 17)
-	var is_light := ThemeMGR != null and ThemeMGR.get_appearance() == "light"
+	var is_light := ThemeMGR.get_appearance() == "light"
 	key_label.add_theme_color_override("font_color",
-		ThemeMGR.get_color("text_secondary") if is_light else (ThemeMGR.get_color("text_dim") if ThemeMGR else Color(0.6, 0.65, 0.72)))
+		ThemeMGR.get_color("text_secondary") if is_light else ThemeMGR.get_color("text_dim"))
 	row.add_child(key_label)
 	var value_label := Label.new()
 	value_label.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
@@ -662,7 +657,7 @@ func _add_info_row(key: String, value: String, value_translated: bool = false) -
 	value_label.clip_text = true
 	GlassStyle.apply_font(value_label, "regular", 17)
 	value_label.add_theme_color_override("font_color",
-		ThemeMGR.get_color("text_primary") if is_light else (ThemeMGR.get_color("text_secondary") if ThemeMGR else Color(0.8, 0.84, 0.9)))
+		ThemeMGR.get_color("text_primary") if is_light else ThemeMGR.get_color("text_secondary"))
 	row.add_child(value_label)
 	%RankList.add_child(row)
 
@@ -744,7 +739,7 @@ func _apply_library_action() -> void:
 
 func _on_score_pressed() -> void:
 	if _from_score_record.is_empty():
-		GLogger.warning("ChartDetailPage.score_requested: 当前详情未携带成绩记录", "ChartDetailPage")
+		GLogger.warning("当前详情未携带成绩记录，无法切换成绩详情", "ChartDetailPage")
 		return
 	score_requested.emit(_from_score_record.duplicate(true))
 
@@ -790,8 +785,6 @@ func _open_midi_view() -> void:
 # ── 主题 ──────────────────────────────────────────────
 
 func apply_theme() -> void:
-	if not ThemeMGR:
-		return
 	var primary := ThemeMGR.get_color("primary")
 	var is_light := GlassStyle.is_light()
 	var muted_text := ThemeMGR.get_color("text_secondary") if is_light else ThemeMGR.get_color("text_dim")

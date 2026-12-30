@@ -187,6 +187,22 @@ if NetPool.is_available():
   无法 keep-alive，每次都要重做 DNS + TCP + TLS。
 - 详见 `Doc/features/client_network_pool.md`。
 
+## 日志
+
+```gdscript
+# GDScript 统一用 GLogger；context 用脚本文件名（去 .gd），消息统一中文
+GLogger.debug("缓存命中: %s" % key, "ScoreManager")
+GLogger.info("数据加载完成: %d 条" % count, "DataManager")
+GLogger.warning("配置文件缺失，使用默认值: %s" % path, "ConfigManager")
+GLogger.error("谱面配置写入失败: %s" % err, "ScoreManager")
+```
+
+- C# 统一走 `ThreadSafeLog.Print` / `ThreadSafeLog.PrintErr`，消息带 `[标签]` 前缀。
+- 不要用 `push_error` / `push_warning` 代替 `GLogger`（底层工具与启动最早的模块除外）。
+- 不要写 `if GLogger:` / `if EvtBus:` 之类的 autoload 空判断。
+- 冒烟测试依赖的标记串（`Config loaded from PCK`、`MIDI data loaded successfully`、`主题预设已应用` 等）不可改动。
+- 完整规范见 `Doc/quickref/logging_conventions.md`。
+
 ## 快速定位
 
 | 关注点 | 文件 |

@@ -698,13 +698,13 @@ func _warn_slow_frame(total_us: int, frame_delta: float, inst_us: int, playing_u
 	elif path == 3:
 		path_name = "not_playing"
 	var stats: Vector2i = _window_max_stats()
-	GLogger.warning(
-		"slow-frame total=%dus delta=%.2fms autoload=%dus playing=%dus get_pos=%dus calc_ct=%dus transform=%dus rebuild=%dus cleanup=%dus tail=%dus path=%s ct=%.1f prev_ct=%.1f ct_delta=%.1f window=%.1f renderers=%d rebuilt=%d backwalk=%d labels=%d stage_items=%d stage_n=%d max_items=%d max_cap=%d" %
+	GLogger.debug(
+		"慢帧 total=%dus delta=%.2fms autoload=%dus playing=%dus get_pos=%dus calc_ct=%dus transform=%dus rebuild=%dus cleanup=%dus tail=%dus path=%s ct=%.1f prev_ct=%.1f ct_delta=%.1f window=%.1f renderers=%d rebuilt=%d backwalk=%d labels=%d stage_items=%d stage_n=%d max_items=%d max_cap=%d" %
 		[total_us, frame_delta * 1000.0, inst_us, playing_us, pos_us, calc_us,
 		tf_us, rebuild_us, cleanup_us, tail_us, path_name, ct, prev_ct,
 		ct - prev_ct, window, _renderer_total_count(), rebuilt, backwalk_used,
 		_label_writes_frame, stage_items, staging_n, stats.x, stats.y],
-		"NoteDisplayer")
+		"noteDisplayer")
 
 ## 所有窗口的最大 items 数 / 最大实例容量（仅慢帧日志用）
 func _window_max_stats() -> Vector2i:
@@ -749,7 +749,7 @@ func _resolve_max_duration_ticks() -> float:
 	var fallback: float = maxf(_max_end_tick * 0.125, _window_ticks() * 4.0)
 	if not _warned_duration_fallback:
 		_warned_duration_fallback = true
-		GLogger.warning("NoteDisplayer: 缺少 max_note_duration_ticks，窗口回溯回退为 %.0f tick" % fallback, "NoteDisplayer")
+		GLogger.warning("缺少 max_note_duration_ticks，窗口回溯回退为 %.0f tick" % fallback, "noteDisplayer")
 	return fallback
 
 ## 初始化 displayer
@@ -827,10 +827,10 @@ func reset_playhead_position(target_ms: float) -> void:
 	var backwalk_used: int = _rebuild_all_sync(target_tick)
 	var total_us: int = Time.get_ticks_usec() - t_start
 	if total_us >= SLOW_FRAME_WARN_US:
-		GLogger.warning(
-			"slow-seek total=%dus renderers=%d backwalk=%d ct=%.1f target_ms=%.1f" %
+		GLogger.debug(
+			"慢速跳转 total=%dus renderers=%d backwalk=%d ct=%.1f target_ms=%.1f" %
 			[total_us, _renderer_total_count(), backwalk_used, target_tick, target_ms],
-			"NoteDisplayer")
+			"noteDisplayer")
 
 ## 刷新音符车道数（master 用；同步按新车道重写实例几何）
 func refresh_notes_lane(lane_ctn: int):

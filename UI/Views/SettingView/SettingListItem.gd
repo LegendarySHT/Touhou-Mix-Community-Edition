@@ -350,7 +350,7 @@ func _provider_options_are_data(provider: Callable) -> bool:
 		"_provide_appearance_options":
 			return false
 		_:
-			GLogger.warning("SettingListItem: 未知选项来源 %s，按界面词条处理" % method_name, "SettingListItem")
+			GLogger.warning("未知选项来源 %s，按界面词条处理" % method_name, "SettingListItem")
 			return false
 
 func _refresh_options_from_provider(provider: Callable, option_btn: OptionButton, initial_value: Variant) -> void:
@@ -562,12 +562,12 @@ func _on_preset_action_pressed(action: String) -> void:
 ## 进入预设内联重命名：用输入框替换下拉框并直接选中原名称
 func begin_preset_rename(current_name: String) -> void:
 	if value_type != ValueType.TYPE_PRESET or not value_node:
-		GLogger.warning("非难度预设设置项无法重命名: %s" % id, "SettingItem")
+		GLogger.warning("非难度预设设置项无法重命名: %s" % id, "SettingListItem")
 		return
 	var preset_opt := value_node.get_node("PresetOption") as OptionButton
 	var name_edit := value_node.get_node("PresetNameEdit") as LineEdit
 	if preset_opt == null or name_edit == null:
-		GLogger.warning("难度预设控件缺失，无法重命名: %s" % id, "SettingItem")
+		GLogger.warning("难度预设控件缺失，无法重命名: %s" % id, "SettingListItem")
 		return
 	_preset_finalizing_rename = false
 	name_edit.text = current_name
@@ -588,13 +588,13 @@ func _finish_preset_rename() -> void:
 		return
 	var name_edit := value_node.get_node("PresetNameEdit") as LineEdit
 	if name_edit == null:
-		GLogger.warning("难度预设重命名输入框缺失: %s" % id, "SettingItem")
+		GLogger.warning("难度预设重命名输入框缺失: %s" % id, "SettingListItem")
 		return
 	if not name_edit.visible or _preset_finalizing_rename:
 		return
 	var preset_opt := value_node.get_node("PresetOption") as OptionButton
 	if preset_opt == null:
-		GLogger.warning("难度预设下拉框缺失，无法完成重命名: %s" % id, "SettingItem")
+		GLogger.warning("难度预设下拉框缺失，无法完成重命名: %s" % id, "SettingListItem")
 		return
 	_preset_finalizing_rename = true
 	var new_name := name_edit.text.strip_edges()

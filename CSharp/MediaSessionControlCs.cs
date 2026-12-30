@@ -92,7 +92,7 @@ public partial class MediaSessionControlCs : Node
 		}
 		if (!TryInit())
 		{
-			GD.PrintErr("[MediaSessionControlCs] SMTC init failed; system media controls unavailable");
+			GD.PrintErr("[MediaSessionControlCs] SMTC 初始化失败，系统媒体控制不可用");
 		}
 	}
 
@@ -194,7 +194,7 @@ public partial class MediaSessionControlCs : Node
 		}
 		catch (Exception e)
 		{
-			GD.PrintErr($"[MediaSessionControlCs] UpdateState failed: {e.Message}");
+			GD.PrintErr($"[MediaSessionControlCs] 更新状态失败: {e.Message}");
 		}
 	}
 
@@ -224,7 +224,7 @@ public partial class MediaSessionControlCs : Node
 		}
 		catch (Exception e)
 		{
-			GD.PrintErr($"[MediaSessionControlCs] cover stream failed: {e.Message}");
+			GD.PrintErr($"[MediaSessionControlCs] 创建封面流失败: {e.Message}");
 			return null;
 		}
 	}
@@ -246,7 +246,7 @@ public partial class MediaSessionControlCs : Node
 		}
 		catch (Exception e)
 		{
-			GD.PrintErr($"[MediaSessionControlCs] Clear failed: {e.Message}");
+			GD.PrintErr($"[MediaSessionControlCs] 清除媒体卡片失败: {e.Message}");
 		}
 	}
 
@@ -326,31 +326,33 @@ public partial class MediaSessionControlCs : Node
 			// 这里补设一次，让 shell 之后按 AUMID 关联该窗口。
 			string aumid = "TouhouMix.TouhouMixCommunityEdition";
 			int aum = SetCurrentProcessExplicitAppUserModelID(aumid);
-			GD.Print($"[MediaSessionControlCs] AUMID set ({aumid}) hr={aum}");
+			GD.Print($"[MediaSessionControlCs] 已设置 AUMID ({aumid}) hr={aum}");
 
 			IntPtr hwnd = (IntPtr)DisplayServer.WindowGetNativeHandle(
 				DisplayServer.HandleType.WindowHandle,
 				(int)DisplayServer.MainWindowId);
 			if (hwnd == IntPtr.Zero)
 			{
-				GD.PrintErr("[MediaSessionControlCs] main window handle unavailable");
+				GD.PrintErr("[MediaSessionControlCs] 无法获取主窗口句柄");
 				return false;
 			}
 			ApplyWindowAppUserModelId(hwnd, "TouhouMix.TouhouMixCommunityEdition");
 
 			IntPtr hstr;
-			if (WindowsCreateString(SmtcClassName, SmtcClassName.Length, out hstr) != 0)
+			int hr = WindowsCreateString(SmtcClassName, SmtcClassName.Length, out hstr);
+			if (hr != 0)
 			{
+				GD.PrintErr($"[MediaSessionControlCs] WindowsCreateString 失败: 0x{hr:X8}");
 				return false;
 			}
 
 			IntPtr factory;
 			// ref/out 不能取 static readonly 字段，复制到局部再用
 			Guid interopIid = IidSmtcInterop;
-			int hr = RoGetActivationFactory(hstr, ref interopIid, out factory);
+			hr = RoGetActivationFactory(hstr, ref interopIid, out factory);
 			if (hr != 0 || factory == IntPtr.Zero)
 			{
-				GD.PrintErr($"[MediaSessionControlCs] RoGetActivationFactory failed: 0x{hr:X8}");
+				GD.PrintErr($"[MediaSessionControlCs] RoGetActivationFactory 失败: 0x{hr:X8}");
 				return false;
 			}
 
@@ -364,25 +366,26 @@ public partial class MediaSessionControlCs : Node
 			hr = getForWindow(factory, hwnd, ref iid, out smtcPtr);
 			if (hr != 0 || smtcPtr == IntPtr.Zero)
 			{
-				GD.PrintErr($"[MediaSessionControlCs] GetForWindow failed: 0x{hr:X8}");
+				GD.PrintErr($"[MediaSessionControlCs] GetForWindow 失败: 0x{hr:X8}");
 				return false;
 			}
 
 			_smtc = SystemMediaTransportControls.FromAbi(smtcPtr);
 			if (_smtc == null)
 			{
+				GD.PrintErr("[MediaSessionControlCs] 无法包装 SMTC 对象");
 				return false;
 			}
 
 			_smtc.ButtonPressed += OnButtonPressed;
 			_smtc.PlaybackPositionChangeRequested += OnPositionChangeRequested;
 			_smtc.IsEnabled = true;
-			GD.Print("[MediaSessionControlCs] SMTC registered");
+			GD.Print("[MediaSessionControlCs] SMTC 已注册");
 			return true;
 		}
 		catch (Exception e)
 		{
-			GD.PrintErr($"[MediaSessionControlCs] init failed: {e.Message}");
+			GD.PrintErr($"[MediaSessionControlCs] 初始化失败: {e.Message}");
 			return false;
 		}
 	}
@@ -401,7 +404,7 @@ public partial class MediaSessionControlCs : Node
 		}
 		catch (Exception e)
 		{
-			GD.PrintErr($"[MediaSessionControlCs] detach failed: {e.Message}");
+			GD.PrintErr($"[MediaSessionControlCs] 分离失败: {e.Message}");
 		}
 		_smtc = null;
 	}
@@ -418,7 +421,7 @@ public partial class MediaSessionControlCs : Node
 		SystemMediaTransportControlsButtonPressedEventArgs args)
 	{
 		// COM 线程：走 ThreadSafeLog（主线程直打，非主线程入队 + 落盘），不直接碰引擎
-		ThreadSafeLog.Print($"[MediaSessionControlCs] ButtonPressed: {(SmtcButton)args.Button}");
+		ThreadSafeLog.Print($"[MediaSessionControlCs] 收到媒体按键: {(SmtcButton)args.Button}");
 		switch ((SmtcButton)args.Button)
 		{
 			case SmtcButton.Play:

@@ -241,7 +241,7 @@ static func ensure_dir_exists(dir_path: String) -> bool:
 	if error == OK:
 		return true
 	else:
-		push_error("[PathHelper] Failed to create directory: %s (Error: %d)" % [dir_path, error])
+		push_error("创建目录失败: %s (错误码 %d)" % [dir_path, error])
 		return false
 
 ## 检查文件是否存在（兼容所有路径格式）

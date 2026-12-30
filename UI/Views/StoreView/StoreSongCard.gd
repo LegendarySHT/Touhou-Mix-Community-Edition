@@ -51,10 +51,9 @@ func _ready() -> void:
 	pressed.connect(_on_pressed)
 	%DownloadBtn.pressed.connect(_on_download_pressed)
 
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
-		apply_theme()
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	ThemeMGR.register_theme_applier(self)
+	apply_theme()
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 	if not item.is_empty():
 		_apply_item(false)
@@ -442,5 +441,4 @@ func _apply_layout() -> void:
 	(%StateLabel as Control).custom_minimum_size.x = 84.0
 
 func _exit_tree() -> void:
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)

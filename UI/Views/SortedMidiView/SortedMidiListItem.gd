@@ -52,7 +52,7 @@ func _ready() -> void:
 	# 状态、名称、作者与统计行为业务数据或 I18n 译文，关闭自动翻译避免二次翻译
 	for node in [status_label, midi_name_label, author_label, data_label]:
 		(node as Control).auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 	await _init_fin
 	# 先置位 _has_ready 再刷新：_refresh_display 里据此走"复用"分支（含播放入场动画），
@@ -61,7 +61,7 @@ func _ready() -> void:
 	_refresh_display()
 
 func _exit_tree() -> void:
-	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+	if I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.disconnect(_on_language_changed)
 	ThemeMGR.unregister_theme_applier(self)
 

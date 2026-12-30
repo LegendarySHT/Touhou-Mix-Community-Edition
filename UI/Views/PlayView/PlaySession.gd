@@ -87,12 +87,12 @@ func resume() -> bool:
 
 func _resume_playing() -> bool:
 	if playback_mgr == null:
-		GLogger.warning("Resume failed: playback manager unavailable", "PlaySession")
+		GLogger.warning("恢复播放失败: 播放管理器不可用", "PlaySession")
 		return false
 	if playback_mgr.is_paused:
 		playback_mgr.resume()
 		return true
-	GLogger.warning("Resume skipped: transport not paused", "PlaySession")
+	GLogger.warning("跳过恢复: 传输当前未处于暂停状态", "PlaySession")
 	return false
 
 
@@ -102,7 +102,7 @@ func _resume_pre_roll() -> bool:
 		return false
 	_transport_paused_in_pre_roll = false
 	if playback_mgr == null:
-		GLogger.warning("Pre-roll resume failed: playback manager unavailable", "PlaySession")
+		GLogger.warning("恢复预卷失败: 播放管理器不可用", "PlaySession")
 		return false
 	playback_mgr.resume()
 	return true
@@ -112,7 +112,7 @@ func _resume_pre_roll() -> bool:
 func start_pre_roll(stage: String) -> void:
 	if playback_mgr == null:
 		state = State.IDLE
-		GLogger.warning("Cannot start pre-roll: playback manager unavailable", "PlaySession")
+		GLogger.warning("无法开始预卷: 播放管理器不可用", "PlaySession")
 		return
 	state = State.PRE_ROLL
 	paused = false
@@ -123,7 +123,7 @@ func start_pre_roll(stage: String) -> void:
 	var required_ms: float = playback_mgr.get_preroll_required_remaining_ms()
 	if required_ms > remaining_ms:
 		GLogger.info(
-			"Pre-roll extended for audio latency: %.0fms -> %.0fms" % [remaining_ms, required_ms],
+			"预卷因音频延迟已延长: %.0fms -> %.0fms" % [remaining_ms, required_ms],
 			"PlaySession")
 		remaining_ms = required_ms
 	pre_roll_remaining_ms = remaining_ms
@@ -131,7 +131,7 @@ func start_pre_roll(stage: String) -> void:
 	# 它掌握自己的输出延迟与视觉校准延迟，上层不自行计算。
 	playback_mgr.begin_preroll(pre_roll_remaining_ms)
 	GLogger.info(
-		"Pre-roll countdown started: %.0fms (%s)" % [pre_roll_remaining_ms, stage],
+		"预卷倒计时开始: %.0fms (%s)" % [pre_roll_remaining_ms, stage],
 		"PlaySession")
 
 
@@ -144,7 +144,7 @@ func advance_pre_roll(delta_ms: float) -> AdvanceResult:
 		if playback_mgr != null:
 			playback_mgr.tick_preroll(pre_roll_remaining_ms)
 		else:
-			GLogger.warning("Pre-roll tick skipped: playback manager unavailable", "PlaySession")
+			GLogger.warning("跳过预卷推进: 播放管理器不可用", "PlaySession")
 		return AdvanceResult.COUNTDOWN
 	_finish_pre_roll()
 	return AdvanceResult.HANDED_OFF
@@ -158,5 +158,5 @@ func _finish_pre_roll() -> void:
 		last_handoff_crossed = playback_mgr.end_preroll()
 	else:
 		last_handoff_crossed = false
-		GLogger.warning("Pre-roll handoff without playback manager", "PlaySession")
-	GLogger.info("Pre-roll finished, playback started", "PlaySession")
+		GLogger.warning("预卷交接时播放管理器不可用", "PlaySession")
+	GLogger.info("预卷结束，正式播放已开始", "PlaySession")

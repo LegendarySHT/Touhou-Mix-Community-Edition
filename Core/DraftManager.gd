@@ -65,10 +65,9 @@ func _ready() -> void:
 	# 否则首次 _on_auth_changed 会因 owner 相同而跳过清空（清空本身无害但要语义正确）
 	_owner = _current_owner()
 	_load_local_markers()
-	if EvtBus:
-		EvtBus.auth_changed.connect(_on_auth_changed)
-	GLogger.info("DraftManager initialized, logged_in=%s local_draft_marks=%d" % [
-		not _owner.is_empty(), _local_draft_hashes.size()], "DraftMGR")
+	EvtBus.auth_changed.connect(_on_auth_changed)
+	GLogger.info("初始化完成: logged_in=%s local_draft_marks=%d" % [
+		not _owner.is_empty(), _local_draft_hashes.size()], "DraftManager")
 
 ## 登出 / 切账号：整体清空（含本地标记，避免下个账号看到上个账号的草稿清单）
 func _on_auth_changed(_user_data: Variant) -> void:
@@ -107,7 +106,7 @@ func refresh(force: bool = false) -> Dictionary:
 
 	var data: Variant = result.get("data")
 	if not result.get("ok", false) or not data is Dictionary:
-		GLogger.warning("草稿列表拉取失败: %s" % str(result.get("error", "")), "DraftMGR")
+		GLogger.warning("草稿列表拉取失败: status=%d error=%s" % [int(result.get("status", 0)), str(result.get("error", ""))], "DraftManager")
 		return {"ok": false, "error": str(result.get("error", ""))}
 
 	var payload: Dictionary = data
@@ -159,7 +158,9 @@ func delete_draft(chart_hash: String) -> Dictionary:
 	# 404 视为已不存在（可能被别的设备删了 / 已被正式发布清空）：幂等成功
 	var status := int(result.get("status", 0))
 	if not result.get("ok", false) and status != 404:
-		return {"ok": false, "error": str(result.get("error", ""))}
+		var err := str(result.get("error", ""))
+		GLogger.warning("撤销草稿失败: hash=%s status=%d error=%s" % [h, status, err], "DraftManager")
+		return {"ok": false, "error": err}
 
 	_remove_from_memory(h)
 	_unmark_local(h)
@@ -191,6 +192,9 @@ func publish_draft(chart_hash: String) -> Dictionary:
 		return {"ok": false, "error": "hash_empty"}
 	var result: Dictionary = await ServiceHub.auth.authed_request(
 		"POST", "/api/drafts/%s/publish" % h.uri_encode())
+	if not result.get("ok", false):
+		GLogger.warning("发布草稿失败: hash=%s status=%d error=%s" % [
+			h, int(result.get("status", 0)), str(result.get("error", ""))], "DraftManager")
 	if result.get("ok", false):
 		_remove_from_memory(h)
 		_unmark_local(h)

@@ -32,7 +32,7 @@ func _on_view_ready() -> void:
 	UiStatMGR.state_changed.connect(_on_ui_state_changed)
 	# _process 只在播放器页启用，进入/离开由 state_changed 驱动，避免常驻每帧空转
 	set_process(false)
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 
 	%ProgressSlider.drag_started.connect(func(): _progress_dragging = true)
@@ -682,7 +682,7 @@ func invalidate_cover_state() -> void:
 	_kill_cover_flip()
 	_cover_chart_id = ""
 	_cover_first_load = true
-	if UiStatMGR != null and UiStatMGR.current_state != WORK_STATE:
+	if UiStatMGR.current_state != WORK_STATE:
 		%CoverImage.texture = null
 		return
 	_refresh_cover()

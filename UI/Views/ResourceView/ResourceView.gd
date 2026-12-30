@@ -121,10 +121,9 @@ func _ready() -> void:
 	UiStatMGR.state_changed.connect(_on_ui_state_changed)
 	if ServiceHub.fs:
 		ServiceHub.fs.resources_ready.connect(_on_resources_ready)
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
-		apply_theme()
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	ThemeMGR.register_theme_applier(self)
+	apply_theme()
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 	if not get_viewport().size_changed.is_connected(_on_viewport_size_changed):
 		get_viewport().size_changed.connect(_on_viewport_size_changed)
@@ -144,10 +143,9 @@ func _exit_tree() -> void:
 	for vl in _resource_vlists.values():
 		if vl:
 			vl.release()
-	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+	if I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.disconnect(_on_language_changed)
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 
 func _setup_icons() -> void:
@@ -579,7 +577,7 @@ func _process(_delta: float) -> void:
 		if _cover_paths.has(key):
 			continue
 		var path := ""
-		if ChartDB != null and ChartDB.IsOpen():
+		if ChartDB.IsOpen():
 			path = str(ChartDB.GetCoverPath(key))
 		_cover_paths[key] = path
 		for node in _song_vlist.bound_nodes():
@@ -593,7 +591,7 @@ func _load_song_items() -> void:
 	_data_ver += 1
 	_refresh_vocal_folders()
 	_song_items.clear()
-	if ChartDB == null or not ChartDB.IsOpen():
+	if not ChartDB.IsOpen():
 		_song_loaded = false
 		return
 	var query := _search_text.strip_edges()
@@ -1324,8 +1322,6 @@ func _apply_layout() -> void:
 
 
 func apply_theme() -> void:
-	if not ThemeMGR:
-		return
 	if not _entered:
 		_theme_dirty = true
 		return

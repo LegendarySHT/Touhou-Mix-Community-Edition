@@ -85,7 +85,7 @@ func _ready() -> void:
 	_file_setting_applied = false
 	log_to_file = false
 	_start_writer_thread()
-	if EvtBus != null and not EvtBus.config_changed.is_connected(_on_config_changed):
+	if not EvtBus.config_changed.is_connected(_on_config_changed):
 		EvtBus.config_changed.connect(_on_config_changed)
 
 ## 初始化日志文件路径（含日期）并确保目录存在
@@ -173,14 +173,14 @@ func _ensure_log_directory() -> void:
 	
 	# 使用 PathHelper 创建目录（兼容 Android 绝对路径）
 	if not PathHelper.ensure_dir_exists(log_dir):
-		push_error("Failed to create logs directory: %s" % log_dir)
+		push_error("创建日志目录失败: %s" % log_dir)
 		return
 	
 	# 确保日志文件存在，或者追加到现有文件
 	if not FileAccess.file_exists(log_file_path):
 		var file = FileAccess.open(log_file_path, FileAccess.WRITE)
 		if file == null:
-			push_error("Failed to create log file: %s" % log_file_path)
+			push_error("创建日志文件失败: %s" % log_file_path)
 		else:
 			file.store_line("=== Game Logger Started at %s ===" % Time.get_datetime_string_from_system())
 			file.close()
@@ -391,7 +391,7 @@ func _start_writer_thread() -> void:
 	_writer_running = true
 	_mutex.unlock()
 	if _writer.start(_writer_loop) != OK:
-		push_error("Failed to start log writer thread; falling back to synchronous writes")
+		push_error("启动日志写入线程失败，回退为同步写入")
 		_writer = null
 		_mutex.lock()
 		_writer_running = false
@@ -472,7 +472,7 @@ func _ensure_file_open() -> bool:
 		# 文件不存在时尝试创建
 		_log_file = FileAccess.open(log_file_path, FileAccess.WRITE)
 	if _log_file == null:
-		push_error("Failed to open or create log file: %s" % log_file_path)
+		push_error("打开或创建日志文件失败: %s" % log_file_path)
 		return false
 	if _log_file.get_length() > 0:
 		_log_file.seek_end()

@@ -40,7 +40,7 @@ func _ready() -> void:
 	# 延迟文本与失败诊断均已由 I18n 翻译，关闭自动翻译避免二次翻译
 	%NetConnLag.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	tooltip_auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 	_update_lag_display()
 

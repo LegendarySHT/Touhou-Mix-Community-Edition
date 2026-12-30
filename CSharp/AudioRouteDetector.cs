@@ -64,6 +64,18 @@ public partial class AudioRouteDetector : Node
 		return $"source={source}; enumerator={enumerator}; name={name}";
 	}
 
+	/// <summary>一次检测同时返回蓝牙判定、端点名与检测来源（同一次轮询只走一次 COM/注册表检测）</summary>
+	public Godot.Collections.Dictionary GetRouteInfo(bool refresh)
+	{
+		var (source, enumerator, name) = DetectFull(refresh);
+		return new Godot.Collections.Dictionary
+		{
+			["is_bt"] = IsBluetoothEnumerator(enumerator),
+			["source"] = source,
+			["name"] = name,
+		};
+	}
+
 	// ===== 检测实现 =====
 
 	// 缓存（GDScript 侧 AudioBtDetector 已有 TTL 控制刷新频率，这里仅缓存最近一次结果）
@@ -107,6 +119,7 @@ public partial class AudioRouteDetector : Node
 			catch (Exception e)
 			{
 				// COM 失败 → 注册表兜底 → 仍失败则按"非蓝牙"处理（回退普通延迟预设）
+				GD.PushWarning($"[AudioRouteDetector] COM 检测失败，回退注册表检测: {e.Message}");
 				try
 				{
 					DetectViaRegistry(out var regEnumerator, out var regName);
@@ -119,7 +132,7 @@ public partial class AudioRouteDetector : Node
 					_cachedSource = "failed";
 					_cachedEnumerator = "";
 					_cachedName = "";
-					GD.PrintErr($"[AudioRouteDetector] detection failed: COM={e.Message}; registry={e2.Message}");
+					GD.PrintErr($"[AudioRouteDetector] 路由检测失败: COM={e.Message}; registry={e2.Message}");
 				}
 			}
 
@@ -158,6 +171,7 @@ public partial class AudioRouteDetector : Node
 			}
 			catch (Exception e)
 			{
+				// 异常交回调用线程由外层统一记录
 				error = e;
 			}
 		});

@@ -102,7 +102,7 @@ public partial class MediaSessionControlLinux : Node, IMprisPlayer, IMprisMediaP
 		}
 		catch (Exception e)
 		{
-			GD.PrintErr($"[MediaSessionControlLinux] dispose failed: {e.Message}");
+			ThreadSafeLog.PrintErr($"[MediaSessionControlLinux] 释放连接失败: {e.Message}");
 		}
 		_conn = null;
 		_registered = false;
@@ -129,7 +129,7 @@ public partial class MediaSessionControlLinux : Node, IMprisPlayer, IMprisMediaP
 		}
 		catch (Exception e)
 		{
-			GD.PrintErr($"[MediaSessionControlLinux] MPRIS init failed (no session bus?): {e.Message}");
+			ThreadSafeLog.PrintErr($"[MediaSessionControlLinux] MPRIS 初始化失败（无 session bus？）: {e.Message}");
 			_registered = false;
 		}
 	}
@@ -180,7 +180,7 @@ public partial class MediaSessionControlLinux : Node, IMprisPlayer, IMprisMediaP
 		}
 		catch (Exception e)
 		{
-			GD.PrintErr($"[MediaSessionControlLinux] MPRIS release failed: {e.Message}");
+			ThreadSafeLog.PrintErr($"[MediaSessionControlLinux] 释放 MPRIS 总线名失败: {e.Message}");
 		}
 	}
 
@@ -196,9 +196,10 @@ public partial class MediaSessionControlLinux : Node, IMprisPlayer, IMprisMediaP
 		{
 			await conn.RegisterServiceAsync(name, OnServiceLost);
 		}
-		catch (Exception)
+		catch (Exception firstError)
 		{
 			// MPRIS 要求总线名唯一；同名已被占用（多实例）则追加 PID 后缀
+			ThreadSafeLog.Print($"[MediaSessionControlLinux] MPRIS 注册总线名 {name} 失败，尝试追加 PID 后缀: {firstError.Message}");
 			name = BusNameBase + "." + System.Environment.ProcessId;
 			try
 			{
@@ -206,13 +207,13 @@ public partial class MediaSessionControlLinux : Node, IMprisPlayer, IMprisMediaP
 			}
 			catch (Exception e)
 			{
-				GD.PrintErr($"[MediaSessionControlLinux] MPRIS register failed: {e.Message}");
+				ThreadSafeLog.PrintErr($"[MediaSessionControlLinux] 注册 MPRIS 总线名失败: {e.Message}");
 				return;
 			}
 		}
 		_busName = name;
 		_registered = true;
-		GD.Print("[MediaSessionControlLinux] MPRIS registered");
+		ThreadSafeLog.Print("[MediaSessionControlLinux] MPRIS 已注册");
 		// 重新占用后补发完整状态：客户端是在名字出现这一刻才建立代理的，
 		// 不发这一轮它拿不到当前曲目/封面/进度。
 		if (_hasState)
@@ -421,7 +422,7 @@ public partial class MediaSessionControlLinux : Node, IMprisPlayer, IMprisMediaP
 		}
 		catch (Exception e)
 		{
-			GD.PrintErr($"[MediaSessionControlLinux] cover write failed: {e.Message}");
+			ThreadSafeLog.PrintErr($"[MediaSessionControlLinux] 写入封面失败: {e.Message}");
 			return "";
 		}
 	}
@@ -443,9 +444,10 @@ public partial class MediaSessionControlLinux : Node, IMprisPlayer, IMprisMediaP
 		{
 			File.Delete(path);
 		}
-		catch
+		catch (Exception e)
 		{
-			// 旧封面删不掉不影响本次显示，忽略
+			// 旧封面删不掉不影响本次显示
+			ThreadSafeLog.Print($"[MediaSessionControlLinux] 删除旧封面失败: {path}: {e.Message}");
 		}
 	}
 
@@ -646,8 +648,9 @@ public partial class MediaSessionControlLinux : Node, IMprisPlayer, IMprisMediaP
 				{
 					_volume = Convert.ToDouble(val, System.Globalization.CultureInfo.InvariantCulture);
 				}
-				catch
+				catch (Exception e)
 				{
+					ThreadSafeLog.Print($"[MediaSessionControlLinux] volume 属性值无效，回退默认值 1.0: {e.Message}");
 					_volume = 1.0;
 				}
 				_volume = Math.Max(0.0, Math.Min(1.0, _volume));
@@ -661,8 +664,9 @@ public partial class MediaSessionControlLinux : Node, IMprisPlayer, IMprisMediaP
 				{
 					shuffle = Convert.ToBoolean(val, System.Globalization.CultureInfo.InvariantCulture);
 				}
-				catch
+				catch (Exception e)
 				{
+					ThreadSafeLog.Print($"[MediaSessionControlLinux] shuffle 属性值无效，回退默认值 false: {e.Message}");
 					shuffle = false;
 				}
 				int mode = CurrentRepeatMode();
@@ -685,8 +689,9 @@ public partial class MediaSessionControlLinux : Node, IMprisPlayer, IMprisMediaP
 					target = ModeForLoopStatus(Convert.ToString(val,
 						System.Globalization.CultureInfo.InvariantCulture));
 				}
-				catch
+				catch (Exception e)
 				{
+					ThreadSafeLog.Print($"[MediaSessionControlLinux] loopstatus 属性值无效，回退 REPEAT_SEQUENTIAL: {e.Message}");
 					target = MidiCore.REPEAT_SEQUENTIAL;
 				}
 				if (CurrentRepeatMode() != target)

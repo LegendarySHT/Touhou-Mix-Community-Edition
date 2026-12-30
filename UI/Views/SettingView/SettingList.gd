@@ -101,15 +101,15 @@ func _ready() -> void:
 	)
 
 	# 监听难度变更：SettingView 缓存不重跑 load_settings，需主动刷新 5 个受控项
-	if EvtBus and not EvtBus.config_changed.is_connected(_on_difficulty_config_changed):
+	if not EvtBus.config_changed.is_connected(_on_difficulty_config_changed):
 		EvtBus.config_changed.connect(_on_difficulty_config_changed)
 
 	# 「网络连接」项的展示跟随 NetManager 的连接状态（含自动重试 / 延迟测量 / 手动重试）
-	if EvtBus and not EvtBus.online_state_changed.is_connected(_on_net_state_changed):
+	if not EvtBus.online_state_changed.is_connected(_on_net_state_changed):
 		EvtBus.online_state_changed.connect(_on_net_state_changed)
 
 	# 语言切换后重建设置列表（名称/描述/选项全部按新语言重算）
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 
 	# 即时型设置应用器：与设置数据里的 "applier" 字段对应（"何时/如何生效"随数据声明，而非硬编 if id==）
@@ -300,10 +300,10 @@ func add_setting_item(setting_data: Dictionary, init_value: Variant = ""):
 	# 数据表不再声明 default_value。不持久化到 INI 的项（主题/外观/背景图）在下面各自兜底。
 	var initial_value = init_value if init_value != null and str(init_value) != "" else null
 	# theme_preset 不持久化到 INI，从 ThemeManager 读取当前主题名作为初始值，确保下拉框选中当前主题
-	if setting_data.id == "theme_preset" and (initial_value == null or str(initial_value) == "") and ThemeMGR:
+	if setting_data.id == "theme_preset" and (initial_value == null or str(initial_value) == ""):
 		initial_value = ThemeMGR.get_theme_name()
 	# appearance 同样从 ThemeManager 读取当前外观模式，映射为选项索引（0=深色 / 1=浅色）
-	if setting_data.id == "appearance" and ThemeMGR:
+	if setting_data.id == "appearance":
 		initial_value = 1 if ThemeMGR.get_appearance() == "light" else 0
 
 	# 读取 JSON 中声明的回调方法名
@@ -349,8 +349,6 @@ func add_setting_item(setting_data: Dictionary, init_value: Variant = ""):
 ## 设置项显示名称：英文用 name_en，其余语言按当前 locale 翻译 name_zh
 func _setting_display_name(setting_data: Dictionary) -> String:
 	var zh := String(setting_data.get("name_zh", setting_data.get("name_en", "")))
-	if I18n == null:
-		return String(setting_data.get("name_en", zh))
 	if I18n.get_locale_code() == "en":
 		var en := String(setting_data.get("name_en", ""))
 		return en if not en.is_empty() else I18n.t(zh)
@@ -360,8 +358,6 @@ func _setting_display_name(setting_data: Dictionary) -> String:
 ## 设置项描述：按当前界面语言显示单语言文本
 func _setting_description(setting_data: Dictionary) -> String:
 	var zh := String(setting_data.get("description", ""))
-	if I18n == null:
-		return zh
 	return I18n.t(zh)
 
 
@@ -434,7 +430,7 @@ func _on_setting_value_changed(id: String, value: Variant):
 	if item and item.value_type == SettingItem.ValueType.TYPE_BUTTON:
 		return
 
-	GLogger.info("Setting '%s' changed to: %s" % [id, value], "SettingList")
+	GLogger.debug("设置项 %s 值变更: %s" % [id, str(value)], "SettingList")
 
 	# 转换值（索引→实际值、类型转换）
 	var converted_value = _convert_setting_value(id, value)
@@ -444,15 +440,15 @@ func _on_setting_value_changed(id: String, value: Variant):
 	# 数值项超界时钳制到边界，避免输入被静默丢弃
 	var clamped_value = SettingsMapper.clamp_value(id, converted_value)
 	if str(clamped_value) != str(converted_value):
-		GLogger.info("Setting [%s] clamped to range: %s -> %s" % [id, str(converted_value), str(clamped_value)], "SettingList")
+		GLogger.info("设置项 %s 超出范围，已钳制: %s -> %s" % [id, str(converted_value), str(clamped_value)], "SettingList")
 		converted_value = clamped_value
 
 	if not SettingsMapper.validate_value(id, converted_value):
-		GLogger.warning("Setting [%s] rejected invalid value: %s" % [id, str(converted_value)], "SettingList")
+		GLogger.warning("设置项 %s 值非法，已拒绝: %s" % [id, str(converted_value)], "SettingList")
 		return
 
 	_pending_config[id] = converted_value
-	GLogger.info("Pending config: %s = %s" % [id, str(converted_value)], "SettingList")
+	GLogger.debug("待保存配置: %s = %s" % [id, str(converted_value)], "SettingList")
 
 	# 随机音符颜色开关翻转后，立刻刷新另一侧的可用状态
 	if id == NOTE_COLOR_RANDOM_ID:
@@ -490,12 +486,12 @@ func _apply_setting_runtime(id: String, data: Dictionary, converted: Variant) ->
 func _persist_language_immediate(converted: Variant) -> void:
 	var cm := ServiceHub.config
 	if cm == null:
-		GLogger.warning("Language immediate persist skipped: ConfigManager unavailable", "SettingList")
+		GLogger.warning("语言即时写入跳过: ConfigManager 不可用", "SettingList")
 		return
 	var key := "language"
 	var section := cm.get_section_of(key)
 	if section.is_empty():
-		GLogger.warning("Language immediate persist skipped: section not found for %s" % key, "SettingList")
+		GLogger.warning("语言即时写入跳过: 未找到配置键 %s 所属分组" % key, "SettingList")
 		return
 	var user_path := ConfigManager.USER_CONFIG_PATH
 	var base_config: Dictionary = {}
@@ -503,7 +499,7 @@ func _persist_language_immediate(converted: Variant) -> void:
 		# 已有用户配置只改语言键，保留磁盘上的其他值
 		var existing: Dictionary = cm.load_config(user_path)
 		if existing.is_empty():
-			GLogger.warning("Language immediate persist skipped: failed to load %s" % user_path, "SettingList")
+			GLogger.warning("语言即时写入跳过: 加载用户配置失败 %s" % user_path, "SettingList")
 			return
 		base_config = existing.duplicate(true)
 	# 用户配置不存在时只写语言键，其余项继续由默认配置补齐
@@ -511,11 +507,11 @@ func _persist_language_immediate(converted: Variant) -> void:
 	if cm.save_config(user_path, base_config, true):
 		_initial_config["language"] = converted
 	else:
-		GLogger.warning("Language immediate persist failed: %s" % user_path, "SettingList")
+		GLogger.error("语言即时写入失败: %s" % user_path, "SettingList")
 
 ## theme_preset 即时应用到 ThemeManager（不持久化到 INI，持久化由 ThemeMGR 自身处理）
 func _apply_theme_preset(v: Variant) -> void:
-	if ThemeMGR and v is int:
+	if v is int:
 		var presets := ThemeMGR.get_available_presets()
 		if v >= 0 and v < presets.size():
 			ThemeMGR.apply_preset(presets[v])
@@ -524,8 +520,7 @@ func _apply_theme_preset(v: Variant) -> void:
 ## appearance 即时应用到 ThemeManager（深色 / 浅色；不持久化到 INI）
 func _apply_appearance(v: Variant) -> void:
 	var mode := "light" if v == 1 else "dark"
-	if ThemeMGR:
-		ThemeMGR.set_appearance(mode)
+	ThemeMGR.set_appearance(mode)
 	_pending_config["appearance"] = mode
 
 # 将 UI 控件返回的值转换为配置存储用的值（索引→文件名、类型转换等）
@@ -626,7 +621,7 @@ func _popup_note_skin_adjust() -> void:
 	if skin_name.is_empty():
 		return
 	_pending_config["block_skin_preset"] = skin_name
-	GLogger.info("block_skin_preset selected: '%s' (pending save)" % skin_name, "SettingList")
+	GLogger.info("block_skin_preset 已选择: '%s'（待保存）" % skin_name, "SettingList")
 
 ## 将 _pending_config 中所有项写入 ConfigManager._current_config 并 emit config_changed，
 ## 使弹出窗口（如皮肤预览）能立即读到本次会话内尚未保存的修改。
@@ -664,7 +659,7 @@ func _commit_popup_result(result: Dictionary, result_map: Array) -> void:
 		if SettingsMapper.mappings.has(key):
 			val = SettingsMapper.clamp_value(key, val)
 			if not SettingsMapper.validate_value(key, val):
-				GLogger.warning("Popup setting [%s] rejected invalid value: %s" % [key, str(val)], "SettingList")
+				GLogger.warning("弹窗设置项 %s 值非法，已拒绝: %s" % [key, str(val)], "SettingList")
 				continue
 		_pending_config[key] = val
 		if bool(entry.get("apply", false)):
@@ -700,7 +695,7 @@ func _popup_kb_mode_adjust() -> void:
 		{"from":"alt_colors","key":"keyboard_alt_colors","type":"string","apply":true},
 		{"from":"lane_separator","key":"keyboard_lane_separator","type":"int","apply":true},
 	])
-	GLogger.info("keyboard_mode_keys updated: %s, kb_mode=%s" % [p.get("keyboard_mode_keys"), result.get("keyboard_mode")], "SettingList")
+	GLogger.info("keyboard_mode_keys 已更新: %s, kb_mode=%s" % [p.get("keyboard_mode_keys"), result.get("keyboard_mode")], "SettingList")
 
 # ===== 下落模式设置弹窗入口 =====
 # 弹出下落模式设置窗口，关闭后 FallingAdjust 已通过 set_value_and_notify 即时应用到 FlowArea
@@ -718,7 +713,7 @@ func _popup_falling_adjust() -> void:
 		{"from":"note_fall_easing_after_func","key":"note_fall_easing_after_func","type":"string"},
 		{"from":"note_fall_easing_after_phase","key":"note_fall_easing_after_phase","type":"string"},
 	])
-	GLogger.info("Falling params updated (pending save)" , "SettingList")
+	GLogger.debug("下落参数已更新（待保存）", "SettingList")
 
 # 弹出延迟校准窗口，校准结果写入当前输出类型对应的延迟预设（pending 保存）
 # 双预设：蓝牙输出校准写 audio_playback_delay_bt，普通输出校准写 audio_playback_delay
@@ -733,7 +728,7 @@ func _popup_delay_adjust() -> void:
 	var result := await PopupWindow.instance.show_delay_adjust(current)
 	_pending_config[id] = int(result.get("delay", current))
 	_pending_config["bt_auto_disable_performing_mode"] = int(result.get("bt_auto_off_performing", 1))
-	GLogger.info("%s calibrated: %d ms (pending save)" % [id, _pending_config[id]], "SettingList")
+	GLogger.info("延迟校准结果: %s = %d ms（待保存）" % [id, _pending_config[id]], "SettingList")
 
 # ===== 判定特效设置弹窗入口 =====
 # 单个按钮入口：弹窗内部可在 Perfect/Great/Good/Bad 之间切换，一次性编辑全部判定类型
@@ -743,7 +738,7 @@ func _popup_spark_adjust() -> void:
 	var result := await PopupWindow.instance.show_particle_adjust()
 	if result.is_empty():
 		return
-	GLogger.info("Spark settings updated (pending save)", "SettingList")
+	GLogger.debug("判定特效设置已更新（待保存）", "SettingList")
 	var all: Dictionary = result.get("by_judge", {})
 	for judge_type in ["Perfect", "Great", "Good", "Bad"]:
 		var r: Dictionary = all.get(judge_type, {})
@@ -829,7 +824,7 @@ func _popup_view_background_adjust(view_name: String) -> void:
 	# 即时保存到 theme.ini + 轻量刷新背景（refresh_backgrounds，不触发完整主题刷新）
 	# play 的 cover 模式由 PlayView 在切回 PLAY_VIEW 时通过 Background 节点（ViewBackground）重新应用
 	ThemeMGR.set_view_background(view_name, config)
-	GLogger.info("%s background updated: type=%s" % [view_name, type_str], "SettingList")
+	GLogger.info("视图背景已更新: %s type=%s" % [view_name, type_str], "SettingList")
 
 # ===== 在线内容缓存清除入口 =====
 # TYPE_BUTTON 通过 on_click 直连本方法（SettingListItem.gd 用 Callable(setting_list, 方法名)），
@@ -841,7 +836,7 @@ func _clear_online_cache() -> void:
 	HttpImageLoader.clear_cache()
 	_cache_size_value = 0
 	_refresh_cache_clear_button()
-	GLogger.info("Online content cache cleared", "SettingList")
+	GLogger.info("在线内容缓存已清除", "SettingList")
 
 
 ## 后台线程统计在线内容缓存占用
@@ -903,7 +898,7 @@ func _log_file_directories() -> Array:
 ## 删除日志模块写盘的文件与回放诊断文件（保留目录本身）
 func _clear_log_files() -> void:
 	# 先记录一条日志（随后随文件一起删除），避免清完立即又生成新文件
-	GLogger.info("Log files and replay diagnostics cleared from settings", "SettingList")
+	GLogger.info("已清除设置页的日志文件与回放诊断", "SettingList")
 	GLogger.clear_log_files(_log_file_directories())
 	_log_size_value = 0
 	_refresh_log_clear_button()
@@ -981,7 +976,7 @@ func _retry_connection() -> void:
 	if not NetManager.is_online_mode():
 		_refresh_connection_item()
 		return
-	GLogger.info("Manual reconnect requested from settings", "SettingList")
+	GLogger.info("已从设置页请求手动重连", "SettingList")
 	net.retry_now()
 
 ## 把 NetManager 的当前状态写进「网络连接」项的说明文字与按钮：
@@ -1058,17 +1053,15 @@ func _reload_builtin_resources() -> void:
 		_reload_builtin_running = false
 		return
 	if ServiceHub.fs:
-		GLogger.info("Reloading built-in resources...", "SettingList")
-		if EvtBus:
-			EvtBus.notify("正在重置内置资源…")
+		GLogger.info("开始重置内置资源", "SettingList")
+		EvtBus.notify("正在重置内置资源…")
 		await ServiceHub.fs.reload_default_resources()
 		_reload_builtin_running = false
-		GLogger.info("Built-in resources reloaded", "SettingList")
-		if EvtBus:
-			EvtBus.notify("内置资源已重置")
+		GLogger.info("内置资源已重置", "SettingList")
+		EvtBus.notify("内置资源已重置")
 	else:
 		_reload_builtin_running = false
-		push_warning("[SettingList] FileSystemManager not available")
+		GLogger.warning("FileSystemManager 不可用，无法重置内置资源", "SettingList")
 
 # 恢复默认配置：确认后将运行时配置重置为默认 config.ini 并写回用户配置文件
 func _restore_default_config() -> void:
@@ -1085,26 +1078,24 @@ func _restore_default_config() -> void:
 	if config_manager != null:
 		restored = config_manager.reset_to_defaults()
 	else:
-		push_warning("[SettingList] ConfigManager not available")
+		GLogger.warning("ConfigManager 不可用，无法恢复默认配置", "SettingList")
 	_restore_default_running = false
 	if not restored:
-		GLogger.warning("Restore default configuration failed", "SettingList")
-		if EvtBus:
-			EvtBus.notify("恢复默认配置失败")
+		GLogger.error("恢复默认配置失败", "SettingList")
+		EvtBus.notify("恢复默认配置失败")
 		return
 	if not GameplayPresets.reset_to_defaults():
 		GLogger.warning("恢复默认难度预设失败", "SettingList")
 	_difficulty_edit_mode = false
-	GLogger.info("Configuration restored to defaults", "SettingList")
+	GLogger.info("配置已恢复为默认值", "SettingList")
 	restore_defaults_applied.emit()
-	if EvtBus:
-		EvtBus.notify("已恢复默认配置")
+	EvtBus.notify("已恢复默认配置")
 
 ## 破坏性操作的确认弹窗；弹窗不可用时按取消处理，避免未经确认直接执行
 func _confirm_action(text: String) -> bool:
 	var popup := PopupWindow.instance
 	if popup == null:
-		push_warning("[SettingList] PopupWindow not available, action cancelled")
+		GLogger.warning("PopupWindow 不可用，操作已取消", "SettingList")
 		return false
 	return await popup.show_message(text, true)
 
@@ -1113,7 +1104,7 @@ func _confirm_action(text: String) -> bool:
 # 浏览采用协程贯穿：弹窗关闭 → FileDialog 打开 → 选择后自动重开弹窗填入，不依赖弹窗记忆
 func _popup_storage_location_adjust() -> void:
 	if ServiceHub.storage == null:
-		push_warning("[SettingList] StorageManager not available")
+		GLogger.warning("StorageManager 不可用，无法设置存储位置", "SettingList")
 		return
 
 	var target := String(_pending_config.get("storage_location", ""))
@@ -1138,11 +1129,11 @@ func _popup_storage_location_adjust() -> void:
 			if PathHelper.is_android() and not picked.begins_with("/"):
 				var real := StorageManager.saf_uri_to_path(picked)
 				if real.is_empty():
-					GLogger.warning("Android SAF picker returned unusable path: %s" % picked, "SettingList")
+					GLogger.warning("Android SAF 选择器返回不可用路径: %s" % picked, "SettingList")
 					await PopupWindow.instance.show_message(
 						"所选位置（SD 卡等外部卷）无法转换为可直接写入的存储路径，请在输入框中手动填写路径。")
 					return
-				GLogger.info("Android SAF path converted: %s -> %s" % [picked, real], "SettingList")
+				GLogger.info("Android SAF 路径已转换: %s -> %s" % [picked, real], "SettingList")
 				picked = real
 			target = picked
 			continue
@@ -1176,7 +1167,7 @@ func _popup_storage_location_adjust() -> void:
 		var choice: int = await PopupWindow.instance.show_storage_conflict_adjust(merge_dirs, conflict_files)
 		if choice == StorageConflictAdjust.Choice.NONE:
 			# 点弹窗外部/返回键关闭 → 中止迁移（不能当成默认选项继续）
-			GLogger.info("Storage migration cancelled at conflict dialog", "SettingList")
+			GLogger.info("存储迁移在冲突对话框处取消", "SettingList")
 			return
 		overwrite_target = choice == StorageConflictAdjust.Choice.OVERWRITE
 	elif bool(v.get("target_not_empty", false)):
@@ -1219,13 +1210,12 @@ func _popup_storage_location_adjust() -> void:
 		if bool(re.get("ok", false)):
 			await PopupWindow.instance.show_message("资源已迁移到新位置，本次运行即刻生效。")
 			return
-		GLogger.warning("Hot storage switch failed (%s), falling back to restart"
-				% str(re.get("reason", "")), "SettingList")
+		GLogger.warning("存储热切换失败 (%s)，回退为重启" % str(re.get("reason", "")), "SettingList")
 	else:
 		if fs and fs.has_method("hide_progress_ui"):
 			fs.hide_progress_ui()
 		if inherited_config:
-			GLogger.info("Storage migrated with inherited target config, restart required", "SettingList")
+			GLogger.info("存储已迁移且继承目标配置，需要重启生效", "SettingList")
 	# 自动重启（桌面：拉起新进程后退出）；不支持（Android）或失败时强制重启提示
 	if not ServiceHub.storage.request_restart():
 		await _force_restart_prompt()
@@ -1274,38 +1264,36 @@ func _pick_storage_dir(current: String) -> String:
 	var on_dir := func(path: String) -> void:
 		state["picked"] = path
 		state["done"] = true
-		GLogger.info("StoragePickDialog dir_selected: %s" % path, "SettingList")
+		GLogger.info("StoragePickDialog 选中目录: %s" % path, "SettingList")
 	var on_canceled := func() -> void:
 		state["done"] = true
-		GLogger.info("StoragePickDialog canceled", "SettingList")
+		GLogger.info("StoragePickDialog 已取消", "SettingList")
 	fd.dir_selected.connect(on_dir)
 	if fd.has_signal("canceled"):
 		fd.canceled.connect(on_canceled)
 	fd.popup_centered_clamped(Vector2(1024, 768), 0.7)
-	GLogger.info("StoragePickDialog opened (native=%s, current=%s)" % [str(fd.use_native_dialog), current], "SettingList")
+	GLogger.info("StoragePickDialog 已打开（native=%s, current=%s）" % [str(fd.use_native_dialog), current], "SettingList")
 	var elapsed := 0
 	while not bool(state["done"]):
 		await get_tree().process_frame
 		elapsed += 1
 		if elapsed > 7200:
-			GLogger.warning("StoragePickDialog wait timeout", "SettingList")
+			GLogger.warning("StoragePickDialog 等待超时", "SettingList")
 			break
 		# visible 兜底仅对内置对话框有效：原生对话框为 OS 级窗口，FileDialog 节点 visible 恒为 false
 		if not fd.use_native_dialog and not fd.visible and str(state["picked"]).is_empty():
-			GLogger.info("StoragePickDialog closed without selection", "SettingList")
+			GLogger.info("StoragePickDialog 未选择即关闭", "SettingList")
 			break
 	fd.dir_selected.disconnect(on_dir)
 	if fd.has_signal("canceled"):
 		fd.canceled.disconnect(on_canceled)
-	GLogger.info("StoragePickDialog result: %s" % str(state["picked"]), "SettingList")
+	GLogger.info("StoragePickDialog 结果: %s" % str(state["picked"]), "SettingList")
 	return str(state["picked"])
 
 ## ========== options_provider 方法（供 SettingListItem 通过 Callable 调用） ==========
 
 # 提供 theme_preset 选项
 func _provide_theme_preset_options() -> Array:
-	if not ThemeMGR:
-		return []
 	var presets := ThemeMGR.get_available_presets()
 	var texts: Array = []
 	for p in presets:
@@ -1429,7 +1417,7 @@ func apply_pending_config_updates(sync_applied_snapshot: bool = true) -> int:
 		var value = SettingsMapper.clamp_value(setting_id, _pending_config[setting_id])
 		_pending_config[setting_id] = value
 		if not SettingsMapper.validate_value(setting_id, value):
-			GLogger.warning("Setting [%s] skipped invalid value on save: %s" % [setting_id, str(value)], "SettingList")
+			GLogger.warning("保存时跳过非法设置值: %s = %s" % [setting_id, str(value)], "SettingList")
 			continue
 		var old_value = _initial_config.get(setting_id, null)
 		# 仅处理变更项
@@ -1483,7 +1471,7 @@ func set_setting_value(setting_id: String, value: Variant) -> bool:
 ## auto_check_update）：退出设置页时与其它改动一起走 diff 落盘，不另开写盘路径。
 func mark_pending_value(setting_id: String, value: Variant) -> void:
 	if not SettingsMapper.mappings.has(setting_id):
-		push_warning("[SettingList] 未登记的设置项，忽略写入: %s" % setting_id)
+		GLogger.warning("未登记的设置项，忽略写入: %s" % setting_id, "SettingList")
 		return
 	_pending_config[setting_id] = value
 

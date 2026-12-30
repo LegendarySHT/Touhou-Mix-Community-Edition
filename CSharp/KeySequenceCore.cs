@@ -138,8 +138,9 @@ public partial class KeySequenceCore : RefCounted
             writer.Write((uint)_gen.JudgmentCount);
             return true;
         }
-        catch
+        catch (System.Exception ex)
         {
+            ThreadSafeLog.PrintErr($"[KeySequenceCore] 导出谱面数组失败: {path}: {ex.Message}");
             return false;
         }
     }
@@ -160,9 +161,10 @@ public partial class KeySequenceCore : RefCounted
                     System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
             }
         }
-        catch
+        catch (System.Exception ex)
         {
-            // Assembly.Location may point outside a readable filesystem on mobile.
+            // Assembly.Location 在移动端可能位于不可读文件系统，诊断字段留空
+            ThreadSafeLog.Print($"[KeySequenceCore] 读取程序集诊断信息失败: {ex.Message}");
         }
 
         var loadedAssemblies = new List<Dictionary<string, object?>>();

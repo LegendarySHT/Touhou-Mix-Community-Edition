@@ -21,14 +21,17 @@ static func load_layout() -> Array:
 		return HudSchema.default_layout()
 	var f := FileAccess.open(path, FileAccess.READ)
 	if f == null:
+		GLogger.warning("HUD 布局文件打开失败: %s (错误码 %d)，回退默认布局" % [path, FileAccess.get_open_error()], "HudLayout")
 		return HudSchema.default_layout()
 	var txt := f.get_as_text()
 	f.close()
 	var parsed: Variant = JSON.parse_string(txt)
 	if not (parsed is Dictionary):
+		GLogger.warning("HUD 布局文件解析失败: %s，回退默认布局" % path, "HudLayout")
 		return HudSchema.default_layout()
 	var raw: Variant = (parsed as Dictionary).get("components", null)
 	if not (raw is Array):
+		GLogger.warning("HUD 布局 components 字段不是数组: %s，回退默认布局" % path, "HudLayout")
 		return HudSchema.default_layout()
 	var out := _normalize_list(raw as Array)
 	if out.is_empty() and not (raw as Array).is_empty():
@@ -45,7 +48,7 @@ static func save_layout(list: Array) -> bool:
 		return false
 	var f := FileAccess.open(file_path(), FileAccess.WRITE)
 	if f == null:
-		GLogger.warning("HUD 布局写入失败: %s" % file_path(), "HudLayout")
+		GLogger.error("HUD 布局写入失败: %s (错误码 %d)" % [file_path(), FileAccess.get_open_error()], "HudLayout")
 		return false
 	f.store_string(JSON.stringify({
 		"version": VERSION,

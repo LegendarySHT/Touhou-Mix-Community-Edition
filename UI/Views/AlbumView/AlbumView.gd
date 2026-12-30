@@ -89,7 +89,7 @@ const SPLIT_AFFECTING_KEYS: Array[String] = ["split_song_list", "ui_scale_mode"]
 
 func _ready() -> void:
 	if not data_manager or not event_bus:
-		push_error("AlbumView: Missing manager instances")
+		GLogger.error("管理器实例缺失: data_manager 或 event_bus 为空", "AlbumView")
 		return
 
 	work_state = UIStateManager.UIState.ALBUM_VIEW
@@ -295,7 +295,7 @@ func _flush_album_item_toggle_anims() -> void:
 	_apply_album_toggle_progress(0.0)
 	var tween := AniMGR.create_managed_tween(self)
 	if tween == null:
-		push_error("AlbumView: Failed to create album expand animation tween")
+		GLogger.error("创建专辑展开动画 Tween 失败", "AlbumView")
 		_apply_album_toggle_progress(1.0)
 		_album_toggle_targets.clear()
 		return
@@ -459,7 +459,7 @@ func _ensure_vlist() -> void:
 		return
 	var content := get_node_or_null("ListContent") as Control
 	if content == null:
-		push_error("AlbumView: Missing ListContent node")
+		GLogger.error("ListContent 节点未找到", "AlbumView")
 		return
 	_vlist = AlbumVirtualListLib.new()
 	_vlist.top_padding = LIST_TOP_PADDING
@@ -1033,7 +1033,7 @@ func prepare_songlist_normal_layout() -> void:
 	_songlist_split_layout_active = false
 	var sl := _get_song_view()
 	if is_nan(_songlist_normal_offset_top):
-		push_error("AlbumView: SongList 正常布局 offset_top 未记录")
+		GLogger.error("SongList 正常布局 offset_top 未记录", "AlbumView")
 	else:
 		sl.offset_top = _songlist_normal_offset_top
 	sl.offset_transform_enabled = true

@@ -107,6 +107,7 @@ static func _read_config_defaults_raw() -> Dictionary:
 ## 将任意来源的值转换为设置项对应的类型
 static func _convert_value(setting_id: String, raw: Variant) -> Variant:
 	if raw == null:
+		GLogger.warning("设置项值为空: %s" % setting_id, "GameplayPresets")
 		return null
 	var value_type := "string"
 	if SettingsMapper.mappings.has(setting_id):
@@ -156,8 +157,6 @@ static func get_generation_defaults() -> Dictionary:
 			var converted: Variant = _convert_value(setting_id, flat[setting_id])
 			if converted != null:
 				out[setting_id] = converted
-			else:
-				GLogger.warning("生成设置默认值无效: %s" % setting_id, "GameplayPresets")
 		else:
 			GLogger.warning("config.ini 缺少生成设置默认值: %s" % setting_id, "GameplayPresets")
 	# 缺失项按值类型补零值，保证预设始终包含全部键
@@ -258,7 +257,7 @@ static func save_presets(presets: Array[Dictionary]) -> bool:
 		})
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
-		GLogger.error("无法写入难度预设文件: %s" % path, "GameplayPresets")
+		GLogger.error("无法写入难度预设文件: %s (错误码 %d)" % [path, FileAccess.get_open_error()], "GameplayPresets")
 		return false
 	f.store_string(JSON.stringify(data, "\t"))
 	f.close()
@@ -337,7 +336,8 @@ static func apply_preset(preset_id: int, save := true) -> bool:
 			GLogger.error("难度预设缺少设置值: %s" % setting_id, "GameplayPresets")
 	cm.set_value_and_notify(PRESET_CFG_KEY, actual_id)
 	if save:
-		cm.save_config(ConfigManager.USER_CONFIG_PATH)
+		if not cm.save_config(ConfigManager.USER_CONFIG_PATH):
+			GLogger.error("保存配置文件失败: %s" % ConfigManager.USER_CONFIG_PATH, "GameplayPresets")
 	GLogger.info("应用难度预设: %d (%s)" % [actual_id, get_preset_name(actual_id, presets)], "GameplayPresets")
 	return true
 

@@ -77,7 +77,7 @@ func _ready() -> void:
 	_setup_item_styles()
 	ThemeMGR.register_theme_applier(self)
 	apply_theme()
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 	await _init_fin
 	_refresh_labels()

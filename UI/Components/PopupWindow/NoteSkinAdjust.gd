@@ -131,8 +131,7 @@ func save_config() -> void:
 	# block_skin_preset 不变，不会触发重载，导致切换光效要换一次皮肤才生效。
 	# 这里用 set_value 写值 + 强制 emit 一次，保证皮肤配置任何改动关闭弹窗后立即应用到游戏端
 	ServiceHub.config.set_value("block_skin_preset", _current_skin_name)
-	if EvtBus:
-		EvtBus.config_changed.emit("block_skin_preset", _current_skin_name)
+	EvtBus.config_changed.emit("block_skin_preset", _current_skin_name)
 
 ## 构造一个默认的工作副本配置（皮肤未找到时兜底）
 func _build_default_working_config() -> Dictionary:

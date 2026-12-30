@@ -57,7 +57,7 @@ static func _release_instance() -> void:
 
 func _init() -> void:
 	if _instance != null:
-		push_error("ConfigManager is a singleton, use ServiceHub.config instead")
+		GLogger.error("ConfigManager 为单例，请通过 ServiceHub.config 访问", "ConfigManager")
 		return
 
 # ============ 配置路径 ============
@@ -86,7 +86,7 @@ const KNOWN_SECTIONS: Array[String] = [
 ]
 
 ## 写入未登记的运行时键（不在默认 config.ini 里的键）时的兜底落点。
-## 只在调用方没给 section_hint 且该键确实不存在时使用，并会 push_error 提示。
+## 只在调用方没给 section_hint 且该键确实不存在时使用，并会 GLogger.error 提示。
 const FALLBACK_SECTION := "System"
 
 # ============ 内部状态 ============
@@ -118,53 +118,49 @@ func load_config(file_path: String) -> Dictionary:
 	if file_path.begins_with("res://"):
 		# 检查资源是否存在于 PCK 包中
 		if not FileAccess.file_exists(file_path):
-			push_error("Config file not found in PCK: %s" % file_path)
-			GLogger.error("Config file not found in PCK: %s [Check export settings]" % file_path, "ConfigManager")
+			GLogger.error("PCK 中未找到配置文件: %s [检查导出设置]" % file_path, "ConfigManager")
 			return {}
 		
 		var file = FileAccess.open(file_path, FileAccess.READ)
 		if file == null:
 			var error_code = FileAccess.get_open_error()
-			push_error("Failed to open config from PCK: %s (Error: %d)" % [file_path, error_code])
-			GLogger.error("Failed to open PCK config [%s] with error code %d" % [file_path, error_code], "ConfigManager")
+			GLogger.error("打开 PCK 配置文件失败: %s (错误码 %d)" % [file_path, error_code], "ConfigManager")
 			if file:
 				file.close()
 			return {}
 		
 		if file.get_length() == 0:
-			GLogger.warning("Config file in PCK is empty: %s" % file_path, "ConfigManager")
+			GLogger.warning("PCK 配置文件为空: %s" % file_path, "ConfigManager")
 			file.close()
 			return {}
 		
 		content = file.get_as_text()
 		file.close()
-		GLogger.info("Config loaded from PCK: %s (size: %d bytes)" % [file_path, content.length()], "ConfigManager")
+		GLogger.info("Config loaded from PCK: %s (大小: %d 字节)" % [file_path, content.length()], "ConfigManager")
 	else:
 		# user:// 路径的常规加载
 		if not FileAccess.file_exists(file_path):
-			GLogger.warning("Config file not found in user://: %s" % file_path, "ConfigManager")
+			GLogger.warning("用户配置文件不存在: %s" % file_path, "ConfigManager")
 			return {}
 		
 		var file = FileAccess.open(file_path, FileAccess.READ)
 		if file == null:
 			var error_code = FileAccess.get_open_error()
-			push_error("Failed to load config: %s (Error: %d)" % [file_path, error_code])
-			GLogger.error("Failed to open user config [%s] with error code %d" % [file_path, error_code], "ConfigManager")
+			GLogger.error("打开用户配置文件失败: %s (错误码 %d)" % [file_path, error_code], "ConfigManager")
 			return {}
 		
 		content = file.get_as_text()
 		file.close()
-		GLogger.info("Config loaded from user://: %s" % file_path, "ConfigManager")
+		GLogger.info("已加载用户配置文件: %s" % file_path, "ConfigManager")
 	
 	if content.is_empty():
-		push_error("Config content is empty: %s" % file_path)
-		GLogger.error("Config file is empty: %s" % file_path, "ConfigManager")
+		GLogger.error("配置文件内容为空: %s" % file_path, "ConfigManager")
 		return {}
 	
 	var result = IniParser.parse(content)
 	
 	if result.is_empty():
-		GLogger.warning("Config parsed to empty dictionary: %s" % file_path, "ConfigManager")
+		GLogger.warning("配置文件解析结果为空: %s" % file_path, "ConfigManager")
 	
 	# 缓存结果
 	configs[file_path] = result
@@ -185,16 +181,16 @@ func load_and_set_current(_file_path: String = "") -> Dictionary:
 	if FileAccess.file_exists(USER_CONFIG_PATH):
 		user_config = load_config(USER_CONFIG_PATH)
 		if not user_config.is_empty():
-			GLogger.info("User configuration loaded from %s" % USER_CONFIG_PATH, "ConfigManager")
+			GLogger.info("已加载用户配置: %s" % USER_CONFIG_PATH, "ConfigManager")
 		else:
-			GLogger.warning("User configuration file is empty, will use default", "ConfigManager")
+			GLogger.warning("用户配置文件为空，使用默认配置", "ConfigManager")
 	else:
-		GLogger.info("User configuration file not found at %s, will use default" % USER_CONFIG_PATH, "ConfigManager")
+		GLogger.info("用户配置文件不存在: %s，使用默认配置" % USER_CONFIG_PATH, "ConfigManager")
 	
 	# 加载默认配置用于补充
 	default_config = load_config(DEFAULT_CONFIG_PATH)
 	if default_config.is_empty():
-		push_error("Failed to load default configuration")
+		GLogger.error("默认配置加载失败: %s" % DEFAULT_CONFIG_PATH, "ConfigManager")
 		return {}
 	
 	# 合并配置：用户配置优先，默认配置补充缺失部分
@@ -204,7 +200,7 @@ func load_and_set_current(_file_path: String = "") -> Dictionary:
 
 	# 调试：打印当前配置的部分内容
 	var section_count = _current_config.size()
-	GLogger.info("Current configuration initialized with %d sections" % section_count, "ConfigManager")
+	GLogger.info("配置初始化完成: %d 个 section" % section_count, "ConfigManager")
 
 	return _current_config
 
@@ -222,8 +218,8 @@ func _rebuild_key_index() -> void:
 		for key in sec_data.keys():
 			if _key_section.has(key):
 				if _key_section[key] != section:
-					push_error("[Config] key 重复: %s 同时存在于 [%s] 和 [%s]，按 [%s] 定位" % [
-						key, _key_section[key], section, _key_section[key]])
+					GLogger.error("配置键重复: %s 同时存在于 [%s] 和 [%s]，按 [%s] 定位" % [
+						key, _key_section[key], section, _key_section[key]], "ConfigManager")
 				continue
 			_key_section[key] = section
 
@@ -274,7 +270,7 @@ func _prune_misplaced_keys(config: Variant = null) -> int:
 			removed += 1
 
 	if removed > 0:
-		GLogger.warning("[Config] 清理了 %d 个错位/重复键（以默认 config.ini 归属为准）：%s" % [
+		GLogger.warning("清理了 %d 个错位/重复键（以默认 config.ini 归属为准）: %s" % [
 			removed, ", ".join(moved)], "ConfigManager")
 	return removed
 
@@ -319,7 +315,7 @@ func get_value(key: String, default: Variant = "", config: Variant = null) -> Va
 	if not section.is_empty():
 		return config[section][key]
 	
-	GLogger.warning("Config key not found: %s, using default value: %s" % [key, str(default)], "ConfigManager")
+	GLogger.warning("配置键不存在: %s，使用默认值: %s" % [key, str(default)], "ConfigManager")
 	return default
 
 ## 获取整数值
@@ -368,7 +364,7 @@ func set_value_and_notify(key: String, value: Variant, section_hint: String = ""
 	
 	var section := _resolve_write_section(key, section_hint, config)
 	if section.is_empty():
-		push_error("[Config] 未登记的配置键: %s（默认 config.ini 里没有它，也没给 section_hint）" % key)
+		GLogger.error("未登记的配置键: %s（默认 config.ini 中没有它，也未提供 section_hint）" % key, "ConfigManager")
 		section = FALLBACK_SECTION
 	
 	if not (config.get(section, null) is Dictionary):
@@ -383,9 +379,8 @@ func set_value_and_notify(key: String, value: Variant, section_hint: String = ""
 	var new_value_str = str(value)
 	
 	if old_value_str != new_value_str:
-		if EvtBus != null:
-			EvtBus.config_changed.emit(key, value)
-		GLogger.info("Config changed: %s = %s (in [%s])" % [key, str(value), section], "ConfigManager")
+		EvtBus.config_changed.emit(key, value)
+		GLogger.debug("配置已变更: %s = %s ([%s])" % [key, str(value), section], "ConfigManager")
 
 ## 设置单个配置值（不发送通知）
 ## 用于批量修改配置后再统一保存，避免发送过多信号
@@ -395,7 +390,7 @@ func set_value(key: String, value: Variant, section_hint: String = "", config: V
 	
 	var section := _resolve_write_section(key, section_hint, config)
 	if section.is_empty():
-		push_error("[Config] 未登记的配置键: %s（默认 config.ini 里没有它，也没给 section_hint）" % key)
+		GLogger.error("未登记的配置键: %s（默认 config.ini 中没有它，也未提供 section_hint）" % key, "ConfigManager")
 		section = FALLBACK_SECTION
 	
 	if not (config.get(section, null) is Dictionary):
@@ -417,7 +412,7 @@ func save_config(file_path: String, config: Variant = null, preserve_runtime: bo
 	
 	var file = FileAccess.open(file_path, FileAccess.WRITE)
 	if file == null:
-		push_error("Failed to save config: %s (Error: %d)" % [file_path, FileAccess.get_open_error()])
+		GLogger.error("保存配置失败: %s (错误码 %d)" % [file_path, FileAccess.get_open_error()], "ConfigManager")
 		return false
 	
 	file.store_string(content)
@@ -434,7 +429,7 @@ func save_config(file_path: String, config: Variant = null, preserve_runtime: bo
 		_prune_misplaced_keys()
 		_rebuild_key_index()
 	
-	GLogger.info("Config saved to: %s" % file_path, "ConfigManager")
+	GLogger.info("配置已保存: %s" % file_path, "ConfigManager")
 	return true
 
 ## 序列化配置字典为INI格式
@@ -499,7 +494,6 @@ func merge_with_defaults(user_config: Dictionary, default_config: Dictionary) ->
 ## 清空缓存
 func clear_cache() -> void:
 	configs.clear()
-	GLogger.info("Config cache cleared", "ConfigManager")
 
 ## 获取当前活跃配置
 func get_current_config() -> Dictionary:
@@ -516,16 +510,16 @@ func reload_config() -> bool:
 	if FileAccess.file_exists(USER_CONFIG_PATH):
 		user_config = load_config(USER_CONFIG_PATH)
 		if not user_config.is_empty():
-			GLogger.info("User configuration reloaded from %s" % USER_CONFIG_PATH, "ConfigManager")
+			GLogger.info("用户配置已重新加载: %s" % USER_CONFIG_PATH, "ConfigManager")
 		else:
-			GLogger.warning("User configuration file is empty, using default", "ConfigManager")
+			GLogger.warning("用户配置文件为空，使用默认配置", "ConfigManager")
 	else:
-		GLogger.warning("User configuration file not found at %s, using default" % USER_CONFIG_PATH, "ConfigManager")
+		GLogger.warning("用户配置文件不存在: %s，使用默认配置" % USER_CONFIG_PATH, "ConfigManager")
 	
 	# 加载默认配置来补充缺失部分
 	var default_config = load_config(DEFAULT_CONFIG_PATH)
 	if default_config.is_empty():
-		push_error("Failed to load default configuration")
+		GLogger.error("默认配置加载失败: %s" % DEFAULT_CONFIG_PATH, "ConfigManager")
 		return false
 	
 	# 合并配置：用户配置优先
@@ -534,10 +528,9 @@ func reload_config() -> bool:
 	_rebuild_key_index()
 	
 	# 发送批量变更通知
-	if EvtBus != null:
-		EvtBus.config_changed.emit("*", null)  # 通配符表示全量变更
+	EvtBus.config_changed.emit("*", null)  # 通配符表示全量变更
 	
-	GLogger.info("Configuration reload complete with user priority", "ConfigManager")
+	GLogger.info("配置重载完成（用户配置优先）", "ConfigManager")
 	return true
 
 ## 恢复默认配置：将运行时配置重置为默认 config.ini 并写回用户配置文件。
@@ -549,8 +542,7 @@ func reload_config() -> bool:
 func reset_to_defaults() -> bool:
 	var default_config = load_config(DEFAULT_CONFIG_PATH)
 	if default_config.is_empty():
-		push_error("[Config] 恢复默认配置失败：默认配置不可用: %s" % DEFAULT_CONFIG_PATH)
-		GLogger.error("reset_to_defaults: default config unavailable", "ConfigManager")
+		GLogger.error("恢复默认配置失败: 默认配置不可用 (%s)" % DEFAULT_CONFIG_PATH, "ConfigManager")
 		return false
 
 	var preserved_storage_path := ""
@@ -559,16 +551,14 @@ func reset_to_defaults() -> bool:
 
 	var version_section := _find_section_of_key("config_version", default_config)
 	if version_section.is_empty():
-		push_error("[Config] 恢复默认配置失败：默认配置缺少 config_version")
-		GLogger.error("reset_to_defaults: config_version missing in default config", "ConfigManager")
+		GLogger.error("恢复默认配置失败: 默认配置缺少 config_version", "ConfigManager")
 		return false
 	var user_config: Dictionary = {}
 	user_config[version_section] = {"config_version": CONFIG_VERSION}
 	if not preserved_storage_path.is_empty():
 		var storage_section := _find_section_of_key("custom_storage_path", default_config)
 		if storage_section.is_empty():
-			push_error("[Config] 恢复默认配置失败：默认配置缺少 custom_storage_path")
-			GLogger.error("reset_to_defaults: custom_storage_path missing in default config", "ConfigManager")
+			GLogger.error("恢复默认配置失败: 默认配置缺少 custom_storage_path", "ConfigManager")
 			return false
 		if not user_config.has(storage_section):
 			user_config[storage_section] = {}
@@ -579,9 +569,8 @@ func reset_to_defaults() -> bool:
 	PathHelper.ensure_dir_exists(USER_CONFIG_PATH.get_base_dir())
 	var file := FileAccess.open(USER_CONFIG_PATH, FileAccess.WRITE)
 	if file == null:
-		push_error("[Config] 恢复默认配置失败：无法写入用户配置 %s (Error: %d)" % [
-			USER_CONFIG_PATH, FileAccess.get_open_error()])
-		GLogger.error("reset_to_defaults: cannot write user config %s" % USER_CONFIG_PATH, "ConfigManager")
+		GLogger.error("恢复默认配置失败: 无法写入用户配置 %s (错误码 %d)" % [
+			USER_CONFIG_PATH, FileAccess.get_open_error()], "ConfigManager")
 		return false
 	file.store_string(content)
 	file.close()
@@ -610,10 +599,9 @@ func reset_to_defaults() -> bool:
 			if old_value != null and str(old_value) == str(new_value):
 				continue
 			changed += 1
-			if EvtBus != null:
-				EvtBus.config_changed.emit(key, new_value)
+			EvtBus.config_changed.emit(key, new_value)
 
-	GLogger.info("Configuration restored to defaults: %d keys changed" % changed, "ConfigManager")
+	GLogger.info("已恢复默认配置: %d 个键变更" % changed, "ConfigManager")
 	return true
 
 ## 检查并迁移配置版本
@@ -630,17 +618,16 @@ func check_and_migrate(config: Variant = null, file_path: String = "") -> Dictio
 
 	var version = str(get_value("config_version", "0.0.0", config))
 	if version == CONFIG_VERSION:
-		GLogger.debug("Configuration version is current", "ConfigManager")
+		GLogger.debug("配置版本已是最新", "ConfigManager")
 		return config
 
 	# 默认配置作为迁移骨架：新 section、新键、新默认值都从它来
 	var default_config = load_config(DEFAULT_CONFIG_PATH)
 	if default_config.is_empty():
-		push_error("Failed to load default config for migration")
-		GLogger.error("Migration aborted: default config missing", "ConfigManager")
+		GLogger.error("配置迁移中止: 无法加载默认配置 %s" % DEFAULT_CONFIG_PATH, "ConfigManager")
 		return config
 
-	GLogger.info("Migrating config from %s to %s (by key name)" % [version, CONFIG_VERSION], "ConfigManager")
+	GLogger.info("开始按 key 名迁移配置: %s -> %s" % [version, CONFIG_VERSION], "ConfigManager")
 	var migrated: Dictionary = default_config.duplicate(true)
 
 	# 1) 当前结构的 section：用户写过的值覆盖默认层
@@ -671,9 +658,9 @@ func check_and_migrate(config: Variant = null, file_path: String = "") -> Dictio
 			migrated[target][key] = config[section][key]
 			moved += 1
 
-	GLogger.info("Migration moved %d keys, dropped %d obsolete" % [moved, dropped.size()], "ConfigManager")
+	GLogger.info("配置迁移统计: 移动 %d 个键，丢弃 %d 个废弃键" % [moved, dropped.size()], "ConfigManager")
 	if not dropped.is_empty():
-		GLogger.info("Dropped obsolete keys: %s" % ", ".join(dropped), "ConfigManager")
+		GLogger.info("丢弃废弃键: %s" % ", ".join(dropped), "ConfigManager")
 
 	if not migrated.has("System"):
 		migrated["System"] = {}
@@ -681,9 +668,9 @@ func check_and_migrate(config: Variant = null, file_path: String = "") -> Dictio
 
 	var save_path = USER_CONFIG_PATH if file_path.is_empty() else file_path
 	if save_config(save_path, migrated):
-		GLogger.info("Configuration migrated and saved to %s" % save_path, "ConfigManager")
+		GLogger.info("配置已迁移并保存: %s" % save_path, "ConfigManager")
 	else:
-		GLogger.warning("Failed to save migrated configuration", "ConfigManager")
+		GLogger.warning("迁移后的配置保存失败: %s" % save_path, "ConfigManager")
 
 	_current_config = migrated
 	_prune_misplaced_keys()
@@ -710,8 +697,7 @@ func _find_section_of_key(key: String, config: Dictionary) -> String:
 func validate_defaults() -> bool:
 	var default_config = load_config(DEFAULT_CONFIG_PATH)
 	if default_config.is_empty():
-		push_error("[Config] 默认配置加载失败，无法校验: %s" % DEFAULT_CONFIG_PATH)
-		GLogger.error("validate_defaults: default config unavailable", "ConfigManager")
+		GLogger.error("校验默认配置失败: 无法加载默认配置 %s" % DEFAULT_CONFIG_PATH, "ConfigManager")
 		return false
 
 	# key 唯一性（先建，缺键检查也走它）
@@ -741,18 +727,19 @@ func validate_defaults() -> bool:
 		# 默认文件自己的版本号必须与常量一致：不一致时每个新用户首次启动都会白跑一次迁移
 		var ini_version := str(default_config.get("System", {}).get("config_version", ""))
 		if ini_version != CONFIG_VERSION:
-			push_error("[Config] config.ini 的 config_version=%s 与 CONFIG_VERSION=%s 不一致" % [ini_version, CONFIG_VERSION])
-			GLogger.error("validate_defaults: version mismatch in default config", "ConfigManager")
+			GLogger.error("默认配置版本不一致: config.ini config_version=%s，CONFIG_VERSION=%s" % [ini_version, CONFIG_VERSION], "ConfigManager")
 			return false
-		GLogger.info("validate_defaults OK: %d 项映射全部命中默认配置，%d 个 key 无重复，版本 %s" % [
+		GLogger.info("默认配置校验通过: %d 项映射全部命中，%d 个 key 无重复，版本 %s" % [
 			SettingsMapper.mappings.size(), seen.size(), CONFIG_VERSION], "ConfigManager")
 		return true
 
+	var details: Array[String] = []
 	for item in missing:
-		push_error("[Config] 默认配置缺少映射项: %s（应补进 config.ini 对应 section）" % item)
+		details.append("缺少映射项 %s（应补进 config.ini 对应 section）" % item)
 	for item in dup:
-		push_error("[Config] key 重复: %s（按 key 读写与迁移都要求全局唯一）" % item)
-	GLogger.error("validate_defaults 失败：缺 %d 项，重复 %d 项" % [missing.size(), dup.size()], "ConfigManager")
+		details.append("重复键 %s（按 key 读写与迁移都要求全局唯一）" % item)
+	GLogger.error("默认配置校验失败: 缺 %d 项，重复 %d 项: %s" % [
+		missing.size(), dup.size(), ", ".join(details)], "ConfigManager")
 	return false
 
 # ============ JSON 文件操作方法 ============
@@ -764,14 +751,14 @@ func load_json_file(file_path: String) -> Dictionary:
 	
 	var file = FileAccess.open(file_path, FileAccess.READ)
 	if file == null:
-		GLogger.warning("Failed to open JSON file: %s" % file_path, "ConfigManager")
+		GLogger.warning("打开 JSON 文件失败: %s (错误码 %d)" % [file_path, FileAccess.get_open_error()], "ConfigManager")
 		return {}
 	
 	var content = file.get_as_text()
 	var json = JSON.parse_string(content)
 	
 	if json == null:
-		GLogger.warning("Failed to parse JSON file: %s" % file_path, "ConfigManager")
+		GLogger.warning("解析 JSON 文件失败: %s" % file_path, "ConfigManager")
 		return {}
 	
 	return json if json is Dictionary else {}
@@ -795,11 +782,11 @@ func save_json_file(file_path: String, data: Dictionary, merge_existing: bool = 
 	
 	var file = FileAccess.open(file_path, FileAccess.WRITE)
 	if file == null:
-		push_error("Failed to save JSON file: %s (Error: %d)" % [file_path, FileAccess.get_open_error()])
+		GLogger.error("保存 JSON 文件失败: %s (错误码 %d)" % [file_path, FileAccess.get_open_error()], "ConfigManager")
 		return false
 	
 	file.store_string(json_str)
 	file.close()
 	
-	GLogger.info("JSON file saved to: %s" % file_path, "ConfigManager")
+	GLogger.debug("JSON 文件已保存: %s" % file_path, "ConfigManager")
 	return true

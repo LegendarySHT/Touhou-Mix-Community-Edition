@@ -23,7 +23,7 @@ func _on_view_ready() -> void:
 	for node in [%CharaName, %CharaDescription, %CharaAuthor]:
 		(node as Control).auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	_build_chara_list()
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 
 
@@ -36,8 +36,6 @@ func _on_language_changed(_language_index: int) -> void:
 
 ## 应用主题：标题玻璃条、详情文字/按钮、角色列表与装饰点均跟随主题色与明暗外观。
 func apply_theme() -> void:
-	if not ThemeMGR:
-		return
 	var light := GlassStyle.is_light()
 	var accent := GlassStyle.accent_fill("violet")
 	var accent_text := GlassStyle.accent_text("violet")
@@ -198,7 +196,7 @@ func _select_chara(chara_key: String) -> void:
 		ServiceHub.config.save_config(ServiceHub.config.USER_CONFIG_PATH)
 	%SelectBtn.disabled = true
 	%SelectBtn.text = "已选中"
-	GLogger.info("Chara selected: %s" % chara_key, "CharaView")
+	GLogger.info("已选择角色: %s" % chara_key, "CharaView")
 
 ## 立绘上下浮动循环动画
 func _start_floating() -> void:

@@ -18,11 +18,11 @@ func _ready() -> void:
 	%MetaLabel.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	%ChangesLabel.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	%DownloadBtn.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 
 func _exit_tree() -> void:
-	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+	if I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.disconnect(_on_language_changed)
 
 ## 语言切换后按保存的更新结果重新生成本页文案

@@ -128,7 +128,7 @@ func _ready() -> void:
 	# 计数、会话、提示与筛选按钮文本由 I18n 预翻译，关闭自动翻译避免二次翻译
 	for node in [%PendingLabel, %FilterDebug, %FilterInfo, %FilterWarning, %FilterError, %ResultLabel, %SessionLabel]:
 		(node as Control).auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 	_connect_signals()
 	_setup_virtual_list()
@@ -137,17 +137,15 @@ func _ready() -> void:
 	_load_logs()
 	get_viewport().size_changed.connect(_layout_panel)
 	_layout_panel.call_deferred()
-	if ThemeMGR:
-		ThemeMGR.register_theme_applier(self)
+	ThemeMGR.register_theme_applier(self)
 
 func _exit_tree() -> void:
-	if I18n and I18n.language_changed.is_connected(_on_language_changed):
+	if I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.disconnect(_on_language_changed)
 	if _vlist != null:
 		_vlist.release()
 		_vlist = null
-	if ThemeMGR:
-		ThemeMGR.unregister_theme_applier(self)
+	ThemeMGR.unregister_theme_applier(self)
 
 
 ## 语言切换：重算计数、会话信息、待查看提示与空态文案
@@ -716,7 +714,7 @@ func show_console() -> void:
 		else:
 			_on_drawer_shown()
 		AniMGR.animate_fade_in(_panel, 0.22, "log_console_fade")
-	if FocusMGR and FocusMGR.is_keyboard_mode():
+	if FocusMGR.is_keyboard_mode():
 		_search.grab_focus.call_deferred()
 
 func _on_drawer_shown() -> void:

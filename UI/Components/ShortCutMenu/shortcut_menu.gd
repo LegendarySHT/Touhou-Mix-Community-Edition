@@ -86,7 +86,7 @@ func _apply_responsive_layout() -> void:
 		return
 	var parent_ctrl := get_parent_control()
 	if parent_ctrl == null:
-		push_error("ShortcutMenu: 父容器缺失")
+		GLogger.error("父容器缺失，无法计算响应式布局", "shortcut_menu")
 		return
 	var vp := get_viewport_rect().size
 	_layout_k = ThemeMGR.get_design_scale(vp)
@@ -256,7 +256,7 @@ func _tab_base(btn: Button) -> Vector2:
 func _player_info_top() -> float:
 	var info := GlobalNodes.player_info
 	if info == null:
-		push_error("ShortcutMenu: 个人信息面板节点未注册")
+		GLogger.error("个人信息面板节点未注册", "shortcut_menu")
 		return get_viewport_rect().size.y
 	return info.get_panel_top()
 

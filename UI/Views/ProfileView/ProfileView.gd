@@ -196,7 +196,7 @@ func _on_view_ready() -> void:
 	if collect_progress != null:
 		collect_progress.auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 	else:
-		GLogger.warning("ProfileView: 收集进度节点不存在", "ProfileView")
+		GLogger.warning("收集进度节点不存在", "ProfileView")
 	if not %HistoryPanel.resized.is_connected(_update_history_tabs_offset):
 		%HistoryPanel.resized.connect(_update_history_tabs_offset)
 	%ProfileBtn.pressed.connect(_on_navi_profile_pressed)
@@ -258,7 +258,7 @@ func _on_view_ready() -> void:
 	if not EvtBus.chart_draft_uploaded.is_connected(_on_chart_draft_uploaded):
 		EvtBus.chart_draft_uploaded.connect(_on_chart_draft_uploaded)
 	_init_rank_year_labels()
-	if I18n and not I18n.language_changed.is_connected(_on_language_changed):
+	if not I18n.language_changed.is_connected(_on_language_changed):
 		I18n.language_changed.connect(_on_language_changed)
 	# FileSystemManager 由 Main._ready 创建（晚于本节点 _ready），故延迟一帧再连扫描完成信号，
 	# 保证启动扫描完成后能按最终选中的角色加载一次
@@ -419,7 +419,7 @@ func _apply_glass_panels() -> void:
 	for card_name in ["AvatarCard", "NicknameCard", "DescCard", "PasswordCard", "DraftCard"]:
 		var card := _find_descendant_named(edit_root, card_name)
 		if card == null:
-			push_error("ProfileView: Edit card not found: %s" % card_name)
+			GLogger.error("编辑页卡片缺失: %s" % card_name, "ProfileView")
 		else:
 			entries.append([card, "card"])
 	for entry in entries:
@@ -819,7 +819,7 @@ func _sync_topbtn_z_index(active_btn: Button) -> void:
 static func request_public_view(username: String, seed_data: Dictionary = {}) -> void:
 	var target := username.strip_edges()
 	if target.is_empty():
-		GLogger.warning("ProfileView.request_public_view: 用户名为空", "ProfileView")
+		GLogger.warning("request_public_view 用户名为空", "ProfileView")
 		return
 	var view := _get_ready_view()
 	if view != null:
@@ -866,7 +866,7 @@ func _apply_pending_request() -> void:
 	elif mode == PENDING_MODE_SELF:
 		show_self_user()
 	else:
-		GLogger.warning("ProfileView: 未知的待处理展示模式 %d" % mode, "ProfileView")
+		GLogger.warning("未知的待处理展示模式: %d" % mode, "ProfileView")
 
 ## 当前是否处于他人资料模式
 func _is_public_mode() -> bool:
@@ -876,7 +876,7 @@ func _is_public_mode() -> bool:
 func show_public_user(username: String, seed_data: Dictionary = {}) -> void:
 	var target := username.strip_edges()
 	if target.is_empty():
-		GLogger.warning("ProfileView.show_public_user: 用户名为空", "ProfileView")
+		GLogger.warning("show_public_user 用户名为空", "ProfileView")
 		return
 	_viewing_other = true
 	_target_username = target
@@ -905,7 +905,7 @@ func show_public_user(username: String, seed_data: Dictionary = {}) -> void:
 		_fetch_public_profile(target, gen)
 		_fetch_public_profile_stats(target, gen)
 	else:
-		GLogger.debug("ProfileView: 离线，仅展示公开玩家缓存 (%s)" % target, "ProfileView")
+		GLogger.debug("离线，仅展示公开玩家缓存: %s" % target, "ProfileView")
 
 ## 切回本人资料页：恢复本人数据、头像与编辑入口，并刷新历史列表
 func show_self_user() -> void:
@@ -968,7 +968,7 @@ func _merge_public_profile(cached: Dictionary, seed_data: Dictionary) -> Diction
 ## 拉取公开玩家资料并回写缓存
 func _fetch_public_profile(username: String, gen: int) -> void:
 	if ServiceHub.auth == null:
-		GLogger.warning("ProfileView: AuthManager 不可用，无法获取公开玩家资料", "ProfileView")
+		GLogger.warning("AuthManager 不可用，无法获取公开玩家资料", "ProfileView")
 		return
 	var result: Dictionary = await ServiceHub.auth.get_public_profile(username)
 	if not is_instance_valid(self):
@@ -976,7 +976,7 @@ func _fetch_public_profile(username: String, gen: int) -> void:
 	if gen != _public_gen or not _is_public_mode() or username != _target_username:
 		return
 	if not result.get("ok", false) or not result.data is Dictionary:
-		GLogger.warning("Failed to load public profile (%s): %s" % [username, str(result.get("error", ""))], "ProfileView")
+		GLogger.warning("加载公开玩家资料失败: %s (%s)" % [username, str(result.get("error", ""))], "ProfileView")
 		return
 	var data: Dictionary = result.data
 	AuthManager.write_cached_public_profile(username, data)
@@ -987,7 +987,7 @@ func _fetch_public_profile(username: String, gen: int) -> void:
 ## 拉取公开玩家统计并回写缓存
 func _fetch_public_profile_stats(username: String, gen: int) -> void:
 	if ServiceHub.auth == null:
-		GLogger.warning("ProfileView: AuthManager 不可用，无法获取公开玩家统计", "ProfileView")
+		GLogger.warning("AuthManager 不可用，无法获取公开玩家统计", "ProfileView")
 		return
 	var result: Dictionary = await ServiceHub.auth.get_public_profile_stats(username)
 	if not is_instance_valid(self):
@@ -995,7 +995,7 @@ func _fetch_public_profile_stats(username: String, gen: int) -> void:
 	if gen != _public_gen or not _is_public_mode() or username != _target_username:
 		return
 	if not result.get("ok", false) or not result.data is Dictionary:
-		GLogger.warning("Failed to load public profile stats (%s): %s" % [username, str(result.get("error", ""))], "ProfileView")
+		GLogger.warning("加载公开玩家统计失败: %s (%s)" % [username, str(result.get("error", ""))], "ProfileView")
 		return
 	var data: Dictionary = result.data
 	AuthManager.write_cached_public_profile_stats(username, data)
@@ -1055,7 +1055,7 @@ func _apply_public_avatar(avatar_url: String, gen: int) -> void:
 		_apply_avatar_texture(DEFAULT_AVATAR)
 		return
 	if ServiceHub.net == null:
-		GLogger.warning("ProfileView: NetManager 不可用，无法加载公开玩家头像", "ProfileView")
+		GLogger.warning("NetManager 不可用，无法加载公开玩家头像", "ProfileView")
 		_apply_avatar_texture(DEFAULT_AVATAR)
 		return
 	var url := trimmed
@@ -1355,7 +1355,7 @@ func _fetch_yearly_ranks(key: String, username: String) -> void:
 	if current != username:
 		return
 	if not result.get("ok", false) or not result.data is Dictionary:
-		GLogger.warning("Failed to load yearly rankings: %s" % str(result.get("error", "")), "ProfileView")
+		GLogger.warning("加载年度排行榜失败: %s" % str(result.get("error", "")), "ProfileView")
 		# 失败也记下这一代 key，避免同一次资料刷新里反复重试；网络/登录态变化会重新失效
 		_ranks_cache_key = key
 		_ranks_cache = []
@@ -1399,7 +1399,7 @@ func _connect_rank_cards() -> void:
 	for card in [%RankTotal, %RankPast, %RankPast2]:
 		var ctl := card as Control
 		if ctl == null:
-			GLogger.warning("ProfileView: 排名卡片节点类型不符", "ProfileView")
+			GLogger.warning("排名卡片节点类型不符", "ProfileView")
 			continue
 		ctl.mouse_filter = Control.MOUSE_FILTER_STOP
 		ctl.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -2018,10 +2018,10 @@ func _on_save_nickname_btn_pressed() -> void:
 	_busy = false
 	%NicknameConfirmBtn.disabled = false
 	if result.get("ok", false):
-		GLogger.info("Nickname updated: %s" % new_name, "ProfileView")
+		GLogger.info("昵称已更新: %s" % new_name, "ProfileView")
 		profile_updated.emit()
 	else:
-		GLogger.warning("Nickname update failed: %s" % str(result.get("error", "")), "ProfileView")
+		GLogger.warning("昵称更新失败: %s" % str(result.get("error", "")), "ProfileView")
 
 ## 保存简介
 func _on_save_desc_btn_pressed() -> void:
@@ -2047,14 +2047,14 @@ func _on_save_desc_btn_pressed() -> void:
 	_busy = false
 	%DescConfirmBtn.disabled = false
 	if result.get("ok", false):
-		GLogger.info("Bio updated", "ProfileView")
+		GLogger.info("简介已更新", "ProfileView")
 		# 已保存：解除脏标记，后续资料刷新可以正常回写输入框
 		_desc_dirty = false
 		_write_multiline(%DescEdit, new_bio)
 		profile_updated.emit()
 		EvtBus.notify("简介已更新")
 	else:
-		GLogger.warning("Bio update failed: %s" % str(result.get("error", "")), "ProfileView")
+		GLogger.warning("简介更新失败: %s" % str(result.get("error", "")), "ProfileView")
 		EvtBus.notify("简介保存失败，请稍后重试")
 
 ## 简介输入框被用户改动：置脏标记，阻止随后到来的资料刷新覆盖草稿。
@@ -2104,11 +2104,11 @@ func _on_save_pwd_btn_pressed() -> void:
 	_busy = false
 	%PasswordConfirmBtn.disabled = false
 	if result.get("ok", false):
-		GLogger.info("Password changed", "ProfileView")
+		GLogger.info("密码已修改", "ProfileView")
 		%PasswordEdit.text = ""
 		%NewPasswordEdit.text = ""
 	else:
-		GLogger.warning("Password change failed: %s" % str(result.get("error", "")), "ProfileView")
+		GLogger.warning("密码修改失败: %s" % str(result.get("error", "")), "ProfileView")
 		%PasswordEdit.text = ""
 
 ## 上传头像：弹出 FileDialog 选择图片
@@ -2151,12 +2151,12 @@ func _on_save_avatar_btn_pressed() -> void:
 		return
 	var square := _build_avatar_square()
 	if square == null:
-		GLogger.warning("Avatar crop region empty", "ProfileView")
+		GLogger.warning("头像裁剪区域为空", "ProfileView")
 		EvtBus.notify("头像裁剪失败，请重新选取图片")
 		return
 	var png := square.save_png_to_buffer()
 	if png.is_empty():
-		GLogger.warning("Avatar PNG encode failed", "ProfileView")
+		GLogger.warning("头像 PNG 编码失败", "ProfileView")
 		EvtBus.notify("头像编码失败，请换一张图片")
 		return
 	_busy = true
@@ -2168,10 +2168,10 @@ func _on_save_avatar_btn_pressed() -> void:
 	_busy = false
 	%AvatarSaveBtn.disabled = false
 	if not result.get("ok", false):
-		GLogger.warning("Avatar upload failed: %s" % str(result.get("error", "")), "ProfileView")
+		GLogger.warning("头像上传失败: %s" % str(result.get("error", "")), "ProfileView")
 		_notify_avatar_upload_error(result)
 		return
-	GLogger.info("Avatar uploaded", "ProfileView")
+	GLogger.info("头像已上传", "ProfileView")
 	# 上传响应里的新头像 URL 交给 PlayerInfoContent 统一加载，避免等一次资料拉取
 	var new_url := ""
 	if result.data is Dictionary:
@@ -2258,7 +2258,7 @@ func _on_avatar_file_selected(path: String) -> void:
 		# 签名不在 ImageUtil 覆盖范围的位图交给引擎按内容兜底，其余格式直接判失败
 		img = Image.load_from_file(path)
 	if img == null or img.is_empty() or img.get_width() <= 0 or img.get_height() <= 0:
-		GLogger.warning("Avatar image decode failed (unsupported or corrupt): %s" % path, "ProfileView")
+		GLogger.warning("头像图片解码失败（格式不支持或文件损坏）: %s" % path, "ProfileView")
 		if ImageUtil.is_supported_image_bytes(bytes):
 			EvtBus.notify("图片文件已损坏，无法解析，请换一张")
 		else:
@@ -2271,7 +2271,7 @@ func _on_avatar_file_selected(path: String) -> void:
 		img.resize(maxi(1, int(img.get_width() * ratio)), maxi(1, int(img.get_height() * ratio)),
 			Image.INTERPOLATE_LANCZOS)
 	_show_avatar_preview(img)
-	GLogger.info("Avatar loaded for preview: %s (%dx%d)" % [path, img.get_width(), img.get_height()], "ProfileView")
+	GLogger.info("头像已加载用于预览: %s (%dx%d)" % [path, img.get_width(), img.get_height()], "ProfileView")
 
 ## 载入源图到预览：交给 Border 自绘（可平移/缩放）
 func _show_avatar_preview(img: Image) -> void:
@@ -2367,18 +2367,18 @@ func _history_mode(kind: String) -> int:
 func _on_history_row_ready(node: Control) -> void:
 	var item := node as RecordListItem
 	if item == null:
-		GLogger.warning("ProfileView: 历史列表项类型不符", "ProfileView")
+		GLogger.warning("历史列表项类型不符", "ProfileView")
 		return
 	item.detail_requested.connect(_on_record_detail_requested)
 
 func _on_history_row_bind(node: Control, idx: int, kind: String) -> void:
 	var item := node as RecordListItem
 	if item == null:
-		GLogger.warning("ProfileView: 历史列表项类型不符", "ProfileView")
+		GLogger.warning("历史列表项类型不符", "ProfileView")
 		return
 	var records: Array = _history_records.get(kind, [])
 	if idx < 0 or idx >= records.size():
-		GLogger.warning("ProfileView: 历史列表项索引越界 (%s:%d)" % [kind, idx], "ProfileView")
+		GLogger.warning("历史列表项索引越界: %s:%d" % [kind, idx], "ProfileView")
 		return
 	item.setup_record(records[idx], _history_mode(kind))
 
@@ -2477,7 +2477,7 @@ func _load_history_first(kind: String) -> void:
 	_render_cached_records(kind)
 	if _is_public_mode():
 		if ServiceHub.auth == null:
-			GLogger.warning("ProfileView: AuthManager 不可用，无法加载公开玩家成绩", "ProfileView")
+			GLogger.warning("AuthManager 不可用，无法加载公开玩家成绩", "ProfileView")
 			return
 		if ServiceHub.net == null or not ServiceHub.net.is_online:
 			return
@@ -2515,13 +2515,13 @@ func _load_history_page(kind: String, reset: bool) -> void:
 	if public_mode:
 		if ServiceHub.auth == null:
 			_history_loading[kind] = false
-			GLogger.warning("ProfileView: AuthManager 不可用，无法加载公开玩家成绩", "ProfileView")
+			GLogger.warning("AuthManager 不可用，无法加载公开玩家成绩", "ProfileView")
 			return
 		result = await ServiceHub.auth.get_public_profile_scores(target, kind, RECORD_PAGE_LIMIT, offset)
 	else:
 		if ServiceHub.auth == null:
 			_history_loading[kind] = false
-			GLogger.warning("ProfileView: AuthManager 不可用，无法加载历史成绩", "ProfileView")
+			GLogger.warning("AuthManager 不可用，无法加载历史成绩", "ProfileView")
 			return
 		match kind:
 			"best":
@@ -2540,7 +2540,7 @@ func _load_history_page(kind: String, reset: bool) -> void:
 		return
 	_history_loading[kind] = false
 	if not result.get("ok", false) or not result.data is Dictionary:
-		GLogger.warning("Failed to load %s scores: %s" % [kind, str(result.get("error", ""))], "ProfileView")
+		GLogger.warning("加载成绩列表失败: %s (%s)" % [kind, str(result.get("error", ""))], "ProfileView")
 		return
 	var data: Dictionary = result.data
 	var page_records_raw: Variant = data.get("records", [])
@@ -2597,7 +2597,7 @@ func _on_record_detail_requested(record: Dictionary, source_rect: Rect2, _source
 			if user is Dictionary:
 				detail_record["username"] = str((user as Dictionary).get("username", ""))
 			else:
-				GLogger.warning("ProfileView: 当前用户信息不可用，成绩详情缺少用户名", "ProfileView")
+				GLogger.warning("当前用户信息不可用，成绩详情缺少用户名", "ProfileView")
 	PopupWindow.instance.show_score_detail(detail_record, source_rect)
 
 

@@ -32,8 +32,7 @@ func _ready() -> void:
 	# 配置加载前先用默认中文，避免按系统语言闪现其他语言
 	_language_index = DEFAULT_LANGUAGE
 	TranslationServer.set_locale(LOCALES[DEFAULT_LANGUAGE])
-	if EvtBus:
-		EvtBus.config_changed.connect(_on_config_changed)
+	EvtBus.config_changed.connect(_on_config_changed)
 
 
 ## 当前语言序号（0=English 1=简体中文 2=繁體中文 3=日本語）
@@ -190,7 +189,7 @@ func _apply_kind(node: Node, kind: String, value: String) -> void:
 				control.tooltip_auto_translate_mode = Control.AUTO_TRANSLATE_MODE_DISABLED
 				control.tooltip_text = value
 			else:
-				push_error("I18n: tooltip 目标不是 Control: %s" % node)
+				GLogger.error("tooltip 目标不是 Control: %s" % node, "I18nManager")
 		"placeholder":
 			if node is LineEdit:
 				var line_edit := node as LineEdit
@@ -198,7 +197,7 @@ func _apply_kind(node: Node, kind: String, value: String) -> void:
 				line_edit.set_auto_translate_mode(Control.AUTO_TRANSLATE_MODE_DISABLED)
 				line_edit.placeholder_text = value
 			else:
-				push_error("I18n: placeholder 目标不是 LineEdit: %s" % node)
+				GLogger.error("placeholder 目标不是 LineEdit: %s" % node, "I18nManager")
 		_:
 			# 译文由 I18n 产出，关闭节点自动翻译避免二次翻译
 			if node is Node:
@@ -212,7 +211,7 @@ func _apply_node_text(node: Node, value: String) -> void:
 	elif node.has_method("set_text"):
 		node.call("set_text", value)
 	else:
-		push_error("I18n: 节点不支持文本设置: %s" % node)
+		GLogger.error("节点不支持文本设置: %s" % node, "I18nManager")
 
 
 ## 解除节点上的 I18n 文本/tooltip/placeholder 绑定；节点需自行恢复自动翻译模式
@@ -328,42 +327,30 @@ func _load_translations() -> void:
 				translation.add_message(src, dst)
 			TranslationServer.add_translation(translation)
 			_registered_locales[locale] = true
-	if all_sources_loaded and GLogger:
-		GLogger.info("I18n translations loaded: %d keys" % all_keys.size(), "I18n")
+	if all_sources_loaded:
+		GLogger.info("翻译词典加载完成: %d 个键" % all_keys.size(), "I18nManager")
 
 
 ## 加载单份词典；缺失/读取失败/JSON 格式错误分别记录并返回 null，由调用方保留未注册状态
 func _load_json_dict(path: String) -> Variant:
 	if not FileAccess.file_exists(path):
-		var missing_msg := "I18n: 翻译文件缺失: %s" % path
-		push_error(missing_msg)
-		if GLogger:
-			GLogger.error(missing_msg, "I18n")
+		GLogger.error("翻译文件缺失: %s" % path, "I18nManager")
 		return null
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
-		var read_msg := "I18n: 无法读取翻译文件: %s" % path
-		push_error(read_msg)
-		if GLogger:
-			GLogger.error(read_msg, "I18n")
+		GLogger.error("无法读取翻译文件: %s (错误码 %d)" % [path, FileAccess.get_open_error()], "I18nManager")
 		return null
 	var content := file.get_as_text()
 	file.close()
 	var json := JSON.new()
 	var err := json.parse(content)
 	if err != OK:
-		var parse_msg := "I18n: 翻译文件 JSON 格式错误: %s（第 %d 行：%s）" % [
-			path, json.get_error_line(), json.get_error_message()]
-		push_error(parse_msg)
-		if GLogger:
-			GLogger.error(parse_msg, "I18n")
+		GLogger.error("翻译文件 JSON 格式错误: %s (第 %d 行: %s)" % [
+			path, json.get_error_line(), json.get_error_message()], "I18nManager")
 		return null
 	var parsed: Variant = json.data
 	if not (parsed is Dictionary):
-		var type_msg := "I18n: 翻译文件格式错误（顶层须为 JSON 对象）: %s" % path
-		push_error(type_msg)
-		if GLogger:
-			GLogger.error(type_msg, "I18n")
+		GLogger.error("翻译文件格式错误，顶层须为 JSON 对象: %s" % path, "I18nManager")
 		return null
 	var result: Dictionary = {}
 	for k in (parsed as Dictionary).keys():

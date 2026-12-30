@@ -668,7 +668,7 @@ func _draw() -> void:
 				group_count = long_count
 				is_long = true
 			_:
-				GLogger.error("Unknown draw type: %d" % type_key, "NoteBatchDrawer")
+				GLogger.error("未知绘制类型: %d" % type_key, "NoteBatchDrawer")
 				continue
 		var base_tex: Texture2D = _block_tex if is_block else _slide_tex
 		var base_region: Rect2 = _block_region if is_block else _slide_region
