@@ -1384,11 +1384,14 @@ public partial class ChartDb : Node
             var items = new Dictionary<string, Godot.Collections.Dictionary>();
             var tracks = new Dictionary<string, long>();
             var dates = new Dictionary<string, string>();
+            var usableCoverSongs = new HashSet<string>(StringComparer.Ordinal);
             foreach (var d in _charts.Find(Query.EQ("album_id", albumId)).ToList())
             {
                 var sid = BsonConvert.GetStr(d, "song_id");
                 if (sid.Length == 0) continue;
 
+                var resolvedCover = PreferCentralCover(d, BsonConvert.GetStr(d, "cover_path"));
+                var coverUsable = IsUsableCoverPath(resolvedCover);
                 // track：取 chart.song.track，缺省 0（仅首个遇到的谱面记一次即可）
                 if (!items.ContainsKey(sid))
                 {
@@ -1414,9 +1417,10 @@ public partial class ChartDb : Node
                     item["midi_count"] = (long)0;
                     item["track"] = track;
                     item["coverHash"] = BsonConvert.GetStr(d, "coverHash");
-                    item["cover_path"] = PreferCentralCover(d, BsonConvert.GetStr(d, "cover_path"));
+                    item["cover_path"] = resolvedCover;
                     items[sid] = item;
                     dates[sid] = BsonConvert.GetStr(d, "uploaded_date");
+                    if (coverUsable) usableCoverSongs.Add(sid);
                 }
                 else
                 {
@@ -1424,6 +1428,17 @@ public partial class ChartDb : Node
                     var cd = BsonConvert.GetStr(d, "uploaded_date");
                     if (string.CompareOrdinal(cd, dates[sid]) < 0)
                         dates[sid] = cd;
+                    // 首个谱面没有可用封面时继续向后找，选同一歌曲中真正有封面的谱面
+                    if (!usableCoverSongs.Contains(sid) && !string.IsNullOrEmpty(resolvedCover))
+                    {
+                        var prevCover = items[sid]["cover_path"].AsString();
+                        if (coverUsable || string.IsNullOrEmpty(prevCover))
+                        {
+                            items[sid]["cover_path"] = resolvedCover;
+                            items[sid]["coverHash"] = BsonConvert.GetStr(d, "coverHash");
+                            if (coverUsable) usableCoverSongs.Add(sid);
+                        }
+                    }
                 }
 
                 items[sid]["midi_count"] = (long)items[sid]["midi_count"] + 1;
@@ -1453,9 +1468,34 @@ public partial class ChartDb : Node
     }
 
     /// <summary>
-    /// 专辑封面路径（DB 内直查，替代 AlbumListItem 的 水合全部分曲+首曲MidiData 链）：
-    /// 专辑 → 首曲 → 首谱面 → chart.cover_path。与原 get_cover_path_by_midiData 语义一致：
-    /// 只取首个，为空返回 ""（调用方用 default_cover_if_missing 兜底）。
+    /// 封面路径是否真实可用（中央封面已由 PreferCentralCover 校验过；用户封面需存在文件）
+    /// </summary>
+    private static bool IsUsableCoverPath(string path)
+    {
+        if (string.IsNullOrEmpty(path)) return false;
+        if (path.StartsWith("res://")) return ResourceLoader.Exists(path) || Godot.FileAccess.FileExists(path);
+        return Godot.FileAccess.FileExists(path);
+    }
+
+    /// <summary>
+    /// 从一组谱面中优先挑出第一个真实可用的封面路径；没有可用封面时退回第一个非空路径
+    /// </summary>
+    private string PickCoverPath(List<BsonDocument> charts)
+    {
+        string fallback = "";
+        foreach (var chart in charts)
+        {
+            var path = PreferCentralCover(chart, BsonConvert.GetStr(chart, "cover_path"));
+            if (string.IsNullOrEmpty(path)) continue;
+            if (IsUsableCoverPath(path)) return path;
+            if (fallback.Length == 0) fallback = path;
+        }
+        return fallback;
+    }
+
+    /// <summary>
+    /// 专辑封面路径（DB 内直查）：按专辑内谱面顺序找第一个有可用封面的谱面，
+    /// 避免首曲首谱面缺封面时整张专辑都没有封面。
     /// </summary>
     public string GetAlbumCoverPath(string albumId)
     {
@@ -1465,23 +1505,15 @@ public partial class ChartDb : Node
             var album = _albums.FindById(albumId);
             if (album == null || !album.TryGetValue("song_ids", out var sv) || !sv.IsArray || sv.AsArray.Count == 0)
                 return "";
-            var firstSongId = sv.AsArray[0].AsString;
             // 同名歌曲在不同专辑可能共用 song_id，派生 songs 集合的 midi_ids 混有多专辑谱面，
             // 必须按 album_id 直接查谱面才能拿到当前专辑的封面
-            BsonDocument chart = null;
-            BsonDocument fallback = null;
-            foreach (var d in _charts.Find(Query.EQ("album_id", albumId)).ToList())
-            {
-                if (fallback == null) fallback = d;
-                if (BsonConvert.GetStr(d, "song_id") == firstSongId) { chart = d; break; }
-            }
-            chart ??= fallback;
-            return chart == null ? "" : PreferCentralCover(chart, BsonConvert.GetStr(chart, "cover_path"));
+            var charts = _charts.Find(Query.EQ("album_id", albumId)).ToList();
+            return PickCoverPath(charts);
         }
     }
 
     /// <summary>
-    /// 歌曲封面路径（DB 内直查）：歌曲 → 首谱面 → chart.cover_path。为空返回 ""。
+    /// 歌曲封面路径（DB 内直查）：歌曲下按谱面顺序找第一个有可用封面的谱面。
     /// </summary>
     public string GetSongCoverPath(string songId)
     {
@@ -1491,9 +1523,13 @@ public partial class ChartDb : Node
             var song = _songs.FindById(songId);
             if (song == null || !song.TryGetValue("midi_ids", out var mv) || !mv.IsArray || mv.AsArray.Count == 0)
                 return "";
-            var firstMidiId = mv.AsArray[0].AsString;
-            var chart = _charts.FindById(firstMidiId);
-            return chart == null ? "" : PreferCentralCover(chart, BsonConvert.GetStr(chart, "cover_path"));
+            var charts = new List<BsonDocument>();
+            foreach (var idV in mv.AsArray)
+            {
+                var chart = _charts.FindById(idV.AsString);
+                if (chart != null) charts.Add(chart);
+            }
+            return PickCoverPath(charts);
         }
     }
 
