@@ -26,5 +26,51 @@
 	"downCount": 0,
 	"uploaderAvatarUrl": "https://storage.googleapis.com/microvolt-bucket-1/imgs/ea393e5e055ddbb50d47ffa0371504ff.jpg",
 	"trialCount": 28,
-	"coverHash": "be37932ff783846b846cdd670814dd00"
+	"coverHash": "be37932ff783846b846cdd670814dd00",
+	"trackPresets": [
+		{
+			"role": "normal",
+			"name": "标准版",
+			"pairs": [
+				[
+					2,
+					1
+				],
+				[
+					10,
+					5
+				],
+				[
+					11,
+					2
+				],
+				[
+					12,
+					2
+				]
+			]
+		},
+		{
+			"role": "",
+			"name": "高速钢琴简化版",
+			"pairs": [
+				[
+					2,
+					1
+				],
+				[
+					10,
+					5
+				],
+				[
+					11,
+					2
+				],
+				[
+					13,
+					2
+				]
+			]
+		}
+	]
 }

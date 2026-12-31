@@ -2356,6 +2356,13 @@ static func apply_chart_meta_to_local_json(json: Dictionary, data: Dictionary) -
 	var album_map: Array = [["albumId", "_id"], ["albumName", "name"]]
 	if _merge_meta_subdoc(json, "album", album_map, data, "album"):
 		changed = true
+	# 音轨预设字段 trackPresets：数组含嵌套 pairs，按规范化结果比较后整体替换
+	if data.has("trackPresets") and data["trackPresets"] != null and data["trackPresets"] is Array:
+		var new_presets := TrackPresets.normalize_presets(data["trackPresets"])
+		var old_presets := TrackPresets.normalize_presets(json.get("trackPresets", []))
+		if JSON.stringify(old_presets, "", false) != JSON.stringify(new_presets, "", false):
+			json["trackPresets"] = new_presets
+			changed = true
 	return changed
 
 static func _merge_meta_subdoc(json: Dictionary, local_key: String, field_map: Array,
@@ -2426,6 +2433,7 @@ static func _build_chart_db_update_fields(flat: Dictionary, data: Dictionary) ->
 		"coverHash": "coverHash",
 		"uploadedAt": "uploaded_date",
 		"approvedAt": "approved_date",
+		"trackPresets": "track_presets",
 	}
 	for remote_key in meta_map:
 		if data.has(remote_key) and data[remote_key] != null:
@@ -2474,6 +2482,7 @@ static func _apply_meta_to_hydrated_midi(midi: MidiData, json: Dictionary, flat:
 	midi.up_count = int(flat.get("up_count", midi.up_count))
 	midi.down_count = int(flat.get("down_count", midi.down_count))
 	midi.avg_accuracy = float(flat.get("avg_accuracy", midi.avg_accuracy))
+	midi.track_presets = TrackPresets.normalize_presets(json.get("trackPresets", []))
 	if ChartDB.IsOpen():
 		var fresh: Dictionary = ChartDB.GetChartJson(folder_name)
 		midi.search_song_name = str(fresh.get("_search_song_name", ""))
@@ -2799,6 +2808,7 @@ static func _extract_chart_fields(json: Dictionary) -> Dictionary:
 	flat["up_count"] = int(json.get("upCount", 0))
 	flat["down_count"] = int(json.get("downCount", 0))
 	flat["avg_accuracy"] = float(json.get("avgAccuracy", 0.0))
+	flat["track_presets"] = TrackPresets.normalize_presets(json.get("trackPresets", []))
 	flat["hash"] = str(json.get("hash", ""))
 	var fh: String = str(json.get("file_hash", ""))
 	flat["file_hash"] = fh if not fh.is_empty() else str(json.get("hash", ""))

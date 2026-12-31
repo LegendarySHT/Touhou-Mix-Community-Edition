@@ -26,5 +26,41 @@
 	"downCount": 0,
 	"uploaderAvatarUrl": "https://storage.googleapis.com/microvolt-bucket-1/imgs/ea393e5e055ddbb50d47ffa0371504ff.jpg",
 	"trialCount": 7,
-	"coverHash": "4130631fb8661979d6df1ba75112b614"
+	"coverHash": "4130631fb8661979d6df1ba75112b614",
+	"trackPresets": [
+		{
+			"role": "",
+			"name": "Lunatic",
+			"pairs": [
+				[
+					2,
+					1
+				],
+				[
+					4,
+					1
+				],
+				[
+					6,
+					2
+				],
+				[
+					8,
+					3
+				],
+				[
+					11,
+					4
+				],
+				[
+					15,
+					8
+				],
+				[
+					16,
+					10
+				]
+			]
+		}
+	]
 }

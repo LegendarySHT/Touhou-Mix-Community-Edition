@@ -26,5 +26,6 @@
 	"downCount": 1,
 	"uploaderAvatarUrl": "",
 	"trialCount": 420,
-	"coverHash": "625cb9e3c514e2918eb88791474682df"
+	"coverHash": "625cb9e3c514e2918eb88791474682df",
+	"trackPresets": []
 }

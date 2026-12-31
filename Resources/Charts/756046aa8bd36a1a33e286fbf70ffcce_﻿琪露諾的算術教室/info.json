@@ -26,5 +26,29 @@
 	"downCount": 2,
 	"uploaderAvatarUrl": "https://storage.thmix.org/imgs/a786359e5b0136eca0d59ab553de8949.jpg",
 	"trialCount": 566,
-	"coverHash": "63f8c171b3da15b4d53f776db7c6fd11"
+	"coverHash": "63f8c171b3da15b4d53f776db7c6fd11",
+	"trackPresets": [
+		{
+			"role": "normal",
+			"name": "推荐",
+			"pairs": [
+				[
+					2,
+					2
+				],
+				[
+					3,
+					13
+				],
+				[
+					4,
+					4
+				],
+				[
+					10,
+					14
+				]
+			]
+		}
+	]
 }

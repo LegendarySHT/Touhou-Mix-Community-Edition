@@ -26,5 +26,6 @@
 	"downCount": 0,
 	"uploaderAvatarUrl": "https://storage.googleapis.com/microvolt-bucket-1/imgs/ea393e5e055ddbb50d47ffa0371504ff.jpg",
 	"trialCount": 36,
-	"coverHash": "cf5c0b1cdb611b7368c24bf2d310f1b2"
+	"coverHash": "cf5c0b1cdb611b7368c24bf2d310f1b2",
+	"trackPresets": []
 }

@@ -323,7 +323,7 @@ static func get_setting_groups() -> Array:
 				"id": "default_track_preset",
 				"name_en": "Default Track Preset",
 				"name_zh": "默认音轨预设",
-				"description": "按谱面简介推荐音轨时默认启用的档位",
+				"description": "新谱面尚无已保存轨道配置时，按档位对应的音轨预设选择默认启用音轨（不覆盖已有配置）",
 				"type": "TYPE_OPTION",
 				"options": [
 					{"text_en": "Easy", "text_zh": "简单"},

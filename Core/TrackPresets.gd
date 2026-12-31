@@ -1,5 +1,6 @@
 ## 音轨预设管理器
-## 负责把谱面简介解析出的推荐音轨按难度档位归类、解析回退，并应用到 MidiData 的轨道启用配置。
+## 负责规范化谱面公开字段 trackPresets、按全局默认档位选择预设、应用到 MidiData 的轨道启用配置，
+## 以及按当前启用集合精确匹配预设（不匹配则视为“自定义”）。
 class_name TrackPresets
 extends RefCounted
 
@@ -10,7 +11,7 @@ const LEVEL_COUNT := 3
 const DEFAULT_LEVEL := LEVEL_NORMAL
 const CFG_KEY := "default_track_preset"
 
-const PRESET_KEYS: Array[String] = ["easy", "normal", "hard"]
+const ROLE_KEYS: Array[String] = ["easy", "normal", "hard"]
 const LEVEL_NAME_KEYS: Array[String] = ["简单", "中等", "困难"]
 
 ## 读取全局默认音轨预设档位
@@ -25,135 +26,149 @@ static func level_label(level: int) -> String:
 	var raw := LEVEL_NAME_KEYS[clampi(level, 0, LEVEL_COUNT - 1)]
 	return I18n.t(raw)
 
-## 将任意来源的轨预设字典规整为 {easy: [], normal: [], hard: []}（0-based 轨道号、去重、升序）
-static func normalize_presets(raw: Variant) -> Dictionary:
-	var out := {"easy": [], "normal": [], "hard": []}
-	if not (raw is Dictionary):
+## 档位 → 稳定 role
+static func level_to_role(level: int) -> String:
+	return ROLE_KEYS[clampi(level, 0, LEVEL_COUNT - 1)]
+
+## 规范化预设列表（保持字段顺序；role 仅 easy/normal/hard 或空；pairs 去重排序）
+static func normalize_presets(raw: Variant) -> Array:
+	var out: Array = []
+	if not (raw is Array):
 		return out
-	for key in PRESET_KEYS:
-		var arr: Variant = raw.get(key, [])
-		var tracks: Array[int] = []
-		if arr is Array:
-			for t in arr:
-				var idx := int(t)
-				if idx >= 0 and idx not in tracks:
-					tracks.append(idx)
-		tracks.sort()
-		out[key] = tracks
+	var seen_names: Dictionary = {}
+	var seen_roles: Dictionary = {}
+	for item in raw:
+		if not (item is Dictionary):
+			continue
+		var role := str(item.get("role", "")).strip_edges().to_lower()
+		if role != "" and role not in ROLE_KEYS:
+			role = ""
+		if role != "" and seen_roles.has(role):
+			role = ""
+		var preset_name := str(item.get("name", "")).strip_edges()
+		if preset_name.is_empty():
+			continue
+		var name_key := preset_name.to_lower()
+		if seen_names.has(name_key):
+			continue
+		var pairs := normalize_pairs(item.get("pairs", []))
+		if pairs.is_empty():
+			continue
+		seen_names[name_key] = true
+		if role != "":
+			seen_roles[role] = true
+		out.append({"role": role, "name": preset_name, "pairs": pairs})
 	return out
 
-## 从谱面简介解析各档位推荐音轨
-static func parse_presets(description: String) -> Dictionary:
-	var parsed: Dictionary = MidiDescriptionParser.parse(description)
-	return normalize_presets(parsed.get("track_presets", {}))
+## 规范化 (track, channel) 列表：0 基轨道号、0–15 通道号，去重升序
+static func normalize_pairs(raw: Variant) -> Array:
+	var seen: Dictionary = {}
+	if raw is Array:
+		for item in raw:
+			if not (item is Array) or item.size() < 2:
+				continue
+			var track_idx := int(item[0])
+			var channel := int(item[1])
+			if track_idx < 0 or channel < 0 or channel > 15:
+				continue
+			seen[_pair_key(track_idx, channel)] = true
+	var keys: Array = seen.keys()
+	keys.sort()
+	var out: Array = []
+	for key in keys:
+		out.append([int(key) >> 8, int(key) & 0xFF])
+	return out
 
-## 解析指定档位的实际可用音轨；当前档位无推荐时按 中等→简单→困难 依次回退
-static func resolve(presets: Variant, level: int) -> Dictionary:
-	var norm := normalize_presets(presets)
-	var requested := clampi(level, 0, LEVEL_COUNT - 1)
-	var order: Array[int] = [requested]
-	for fallback_level in [LEVEL_NORMAL, LEVEL_EASY, LEVEL_HARD]:
-		if fallback_level not in order:
-			order.append(fallback_level)
-	for candidate in order:
-		var tracks: Array = norm[PRESET_KEYS[candidate]]
-		if not tracks.is_empty():
-			var out_tracks: Array[int] = []
-			for t in tracks:
-				out_tracks.append(int(t))
-			return {
-				"tracks": out_tracks,
-				"requested_level": requested,
-				"resolved_level": candidate,
-				"fallback": candidate != requested,
-				"has_presets": true,
-			}
-	return {
-		"tracks": [],
-		"requested_level": requested,
-		"resolved_level": requested,
-		"fallback": false,
-		"has_presets": false,
-	}
+static func _pair_key(track_idx: int, channel: int) -> int:
+	return (track_idx << 8) | (channel & 0xFF)
 
-## 当前曲目使用的档位：优先曲目已保存档位，否则取全局默认音轨预设
-static func current_level(midi: MidiData) -> int:
-	if midi != null and midi.track_preset >= 0 and midi.track_preset < LEVEL_COUNT:
-		return midi.track_preset
-	return get_default_level()
-
-## 获取曲目可用的 (track, channel) 对列表
+## 获取曲目实际含音符的 (track, channel) 对列表
 static func get_pairs(midi: MidiData) -> Array:
 	if midi == null or midi.midi_file_path.is_empty():
 		return []
 	return PlaybackDisplay.soa_pairs_of(midi)
 
-## 从 pairs 中提取实际生效的轨道编号列表（升序）
-static func effective_tracks(pairs: Array, allowed: Dictionary, use_all: bool) -> Array[int]:
+## 从 pairs 中提取唯一轨道编号（升序）
+static func tracks_of_pairs(pairs: Array) -> Array[int]:
 	var tracks: Array[int] = []
 	for pair in pairs:
 		if not (pair is Array) or pair.size() < 2:
 			continue
 		var track_idx := int(pair[0])
-		if (use_all or allowed.has(track_idx)) and track_idx not in tracks:
+		if track_idx not in tracks:
 			tracks.append(track_idx)
 	tracks.sort()
 	return tracks
 
-## 把档位应用到曲目轨道配置（不落盘），返回应用结果
-static func assign_preset(midi: MidiData, level: int, desc_presets: Variant) -> Dictionary:
-	var requested := clampi(level, 0, LEVEL_COUNT - 1)
-	var res := resolve(desc_presets, requested)
-	var tracks: Array = res.get("tracks", [])
-	var allowed: Dictionary = {}
-	for t in tracks:
-		allowed[int(t)] = true
-	var pairs := get_pairs(midi)
-	if pairs.is_empty():
-		# 无法取得轨道-通道对时不改动现有配置，避免把启用集合清空
-		GLogger.warning("无法获取曲目的轨道-通道对，保留现有轨道配置: %s" % (midi.chart_key if midi != null else ""), "TrackPresets")
-		return {
-			"ok": false,
-			"requested_level": requested,
-			"resolved_level": int(res.get("resolved_level", requested)),
-			"fallback": bool(res.get("fallback", false)),
-			"fallback_all": false,
-			"used_all_tracks": false,
-			"tracks": [],
-		}
-	var use_all := not bool(res.get("has_presets", false)) or tracks.is_empty()
-	var fallback_all := false
-	midi.selected_track_configs.clear()
-	var applied := 0
+## 当前启用集合的 pair key（升序）。未初始化 = 全部启用（来自 actual_pairs）
+static func _current_pair_keys(midi: MidiData, actual_pairs: Array) -> Array:
+	var keys: Dictionary = {}
+	if midi == null:
+		return []
+	if not midi.is_track_config_initialized():
+		for pair in actual_pairs:
+			if pair is Array and pair.size() >= 2:
+				keys[_pair_key(int(pair[0]), int(pair[1]))] = true
+	else:
+		for track_key in midi.selected_track_configs.keys():
+			var channels: Variant = midi.selected_track_configs[track_key]
+			if channels is Array:
+				for ch in channels:
+					keys[_pair_key(int(track_key), int(ch))] = true
+	var out: Array = keys.keys()
+	out.sort()
+	return out
+
+static func _preset_pair_keys(preset: Dictionary) -> Array:
+	var pairs := normalize_pairs(preset.get("pairs", []))
+	var keys: Array = []
 	for pair in pairs:
-		if not (pair is Array) or pair.size() < 2:
+		keys.append(_pair_key(int(pair[0]), int(pair[1])))
+	keys.sort()
+	return keys
+
+## 按 role 查找预设下标（未找到 -1）
+static func find_preset_index_by_role(presets: Array, role: String) -> int:
+	if role.is_empty():
+		return -1
+	for i in range(presets.size()):
+		if str((presets[i] as Dictionary).get("role", "")) == role:
+			return i
+	return -1
+
+## 按当前启用集合精确匹配预设下标；多个相同取最前；无匹配返回 -1（自定义）
+static func current_match_index(midi: MidiData, actual_pairs: Array = []) -> int:
+	if midi == null:
+		return -1
+	var presets := normalize_presets(midi.track_presets)
+	if presets.is_empty():
+		return -1
+	var pairs := actual_pairs if not actual_pairs.is_empty() else get_pairs(midi)
+	var current_keys := _current_pair_keys(midi, pairs)
+	for i in range(presets.size()):
+		if _preset_pair_keys(presets[i]) == current_keys:
+			return i
+	return -1
+
+## 指定档位的默认预设解析：
+## 先按档位对应 role，再按 中等→简单→困难 回退其他 role，最后回退全部启用（index = -1）。
+static func resolve_default_preset_for_level(midi: MidiData, level: int) -> Dictionary:
+	var presets := normalize_presets(midi.track_presets) if midi != null else []
+	var requested_role := level_to_role(level)
+	var idx := find_preset_index_by_role(presets, requested_role)
+	if idx >= 0:
+		return {"index": idx, "preset": presets[idx], "fallback": false, "used_all": false}
+	for fallback_level in [LEVEL_NORMAL, LEVEL_EASY, LEVEL_HARD]:
+		var role := level_to_role(fallback_level)
+		if role == requested_role:
 			continue
-		var track_idx := int(pair[0])
-		var channel := int(pair[1])
-		if use_all or allowed.has(track_idx):
-			midi.set_track_channel_enabled(track_idx, channel, true)
-			applied += 1
-	# 推荐音轨在谱面中不存在时回退为全部启用，避免没有任何启用音轨
-	if applied == 0:
-		fallback_all = true
-		use_all = true
-		for pair in pairs:
-			if not (pair is Array) or pair.size() < 2:
-				continue
-			midi.set_track_channel_enabled(int(pair[0]), int(pair[1]), true)
-			applied += 1
-	midi.track_preset = requested
-	midi.set_track_config_initialized(true)
-	var enabled := effective_tracks(pairs, allowed, use_all)
-	return {
-		"ok": applied > 0,
-		"requested_level": requested,
-		"resolved_level": int(res.get("resolved_level", requested)),
-		"fallback": bool(res.get("fallback", false)),
-		"fallback_all": fallback_all,
-		"used_all_tracks": use_all,
-		"tracks": enabled,
-	}
+		idx = find_preset_index_by_role(presets, role)
+		if idx >= 0:
+			return {"index": idx, "preset": presets[idx], "fallback": true, "used_all": false}
+	return {"index": -1, "preset": {}, "fallback": false, "used_all": true}
+
+static func resolve_default_preset(midi: MidiData) -> Dictionary:
+	return resolve_default_preset_for_level(midi, get_default_level())
 
 ## 持久化曲目轨道配置到 ChartDb
 static func persist_midi(midi: MidiData) -> bool:
@@ -171,76 +186,120 @@ static func persist_midi(midi: MidiData) -> bool:
 		return false
 	return true
 
-## 供 UI 调用：应用音轨预设并落盘
-static func apply_to_midi(midi: MidiData, level: int, persist := true) -> Dictionary:
+## 把预设应用到曲目轨道配置；持久化可选。只改启用集合，不改音量/静音/独奏/乐器覆盖。
+## index < 0 表示全部启用（无预设时的默认回退）。
+static func apply_preset(midi: MidiData, index: int, persist := true, actual_pairs: Array = []) -> Dictionary:
 	if midi == null:
-		return {"ok": false, "requested_level": clampi(level, 0, LEVEL_COUNT - 1), "tracks": []}
-	var desc_presets := parse_presets(midi.description)
-	var result := assign_preset(midi, level, desc_presets)
-	if not bool(result.get("ok", false)):
-		result["persisted"] = false
-		return result
+		return {"ok": false, "index": index, "name": "", "tracks": [], "fallback_all": false, "persisted": false}
+	var presets := normalize_presets(midi.track_presets)
+	var pairs := actual_pairs if not actual_pairs.is_empty() else get_pairs(midi)
+	if pairs.is_empty():
+		return {"ok": false, "index": index, "name": "", "tracks": [], "fallback_all": false, "persisted": false}
+	var allowed_keys: Dictionary = {}
+	var allowed_pairs: Array = []
+	var preset_name := ""
+	if index >= 0 and index < presets.size():
+		var preset: Dictionary = presets[index]
+		preset_name = str(preset.get("name", ""))
+		allowed_pairs = normalize_pairs(preset.get("pairs", []))
+		for pair in allowed_pairs:
+			allowed_keys[_pair_key(int(pair[0]), int(pair[1]))] = true
+	midi.selected_track_configs.clear()
+	var applied := 0
+	if not allowed_keys.is_empty():
+		for pair in pairs:
+			if not (pair is Array) or pair.size() < 2:
+				continue
+			var track_idx := int(pair[0])
+			var channel := int(pair[1])
+			if allowed_keys.has(_pair_key(track_idx, channel)):
+				midi.set_track_channel_enabled(track_idx, channel, true)
+				applied += 1
+	var fallback_all := false
+	if applied == 0:
+		fallback_all = true
+		for pair in pairs:
+			if not (pair is Array) or pair.size() < 2:
+				continue
+			midi.set_track_channel_enabled(int(pair[0]), int(pair[1]), true)
+			applied += 1
+	midi.set_track_config_initialized(true)
+	var result: Dictionary = {
+		"ok": applied > 0,
+		"index": index,
+		"name": preset_name,
+		"tracks": _tracks_from_enabled_configs(midi) if not fallback_all else tracks_of_pairs(pairs),
+		"fallback_all": fallback_all,
+		"persisted": false,
+	}
 	if persist:
 		result["persisted"] = persist_midi(midi)
-	else:
-		result["persisted"] = false
 	return result
 
-## 生成用于选项面板展示的三个档位条目
-static func get_entries(midi: MidiData) -> Array[Dictionary]:
+static func _tracks_from_enabled_configs(midi: MidiData) -> Array[int]:
+	var tracks: Array[int] = []
+	if midi == null:
+		return tracks
+	for track_key in midi.selected_track_configs.keys():
+		var channels: Variant = midi.selected_track_configs[track_key]
+		if channels is Array and not (channels as Array).is_empty():
+			tracks.append(int(track_key))
+	tracks.sort()
+	return tracks
+
+## 新曲目首次加载：按全局默认档位解析并应用预设（不在此处落盘，由 EnsureDefaultsOnce 统一写）
+static func apply_default_for_new_midi(midi: MidiData, actual_pairs: Array = []) -> Dictionary:
+	if midi == null:
+		return {"ok": false, "index": -1, "name": "", "tracks": [], "fallback_all": false, "persisted": false}
+	var resolved := resolve_default_preset(midi)
+	var result := apply_preset(midi, int(resolved.get("index", -1)), false, actual_pairs)
+	result["resolved"] = resolved
+	return result
+
+## 供 UI 调用：应用音轨预设并落盘
+static func apply_to_midi(midi: MidiData, index: int, persist := true) -> Dictionary:
+	return apply_preset(midi, index, persist)
+
+## 生成选项面板条目：谱面字段顺序的全部预设 + 末尾“自定义”
+static func get_entries(midi: MidiData, actual_pairs: Array = []) -> Array[Dictionary]:
 	var entries: Array[Dictionary] = []
-	var presets := parse_presets(midi.description) if midi != null else normalize_presets({})
-	var pairs := get_pairs(midi) if midi != null else []
-	var all_tracks: Array[int] = []
-	for pair in pairs:
-		if not (pair is Array) or pair.size() < 2:
-			continue
-		var track_idx := int(pair[0])
-		if track_idx not in all_tracks:
-			all_tracks.append(track_idx)
-	all_tracks.sort()
-	for level in LEVEL_COUNT:
-		var res := resolve(presets, level)
-		var tracks: Array = res.get("tracks", [])
-		var allowed: Dictionary = {}
-		for t in tracks:
-			allowed[int(t)] = true
-		var used_all := false
-		var display_tracks: Array[int] = []
-		if not pairs.is_empty():
-			var effective := effective_tracks(pairs, allowed, false)
-			if tracks.is_empty() or effective.is_empty():
-				used_all = true
-				for t in all_tracks:
-					display_tracks.append(t)
-			else:
-				for t in effective:
-					display_tracks.append(t)
-		else:
-			for t in tracks:
-				display_tracks.append(int(t))
-		var resolved_level := int(res.get("resolved_level", level))
+	if midi == null:
+		return entries
+	var presets := normalize_presets(midi.track_presets)
+	for i in range(presets.size()):
+		var preset: Dictionary = presets[i]
+		var pairs := normalize_pairs(preset.get("pairs", []))
 		entries.append({
-			"level": level,
-			"name": level_label(level),
-			"tracks": display_tracks,
-			"resolved_level": resolved_level,
-			"fallback": bool(res.get("fallback", false)),
-			"fallback_name": level_label(resolved_level),
-			"used_all_tracks": used_all,
+			"index": i,
+			"role": str(preset.get("role", "")),
+			"name": str(preset.get("name", "")),
+			"pairs": pairs,
+			"tracks": tracks_of_pairs(pairs),
+			"is_custom": false,
 		})
+	var pairs_all := actual_pairs if not actual_pairs.is_empty() else get_pairs(midi)
+	var current_keys := _current_pair_keys(midi, pairs_all)
+	var current_pairs: Array = []
+	for key in current_keys:
+		current_pairs.append([int(key) >> 8, int(key) & 0xFF])
+	entries.append({
+		"index": -1,
+		"role": "",
+		"name": I18n.t("自定义"),
+		"pairs": current_pairs,
+		"tracks": tracks_of_pairs(current_pairs),
+		"is_custom": true,
+	})
 	return entries
 
-## 选项面板文本：音轨预设名称 + 当前生效的启用音轨编号
+## 选项面板文本：音轨预设名称 + 启用轨道编号
 static func format_entry_text(entry: Dictionary) -> String:
 	var preset_label := I18n.t("音轨预设")
 	var tracks_label := I18n.t("启用音轨")
 	var name_text := String(entry.get("name", ""))
-	if bool(entry.get("fallback", false)):
-		name_text = "%s (%s %s)" % [name_text, I18n.t("回退"), String(entry.get("fallback_name", ""))]
-	if bool(entry.get("used_all_tracks", false)):
-		name_text = "%s (%s)" % [name_text, I18n.t("全部音轨")]
 	var tracks: Array = entry.get("tracks", [])
+	if tracks.is_empty():
+		tracks = tracks_of_pairs(entry.get("pairs", []))
 	var track_parts: PackedStringArray = PackedStringArray()
 	for t in tracks:
 		track_parts.append(str(int(t)))

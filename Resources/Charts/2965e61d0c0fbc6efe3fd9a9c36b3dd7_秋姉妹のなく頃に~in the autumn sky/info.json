@@ -26,5 +26,6 @@
 	"downCount": 1,
 	"uploaderAvatarUrl": "https://storage.thmix.org/imgs/a786359e5b0136eca0d59ab553de8949.jpg",
 	"trialCount": 512,
-	"coverHash": "05e65662b67c0dffad22ee2deefa1a6e"
+	"coverHash": "05e65662b67c0dffad22ee2deefa1a6e",
+	"trackPresets": []
 }

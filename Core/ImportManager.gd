@@ -1132,6 +1132,7 @@ func _write_chart_info(info_path: String, hash_str: String, chart_name: String) 
 		"trialCount": 0,
 		"upCount": 0,
 		"downCount": 0,
+		"trackPresets": [],
 		"song": {
 			"_id": "song_" + hash_str,
 			"name": chart_name,

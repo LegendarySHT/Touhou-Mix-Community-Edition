@@ -195,12 +195,9 @@ func is_track_config_initialized() -> bool:
 func set_track_config_initialized(value: bool) -> void:
 	_track_config_initialized = value
 
-## 从简介解析出的推荐轨道索引（仅首次加载时填充，运行时缓存，不持久化）
-## 用于 TrackView 首次初始化时设置默认启用的轨道；为空表示简介无推荐，按原逻辑启用全部
-var desc_recommended_tracks: Array[int] = []
-
-## 用户选择的音轨预设档位（0=简单 1=中等 2=困难）；-1 表示未单独设置，使用全局默认
-var track_preset: int = -1
+## 谱面公开的音轨预设（权威字段 trackPresets，随元数据贯穿下载/扫描/DB/水合/在线刷新）
+## 每项形如 {"role": "easy"/"normal"/"hard"/"", "name": String, "pairs": [[track, channel], ...]}
+var track_presets: Array = []
 
 ## 从JSON数据构造MIDI数据
 ## chart_key：规范键（folder_name）。用于从 MidiCore（配置权威）读取运行时配置；
@@ -212,6 +209,7 @@ func from_json(json_data: Dictionary, cfg_chart_key: String = "") -> void:
 	status = json_data.get("status", "PENDING")
 	artist_name = json_data.get("artistName", "")
 	uploader_name = json_data.get("uploaderName", "")
+	track_presets = _normalize_track_presets(json_data.get("trackPresets", []))
 
 	var author_val = json_data.get("author", "")
 	if author_val is String:
@@ -323,17 +321,6 @@ func from_json(json_data: Dictionary, cfg_chart_key: String = "") -> void:
 		# 恢复音轨配置初始化标记
 		_track_config_initialized = runtime_config.get("_track_config_initialized", false)
 		
-		# 恢复音轨预设档位
-		var saved_track_preset: Variant = runtime_config.get("track_preset", -1)
-		if saved_track_preset is int or saved_track_preset is float:
-			track_preset = int(saved_track_preset)
-		elif saved_track_preset is String and saved_track_preset.is_valid_int():
-			track_preset = int(saved_track_preset)
-		else:
-			track_preset = -1
-		if track_preset < 0 or track_preset > 2:
-			track_preset = -1
-		
 		# 恢复音轨启用状态（处理JSON中的字符串键）
 		# 关键：区分"从未保存过"和"保存的配置为空（所有禁用）"
 		if runtime_config.has("selected_track_configs"):
@@ -391,7 +378,7 @@ func from_json(json_data: Dictionary, cfg_chart_key: String = "") -> void:
 							}
 
 	# 简介解析与推荐轨道应用统一在 PlaybackDisplay.load_midi 中完成
-	# - 首次进入 TrackView 时解析简介、设置 vocal_offset_ms、应用推荐轨道、标记 _track_config_initialized=true 并持久化
+	# - 首次进入 TrackView 时解析简介音频偏移、设置 vocal_offset_ms、按全局默认档位应用谱面预设、标记 _track_config_initialized=true 并持久化
 	# - from_json 只读取 _track_config_initialized（用于 PlaybackDisplay 判断是否需要初始化）
 	# 这样避免 DataManager 加载阶段（每次启动）重复解析简介
 
@@ -551,7 +538,6 @@ func export_runtime_config() -> Dictionary:
 		"vocal_enabled": vocal_enabled,
 		"selected_track_indices": selected_track_indices.duplicate(),
 		"selected_track_configs": selected_track_configs.duplicate(),
-		"track_preset": track_preset,
 		"track_channel_mute_state": mute_export,
 		"track_channel_volume_config": volume_export,
 		"track_channel_instrument_overrides": track_channel_instrument_overrides.duplicate(),
@@ -560,6 +546,49 @@ func export_runtime_config() -> Dictionary:
 		"_track_config_initialized": _track_config_initialized,
 		"saved_at": Time.get_ticks_msec()
 	}
+
+## 规范化谱面音轨预设字段：保留字段顺序；role 仅 easy/normal/hard 或空；pairs 去重排序
+func _normalize_track_presets(raw: Variant) -> Array:
+	var out: Array = []
+	if not (raw is Array):
+		return out
+	var names: Dictionary = {}
+	for item in raw:
+		if not (item is Dictionary):
+			continue
+		var role := str(item.get("role", "")).strip_edges().to_lower()
+		if role != "" and role not in ["easy", "normal", "hard"]:
+			role = ""
+		var preset_name := str(item.get("name", "")).strip_edges()
+		if preset_name.is_empty():
+			continue
+		var name_key := preset_name.to_lower()
+		if names.has(name_key):
+			continue
+		var pairs := _normalize_track_pairs(item.get("pairs", []))
+		if pairs.is_empty():
+			continue
+		names[name_key] = true
+		out.append({"role": role, "name": preset_name, "pairs": pairs})
+	return out
+
+func _normalize_track_pairs(raw: Variant) -> Array:
+	var seen: Dictionary = {}
+	if raw is Array:
+		for item in raw:
+			if not (item is Array) or item.size() < 2:
+				continue
+			var track_idx := int(item[0])
+			var channel := int(item[1])
+			if track_idx < 0 or channel < 0 or channel > 15:
+				continue
+			seen[(track_idx << 8) | channel] = true
+	var keys: Array = seen.keys()
+	keys.sort()
+	var out: Array = []
+	for key in keys:
+		out.append([int(key) >> 8, int(key) & 0xFF])
+	return out
 
 ## ========== 用户乐器覆盖接口 ==========
 

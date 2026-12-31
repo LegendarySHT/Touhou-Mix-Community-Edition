@@ -392,6 +392,8 @@ func _on_chart_metadata_updated(chart_key: String) -> void:
 			break
 	if matched:
 		midi_list.refresh_metadata()
+		if %OptionPanel.has_method("refresh_track_preset"):
+			%OptionPanel.call("refresh_track_preset")
 
 func _on_song_selected(song_id: String) -> void:
 	# 导航恢复/预选：若记录中的歌曲就是本歌曲且记录了 midi，进入时选中对应 midi（默认第一项）
@@ -875,9 +877,8 @@ func _on_del_btn_pressed():
 			midi_to_del.solo_pairs.clear()
 			midi_to_del.midi_volume = -1.0  # -1=未配置（跟随全局 default_midi_volume）
 			midi_to_del.vocal_volume = -1.0  # -1=未配置（跟随全局 default_vocal_volume）
-			midi_to_del.track_preset = -1
 			# 重置 _track_config_initialized=false：使下次进入 TrackView 时 PlaybackDisplay.load_midi
-			# 重新解析简介并应用推荐轨道（修复 #59：删除设定后不会回落到从简介读取音轨配置的状态）
+			# 重新按谱面 trackPresets 字段与全局默认档位应用音轨预设（修复 #59：删除设定后不会回落到默认配置）
 			midi_to_del.set_track_config_initialized(false)
 			# 清空 chart_runtime（文档存在=已配置，删除=从未配置；与旧 JSON 整块移除 _runtime 语义一致）
 			MidiCore.ClearConfig(chart_id)

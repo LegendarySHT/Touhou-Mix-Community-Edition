@@ -371,6 +371,8 @@ func upload_chart_draft(midi: MidiData) -> Dictionary:
 	parts.append({"name": "authorName", "value": midi.author_name})
 	parts.append({"name": "songName", "value": midi.song_name})
 	parts.append({"name": "albumName", "value": midi.album_name})
+	if not midi.track_presets.is_empty():
+		parts.append({"name": "trackPresets", "value": JSON.stringify(midi.track_presets)})
 	if not vocal_bytes.is_empty():
 		var vocal_format := vocal_path.get_extension().to_lower()
 		if vocal_format.is_empty():

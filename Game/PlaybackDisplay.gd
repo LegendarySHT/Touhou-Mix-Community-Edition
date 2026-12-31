@@ -310,12 +310,8 @@ func ensure_track_config_initialized(midi_data: MidiData, _notes: Array) -> void
 	# null = 简介未提及（不再用 -1 作哨兵，避免与真实 -1ms 冲突）。
 	if desc_parse["audio_offset_ms"] != null:
 		midi_data.vocal_offset_ms = int(desc_parse["audio_offset_ms"])
-	midi_data.desc_recommended_tracks.clear()
-	for t in desc_parse["recommended_tracks"]:
-		midi_data.desc_recommended_tracks.append(int(t))
-	# 按全局默认音轨预设选择推荐音轨；无推荐或轨道不匹配时由 TrackPresets 回退为全部启用
-	var default_level := TrackPresets.get_default_level()
-	TrackPresets.assign_preset(midi_data, default_level, desc_parse.get("track_presets", {}))
+	# 按全局默认音轨预设档位应用谱面 trackPresets 字段；无预设时由 TrackPresets 回退为全部启用
+	TrackPresets.apply_default_for_new_midi(midi_data)
 	var chart_id_cfg: String = midi_data.chart_key
 	if chart_id_cfg.is_empty():
 		chart_id_cfg = midi_data.file_hash if not midi_data.file_hash.is_empty() else midi_data.id

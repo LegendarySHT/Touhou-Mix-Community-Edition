@@ -26,5 +26,99 @@
 	"downCount": 0,
 	"uploaderAvatarUrl": "https://storage.googleapis.com/microvolt-bucket-1/imgs/ea393e5e055ddbb50d47ffa0371504ff.jpg",
 	"trialCount": 16,
-	"coverHash": "4521910803028b07e68dd059c69b3051"
+	"coverHash": "4521910803028b07e68dd059c69b3051",
+	"trackPresets": [
+		{
+			"role": "easy",
+			"name": "EASY",
+			"pairs": [
+				[
+					1,
+					0
+				],
+				[
+					3,
+					1
+				]
+			]
+		},
+		{
+			"role": "normal",
+			"name": "Normal",
+			"pairs": [
+				[
+					1,
+					0
+				],
+				[
+					2,
+					1
+				],
+				[
+					3,
+					1
+				],
+				[
+					4,
+					1
+				]
+			]
+		},
+		{
+			"role": "hard",
+			"name": "Hard",
+			"pairs": [
+				[
+					1,
+					0
+				],
+				[
+					2,
+					1
+				],
+				[
+					3,
+					1
+				],
+				[
+					4,
+					1
+				],
+				[
+					5,
+					1
+				]
+			]
+		},
+		{
+			"role": "",
+			"name": "Lunatic",
+			"pairs": [
+				[
+					1,
+					0
+				],
+				[
+					2,
+					1
+				],
+				[
+					3,
+					1
+				],
+				[
+					4,
+					1
+				],
+				[
+					5,
+					1
+				],
+				[
+					6,
+					1
+				]
+			]
+		}
+	]
 }

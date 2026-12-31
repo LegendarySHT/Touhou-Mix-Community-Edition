@@ -26,5 +26,31 @@
 	"downCount": 1,
 	"uploaderAvatarUrl": "https://storage.thmix.org/imgs/ea393e5e055ddbb50d47ffa0371504ff.jpg",
 	"trialCount": 73,
-	"coverHash": "01c0c8520220b8d96992abeba5cf9409"
+	"coverHash": "01c0c8520220b8d96992abeba5cf9409",
+	"trackPresets": [
+		{
+			"role": "normal",
+			"name": "普通版",
+			"pairs": [
+				[
+					1,
+					0
+				]
+			]
+		},
+		{
+			"role": "hard",
+			"name": "困难版",
+			"pairs": [
+				[
+					1,
+					0
+				],
+				[
+					2,
+					1
+				]
+			]
+		}
+	]
 }

@@ -26,5 +26,55 @@
 	"downCount": 0,
 	"uploaderAvatarUrl": "https://storage.googleapis.com/microvolt-bucket-1/imgs/ea393e5e055ddbb50d47ffa0371504ff.jpg",
 	"trialCount": 17,
-	"coverHash": "0be06d7c239edb9bf95fedb79e1ac15f"
+	"coverHash": "0be06d7c239edb9bf95fedb79e1ac15f",
+	"trackPresets": [
+		{
+			"role": "easy",
+			"name": "简单版",
+			"pairs": [
+				[
+					1,
+					0
+				],
+				[
+					5,
+					3
+				],
+				[
+					7,
+					4
+				],
+				[
+					9,
+					5
+				]
+			]
+		},
+		{
+			"role": "normal",
+			"name": "普通版",
+			"pairs": [
+				[
+					1,
+					0
+				],
+				[
+					5,
+					3
+				],
+				[
+					6,
+					3
+				],
+				[
+					7,
+					4
+				],
+				[
+					9,
+					5
+				]
+			]
+		}
+	]
 }

@@ -26,5 +26,33 @@
 	"downCount": 0,
 	"uploaderAvatarUrl": "https://storage.googleapis.com/microvolt-bucket-1/imgs/ea393e5e055ddbb50d47ffa0371504ff.jpg",
 	"trialCount": 21,
-	"coverHash": "82484e91a08206d3c35e1ef2d5de45e7"
+	"coverHash": "82484e91a08206d3c35e1ef2d5de45e7",
+	"trackPresets": [
+		{
+			"role": "normal",
+			"name": "推荐",
+			"pairs": [
+				[
+					1,
+					0
+				],
+				[
+					3,
+					2
+				],
+				[
+					5,
+					3
+				],
+				[
+					7,
+					4
+				],
+				[
+					9,
+					6
+				]
+			]
+		}
+	]
 }

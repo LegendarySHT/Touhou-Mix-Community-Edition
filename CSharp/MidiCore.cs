@@ -765,7 +765,7 @@ public partial class MidiCore : Node
     /// 内存副本上，换一份水合来源就会失效。
     ///
     /// patch 只需包含要默认化的字段（vocal_offset_ms / selected_track_configs /
-    /// desc_recommended_tracks / vocal_enabled / vocal_file_path 等）。
+    /// vocal_enabled / vocal_file_path 等）。
     /// </summary>
     public bool EnsureDefaultsOnce(string chartKey, Godot.Collections.Dictionary defaults)
     {

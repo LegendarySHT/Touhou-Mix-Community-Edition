@@ -695,6 +695,16 @@ public partial class ChartDb : Node
                 }
             }
 
+            if (fields.ContainsKey("track_presets") && fields["track_presets"].VariantType == Variant.Type.Array)
+            {
+                var newPresets = BsonConvert.VariantToBson(fields["track_presets"]);
+                if (!doc.TryGetValue("track_presets", out var oldPresets) || !BsonDeepEquals(oldPresets, newPresets))
+                {
+                    doc["track_presets"] = newPresets;
+                    changed = true;
+                }
+            }
+
             if (!changed) return result;
 
             FlattenDoc(doc);
@@ -736,6 +746,39 @@ public partial class ChartDb : Node
             if (BsonConvert.GetStr(oldSong, key) != BsonConvert.GetStr(newSong, key)) return true;
         }
         return BsonConvert.GetLong(oldSong, "track") != BsonConvert.GetLong(newSong, "track");
+    }
+
+    private static bool BsonDeepEquals(BsonValue a, BsonValue b)
+    {
+        if (a == null || b == null) return a == null && b == null;
+        if (a.IsArray && b.IsArray)
+        {
+            var arrA = a.AsArray;
+            var arrB = b.AsArray;
+            if (arrA.Count != arrB.Count) return false;
+            for (var i = 0; i < arrA.Count; i++)
+                if (!BsonDeepEquals(arrA[i], arrB[i])) return false;
+            return true;
+        }
+        if (a.IsDocument && b.IsDocument)
+        {
+            var docA = a.AsDocument;
+            var docB = b.AsDocument;
+            if (docA.Count != docB.Count) return false;
+            foreach (var kv in docA)
+            {
+                if (!docB.TryGetValue(kv.Key, out var other)) return false;
+                if (!BsonDeepEquals(kv.Value, other)) return false;
+            }
+            return true;
+        }
+        var numA = a.IsInt32 || a.IsInt64 || a.IsDouble || a.IsDecimal;
+        var numB = b.IsInt32 || b.IsInt64 || b.IsDouble || b.IsDecimal;
+        if (numA && numB) return Convert.ToDouble(a.RawValue) == Convert.ToDouble(b.RawValue);
+        if (a.IsString && b.IsString) return a.AsString == b.AsString;
+        if (a.IsBoolean && b.IsBoolean) return a.AsBoolean == b.AsBoolean;
+        if (a.IsNull && b.IsNull) return true;
+        return false;
     }
 
     /// <summary>
@@ -2263,6 +2306,9 @@ public partial class ChartDb : Node
             gd["album_id"] = BsonConvert.GetStr(doc, "album_id");
             gd["song_name"] = BsonConvert.GetStr(doc, "song_name");
             gd["album_name"] = BsonConvert.GetStr(doc, "album_name");
+            gd["trackPresets"] = doc.TryGetValue("track_presets", out var tpV)
+                ? BsonConvert.BsonToVariant(tpV)
+                : new Godot.Collections.Array();
             return gd;
         }
     }
@@ -2568,6 +2614,7 @@ public partial class ChartDb : Node
         if (!doc.ContainsKey("up_count")) doc["up_count"] = (long)0;
         if (!doc.ContainsKey("down_count")) doc["down_count"] = (long)0;
         if (!doc.ContainsKey("avg_accuracy")) doc["avg_accuracy"] = 0.0;
+        if (!doc.ContainsKey("track_presets")) doc["track_presets"] = new BsonArray();
 
         // 派生分组键：优先子文档，缺省保留现有值（孤儿由 RebuildAlbumsSongs 改写为 __unknown）
         string songId = BsonConvert.GetStr(doc, "song_id");

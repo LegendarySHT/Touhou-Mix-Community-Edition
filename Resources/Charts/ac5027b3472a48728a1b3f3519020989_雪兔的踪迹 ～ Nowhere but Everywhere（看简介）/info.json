@@ -26,5 +26,21 @@
 	"downCount": 0,
 	"uploaderAvatarUrl": "https://storage.googleapis.com/microvolt-bucket-1/imgs/ea393e5e055ddbb50d47ffa0371504ff.jpg",
 	"trialCount": 34,
-	"coverHash": "be37932ff783846b846cdd670814dd00"
+	"coverHash": "be37932ff783846b846cdd670814dd00",
+	"trackPresets": [
+		{
+			"role": "hard",
+			"name": "Hard",
+			"pairs": [
+				[
+					1,
+					0
+				],
+				[
+					4,
+					2
+				]
+			]
+		}
+	]
 }

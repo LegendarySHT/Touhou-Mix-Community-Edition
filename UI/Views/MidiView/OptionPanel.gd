@@ -332,7 +332,7 @@ func _on_difficulty_selected(index: int) -> void:
 		GLogger.warning("应用难度预设失败: id=%d" % difficulty_id, "OptionPanel")
 		_sync_difficulty_from_config()
 
-## 刷新音轨预设选项（显示各档位对应的启用音轨编号）
+## 刷新音轨预设选项（按谱面 trackPresets 字段顺序显示任意名称预设 + 末尾“自定义”）
 func refresh_track_preset() -> void:
 	var midi := _get_current_midi()
 	_is_syncing_track_preset_ui = true
@@ -351,13 +351,14 @@ func refresh_track_preset() -> void:
 		_is_syncing_track_preset_ui = false
 		return
 	%TrackPresetSelect.disabled = false
-	var current_level := TrackPresets.current_level(midi)
-	var selected_index := 0
+	var match_index := TrackPresets.current_match_index(midi)
+	var selected_index := entries.size() - 1
 	for i in range(entries.size()):
 		var entry: Dictionary = entries[i]
-		%TrackPresetSelect.add_item(TrackPresets.format_entry_text(entry), int(entry.get("level", i)))
+		%TrackPresetSelect.add_item(TrackPresets.format_entry_text(entry), int(entry.get("index", -1)))
 		%TrackPresetSelect.set_item_auto_translate_mode(i, Control.AUTO_TRANSLATE_MODE_DISABLED)
-		if int(entry.get("level", -1)) == current_level:
+		if not bool(entry.get("is_custom", false)) and match_index >= 0 \
+				and int(entry.get("index", -1)) == match_index:
 			selected_index = i
 	%TrackPresetSelect.select(selected_index)
 	_is_syncing_track_preset_ui = false
@@ -374,13 +375,13 @@ func _on_track_preset_selected(index: int) -> void:
 	if midi == null:
 		refresh_track_preset()
 		return
-	var level: int = %TrackPresetSelect.get_item_id(index)
-	if level < 0:
+	var preset_index: int = %TrackPresetSelect.get_item_id(index)
+	if preset_index < 0:
 		refresh_track_preset()
 		return
-	var result := TrackPresets.apply_to_midi(midi, level, true)
+	var result := TrackPresets.apply_to_midi(midi, preset_index, true)
 	if not bool(result.get("ok", false)):
-		GLogger.warning("应用音轨预设失败: level=%d" % level, "OptionPanel")
+		GLogger.warning("应用音轨预设失败: index=%d" % preset_index, "OptionPanel")
 	if not bool(result.get("persisted", false)):
 		GLogger.warning("保存音轨预设配置失败: %s" % midi.chart_key, "OptionPanel")
 	refresh_track_preset()

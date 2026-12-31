@@ -704,6 +704,7 @@ func _build_local_json(chart_data: Dictionary) -> Dictionary:
 		"upCount": int(chart_data.get("likeCount", chart_data.get("upCount", 0))),
 		"downCount": int(chart_data.get("dislikeCount", chart_data.get("downCount", 0))),
 		"avgAccuracy": float(chart_data.get("avgAccuracy", 0.0)),
+		"trackPresets": chart_data.get("trackPresets", []),
 		# 嵌套 song/album 供 ChartNormalizer/ChartDb 派生读取；author 写入 song.author（不在顶层）
 		"song": {
 			"_id": str(chart_data.get("songId", "")),
