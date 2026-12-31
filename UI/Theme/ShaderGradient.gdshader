@@ -16,9 +16,11 @@ uniform float flash_progress : hint_range(0.0, 1.0) = 0.0;
 uniform float flash_radius : hint_range(0.3, 1.5) = 0.85;
 
 varying vec2 v_local;
+varying vec4 v_modulate;
 
 void vertex() {
 	v_local = VERTEX;
+	v_modulate = COLOR;
 }
 
 void fragment() {
@@ -79,5 +81,5 @@ void fragment() {
 	if (layer.a > 0.0) {
 		col = mix(col, layer.rgb, layer.a);
 	}
-	COLOR = vec4(col, 1.0) * COLOR;
+	COLOR = vec4(col, 1.0) * v_modulate;
 }

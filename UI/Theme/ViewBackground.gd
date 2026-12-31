@@ -28,6 +28,12 @@ const COVER_BLUR_STYLES: Array[String] = [
 	"cells",     # 瓷砖马赛克
 ]
 const DEFAULT_COVER_STYLE := "gaussian"
+## 背景图片对齐锚点名称（仅覆盖模式生效，顺序与 ImageAdjust 弹窗 ImgAlign 选项一致）
+const IMAGE_ALIGN_NAMES: Array[String] = [
+	"top_left", "top_center", "top_right",
+	"center_left", "center", "center_right",
+	"bottom_left", "bottom_center", "bottom_right",
+]
 
 ## 风格名 -> shader style 索引（未知值退回默认）
 static func cover_blur_style_index(style_name: String) -> int:
@@ -35,6 +41,51 @@ static func cover_blur_style_index(style_name: String) -> int:
 	if idx < 0:
 		idx = COVER_BLUR_STYLES.find(DEFAULT_COVER_STYLE)
 	return idx
+
+## 背景图片对齐名称 -> 归一化锚点（未知值退回居中）
+static func image_align_point(align_name: String) -> Vector2:
+	match align_name:
+		"top_left": return Vector2(0.0, 0.0)
+		"top_center": return Vector2(0.5, 0.0)
+		"top_right": return Vector2(1.0, 0.0)
+		"center_left": return Vector2(0.0, 0.5)
+		"center_right": return Vector2(1.0, 0.5)
+		"bottom_left": return Vector2(0.0, 1.0)
+		"bottom_center": return Vector2(0.5, 1.0)
+		"bottom_right": return Vector2(1.0, 1.0)
+	return Vector2(0.5, 0.5)
+
+## 下拉索引 -> 对齐名称（越界取居中）
+static func image_align_name(index: int) -> String:
+	return IMAGE_ALIGN_NAMES[clampi(index, 0, IMAGE_ALIGN_NAMES.size() - 1)]
+
+## 对齐名称 -> 下拉索引（未知值取居中）
+static func image_align_index(align_name: String) -> int:
+	var idx := IMAGE_ALIGN_NAMES.find(align_name)
+	if idx < 0:
+		idx = IMAGE_ALIGN_NAMES.find("center")
+	return idx
+
+## 计算图片在容器中的绘制矩形：cover 按对齐锚点选择裁剪方向；fit/center 居中；keep 左上；scale/tile 铺满
+static func compute_image_rect(container: Vector2, tex_size: Vector2, stretch: String, align: Vector2) -> Rect2:
+	if stretch == "scale" or stretch == "tile":
+		return Rect2(Vector2.ZERO, container)
+	if container.x <= 0.0 or container.y <= 0.0 or tex_size.x <= 0.0 or tex_size.y <= 0.0:
+		return Rect2(Vector2.ZERO, container)
+	match stretch:
+		"cover":
+			var cover_scale := maxf(container.x / tex_size.x, container.y / tex_size.y)
+			var cover_size := tex_size * cover_scale
+			return Rect2((container - cover_size) * align, cover_size)
+		"fit":
+			var fit_scale := minf(container.x / tex_size.x, container.y / tex_size.y)
+			var fit_size := tex_size * fit_scale
+			return Rect2((container - fit_size) * 0.5, fit_size)
+		"keep":
+			return Rect2(Vector2.ZERO, tex_size)
+		"center":
+			return Rect2((container - tex_size) * 0.5, tex_size)
+	return Rect2(Vector2.ZERO, container)
 
 ## 视图名：main / midi / track / setting / score / store / play
 @export var view_name: String = ""
@@ -54,6 +105,18 @@ var _flash_tween: Tween = null
 var _realtime_motion: bool = true
 ## 跟随主题时的实时渐变背景子节点（type=default 时显示，其它类型隐藏）
 var _shader_bg: Control = null
+## 图片模式子节点：自行计算绘制矩形以支持 cover 对齐裁剪 / fit 居中留白
+var _image_bg: TextureRect = null
+var _image_texture: Texture2D = null
+var _image_stretch: String = "cover"
+var _image_align: Vector2 = Vector2(0.5, 0.5)
+var _image_blur: float = 0.0
+var _image_style: int = 1
+var _image_dim: Color = Color(0, 0, 0, 0)
+var _image_material: ShaderMaterial = null
+## 带 mipmap 的图片副本（模糊 shader 的 textureLod 依赖 mipmap）
+var _image_mip_source: Texture2D = null
+var _image_mip_texture: Texture2D = null
 
 # 封面模式（play 专用）：纹理由视图通过 set_cover() 提供，模糊在本节点烘焙
 var _cover_texture: Texture2D = null
@@ -74,6 +137,15 @@ var _texture_gen: int = 0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	clip_contents = true
+	_image_bg = TextureRect.new()
+	_image_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_image_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_image_bg.stretch_mode = TextureRect.STRETCH_SCALE
+	_image_bg.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_image_bg.visible = false
+	add_child(_image_bg)
+	resized.connect(_layout_image_bg)
 	_shader_bg = ShaderGradientBackgroundScript.new()
 	_shader_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_shader_bg.visible = false
@@ -208,13 +280,16 @@ func refresh_dim() -> void:
 	_dim_color_cached = Color(dim_html) if dim_html.is_valid_html_color() else Color(0, 0, 0, 0.5)
 	var flash_html := ServiceHub.config.get_string("background_image_flash_color", "#FFFFFF00")
 	_flash_color = Color(flash_html) if flash_html.is_valid_html_color() else Color(1, 1, 1, 0)
-	# 默认渐变背景由子节点着色器承担暗化/闪光，纹理背景才用父层合成材质
-	if not (_shader_bg != null and _shader_bg.visible):
+	var image_active := _image_bg != null and _image_bg.visible
+	# 默认渐变背景由子节点着色器承担暗化/闪光，纹理背景才用父层合成材质；图片模式由图片材质承担
+	if not image_active and not (_shader_bg != null and _shader_bg.visible):
 		var mat := _ensure_dim_material()
 		if mat != null:
 			mat.set_shader_parameter("dim_color", _dim_color_cached)
 			mat.set_shader_parameter("flash_color", _flash_color)
 			mat.set_shader_parameter("flash_progress", _flash_progress)
+	if image_active:
+		_sync_image_material()
 	_sync_dim_to_shader_bg()
 
 ## 判定命中闪光
@@ -232,6 +307,8 @@ func _set_flash_progress(v: float) -> void:
 	_flash_progress = v
 	if _dim_material != null:
 		_dim_material.set_shader_parameter("flash_progress", v)
+	if _image_material != null:
+		_image_material.set_shader_parameter("flash_progress", v if use_dim else 0.0)
 	if _shader_bg != null and _shader_bg.has_method("set_dim_params"):
 		_shader_bg.call("set_dim_params", _dim_color_cached, _flash_color, v)
 
@@ -239,12 +316,19 @@ func _sync_dim_to_shader_bg() -> void:
 	if _shader_bg != null and _shader_bg.has_method("set_dim_params"):
 		_shader_bg.call("set_dim_params", _dim_color_cached, _flash_color, _flash_progress)
 
-## 后台线程读完背景图后由 ThemeManager 回调
-func set_background_image(tex: Texture2D, stretch: String) -> void:
+## 后台线程读完背景图后由 ThemeManager 回调（模糊/暗化参数取当前视图配置）
+func set_background_image(tex: Texture2D, stretch: String, align_name: String = "center") -> void:
 	if tex == null or not is_inside_tree():
 		return
-	_set_texture(tex, _parse_stretch(stretch), CanvasItem.TEXTURE_FILTER_LINEAR)
-	_discard_bake()
+	var blur := 0.0
+	var style := cover_blur_style_index(DEFAULT_COVER_STYLE)
+	var dim := Color(0, 0, 0, 0)
+	if not _view.is_empty():
+		var params := _image_config(ThemeMGR.get_view_background(_view))
+		blur = float(params.get("blur", 0.0))
+		style = int(params.get("style", style))
+		dim = params.get("dim", dim) as Color
+	_apply_image_texture(tex, stretch, image_align_point(align_name), blur, style, dim)
 
 # ============ 各类型应用 ============
 
@@ -255,6 +339,7 @@ func _apply_default() -> void:
 
 ## 启用跟随主题的实时渐变背景子节点（清空纹理，保留 modulate.a 供主背景交叉淡入淡出使用）
 func _activate_default_gradient() -> void:
+	_hide_image_layer()
 	texture = null
 	modulate = Color(1, 1, 1, modulate.a)
 	_texture_gen += 1
@@ -309,14 +394,137 @@ func _apply_image(cfg: Dictionary) -> void:
 		_apply_default()
 		return
 	var stretch := String(cfg.get("image_stretch", "cover"))
+	var align_name := String(cfg.get("image_align", "center"))
+	var params := _image_config(cfg)
 	var tex := ThemeMGR.get_cached_background_image(image_path)
 	if tex:
-		_set_texture(tex, _parse_stretch(stretch), CanvasItem.TEXTURE_FILTER_LINEAR)
-		_discard_bake()
+		_apply_image_texture(tex, stretch, image_align_point(align_name),
+			float(params.get("blur", 0.0)), int(params.get("style", 1)), params.get("dim", Color(0, 0, 0, 0)) as Color)
 		return
 	# 未命中缓存：先铺默认背景，再由后台线程读盘（避免主线程同步 IO 卡顿）
 	_apply_default()
-	ThemeMGR.request_background_image(image_path, self, stretch)
+	ThemeMGR.request_background_image(image_path, self, stretch, align_name)
+
+## 解析图片背景的模糊/暗化配置
+func _image_config(cfg: Dictionary) -> Dictionary:
+	var blur := clampf(float(cfg.get("image_blur", 0.0)), 0.0, 1.0)
+	var style := cover_blur_style_index(String(cfg.get("image_blur_style", DEFAULT_COVER_STYLE)))
+	var dim := Color(0, 0, 0, 0)
+	var dim_html := String(cfg.get("image_dim_color", ""))
+	if dim_html.is_valid_html_color():
+		dim = Color(dim_html)
+	return {"blur": blur, "style": style, "dim": dim}
+
+## 应用图片背景：由子节点按对齐方式计算矩形绘制（cover 裁剪方向可调，fit/center/keep 保持居中或左上）
+func _apply_image_texture(tex: Texture2D, stretch: String, align: Vector2,
+		blur: float = 0.0, style: int = 1, dim: Color = Color(0, 0, 0, 0)) -> void:
+	_discard_bake()
+	texture = null
+	modulate = Color(1, 1, 1, modulate.a)
+	_texture_gen += 1
+	if _shader_bg != null:
+		_shader_bg.visible = false
+	_image_texture = tex
+	_image_stretch = stretch
+	# 对齐只在覆盖模式下生效：适应模式整图可见，固定居中
+	_image_align = align if stretch == "cover" else Vector2(0.5, 0.5)
+	_image_blur = clampf(blur, 0.0, 1.0)
+	_image_style = style
+	_image_dim = dim
+	var blur_active := _image_blur > 0.001 and _image_style != 0
+	_image_bg.texture = _get_image_mip_texture(tex) if blur_active else tex
+	_image_bg.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS if blur_active else CanvasItem.TEXTURE_FILTER_LINEAR
+	_image_bg.modulate = Color.WHITE
+	_image_bg.visible = true
+	material = null
+	_sync_image_material()
+	_layout_image_bg()
+
+## 图片模糊/暗化材质：仅在需要模糊、图片暗化或游玩页全局暗化时挂载
+func _sync_image_material() -> void:
+	if _image_bg == null or _image_texture == null:
+		return
+	var blur_active := _image_blur > 0.001 and _image_style != 0
+	if not (blur_active or _image_dim.a > 0.001 or use_dim):
+		_image_bg.material = null
+		return
+	var mat := _ensure_image_material()
+	if mat == null:
+		_image_bg.material = null
+		return
+	mat.set_shader_parameter("style", _image_style)
+	mat.set_shader_parameter("blur_strength", _image_blur)
+	var effective_dim := _image_dim
+	if use_dim:
+		effective_dim = _blend_dim_colors(_image_dim, _dim_color_cached)
+	mat.set_shader_parameter("dim_color", effective_dim)
+	mat.set_shader_parameter("flash_color", _flash_color)
+	mat.set_shader_parameter("flash_progress", _flash_progress if use_dim else 0.0)
+	mat.set_shader_parameter("flash_radius", 0.85)
+	_image_bg.material = mat
+
+func _ensure_image_material() -> ShaderMaterial:
+	if _image_material != null:
+		return _image_material
+	var shader := load(COVER_BLUR_SHADER) as Shader
+	if shader == null:
+		return null
+	_image_material = ShaderMaterial.new()
+	_image_material.shader = shader
+	return _image_material
+
+## 两张半透明暗化色叠加（overlay 叠在 base 之上）
+static func _blend_dim_colors(base: Color, overlay: Color) -> Color:
+	if overlay.a <= 0.0:
+		return base
+	if base.a <= 0.0:
+		return overlay
+	var out_a := overlay.a + base.a * (1.0 - overlay.a)
+	if out_a <= 0.0001:
+		return Color(0, 0, 0, 0)
+	var w_base := base.a * (1.0 - overlay.a)
+	return Color(
+		(overlay.r * overlay.a + base.r * w_base) / out_a,
+		(overlay.g * overlay.a + base.g * w_base) / out_a,
+		(overlay.b * overlay.a + base.b * w_base) / out_a,
+		out_a
+	)
+
+## 取带 mipmap 的图片副本：模糊 shader 的 textureLod 需要 mipmap，缓存副本避免重复生成
+func _get_image_mip_texture(tex: Texture2D) -> Texture2D:
+	if _image_mip_texture != null and tex == _image_mip_source:
+		return _image_mip_texture
+	var img := tex.get_image()
+	if img == null or img.is_empty() or img.has_mipmaps() or not ImageUtil.ensure_mipmaps(img):
+		return tex
+	_image_mip_texture = ImageTexture.create_from_image(img)
+	_image_mip_source = tex
+	return _image_mip_texture
+
+## 按当前纹理/拉伸方式/对齐方式摆放图片子节点
+func _layout_image_bg() -> void:
+	if _image_bg == null or not _image_bg.visible or _image_texture == null:
+		return
+	_image_bg.position = Vector2.ZERO
+	_image_bg.size = size
+	_image_bg.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
+	if _image_stretch == "scale":
+		_image_bg.stretch_mode = TextureRect.STRETCH_SCALE
+	elif _image_stretch == "tile":
+		_image_bg.stretch_mode = TextureRect.STRETCH_TILE
+		_image_bg.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	else:
+		_image_bg.stretch_mode = TextureRect.STRETCH_SCALE
+		var rect := compute_image_rect(size, _image_texture.get_size(), _image_stretch, _image_align)
+		_image_bg.position = rect.position
+		_image_bg.size = rect.size
+
+func _hide_image_layer() -> void:
+	if _image_bg != null:
+		_image_bg.visible = false
+		_image_bg.texture = null
+		_image_bg.material = null
+	_image_texture = null
 
 func _apply_cover(cfg: Dictionary) -> void:
 	var blur := float(cfg.get("cover_blur", DEFAULT_COVER_BLUR))
@@ -344,6 +552,7 @@ func _apply_cover(cfg: Dictionary) -> void:
 
 ## 统一设置纹理。保留 modulate.a：主背景双缓冲靠 modulate.a 做交叉淡入淡出
 func _set_texture(tex: Texture2D, stretch: TextureRect.StretchMode, filter: CanvasItem.TextureFilter) -> void:
+	_hide_image_layer()
 	texture = tex
 	stretch_mode = stretch
 	texture_filter = filter

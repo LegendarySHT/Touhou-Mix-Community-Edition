@@ -26,6 +26,17 @@ uniform float radius_ratio : hint_range(0.0, 0.5) = 0.09;
 // 模糊会拉平颜色分布（降饱和→发白），这里做饱和度恢复
 uniform float saturation : hint_range(0.5, 2.0) = 1.06;
 uniform float noise_amount : hint_range(0.0, 0.15) = 0.035;
+// 可选：叠加暗化与判定闪光（图片背景与游玩页共用同一材质）
+uniform vec4 dim_color : source_color = vec4(0.0, 0.0, 0.0, 0.0);
+uniform vec4 flash_color : source_color = vec4(1.0);
+uniform float flash_progress : hint_range(0.0, 1.0) = 0.0;
+uniform float flash_radius : hint_range(0.3, 1.5) = 0.85;
+
+varying vec4 v_modulate;
+
+void vertex() {
+	v_modulate = COLOR;
+}
 
 const float JITTER_TAU = 6.28318530718;
 const float GOLDEN_ANGLE = 2.399963229728653;
@@ -173,9 +184,10 @@ void fragment() {
 	}
 	float r_uv = radius_ratio * s_eff;
 
+	vec4 out_col;
 	if (style == 0 || r_uv <= 1e-6) {
 		// 不模糊：原图直出（fragment() 里不能 return，用 else 分段）
-		COLOR = textureLod(TEXTURE, UV, 0.0);
+		out_col = textureLod(TEXTURE, UV, 0.0);
 	} else {
 		float tex_w = 1.0 / TEXTURE_PIXEL_SIZE.x;
 		// 半径用 uv 表达，屏幕上的实际尺度与纹理分辨率无关（纹理被拉伸多少都不会变）。
@@ -215,6 +227,18 @@ void fragment() {
 		// 饱和度恢复（抵消模糊导致的发白）
 		float lum = dot(col.rgb, vec3(0.299, 0.587, 0.114));
 		col.rgb = mix(vec3(lum), col.rgb, saturation);
-		COLOR = col;
+		out_col = col;
 	}
+	// 暗化 + 判定闪光：与 BackgroundComposite 同一合成公式
+	vec4 layer = dim_color;
+	if (flash_progress > 0.0) {
+		float dist = length(UV - vec2(0.5, 0.5));
+		float radial = 1.0 - smoothstep(flash_radius * 0.35, flash_radius, dist);
+		layer = mix(dim_color, flash_color, flash_progress * radial);
+	}
+	if (layer.a > 0.0) {
+		out_col.rgb = mix(out_col.rgb, layer.rgb, layer.a);
+	}
+	// 乘入顶点色/modulate，保证主背景切换时上层背景可随 modulate.a 淡出
+	COLOR = out_col * v_modulate;
 }

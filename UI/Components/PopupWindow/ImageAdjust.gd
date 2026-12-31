@@ -36,8 +36,15 @@ func _ready() -> void:
 	%EndColorHex.text_changed.connect(_on_hex_color_changed.bind(%EndColorPicker))
 	%SolidColorPicker.color_changed.connect(_on_color_picker_changed.bind(%SolidColorHex))
 	%SolidColorHex.text_changed.connect(_on_hex_color_changed.bind(%SolidColorPicker))
+	%ImageDimPicker.color_changed.connect(_on_color_picker_changed.bind(%ImageDimHex))
+	%ImageDimHex.text_changed.connect(_on_hex_color_changed.bind(%ImageDimPicker))
+	var preview_parent := %ImagePreviewTexture.get_parent() as Control
+	if preview_parent != null and not preview_parent.resized.is_connected(_update_image_preview):
+		preview_parent.resized.connect(_update_image_preview)
+	if not visibility_changed.is_connected(_update_image_preview):
+		visibility_changed.connect(_update_image_preview)
 	# 统一取色器弹层形态。背景色需要透明度滑条，故 edit_alpha=true
-	for picker in [%StartColorPicker, %EndColorPicker, %SolidColorPicker]:
+	for picker in [%StartColorPicker, %EndColorPicker, %SolidColorPicker, %ImageDimPicker]:
 		ThemeMGR.setup_color_picker(picker, true)
 
 ## 由 PopupWindow.show_image_adjust 调用：
@@ -61,6 +68,10 @@ func init_adjust(view_name: String = "", allow_cover: bool = false) -> void:
 ##   "type": int (0=跟随主题, 1=图片, 2=渐变, 3=纯色, 4=封面)
 ##   "image_file": String (图片模式下选中的文件名)
 ##   "fill_mode": int (图片填充方式，0=覆盖, 1=适应)
+##   "image_align": String (覆盖模式图片对齐：top_left/top_center/.../bottom_right)
+##   "image_blur": float (图片模糊强度 0~1)
+##   "image_blur_style": String (图片模糊算法名，见 ViewBackground.COVER_BLUR_STYLES)
+##   "image_dim_color": Color (图片暗化叠加色，alpha 为 0 表示不暗化)
 ##   "start_color": Color (渐变起始色)
 ##   "end_color": Color (渐变结束色)
 ##   "from": Vector2 (渐变起始坐标 0~1)
@@ -75,6 +86,14 @@ func get_result() -> Dictionary:
 		# 图片模式
 		"image_file": %ImgName.get_item_text(%ImgName.selected) if %ImgName.item_count > 0 else "",
 		"fill_mode": %ImgFillMode.selected,
+		# 覆盖模式对齐
+		"image_align": ViewBackground.image_align_name(%ImgAlign.selected),
+		# 图片模式模糊/暗化
+		"image_blur": float(%ImageBlurEdit.text) if %ImageBlurEdit.text.is_valid_float() else 0.0,
+		"image_blur_style": ViewBackground.COVER_BLUR_STYLES[
+			clampi(%ImageStyleOption.selected, 0, ViewBackground.COVER_BLUR_STYLES.size() - 1)
+		],
+		"image_dim_color": %ImageDimPicker.color,
 		# 渐变模式
 		"start_color": %StartColorPicker.color,
 		"end_color": %EndColorPicker.color,
@@ -134,6 +153,8 @@ func _on_img_type_selected(_index: int) -> void:
 func _update_image_options_visibility() -> void:
 	var img_type = %ImgType.selected
 	var show_image = img_type == IMG_TYPE_IMAGE
+	# 对齐只对覆盖模式有效：适应模式整图可见，固定居中
+	var show_align = show_image and %ImgFillMode.selected == 0
 	var show_gradient = img_type == IMG_TYPE_GRADIENT
 	var show_solid = img_type == IMG_TYPE_SOLID
 	var show_cover = img_type == IMG_TYPE_COVER
@@ -143,6 +164,14 @@ func _update_image_options_visibility() -> void:
 	%ImgName.visible = show_image
 	%ImgFillModeLabel.visible = show_image
 	%ImgFillMode.visible = show_image
+	%ImgAlignLabel.visible = show_align
+	%ImgAlign.visible = show_align
+	%ImageBlurLabel.visible = show_image
+	%ImageBlurEdit.visible = show_image
+	%ImageStyleLabel.visible = show_image
+	%ImageStyleOption.visible = show_image
+	%ImageDimLabel.visible = show_image
+	%ImageDimRow.visible = show_image
 	# 渐变模式
 	%StartColorLabel.visible = show_gradient
 	%StartColorRow.visible = show_gradient
@@ -189,6 +218,9 @@ func _update_image_preview() -> void:
 	# 默认清除模糊 shader，仅 cover 分支重新设置
 	%ImagePreviewTexture.material = null
 	%ImagePreviewTexture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	# 先复位为铺满预览区，图片模式再按对齐方式设置实际绘制矩形
+	%ImagePreviewTexture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var preview_size: Vector2 = %ImagePreviewTexture.size
 	if _preview_shader_bg != null:
 		_preview_shader_bg.visible = false
 	match img_type:
@@ -206,10 +238,26 @@ func _update_image_preview() -> void:
 					var tex: Texture2D = ThemeMGR.load_background_image(file_name)
 					if tex:
 						%ImagePreviewTexture.texture = tex
-			# 填充方式：0=覆盖（等比放大完全覆盖预览框，类似 CSS cover）
-			#           1=适应（保证图片完全可见，类似 CSS contain）
-			%ImagePreviewTexture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED if %ImgFillMode.selected == 0 else TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			%ImagePreviewTexture.modulate = Color.WHITE
+			# 填充方式：0=覆盖（等比放大完全覆盖预览框，按对齐锚点选择裁剪方向）
+			#           1=适应（保证图片完全可见，整图居中显示）
+			var preview_tex: Texture2D = %ImagePreviewTexture.texture
+			if %ImgFillMode.selected == 0 and preview_tex != null:
+				var align := ViewBackground.image_align_point(ViewBackground.image_align_name(%ImgAlign.selected))
+				var rect := ViewBackground.compute_image_rect(preview_size, preview_tex.get_size(), "cover", align)
+				%ImagePreviewTexture.stretch_mode = TextureRect.STRETCH_SCALE
+				%ImagePreviewTexture.position = rect.position
+				%ImagePreviewTexture.size = rect.size
+			elif %ImgFillMode.selected == 0:
+				%ImagePreviewTexture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			else:
+				%ImagePreviewTexture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			if preview_tex != null:
+				var img_blur := float(%ImageBlurEdit.text) if %ImageBlurEdit.text.is_valid_float() else 0.0
+				var img_style := clampi(%ImageStyleOption.selected, 0, ViewBackground.COVER_BLUR_STYLES.size() - 1)
+				var img_dim: Color = %ImageDimPicker.color
+				if (img_blur > 0.001 and img_style != 0) or img_dim.a > 0.001:
+					_apply_preview_cover_blur(img_blur, img_style, img_dim)
 		IMG_TYPE_GRADIENT:
 			var start = %StartColorPicker.color
 			var end = %EndColorPicker.color
@@ -252,8 +300,21 @@ func _update_image_preview() -> void:
 func _on_img_name_selected(_index: int) -> void:
 	_update_image_preview()
 
-## 填充方式变化
+## 填充方式变化（影响对齐项的显隐与预览）
 func _on_img_fill_mode_selected(_index: int) -> void:
+	_update_image_options_visibility()
+	_update_image_preview()
+
+## 覆盖模式对齐方式变化
+func _on_img_align_selected(_index: int) -> void:
+	_update_image_preview()
+
+## 图片模糊强度变化
+func _on_image_blur_changed(_new_text: String) -> void:
+	_update_image_preview()
+
+## 图片模糊算法切换
+func _on_image_style_selected(_index: int) -> void:
 	_update_image_preview()
 
 ## 颜色选择器变化（渐变起始/结束/纯色共用）
@@ -320,9 +381,10 @@ func _get_preview_cover_texture() -> Texture2D:
 		return null
 	return fs_mgr.get_cover_by_midiData(midis[0])
 
-## 应用封面模糊 shader 到预览节点
+## 应用模糊/暗化 shader 到预览节点（封面与图片背景共用）
 ## style 索引与 ViewBackground.COVER_BLUR_STYLES / 场景下拉项一致
-func _apply_preview_cover_blur(blur_strength: float, style: int = 1) -> void:
+func _apply_preview_cover_blur(blur_strength: float, style: int = 1,
+		dim_color: Color = Color(0, 0, 0, 0)) -> void:
 	var shader := load(_PREVIEW_BG_BLUR_SHADER_PATH)
 	if shader == null:
 		%ImagePreviewTexture.material = null
@@ -334,6 +396,7 @@ func _apply_preview_cover_blur(blur_strength: float, style: int = 1) -> void:
 	mat.shader = shader
 	mat.set_shader_parameter("style", style)
 	mat.set_shader_parameter("blur_strength", clampf(blur_strength, 0.0, 1.0))
+	mat.set_shader_parameter("dim_color", dim_color)
 	%ImagePreviewTexture.material = mat
 
 ## 预览用：原纹理没有 mipmap 时生成一份带 mip 的副本（只影响预览，不动共享纹理）
@@ -358,6 +421,10 @@ func _init_image_controls_from_theme(view_name: String) -> void:
 	var bg_type_str := "default"
 	var image_path := ""
 	var image_stretch := "cover"
+	var image_align := "center"
+	var image_blur := 0.0
+	var image_blur_style := ViewBackground.DEFAULT_COVER_STYLE
+	var image_dim := Color(0, 0, 0, 0)
 	var solid_color := "#0D1020"
 	var gradient_top := "#0D1020"
 	var gradient_bottom := "#0A0F1E"
@@ -371,6 +438,12 @@ func _init_image_controls_from_theme(view_name: String) -> void:
 		bg_type_str = String(bg.get("type", bg_type_str))
 		image_path = String(bg.get("image_path", image_path))
 		image_stretch = String(bg.get("image_stretch", image_stretch))
+		image_align = String(bg.get("image_align", image_align))
+		image_blur = float(bg.get("image_blur", image_blur))
+		image_blur_style = String(bg.get("image_blur_style", image_blur_style))
+		var image_dim_html := String(bg.get("image_dim_color", ""))
+		if image_dim_html.is_valid_html_color():
+			image_dim = Color(image_dim_html)
 		solid_color = String(bg.get("solid_color", solid_color))
 		gradient_top = String(bg.get("gradient_top", gradient_top))
 		gradient_bottom = String(bg.get("gradient_bottom", gradient_bottom))
@@ -399,7 +472,8 @@ func _init_image_controls_from_theme(view_name: String) -> void:
 	# color_changed / text_changed，下面 8 处赋值会让 _update_image_preview 连跑 8 次
 	# （每次都重建渐变纹理与模糊 shader）。屏蔽后末尾统一刷一次。
 	var touched: Array[Control] = [
-		%ImgType, %ImgName, %ImgFillMode,
+		%ImgType, %ImgName, %ImgFillMode, %ImgAlign,
+		%ImageBlurEdit, %ImageStyleOption, %ImageDimPicker, %ImageDimHex,
 		%SolidColorPicker, %StartColorPicker, %EndColorPicker,
 		%FromXEdit, %FromYEdit, %ToXEdit, %ToYEdit, %CoverBlurEdit, %CoverStyleOption,
 	]
@@ -419,8 +493,13 @@ func _init_image_controls_from_theme(view_name: String) -> void:
 	elif %ImgName.item_count > 0:
 		%ImgName.selected = 0
 
-	# 设置填充方式：cover→0, 其它→1
+	# 设置填充方式：cover→0, 其它→1；对齐方式仅覆盖模式生效
 	%ImgFillMode.selected = 0 if image_stretch == "cover" else 1
+	%ImgAlign.selected = ViewBackground.image_align_index(image_align)
+	%ImageBlurEdit.text = str(image_blur)
+	%ImageStyleOption.selected = ViewBackground.cover_blur_style_index(image_blur_style)
+	%ImageDimPicker.color = image_dim
+	%ImageDimHex.text = "#" + image_dim.to_html(true)
 
 	# 设置颜色
 	if solid_color.is_valid_html_color():

@@ -578,17 +578,17 @@ func load_background_image(file_name: String) -> Texture2D:
 	return tex
 
 ## 请求异步加载背景图：命中缓存立即应用；否则入队由后台线程读盘（TMX-037）
-func request_background_image(file_name: String, node: Node, stretch: String) -> void:
+func request_background_image(file_name: String, node: Node, stretch: String, align_name: String = "center") -> void:
 	if file_name.is_empty() or not is_instance_valid(node):
 		return
 	var cached := get_cached_background_image(file_name)
 	if cached:
-		node.set_background_image(cached, stretch)
+		node.set_background_image(cached, stretch, align_name)
 		return
 	if not _bg_pending_nodes.has(file_name):
 		_bg_pending_nodes[file_name] = []
 		_bg_load_queue.append(file_name)
-	_bg_pending_nodes[file_name].append({"node": node, "stretch": stretch})
+	_bg_pending_nodes[file_name].append({"node": node, "stretch": stretch, "align": align_name})
 	_start_bg_load_if_idle()
 
 func _start_bg_load_if_idle() -> void:
@@ -624,7 +624,7 @@ func _on_bg_image_loaded(file_name: String, img: Image) -> void:
 		var node: Variant = entry.get("node")
 		# 加载失败：保持占位（ViewBackground 已铺默认背景）
 		if tex and is_instance_valid(node):
-			node.set_background_image(tex, str(entry.get("stretch", "cover")))
+			node.set_background_image(tex, str(entry.get("stretch", "cover")), str(entry.get("align", "center")))
 	_start_bg_load_if_idle()
 
 func _exit_tree() -> void:

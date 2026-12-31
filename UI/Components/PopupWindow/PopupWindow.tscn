@@ -1247,6 +1247,154 @@ popup/item_0/id = 0
 popup/item_1/text = "适应"
 popup/item_1/id = 1
 
+[node name="ImgAlignLabel" type="Label" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions" unique_id=990005201]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 20
+text = "对齐方式"
+vertical_alignment = 1
+
+[node name="ImgAlign" type="OptionButton" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions" unique_id=990005202]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(380, 44)
+custom_maximum_size = Vector2(500, -1)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 1
+theme_type_variation = &"PopupOptionButton"
+theme_override_font_sizes/font_size = 20
+alignment = 1
+clip_text = true
+selected = 4
+item_count = 9
+popup/item_0/text = "左上"
+popup/item_0/id = 0
+popup/item_1/text = "上"
+popup/item_1/id = 1
+popup/item_2/text = "右上"
+popup/item_2/id = 2
+popup/item_3/text = "左"
+popup/item_3/id = 3
+popup/item_4/text = "居中"
+popup/item_4/id = 4
+popup/item_5/text = "右"
+popup/item_5/id = 5
+popup/item_6/text = "左下"
+popup/item_6/id = 6
+popup/item_7/text = "下"
+popup/item_7/id = 7
+popup/item_8/text = "右下"
+popup/item_8/id = 8
+
+[node name="ImageBlurLabel" type="Label" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions" unique_id=990005203]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 20
+text = "背景模糊程度"
+vertical_alignment = 1
+
+[node name="ImageBlurEdit" type="LineEdit" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions" unique_id=990005204]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(200, 60)
+custom_maximum_size = Vector2(500, -1)
+propagate_maximum_size = true
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 1
+theme_type_variation = &"PopupLineEdit"
+mouse_default_cursor_shape = 0
+theme_override_font_sizes/font_size = 20
+text = "0.0"
+placeholder_text = "0"
+alignment = 1
+max_length = 64
+emoji_menu_enabled = false
+
+[node name="ImageStyleLabel" type="Label" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions" unique_id=990005205]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 20
+text = "背景模糊算法"
+vertical_alignment = 1
+
+[node name="ImageStyleOption" type="OptionButton" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions" unique_id=990005206]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(380, 44)
+custom_maximum_size = Vector2(500, -1)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 1
+theme_type_variation = &"PopupOptionButton"
+theme_override_font_sizes/font_size = 20
+alignment = 1
+clip_text = true
+selected = 1
+item_count = 9
+popup/item_0/text = "不模糊"
+popup/item_0/id = 0
+popup/item_1/text = "高斯"
+popup/item_1/id = 1
+popup/item_2/text = "盒式"
+popup/item_2/id = 2
+popup/item_3/text = "三角"
+popup/item_3/id = 3
+popup/item_4/text = "圆盘散景"
+popup/item_4/id = 4
+popup/item_5/text = "磨砂玻璃"
+popup/item_5/id = 5
+popup/item_6/text = "方块马赛克"
+popup/item_6/id = 6
+popup/item_7/text = "模糊马赛克"
+popup/item_7/id = 7
+popup/item_8/text = "瓷砖马赛克"
+popup/item_8/id = 8
+
+[node name="ImageDimLabel" type="Label" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions" unique_id=990005207]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 20
+text = "暗化颜色"
+vertical_alignment = 1
+
+[node name="ImageDimRow" type="HBoxContainer" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions" unique_id=990005208]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(160, 44)
+custom_maximum_size = Vector2(500, -1)
+layout_mode = 2
+theme_override_constants/separation = 20
+
+[node name="ImageDimHex" type="LineEdit" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions/ImageDimRow" unique_id=990005209]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"PopupLineEdit"
+theme_override_font_sizes/font_size = 22
+alignment = 1
+max_length = 10
+
+[node name="ImageDimPicker" type="ColorPickerButton" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions/ImageDimRow" unique_id=990005210]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(44, 44)
+layout_mode = 2
+size_flags_horizontal = 8
+size_flags_vertical = 4
+color = Color(0, 0, 0, 0)
+theme_type_variation = &"PopupColorPicker"
+
 [node name="StartColorLabel" type="Label" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions" unique_id=500772920]
 unique_name_in_owner = true
 visible = false
@@ -2611,6 +2759,9 @@ metadata/_tab_index = 12
 [connection signal="item_selected" from="Window/WindowBG/Tabs/ImageAdjust/ImgType" to="Window/WindowBG/Tabs/ImageAdjust" method="_on_img_type_selected"]
 [connection signal="item_confirmed" from="Window/WindowBG/Tabs/ImageAdjust/OtherOptions/ImgName" to="Window/WindowBG/Tabs/ImageAdjust" method="_on_img_name_selected"]
 [connection signal="item_selected" from="Window/WindowBG/Tabs/ImageAdjust/OtherOptions/ImgFillMode" to="Window/WindowBG/Tabs/ImageAdjust" method="_on_img_fill_mode_selected"]
+[connection signal="item_selected" from="Window/WindowBG/Tabs/ImageAdjust/OtherOptions/ImgAlign" to="Window/WindowBG/Tabs/ImageAdjust" method="_on_img_align_selected"]
+[connection signal="text_changed" from="Window/WindowBG/Tabs/ImageAdjust/OtherOptions/ImageBlurEdit" to="Window/WindowBG/Tabs/ImageAdjust" method="_on_image_blur_changed"]
+[connection signal="item_selected" from="Window/WindowBG/Tabs/ImageAdjust/OtherOptions/ImageStyleOption" to="Window/WindowBG/Tabs/ImageAdjust" method="_on_image_style_selected"]
 [connection signal="text_changed" from="Window/WindowBG/Tabs/ImageAdjust/OtherOptions/FromXRow/FromXEdit" to="Window/WindowBG/Tabs/ImageAdjust" method="_on_gradient_coords_changed"]
 [connection signal="text_changed" from="Window/WindowBG/Tabs/ImageAdjust/OtherOptions/FromYRow/FromYEdit" to="Window/WindowBG/Tabs/ImageAdjust" method="_on_gradient_coords_changed"]
 [connection signal="text_changed" from="Window/WindowBG/Tabs/ImageAdjust/OtherOptions/ToXRow/ToXEdit" to="Window/WindowBG/Tabs/ImageAdjust" method="_on_gradient_coords_changed"]
