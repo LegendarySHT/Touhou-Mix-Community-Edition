@@ -87,103 +87,9 @@ func _apply_input_status_text() -> void:
 	input.tooltip_text = text
 
 
-## 应用 Shader Gradient 毛玻璃主题
+## 评论区与输入框配色由 CommentActionButton / CommentInputEdit / CommentSendButton 主题变体提供
 func apply_theme() -> void:
-	var k := ThemeMGR.get_design_scale(get_viewport_rect().size)
-	var light := GlassStyle.is_light()
-	var primary := GlassStyle.text_primary()
-	var accent := GlassStyle.accent_fill("violet")
-	var accent_text := GlassStyle.accent_text("violet")
-	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.16)
-
-	var title := get_node("Top/Label") as Label
-	title.add_theme_color_override("font_color", primary)
-	var like_pad_left := 24.0 * k
-	var like_pad_right := 16.0 * k
-	var like_pad_v := 8.0 * k
-	for btn in [like_btn, dislike_btn]:
-		var normal := btn.get_theme_stylebox("normal") as StyleBoxFlat
-		if normal:
-			normal.bg_color = Color(1, 1, 1, 0.30) if light else Color(1, 1, 1, 0.07)
-			normal.border_color = border
-			normal.set_border_width_all(1)
-			normal.set_corner_radius_all(4)
-			normal.content_margin_left = like_pad_left
-			normal.content_margin_right = like_pad_right
-			normal.content_margin_top = like_pad_v
-			normal.content_margin_bottom = like_pad_v
-			normal.shadow_color = Color(0, 0, 0, 0.12) if light else Color(0, 0, 0, 0.28)
-			normal.shadow_size = roundi(6.0 * k)
-		var hover := btn.get_theme_stylebox("hover") as StyleBoxFlat
-		if hover:
-			hover.bg_color = Color(1, 1, 1, 0.42) if light else Color(1, 1, 1, 0.11)
-			hover.border_color = Color(accent.r, accent.g, accent.b, 0.65)
-			hover.set_border_width_all(1)
-			hover.set_corner_radius_all(4)
-			hover.content_margin_left = like_pad_left
-			hover.content_margin_right = like_pad_right
-			hover.content_margin_top = like_pad_v
-			hover.content_margin_bottom = like_pad_v
-		var pressed := btn.get_theme_stylebox("pressed") as StyleBoxFlat
-		if pressed:
-			pressed.bg_color = Color(accent.r, accent.g, accent.b, 0.25 if light else 0.30)
-			pressed.border_color = Color(accent.r, accent.g, accent.b, 0.8)
-			pressed.set_border_width_all(1)
-			pressed.set_corner_radius_all(4)
-			pressed.content_margin_left = like_pad_left
-			pressed.content_margin_right = like_pad_right
-			pressed.content_margin_top = like_pad_v
-			pressed.content_margin_bottom = like_pad_v
-		var disabled := StyleBoxFlat.new()
-		disabled.bg_color = Color(1, 1, 1, 0.18) if light else Color(1, 1, 1, 0.04)
-		disabled.border_color = border
-		disabled.set_border_width_all(1)
-		disabled.set_corner_radius_all(4)
-		disabled.content_margin_left = like_pad_left
-		disabled.content_margin_right = like_pad_right
-		disabled.content_margin_top = like_pad_v
-		disabled.content_margin_bottom = like_pad_v
-		btn.add_theme_stylebox_override("disabled", disabled)
-		for key in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
-			btn.add_theme_color_override(key, primary)
-		btn.add_theme_color_override("font_focus_color", accent_text)
-		btn.add_theme_color_override("font_disabled_color", GlassStyle.text_dim())
-		btn.add_theme_color_override("icon_normal_color", primary)
-		btn.add_theme_color_override("icon_hover_color", accent_text)
-		btn.add_theme_color_override("icon_pressed_color", accent_text)
-
-	# 评论输入框玻璃样式
-	var input_normal := StyleBoxFlat.new()
-	input_normal.bg_color = Color(1, 1, 1, 0.45) if light else Color(1, 1, 1, 0.07)
-	input_normal.border_color = border
-	input_normal.set_border_width_all(1)
-	input_normal.set_corner_radius_all(4)
-	input_normal.content_margin_left = 14.0 * k
-	input_normal.content_margin_right = 14.0 * k
-	input_normal.content_margin_top = 8.0 * k
-	input_normal.content_margin_bottom = 8.0 * k
-	input.add_theme_stylebox_override("normal", input_normal)
-	var input_focus := input_normal.duplicate() as StyleBoxFlat
-	input_focus.border_color = Color(accent.r, accent.g, accent.b, 0.8)
-	input_focus.set_border_width_all(2)
-	input.add_theme_stylebox_override("focus", input_focus)
-	input.add_theme_stylebox_override("read_only", input_normal)
-	input.add_theme_color_override("font_color", primary)
-	input.add_theme_color_override("font_placeholder_color", GlassStyle.text_dim())
-	input.add_theme_color_override("caret_color", accent_text)
-
-	# 发送按钮
-	GlassStyle.apply_violet_button(send_btn)
-	var disabled_sb := StyleBoxFlat.new()
-	disabled_sb.bg_color = Color(1, 1, 1, 0.22) if light else Color(1, 1, 1, 0.06)
-	disabled_sb.border_color = border
-	disabled_sb.set_border_width_all(1)
-	disabled_sb.set_corner_radius_all(4)
-	send_btn.add_theme_stylebox_override("disabled", disabled_sb)
-	send_btn.add_theme_color_override("font_disabled_color", GlassStyle.text_dim())
-	send_btn.add_theme_color_override("font_color", Color.WHITE)
-	send_btn.add_theme_color_override("font_hover_color", Color.WHITE)
-	send_btn.add_theme_color_override("font_pressed_color", Color.WHITE)
+	_apply_stylebox_overrides(ThemeMGR.get_design_scale(get_viewport_rect().size))
 
 ## 视口尺寸或 UI 缩放变化后刷新评论区与已有评论项的字号/布局（不重刷主题配色）
 func refresh_layout() -> void:
@@ -197,14 +103,28 @@ func refresh_layout() -> void:
 
 func _apply_layout_scale(k: float) -> void:
 	GlassStyle.apply_font(get_node("Top/Label") as Label, "medium", maxi(1, roundi(24.0 * k)))
+	for btn in [like_btn, dislike_btn]:
+		GlassStyle.apply_font(btn as Button, "medium", maxi(1, roundi(20.0 * k)))
+	GlassStyle.apply_font(input, "regular", maxi(1, roundi(18.0 * k)))
+	_apply_stylebox_overrides(k)
+	GlassStyle.apply_font(send_btn, "medium", maxi(1, roundi(22.0 * k)))
+	var top_row := get_node("Top") as Control
+	top_row.custom_minimum_size.y = 72.0 * k
+	var bottom_row := get_node("Bottom") as Control
+	bottom_row.custom_minimum_size.y = 72.0 * k
+
+
+## 按布局缩放重建评论按钮与输入框的样式盒覆盖（共享变体样式盒不能原地改，否则触发全局主题刷新）
+func _apply_stylebox_overrides(k: float) -> void:
 	var like_pad_left := 24.0 * k
 	var like_pad_right := 16.0 * k
 	var like_pad_v := 8.0 * k
 	for btn in [like_btn, dislike_btn]:
-		GlassStyle.apply_font(btn as Button, "medium", maxi(1, roundi(20.0 * k)))
+		var like_control := btn as Button
 		for state in ["normal", "hover", "pressed", "disabled"]:
-			var sb := (btn as Button).get_theme_stylebox(state) as StyleBoxFlat
+			var sb := _duplicate_stylebox(like_control, state)
 			if sb == null:
+				GLogger.error("评论按钮缺少样式盒: %s" % state, "CommentArea")
 				continue
 			sb.content_margin_left = like_pad_left
 			sb.content_margin_right = like_pad_right
@@ -212,21 +132,26 @@ func _apply_layout_scale(k: float) -> void:
 			sb.content_margin_bottom = like_pad_v
 			if state == "normal":
 				sb.shadow_size = roundi(6.0 * k)
-	GlassStyle.apply_font(input, "regular", maxi(1, roundi(18.0 * k)))
+			like_control.add_theme_stylebox_override(state, sb)
 	for state in ["normal", "focus", "read_only"]:
-		var sb := input.get_theme_stylebox(state) as StyleBoxFlat
-		if sb == null:
+		var input_sb := _duplicate_stylebox(input, state)
+		if input_sb == null:
+			GLogger.error("评论输入框缺少样式盒: %s" % state, "CommentArea")
 			continue
-		sb.content_margin_left = 14.0 * k
-		sb.content_margin_right = 14.0 * k
-		sb.content_margin_top = 8.0 * k
-		sb.content_margin_bottom = 8.0 * k
-	GlassStyle.apply_font(send_btn, "medium", maxi(1, roundi(22.0 * k)))
-	var top_row := get_node("Top") as Control
-	top_row.custom_minimum_size.y = 72.0 * k
-	var bottom_row := get_node("Bottom") as Control
-	bottom_row.custom_minimum_size.y = 72.0 * k
+		input_sb.content_margin_left = 14.0 * k
+		input_sb.content_margin_right = 14.0 * k
+		input_sb.content_margin_top = 8.0 * k
+		input_sb.content_margin_bottom = 8.0 * k
+		input.add_theme_stylebox_override(state, input_sb)
 
+## 取主题变体的样式盒副本（先去掉旧覆盖再读取，主题切换后可拿到最新配色）
+func _duplicate_stylebox(control: Control, state: String) -> StyleBoxFlat:
+	if control.has_theme_stylebox_override(state):
+		control.remove_theme_stylebox_override(state)
+	var source := control.get_theme_stylebox(state) as StyleBoxFlat
+	if source == null:
+		return null
+	return source.duplicate() as StyleBoxFlat
 
 ## 由 MidiView 在 MIDI 选中变化或重新进入视图时调用。
 func load_comments(midi: MidiData) -> void:

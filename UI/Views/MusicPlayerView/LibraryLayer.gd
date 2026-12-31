@@ -63,65 +63,8 @@ func _apply_fonts() -> void:
 		GlassStyle.apply_font(b as Button, "medium", 20)
 	GlassStyle.apply_font(%LibraryEmpty, "regular", 22)
 
-func _glass_box(bg: Color, border: Color, shadow_size: int = 0) -> StyleBoxFlat:
-	return GlassStyle.glass_box(bg, border, 4.0, shadow_size)
-
-func _style_glass_button(btn: Button) -> void:
-	var light := GlassStyle.is_light()
-	var accent := GlassStyle.accent_fill("violet")
-	var accent_text := GlassStyle.accent_text("violet")
-	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.15)
-	var hover_border := Color(accent.r, accent.g, accent.b, 0.78)
-	var normal := _glass_box(Color(1, 1, 1, 0.34) if light else Color(0.031, 0.035, 0.051, 0.32), border)
-	var hover := _glass_box(Color(1, 1, 1, 0.50) if light else Color(0.031, 0.035, 0.051, 0.42), hover_border)
-	var pressed := _glass_box(Color(accent.r, accent.g, accent.b, 0.22 if light else 0.24), hover_border)
-	for sb in [normal, hover, pressed]:
-		sb.content_margin_left = 12.0
-		sb.content_margin_right = 12.0
-		sb.content_margin_top = 12.0
-		sb.content_margin_bottom = 12.0
-	var focus := StyleBoxFlat.new()
-	focus.draw_center = false
-	focus.border_color = accent
-	focus.set_border_width_all(2)
-	focus.set_corner_radius_all(4)
-	btn.add_theme_stylebox_override("normal", normal)
-	btn.add_theme_stylebox_override("hover", hover)
-	btn.add_theme_stylebox_override("pressed", pressed)
-	btn.add_theme_stylebox_override("hover_pressed", pressed)
-	btn.add_theme_stylebox_override("focus", focus)
-	btn.add_theme_color_override("font_color", GlassStyle.text_primary())
-	btn.add_theme_color_override("font_hover_color", GlassStyle.text_primary())
-	btn.add_theme_color_override("font_pressed_color", accent_text)
-	btn.add_theme_color_override("font_focus_color", GlassStyle.text_primary())
-	btn.add_theme_color_override("icon_normal_color", GlassStyle.text_secondary())
-	btn.add_theme_color_override("icon_hover_color", GlassStyle.text_primary())
-	btn.add_theme_color_override("icon_pressed_color", accent_text)
-	btn.add_theme_color_override("icon_focus_color", GlassStyle.text_primary())
-
 func apply_theme() -> void:
-	var light := GlassStyle.is_light()
-	var accent := GlassStyle.accent_fill("violet")
-	var border := Color(0.05, 0.06, 0.1, 0.18) if light else Color(1, 1, 1, 0.16)
-	var input_bg := Color(1, 1, 1, 0.42) if light else Color(0.031, 0.035, 0.051, 0.36)
-	var normal := _glass_box(input_bg, border)
-	var focus := _glass_box(input_bg, Color(accent.r, accent.g, accent.b, 0.78))
-	for sb in [normal, focus]:
-		sb.content_margin_left = 14.0
-		sb.content_margin_right = 44.0
-		sb.content_margin_top = 6.0
-		sb.content_margin_bottom = 6.0
-	%SearchEdit.add_theme_stylebox_override("normal", normal)
-	%SearchEdit.add_theme_stylebox_override("focus", focus)
-	%SearchEdit.add_theme_stylebox_override("read_only", normal)
-	%SearchEdit.add_theme_color_override("font_color", GlassStyle.text_primary())
-	%SearchEdit.add_theme_color_override("font_placeholder_color", GlassStyle.text_dim())
-	%SearchEdit.add_theme_color_override("caret_color", accent)
-	%SearchEdit.add_theme_color_override("selection_color", Color(accent.r, accent.g, accent.b, 0.35))
 	%SearchIcon.self_modulate = GlassStyle.text_secondary()
-	for b in [%FilterStatusBtn, %FilterDataBtn, %SortOrderBtn, %BatchAddBtn, %BatchFavBtn]:
-		_style_glass_button(b as Button)
-	%LibraryEmpty.add_theme_color_override("font_color", GlassStyle.text_secondary())
 	# 间距未变时无需重建卡片池（apply_theme 在主题切换时会被再次调用）
 	if _vlist != null and (_vlist.row_gap != LIBRARY_ROW_GAP or _vlist.col_gap != LIBRARY_COL_GAP):
 		_vlist.row_gap = LIBRARY_ROW_GAP

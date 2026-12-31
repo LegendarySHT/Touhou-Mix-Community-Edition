@@ -199,6 +199,7 @@ alignment = 1
 
 [node name="MiniName" type="Label" parent="InfoPanelBtn/Tabs/MiniInfo/Row/MiniData" unique_id=1734657356]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabel"
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
 vertical_alignment = 2
@@ -208,6 +209,7 @@ end_padding = 0.0
 
 [node name="MiniLevel" type="Label" parent="InfoPanelBtn/Tabs/MiniInfo/Row/MiniData" unique_id=903112923]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabelAccent"
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
 text = "Lv256"
@@ -215,6 +217,7 @@ vertical_alignment = 2
 
 [node name="MiniPp" type="Label" parent="InfoPanelBtn/Tabs/MiniInfo/Row/MiniData" unique_id=1534731856]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabelSecondary"
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
 text = "114514 pp"
@@ -256,6 +259,7 @@ text = "帐号"
 
 [node name="AccountEdit" type="LineEdit" parent="InfoPanelBtn/Tabs/LogInPage/LogInForm" unique_id=1403549710]
 unique_name_in_owner = true
+theme_type_variation = &"PlayerLineEdit"
 custom_minimum_size = Vector2(0, 52)
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
@@ -267,6 +271,7 @@ text = "密码"
 
 [node name="PwdEdit" type="LineEdit" parent="InfoPanelBtn/Tabs/LogInPage/LogInForm" unique_id=2078018352]
 unique_name_in_owner = true
+theme_type_variation = &"PlayerLineEdit"
 custom_minimum_size = Vector2(0, 52)
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
@@ -279,6 +284,7 @@ mouse_filter = 2
 
 [node name="SubmitBtn" type="Button" parent="InfoPanelBtn/Tabs/LogInPage/LogInForm" unique_id=1493588095]
 unique_name_in_owner = true
+theme_type_variation = &"GlassButtonViolet"
 custom_minimum_size = Vector2(0, 54)
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
@@ -352,6 +358,7 @@ theme_override_constants/separation = 12
 
 [node name="ProfileName" type="Label" parent="InfoPanelBtn/Tabs/Summary/Header/NameLevelBox/NameRow" unique_id=1139186740]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabel"
 custom_minimum_size = Vector2(0, 40)
 layout_mode = 2
 size_flags_horizontal = 3
@@ -362,6 +369,7 @@ end_padding = 0.0
 
 [node name="ProfileRank" type="Label" parent="InfoPanelBtn/Tabs/Summary/Header/NameLevelBox/NameRow" unique_id=1477374343]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabelAccent"
 custom_minimum_size = Vector2(100, 0)
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
@@ -371,6 +379,7 @@ vertical_alignment = 1
 
 [node name="ProfileBio" type="Label" parent="InfoPanelBtn/Tabs/Summary/Header/NameLevelBox" unique_id=2047924668]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabelSecondary"
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
@@ -416,6 +425,7 @@ columns = 2
 
 [node name="TotalPlaysLabel" type="Label" parent="InfoPanelBtn/Tabs/Summary/ProfileStatsGrid" unique_id=693470566]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabel"
 custom_minimum_size = Vector2(0, 36)
 layout_mode = 2
 size_flags_horizontal = 3
@@ -425,6 +435,7 @@ vertical_alignment = 1
 
 [node name="AccuracyLabel" type="Label" parent="InfoPanelBtn/Tabs/Summary/ProfileStatsGrid" unique_id=1037732186]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabel"
 custom_minimum_size = Vector2(0, 36)
 layout_mode = 2
 size_flags_horizontal = 3
@@ -434,6 +445,7 @@ vertical_alignment = 1
 
 [node name="MaxComboLabel" type="Label" parent="InfoPanelBtn/Tabs/Summary/ProfileStatsGrid" unique_id=927222366]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabel"
 custom_minimum_size = Vector2(0, 36)
 layout_mode = 2
 size_flags_horizontal = 3
@@ -443,6 +455,7 @@ vertical_alignment = 1
 
 [node name="PlayTimeLabel" type="Label" parent="InfoPanelBtn/Tabs/Summary/ProfileStatsGrid" unique_id=1130501737]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabel"
 custom_minimum_size = Vector2(0, 36)
 layout_mode = 2
 size_flags_horizontal = 3
@@ -457,6 +470,7 @@ theme_override_constants/separation = 16
 
 [node name="ExpandBtn" type="Button" parent="InfoPanelBtn/Tabs/Summary/Actions" unique_id=742963081]
 unique_name_in_owner = true
+theme_type_variation = &"GlassButtonViolet"
 custom_minimum_size = Vector2(180, 48)
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
@@ -469,6 +483,7 @@ mouse_filter = 2
 
 [node name="LogoutBtn" type="Button" parent="InfoPanelBtn/Tabs/Summary/Actions" unique_id=1561299761]
 unique_name_in_owner = true
+theme_type_variation = &"GlassButtonGhost"
 custom_minimum_size = Vector2(180, 48)
 layout_mode = 2
 theme_override_font_sizes/font_size = 20

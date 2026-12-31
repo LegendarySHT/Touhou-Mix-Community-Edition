@@ -108,39 +108,19 @@ func _apply_design_scale() -> void:
 func apply_theme() -> void:
 	if ThemeMGR == null:
 		return
-	var primary := GlassStyle.text_primary()
-	var secondary := GlassStyle.text_secondary()
 	%Background.color = ThemeMGR.get_color("surface")
 	GlassStyle.configure_glass(%TopBar, "band")
 	GlassStyle.apply_font(%EyebrowLabel, "label", 13)
-	%EyebrowLabel.add_theme_color_override("font_color", GlassStyle.accent_text("violet"))
 	GlassStyle.apply_font(%TitleLabel, "display", 32)
-	%TitleLabel.add_theme_color_override("font_color", GlassStyle.display_text_color())
 	GlassStyle.apply_font(%SubtitleLabel, "regular", 15)
-	%SubtitleLabel.add_theme_color_override("font_color", secondary)
-	_style_year_option()
-	GlassStyle.apply_ghost_button(%RefreshBtn)
 	GlassStyle.apply_font(%RefreshBtn, "semibold", 18)
 	GlassStyle.apply_font(%YearOption, "medium", 17)
 	GlassStyle.configure_glass(%StatePanel, "card")
 	GlassStyle.apply_font(%StateLabel, "medium", 20)
-	%StateLabel.add_theme_color_override("font_color", primary)
-	GlassStyle.apply_violet_button(%RetryBtn)
 	GlassStyle.apply_font(%RetryBtn, "semibold", 17)
 	GlassStyle.apply_font(%LoadingLabel, "medium", 16)
-	%LoadingLabel.add_theme_color_override("font_color", secondary)
 	%LoadingLabel.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.45))
 	%LoadingLabel.add_theme_constant_override("outline_size", 4)
-
-func _style_year_option() -> void:
-	var opt: OptionButton = %YearOption
-	for state in ["normal", "hover", "pressed", "focus", "disabled"]:
-		opt.add_theme_stylebox_override(state, GlassStyle.input_box(state, 4.0, 16.0, 16.0, 10.0))
-	var primary := GlassStyle.text_primary()
-	for key in ["font_color", "font_hover_color", "font_pressed_color",
-			"font_hover_pressed_color", "font_focus_color"]:
-		opt.add_theme_color_override(key, primary)
-	opt.add_theme_color_override("font_disabled_color", GlassStyle.text_dim())
 
 func _setup_vlist() -> void:
 	if _vlist != null:

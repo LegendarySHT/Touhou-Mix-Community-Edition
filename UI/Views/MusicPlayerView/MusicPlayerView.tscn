@@ -20,20 +20,6 @@ region = Rect2(160, 160, 80, 80)
 atlas = ExtResource("4_wihuv")
 region = Rect2(160, 0, 80, 80)
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_j02sm"]
-bg_color = Color(0.031, 0.035, 0.051, 0.46)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(1, 1, 1, 0.14)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-shadow_color = Color(0, 0, 0, 0.32)
-shadow_size = 16
-
 [sub_resource type="AtlasTexture" id="AtlasTexture_2xvos"]
 atlas = ExtResource("4_wihuv")
 region = Rect2(0, 80, 80, 80)
@@ -224,7 +210,7 @@ layout_mode = 2
 size_flags_vertical = 0
 offset_transform_enabled = true
 offset_transform_visual_only = false
-theme_override_styles/panel = SubResource("StyleBoxFlat_j02sm")
+theme_type_variation = &"MPVBottomBar"
 
 [node name="ProgressSlider" type="HSlider" parent="MainColumn/BottomBar" unique_id=185113757]
 unique_name_in_owner = true
@@ -246,6 +232,7 @@ anchor_bottom = 1.0
 offset_right = -20.0
 grow_horizontal = 0
 grow_vertical = 2
+theme_type_variation = &"GlassLabel"
 theme_override_font_sizes/font_size = 19
 text = "99:99"
 vertical_alignment = 1
@@ -259,6 +246,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 offset_left = 20.0
 grow_vertical = 2
+theme_type_variation = &"GlassLabelSecondary"
 theme_override_font_sizes/font_size = 19
 text = "99:99"
 vertical_alignment = 1
@@ -280,6 +268,7 @@ alignment = 1
 [node name="SongTitleText" type="Label" parent="MainColumn/BottomBar/SongInfo" unique_id=1910322903]
 unique_name_in_owner = true
 layout_mode = 2
+theme_type_variation = &"GlassLabel"
 text = "未在播放"
 clip_text = true
 script = ExtResource("4_omuun")
@@ -287,6 +276,7 @@ script = ExtResource("4_omuun")
 [node name="SongArtistText" type="Label" parent="MainColumn/BottomBar/SongInfo" unique_id=960658618]
 unique_name_in_owner = true
 layout_mode = 2
+theme_type_variation = &"GlassLabelSecondary"
 clip_text = true
 script = ExtResource("4_omuun")
 
@@ -380,6 +370,7 @@ theme_override_constants/separation = 6
 [node name="MidiVolLabel" type="Label" parent="MainColumn/BottomBar/RightBts/VolumeBtn/VolumePopup" unique_id=1102471706]
 unique_name_in_owner = true
 layout_mode = 2
+theme_type_variation = &"GlassLabelSecondary"
 text = "MIDI 音量"
 
 [node name="MidiVolSlider" type="HSlider" parent="MainColumn/BottomBar/RightBts/VolumeBtn/VolumePopup" unique_id=43423126]
@@ -393,6 +384,7 @@ value = 1.0
 [node name="VocalVolLabel" type="Label" parent="MainColumn/BottomBar/RightBts/VolumeBtn/VolumePopup" unique_id=1982480628]
 unique_name_in_owner = true
 layout_mode = 2
+theme_type_variation = &"GlassLabelSecondary"
 text = "人声音量"
 
 [node name="VocalVolSlider" type="HSlider" parent="MainColumn/BottomBar/RightBts/VolumeBtn/VolumePopup" unique_id=719781671]
@@ -458,6 +450,7 @@ grow_vertical = 2
 offset_transform_enabled = true
 offset_transform_visual_only = false
 mouse_filter = 2
+theme_type_variation = &"MPVPanel"
 script = ExtResource("20_panel")
 
 [node name="PlTitle" type="Label" parent="PlaylistPanel" unique_id=1202559830]
@@ -471,6 +464,7 @@ offset_top = 8.0
 offset_right = -16.0
 offset_bottom = 32.0
 grow_horizontal = 2
+theme_type_variation = &"GlassLabel"
 text = "播放列表"
 horizontal_alignment = 1
 vertical_alignment = 1
@@ -486,6 +480,7 @@ anchor_bottom = 1.0
 offset_left = -8.0
 grow_horizontal = 0
 grow_vertical = 2
+theme_type_variation = &"MPVPanelButton"
 theme_override_font_sizes/font_size = 18
 text = "打乱列表"
 
@@ -505,6 +500,7 @@ theme_override_constants/separation = 8
 [node name="FavSelectLabel" type="Label" parent="PlaylistPanel/PlCtrl" unique_id=1686245534]
 unique_name_in_owner = true
 layout_mode = 2
+theme_type_variation = &"GlassLabelSecondary"
 theme_override_font_sizes/font_size = 18
 text = "歌单："
 vertical_alignment = 1
@@ -514,6 +510,7 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(150, 36)
 layout_mode = 2
 size_flags_horizontal = 3
+theme_type_variation = &"MPVPanelOptionButton"
 theme_override_font_sizes/font_size = 18
 
 [node name="PlaylistAddFavBtn" type="Button" parent="PlaylistPanel/PlCtrl" unique_id=75394059]
@@ -521,6 +518,7 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(96, 0)
 layout_mode = 2
 tooltip_text = "把播放列表里的歌曲加入某一收藏夹"
+theme_type_variation = &"MPVPanelButton"
 theme_override_font_sizes/font_size = 18
 text = "加入收藏夹"
 
@@ -528,6 +526,7 @@ text = "加入收藏夹"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(64, 0)
 layout_mode = 2
+theme_type_variation = &"MPVPanelButton"
 theme_override_font_sizes/font_size = 18
 text = "清空"
 
@@ -569,6 +568,7 @@ offset_right = 84.0
 offset_bottom = 16.5
 grow_horizontal = 2
 grow_vertical = 2
+theme_type_variation = &"GlassLabelDim"
 text = "播放列表为空"
 horizontal_alignment = 1
 
@@ -616,6 +616,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
+theme_type_variation = &"GlassLabelSecondary"
 text = "没有匹配的歌曲"
 horizontal_alignment = 1
 vertical_alignment = 1
@@ -632,6 +633,7 @@ theme_override_constants/separation = 12
 [node name="SearchEdit" type="LineEdit" parent="LibraryLayer/SearchRow" unique_id=1501241948]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 52)
+theme_type_variation = &"MPVSearchEdit"
 theme_override_font_sizes/font_size = 21
 layout_mode = 2
 size_flags_horizontal = 3
@@ -656,6 +658,7 @@ stretch_mode = 5
 [node name="FilterStatusBtn" type="Button" parent="LibraryLayer/SearchRow" unique_id=2099732262]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(48, 48)
+theme_type_variation = &"MPVGlassButton"
 layout_mode = 2
 icon = SubResource("AtlasTexture_m2n2l")
 icon_alignment = 1
@@ -664,6 +667,7 @@ expand_icon = true
 [node name="FilterDataBtn" type="Button" parent="LibraryLayer/SearchRow" unique_id=1254180135]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(48, 48)
+theme_type_variation = &"MPVGlassButton"
 layout_mode = 2
 icon = SubResource("AtlasTexture_qukpt")
 icon_alignment = 1
@@ -672,6 +676,7 @@ expand_icon = true
 [node name="SortOrderBtn" type="Button" parent="LibraryLayer/SearchRow" unique_id=1881687940]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(48, 48)
+theme_type_variation = &"MPVGlassButton"
 layout_mode = 2
 icon = SubResource("AtlasTexture_3iebj")
 icon_alignment = 1
@@ -682,6 +687,7 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
 size_flags_horizontal = 10
+theme_type_variation = &"MPVGlassButton"
 theme_override_font_sizes/font_size = 20
 text = "全部加入播放列表"
 
@@ -689,6 +695,7 @@ text = "全部加入播放列表"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
+theme_type_variation = &"MPVGlassButton"
 theme_override_font_sizes/font_size = 20
 text = "全部加入收藏夹"
 

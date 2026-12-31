@@ -35,8 +35,6 @@ var _press_pos := Vector2.INF
 ## 已写入各滚动标签的最终文本。TextScrollHelper.set_scroll_text 会把跑马灯偏移归零，
 ## 同一页「缓存 → 在线」刷新时重复写入会让标题从左边重新滚一遍，所以文本没变就不重设
 var _applied_text: Dictionary = {}
-## 下载按钮按状态变体缓存的样式盒（主题切换时清空重建），避免每次刷新下载态都新建 StyleBoxFlat
-var _download_btn_styles: Dictionary = {}
 
 func _ready() -> void:
 	_has_ready = true
@@ -228,7 +226,7 @@ func _apply_download_state() -> void:
 		return
 	var state := int(item.get("state", ResourceManager.DownloadState.NOT_DOWNLOADED))
 	var needs_vocal := bool(item.get("needs_vocal", false))
-	var variant := &"ButtonDownloadIdle"
+	var variant := &"StoreDownloadButtonIdle"
 	var icon_tex: Texture2D = StoreIconsLib.download()
 	var label_text := "下载"
 	var tip := "下载该谱面"
@@ -239,17 +237,17 @@ func _apply_download_state() -> void:
 		tip = "本地缺人声，点击补下"
 	match state:
 		ResourceManager.DownloadState.DOWNLOADING:
-			variant = &"ButtonDownloadBusy"
+			variant = &"StoreDownloadButtonBusy"
 			icon_tex = StoreIconsLib.download_cloud()
 			label_text = "下载中"
 			tip = "正在下载…"
 		ResourceManager.DownloadState.DOWNLOADED:
-			variant = &"ButtonDownloadDone"
+			variant = &"StoreDownloadButtonDone"
 			icon_tex = StoreIconsLib.check()
 			label_text = "已下载"
 			tip = "已下载到本地"
 		ResourceManager.DownloadState.FAILED:
-			variant = &"ButtonDownloadError"
+			variant = &"StoreDownloadButtonError"
 			icon_tex = StoreIconsLib.close()
 			label_text = "重试"
 			tip = "下载失败，点击重试"
@@ -258,8 +256,6 @@ func _apply_download_state() -> void:
 	%StateLabel.text = label_text
 
 	%DownloadBtn.theme_type_variation = variant
-	_style_download_button(variant)
-	%StateLabel.add_theme_color_override("font_color", GlassStyle.text_secondary())
 
 
 func _on_button_down() -> void:
@@ -306,93 +302,14 @@ func _apply_fonts() -> void:
 	for label in [%DownloadsCount, %PlaysCount, %LikesCount]:
 		GlassStyle.apply_font(label as Label, "regular", 17)
 
-func _glass_box(bg: Color, border: Color, shadow: bool = true, radius: float = 4.0) -> StyleBoxFlat:
-	return GlassStyle.glass_box(bg, border, radius, 10 if shadow else 0)
-
-func _focus_box(color: Color) -> StyleBoxFlat:
-	return GlassStyle.focus_box(color)
-
-func _apply_card_style() -> void:
-	var light := GlassStyle.is_light()
-	var accent := GlassStyle.accent_fill("violet")
-	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.15)
-	var hover_border := Color(accent.r, accent.g, accent.b, 0.75)
-	var normal_bg := Color(1, 1, 1, 0.42) if light else Color(0.031, 0.035, 0.051, 0.34)
-	var hover_bg := Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.44)
-	var pressed_bg := Color(accent.r, accent.g, accent.b, 0.22 if light else 0.24)
-	add_theme_stylebox_override("normal", _glass_box(normal_bg, border))
-	add_theme_stylebox_override("hover", _glass_box(hover_bg, hover_border))
-	add_theme_stylebox_override("pressed", _glass_box(pressed_bg, hover_border))
-	add_theme_stylebox_override("hover_pressed", _glass_box(pressed_bg, hover_border))
-	add_theme_stylebox_override("disabled", _glass_box(normal_bg, border))
-	add_theme_stylebox_override("focus", _focus_box(accent))
-
-func _style_download_button(variant: StringName) -> void:
-	var btn := %DownloadBtn
-	var styles: Dictionary = _download_btn_styles.get(variant, {})
-	if styles.is_empty():
-		var key := "violet"
-		if variant == &"ButtonDownloadDone":
-			key = "cyan"
-		elif variant == &"ButtonDownloadError":
-			key = "pink"
-		var accent := GlassStyle.accent_fill(key)
-		var light := GlassStyle.is_light()
-		var fill_a := 0.22 if light else 0.20
-		var hover_a := 0.34 if light else 0.32
-		var border := Color(accent.r, accent.g, accent.b, 0.62)
-		var hover_border := Color(accent.r, accent.g, accent.b, 0.9)
-		var normal := _glass_box(Color(accent.r, accent.g, accent.b, fill_a), border, false)
-		var hover := _glass_box(Color(accent.r, accent.g, accent.b, hover_a), hover_border, false)
-		var pressed_style := _glass_box(Color(accent.r, accent.g, accent.b, 0.44), hover_border, false)
-		for sb in [normal, hover, pressed_style]:
-			sb.content_margin_left = 14.0
-			sb.content_margin_right = 14.0
-			sb.content_margin_top = 14.0
-			sb.content_margin_bottom = 14.0
-		styles = {
-			"normal": normal,
-			"hover": hover,
-			"pressed": pressed_style,
-			"focus": _focus_box(accent),
-			"icon_col": GlassStyle.accent_text(key),
-			"disabled_col": GlassStyle.text_dim(),
-		}
-		_download_btn_styles[variant] = styles
-	btn.add_theme_stylebox_override("normal", styles["normal"])
-	btn.add_theme_stylebox_override("hover", styles["hover"])
-	btn.add_theme_stylebox_override("pressed", styles["pressed"])
-	btn.add_theme_stylebox_override("hover_pressed", styles["pressed"])
-	btn.add_theme_stylebox_override("focus", styles["focus"])
-	var icon_col: Color = styles["icon_col"]
-	btn.add_theme_color_override("icon_normal_color", icon_col)
-	btn.add_theme_color_override("icon_hover_color", icon_col)
-	btn.add_theme_color_override("icon_pressed_color", icon_col)
-	btn.add_theme_color_override("icon_focus_color", icon_col)
-	btn.add_theme_color_override("icon_disabled_color", styles["disabled_col"])
-
 func apply_theme() -> void:
 	if not _has_ready:
 		return
-	_download_btn_styles.clear()
-	_apply_card_style()
-	var light := GlassStyle.is_light()
-	var primary := GlassStyle.text_primary()
-	var secondary := GlassStyle.text_secondary()
 	var dim := GlassStyle.text_dim()
-	var cover_bg := Color(1, 1, 1, 0.30) if light else Color(0.031, 0.035, 0.051, 0.42)
-	var cover_border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.14)
-	%CoverWrap.add_theme_stylebox_override("panel", _glass_box(cover_bg, cover_border, false))
 	%Duration.add_theme_color_override("font_color", Color(1, 1, 1, 0.94))
 	%Duration.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.75))
-	%Title.call("set_locked_color", primary)
-	%Author.call("set_locked_color", secondary)
-	%SongLine.call("set_locked_color", secondary)
-	%Uploader.call("set_locked_color", dim)
 	for icon_node in %Stats.find_children("*", "TextureRect", true, false):
 		(icon_node as TextureRect).modulate = dim
-	for count in [%DownloadsCount, %PlaysCount, %LikesCount]:
-		(count as Label).add_theme_color_override("font_color", dim)
 	%Placeholder.modulate = dim
 	%Placeholder.modulate.a = 0.4
 	_apply_layout()

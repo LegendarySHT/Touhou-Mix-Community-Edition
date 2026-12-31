@@ -20,12 +20,6 @@ var _is_target: bool = false
 var _display_name: String = ""
 ## 头像异步回调代次：池项换绑到别的玩家后丢弃旧请求的结果
 var _avatar_gen: int = 0
-var _normal_box: StyleBoxFlat
-var _hover_box: StyleBoxFlat
-var _pressed_box: StyleBoxFlat
-var _focus_box: StyleBoxFlat
-var _self_normal_box: StyleBoxFlat
-var _self_hover_box: StyleBoxFlat
 
 func _ready() -> void:
 	focus_mode = Control.FOCUS_ALL
@@ -52,30 +46,6 @@ func _on_language_changed(_language_index: int) -> void:
 func apply_theme() -> void:
 	if ThemeMGR == null:
 		return
-	var light := GlassStyle.is_light()
-	var primary := GlassStyle.text_primary()
-	var secondary := GlassStyle.text_secondary()
-	var dim := GlassStyle.text_dim()
-	var accent := GlassStyle.accent_fill("violet")
-	var accent_text := GlassStyle.accent_text("violet")
-	_normal_box = _make_box(
-		Color(1, 1, 1, 0.48) if light else Color(0.031, 0.035, 0.051, 0.44),
-		Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.16))
-	_hover_box = _make_box(
-		Color(1, 1, 1, 0.66) if light else Color(0.031, 0.035, 0.051, 0.56),
-		Color(accent.r, accent.g, accent.b, 0.65))
-	_pressed_box = _make_box(
-		Color(accent.r, accent.g, accent.b, 0.16 if light else 0.20),
-		Color(accent.r, accent.g, accent.b, 0.85))
-	_focus_box = _make_box(Color(0, 0, 0, 0), Color(accent.r, accent.g, accent.b, 0.85))
-	_focus_box.draw_center = false
-	_focus_box.set_border_width_all(2)
-	_self_normal_box = _make_box(
-		Color(accent.r, accent.g, accent.b, 0.14 if light else 0.16),
-		Color(accent.r, accent.g, accent.b, 0.60))
-	_self_hover_box = _make_box(
-		Color(accent.r, accent.g, accent.b, 0.20 if light else 0.24),
-		Color(accent.r, accent.g, accent.b, 0.90))
 	GlassStyle.apply_font(%RankLabel, "display", 26)
 	GlassStyle.apply_font(%DisplayName, "semibold", 22)
 	GlassStyle.apply_font(%Username, "regular", 14)
@@ -90,28 +60,12 @@ func apply_theme() -> void:
 	for caption in [%PPCaption, %DurationCaption, %AccuracyCaption, %ScoreCaption,
 			%PlaysCaption, %SCaption, %ACaption, %BCaption]:
 		GlassStyle.apply_font(caption, "label", 12)
-		(caption as Label).add_theme_color_override("font_color", dim)
-	_set_scroll_color(%DisplayName, primary)
-	%Username.add_theme_color_override("font_color", secondary)
-	%PPValue.add_theme_color_override("font_color", accent_text)
-	for label in [%DurationValue, %AccuracyValue, %ScoreValue, %PlaysValue]:
-		(label as Label).add_theme_color_override("font_color", primary)
 	%SCount.add_theme_color_override("font_color", _grade_color("S"))
 	%ACount.add_theme_color_override("font_color", _grade_color("A"))
 	%BCount.add_theme_color_override("font_color", _grade_color("B"))
+	theme_type_variation = &"RankRowSelf" if _is_self else &"RankRow"
 	if not _entry.is_empty():
 		_refresh_row_state()
-
-func _make_box(bg: Color, border: Color) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(4)
-	sb.shadow_color = Color(0, 0, 0, 0.14)
-	sb.shadow_size = 8
-	sb.shadow_offset = Vector2(0, 3)
-	return sb
 
 func _grade_color(grade: String) -> Color:
 	match grade:
@@ -121,12 +75,6 @@ func _grade_color(grade: String) -> Color:
 			return ThemeMGR.get_color("success")
 		_:
 			return ThemeMGR.get_color("info")
-
-func _set_scroll_color(label: Control, color: Color) -> void:
-	if label.has_method("set_locked_color"):
-		label.call("set_locked_color", color)
-	else:
-		label.add_theme_color_override("font_color", color)
 
 ## 绑定一条榜单数据；self_username 用于高亮自己的行，target_username 为当前查看的玩家
 func setup_entry(entry: Dictionary, self_username: String = "",
@@ -171,14 +119,7 @@ func _apply_name_and_tooltip() -> void:
 	tooltip_text = I18n.fmt("查看 %s 的资料", [target_display])
 
 func _refresh_row_state() -> void:
-	if _normal_box == null:
-		return
-	add_theme_stylebox_override("normal", _self_normal_box if _is_self else _normal_box)
-	add_theme_stylebox_override("hover", _self_hover_box if _is_self else _hover_box)
-	add_theme_stylebox_override("pressed", _pressed_box)
-	add_theme_stylebox_override("hover_pressed", _pressed_box.duplicate() as StyleBoxFlat)
-	add_theme_stylebox_override("focus", _focus_box)
-	add_theme_stylebox_override("disabled", _normal_box)
+	theme_type_variation = &"RankRowSelf" if _is_self else &"RankRow"
 	var rank := int(_entry.get("rank", 0))
 	%RankLabel.add_theme_color_override("font_color", _rank_color(rank))
 

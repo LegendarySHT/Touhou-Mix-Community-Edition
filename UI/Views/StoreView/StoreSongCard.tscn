@@ -115,6 +115,7 @@ unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 28
+theme_type_variation = &"GlassLabel"
 text = "Midi Name"
 clip_text = true
 script = ExtResource("2_scroll")
@@ -125,10 +126,10 @@ unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 20
+theme_type_variation = &"GlassLabelSecondary"
 text = "Midi Author"
 clip_text = true
 script = ExtResource("2_scroll")
-theme_color_key = "text_secondary"
 end_padding = 0.0
 
 [node name="SongLine" type="Label" parent="HBox/Info" unique_id=1966012806]
@@ -136,10 +137,10 @@ unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 18
+theme_type_variation = &"GlassLabelSecondary"
 text = "曲名 · 专辑"
 clip_text = true
 script = ExtResource("2_scroll")
-theme_color_key = "text_secondary"
 end_padding = 0.0
 
 [node name="Spacer" type="Control" parent="HBox/Info" unique_id=603282438]
@@ -172,7 +173,7 @@ stretch_mode = 5
 [node name="DownloadsCount" type="Label" parent="HBox/Info/Stats/Downloads" unique_id=570498012]
 unique_name_in_owner = true
 layout_mode = 2
-theme_type_variation = &"LabelMuted"
+theme_type_variation = &"GlassLabelDim"
 theme_override_font_sizes/font_size = 17
 text = "0"
 
@@ -194,7 +195,7 @@ stretch_mode = 5
 [node name="PlaysCount" type="Label" parent="HBox/Info/Stats/Plays" unique_id=1273419331]
 unique_name_in_owner = true
 layout_mode = 2
-theme_type_variation = &"LabelMuted"
+theme_type_variation = &"GlassLabelDim"
 theme_override_font_sizes/font_size = 17
 text = "0"
 
@@ -216,7 +217,7 @@ stretch_mode = 5
 [node name="LikesCount" type="Label" parent="HBox/Info/Stats/Likes" unique_id=1032969063]
 unique_name_in_owner = true
 layout_mode = 2
-theme_type_variation = &"LabelMuted"
+theme_type_variation = &"GlassLabelDim"
 theme_override_font_sizes/font_size = 17
 text = "0"
 
@@ -225,10 +226,10 @@ unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 17
+theme_type_variation = &"GlassLabelDim"
 text = "由 xxxx 上传"
 clip_text = true
 script = ExtResource("2_scroll")
-theme_color_key = "text_secondary"
 end_padding = 0.0
 
 [node name="RightCol" type="VBoxContainer" parent="HBox" unique_id=113777054]
@@ -244,7 +245,7 @@ custom_minimum_size = Vector2(72, 72)
 layout_mode = 2
 size_flags_horizontal = 4
 mouse_default_cursor_shape = 2
-theme_type_variation = &"ButtonDownloadIdle"
+theme_type_variation = &"StoreDownloadButtonIdle"
 theme_override_constants/icon_max_width = 38
 icon = SubResource("Atlas_downloads")
 icon_alignment = 1
@@ -256,6 +257,7 @@ custom_minimum_size = Vector2(84, 0)
 layout_mode = 2
 size_flags_horizontal = 4
 theme_override_font_sizes/font_size = 17
+theme_type_variation = &"GlassLabelSecondary"
 text = "下载"
 horizontal_alignment = 1
 clip_text = true

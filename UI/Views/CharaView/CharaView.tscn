@@ -6,14 +6,6 @@
 [ext_resource type="Texture2D" uid="uid://cxh4t0l7yawwc" path="res://Resources/Covers/71abc9f426fd729c415cd5960067bbcb.jpg" id="3_07cun"]
 [ext_resource type="Shader" uid="uid://dt7qgfyboldgt" path="res://UI/Views/CharaView/MeshDot.gdshader" id="3_60w2y"]
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_2xvos"]
-content_margin_left = 25.0
-content_margin_top = 60.0
-draw_center = false
-border_width_bottom = 2
-border_color = Color(0.576, 0.706, 1, 0.6)
-expand_margin_bottom = 10.0
-
 [sub_resource type="Gradient" id="Gradient_07cun"]
 colors = PackedColorArray(0, 0, 0, 0.8, 0, 0, 0, 0.8)
 
@@ -59,31 +51,6 @@ shadow_size = 12
 shadow_color = Color(0, 0, 0, 0.5)
 shadow_offset = Vector2(0, 4)
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_j02sm"]
-bg_color = Color(0.486, 0.361, 1, 0.85)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.3569, 0.549, 1, 0.7)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_yuy5i"]
-bg_color = Color(0.031, 0.035, 0.051, 0.55)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.1216, 0.149, 0.2039, 1)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-corner_detail = 5
-
 [node name="CharaView" type="Control" unique_id=2022291714]
 layout_mode = 3
 anchors_preset = 15
@@ -101,8 +68,8 @@ layout_mode = 1
 anchors_preset = 10
 anchor_right = 1.0
 grow_horizontal = 2
+theme_type_variation = &"CharaViewTitleLabel"
 theme_override_font_sizes/font_size = 60
-theme_override_styles/normal = SubResource("StyleBoxFlat_2xvos")
 text = "角色列表"
 
 [node name="CharaList" type="ScrollContainer" parent="." unique_id=753285390]
@@ -275,8 +242,7 @@ grow_vertical = 0
 offset_transform_enabled = true
 focus_mode = 0
 theme_override_font_sizes/font_size = 20
-theme_override_styles/normal = SubResource("StyleBoxFlat_j02sm")
-theme_override_styles/disabled = SubResource("StyleBoxFlat_yuy5i")
+theme_type_variation = &"CharaSelectButton"
 text = "选择"
 
 [node name="CharaImg" type="TextureRect" parent="CharaInfoBtn" unique_id=545696298]

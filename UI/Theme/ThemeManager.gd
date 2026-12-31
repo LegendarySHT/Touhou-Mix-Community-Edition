@@ -17,6 +17,8 @@ extends Node
 const SUBMENU_ARROW_SRC_COLOR := "#b2b2b2"
 ## 内置标点回退字体（与 GlassStyle 共用），挂到引擎默认字体上覆盖使用默认主题字体的控件
 const UI_FALLBACK_FONT := preload("res://Resources/Fonts/UiFallback.ttf")
+## 变体配色公式来源（明暗/强调色衍生色）
+const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 
 func _ready() -> void:
 	# autoload 早于 Main 与 StorageManager 服务启动，先一次性迁移旧版顶层配置/缓存目录
@@ -1209,8 +1211,824 @@ func _refresh_popup_theme() -> void:
 	_popup_theme.set_color("icon_pressed_color", "ButtonClose", p)
 	_popup_theme.set_color("icon_focus_color", "ButtonClose", p)
 
+	_refresh_popup_variants(_popup_theme)
+
 	_popup_theme.set_block_signals(false)
 	_popup_theme.emit_changed()
+
+## 改写主题中已定义的 StyleBoxFlat 颜色（几何与 corner_detail 保留在 tres 内）
+func _recolor_theme_box(thm: Theme, type: String, state: String, bg: Color, border: Color, shadow: Color = Color(0, 0, 0, 0)) -> void:
+	if not thm.has_theme_item(Theme.DATA_TYPE_STYLEBOX, state, type):
+		GLogger.error("主题缺少样式盒: %s/%s" % [type, state], "ThemeManager")
+		return
+	var sb := thm.get_stylebox(state, type) as StyleBoxFlat
+	if sb == null:
+		GLogger.error("主题样式盒类型不符: %s/%s" % [type, state], "ThemeManager")
+		return
+	sb.bg_color = bg
+	if sb.border_width_left > 0 or sb.border_width_top > 0 or sb.border_width_right > 0 or sb.border_width_bottom > 0:
+		sb.border_color = border
+	sb.shadow_color = shadow
+
+## 改写主题中已定义的颜色项
+func _recolor_theme_item(thm: Theme, type: String, key: String, color: Color) -> void:
+	if not thm.has_theme_item(Theme.DATA_TYPE_COLOR, key, type):
+		GLogger.error("主题缺少颜色项: %s/%s" % [type, key], "ThemeManager")
+		return
+	thm.set_color(key, type, color)
+
+## 输入框玻璃样式盒（GlassStyle.input_box）的底色与描边
+func _glass_input_box_colors(state: String, light: bool, accent: Color) -> Array:
+	var fill := Color(1, 1, 1, 0.46) if light else Color(1, 1, 1, 0.07)
+	var border := Color(0.05, 0.06, 0.1, 0.18) if light else Color(1, 1, 1, 0.18)
+	match state:
+		"hover":
+			fill = Color(1, 1, 1, 0.58) if light else Color(1, 1, 1, 0.11)
+			border = Color(accent.r, accent.g, accent.b, 0.55)
+		"pressed":
+			fill = Color(accent.r, accent.g, accent.b, 0.24 if light else 0.30)
+			border = Color(accent.r, accent.g, accent.b, 0.85)
+		"focus":
+			fill = Color(1, 1, 1, 0.55) if light else Color(1, 1, 1, 0.10)
+			border = Color(accent.r, accent.g, accent.b, 0.92)
+		"disabled", "read_only":
+			fill = Color(0.5, 0.5, 0.55, 0.10)
+			border = Color(0.5, 0.5, 0.55, 0.16)
+		"normal":
+			pass
+		_:
+			GLogger.error("未知的输入框样式状态: %s" % state, "ThemeManager")
+	return [fill, border]
+
+## 设置页导航/标签玻璃样式盒（_make_glass_box）的底色、描边与阴影色
+func _glass_nav_colors(state: String, light: bool, accent: Color, shadow: Color) -> Array:
+	var fill := Color(1, 1, 1, 0.44) if light else Color(1, 1, 1, 0.07)
+	var border := Color(0.05, 0.06, 0.1, 0.22) if light else Color(1, 1, 1, 0.16)
+	var shadow_color := shadow
+	match state:
+		"hover":
+			fill = Color(1, 1, 1, 0.58) if light else Color(1, 1, 1, 0.11)
+			border = Color(accent.r, accent.g, accent.b, 0.55)
+		"pressed":
+			fill = Color(accent.r, accent.g, accent.b, 0.24 if light else 0.30)
+			border = Color(accent.r, accent.g, accent.b, 0.85)
+		"disabled":
+			fill = Color(0.5, 0.5, 0.55, 0.10)
+			border = Color(0.5, 0.5, 0.55, 0.16)
+			shadow_color = Color(0, 0, 0, 0)
+		"focus":
+			fill = Color(0, 0, 0, 0)
+			border = Color(accent.r, accent.g, accent.b, 0.95)
+			shadow_color = Color(0, 0, 0, 0)
+		"normal":
+			pass
+		_:
+			GLogger.error("未知的导航样式状态: %s" % state, "ThemeManager")
+	return [fill, border, shadow_color]
+
+## 刷新 GlassStyle 系列变体（MainTheme.tres 内定义）随主题与明暗变化的颜色
+func _refresh_glass_variants(thm: Theme) -> void:
+	var light := _appearance == "light"
+	var gp := GlassStyle.text_primary()
+	var gs := GlassStyle.text_secondary()
+	var gd := GlassStyle.text_dim()
+	var af := GlassStyle.accent_fill("violet")
+	var at := GlassStyle.accent_text("violet")
+	var afp := GlassStyle.accent_fill("pink")
+	var atp := GlassStyle.accent_text("pink")
+	var surface_low := get_color("surface_low")
+	var border_soft := get_color("border_soft")
+	var disabled_text := get_color("text_disabled")
+	var zero := Color(0, 0, 0, 0)
+	var shadow_glass := Color(0, 0, 0, 0.16 if light else 0.32)
+	var shadow_card := Color(0, 0, 0, 0.14 if light else 0.30)
+	var border_card := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.15)
+	var border_row := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.14)
+	var border_soft_glass := Color(0.05, 0.06, 0.1, 0.14) if light else Color(1, 1, 1, 0.12)
+	var btn_press_bg := Color(af.r, af.g, af.b, 0.22 if light else 0.24)
+
+	# 实心紫按钮（评论区发送按钮同形但样式盒独立）/ 幽灵按钮
+	for t in ["GlassButtonViolet", "CommentSendButton"]:
+		_recolor_theme_box(thm, t, "normal", af, Color(0.8, 0.8, 0.8, 1), Color(af.r, af.g, af.b, 0.30))
+		_recolor_theme_box(thm, t, "hover", af.lightened(0.10 if light else 0.14), Color(0.8, 0.8, 0.8, 1), Color(af.r, af.g, af.b, 0.42))
+		_recolor_theme_box(thm, t, "pressed", af.darkened(0.12), Color(0.8, 0.8, 0.8, 1), zero)
+		_recolor_theme_box(thm, t, "focus", zero, Color(1, 1, 1, 0.75), zero)
+		_recolor_theme_box(thm, t, "disabled", surface_low, border_soft, zero)
+		_recolor_theme_item(thm, t, "font_disabled_color", disabled_text)
+		_recolor_theme_item(thm, t, "icon_disabled_color", disabled_text)
+
+	# 角色主按钮（选角页用）：禁用态玻璃淡底
+	_recolor_theme_box(thm, "CharaSelectButton", "normal", af, Color(0.8, 0.8, 0.8, 1), Color(af.r, af.g, af.b, 0.30))
+	_recolor_theme_box(thm, "CharaSelectButton", "hover", af.lightened(0.10 if light else 0.14), Color(0.8, 0.8, 0.8, 1), Color(af.r, af.g, af.b, 0.42))
+	_recolor_theme_box(thm, "CharaSelectButton", "pressed", af.darkened(0.12), Color(0.8, 0.8, 0.8, 1), zero)
+	_recolor_theme_box(thm, "CharaSelectButton", "focus", zero, Color(1, 1, 1, 0.75), zero)
+	_recolor_theme_box(thm, "CharaSelectButton", "disabled",
+		Color(0.05, 0.06, 0.1, 0.10) if light else Color(1, 1, 1, 0.08),
+		Color(0.05, 0.06, 0.1, 0.14) if light else Color(1, 1, 1, 0.14), zero)
+	_recolor_theme_item(thm, "CharaSelectButton", "font_disabled_color", gd)
+	_recolor_theme_item(thm, "CharaSelectButton", "icon_disabled_color", gd)
+
+	# 选角页标题与角色列表文字
+	_recolor_theme_box(thm, "CharaViewTitleLabel", "normal",
+		Color(1, 1, 1, 0.56) if light else Color(0.031, 0.035, 0.051, 0.52),
+		Color(af.r, af.g, af.b, 0.75), zero)
+	_recolor_theme_item(thm, "CharaViewTitleLabel", "font_color", GlassStyle.display_text_color())
+	_recolor_theme_box(thm, "CharaListNameLabel", "normal",
+		Color(1, 1, 1, 0.60) if light else Color(0.031, 0.035, 0.051, 0.58),
+		Color(at.r, at.g, at.b, 0.45 if light else 0.55),
+		Color(0, 0, 0, 0.16 if light else 0.35))
+	_recolor_theme_item(thm, "CharaListNameLabel", "font_color", GlassStyle.display_text_color() if light else gp)
+	_recolor_theme_item(thm, "CharaListInfoLabel", "font_color",
+		Color(0.12, 0.13, 0.16, 0.72) if light else Color(1, 1, 1, 0.74))
+
+	var ghost_border := Color(0.05, 0.06, 0.1, 0.24) if light else Color(1, 1, 1, 0.20)
+	_recolor_theme_box(thm, "GlassButtonGhost", "normal", Color(1, 1, 1, 0.42 if light else 0.07), ghost_border, zero)
+	_recolor_theme_box(thm, "GlassButtonGhost", "hover", Color(1, 1, 1, 0.60 if light else 0.12), af, zero)
+	_recolor_theme_box(thm, "GlassButtonGhost", "pressed", Color(1, 1, 1, 0.34 if light else 0.05), af.darkened(0.15), zero)
+	_recolor_theme_box(thm, "GlassButtonGhost", "focus", zero, af, zero)
+	_recolor_theme_item(thm, "GlassButtonGhost", "font_color", gp)
+	_recolor_theme_item(thm, "GlassButtonGhost", "font_hover_color", af)
+	_recolor_theme_item(thm, "GlassButtonGhost", "icon_normal_color", gp)
+	_recolor_theme_item(thm, "GlassButtonGhost", "icon_hover_color", af)
+	_recolor_theme_item(thm, "GlassButtonGhost", "icon_pressed_color", af)
+	_recolor_theme_item(thm, "GlassButtonGhost", "icon_focus_color", gp)
+
+	# 文字角色变体
+	_recolor_theme_item(thm, "GlassLabel", "font_color", gp)
+	_recolor_theme_item(thm, "GlassLabelSecondary", "font_color", gs)
+	_recolor_theme_item(thm, "GlassLabelDim", "font_color", gd)
+	_recolor_theme_item(thm, "GlassLabelAccent", "font_color", at)
+	_recolor_theme_item(thm, "GlassLabelDisplay", "font_color", GlassStyle.display_text_color())
+
+	# 设置页导航 / 更新按钮与关于页标签页
+	for t in ["GlassNavButton", "GlassUpdateButton"]:
+		for st in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
+			var nav_state: String = "pressed" if st == "hover_pressed" else st
+			var nav_cols := _glass_nav_colors(nav_state, light, af, shadow_glass)
+			_recolor_theme_box(thm, t, st, nav_cols[0], nav_cols[1], nav_cols[2])
+		_recolor_theme_item(thm, t, "font_color", gp)
+		_recolor_theme_item(thm, t, "font_hover_color", gp)
+		_recolor_theme_item(thm, t, "font_pressed_color", at)
+		_recolor_theme_item(thm, t, "font_hover_pressed_color", at)
+		_recolor_theme_item(thm, t, "font_focus_color", gp)
+	_recolor_theme_item(thm, "GlassUpdateButton", "font_disabled_color", gd)
+
+	var tab_states := {
+		"panel": "normal", "tab_selected": "pressed", "tab_unselected": "normal",
+		"tab_hovered": "hover", "tab_focus": "focus", "tab_disabled": "disabled",
+	}
+	for st in tab_states:
+		var tab_cols := _glass_nav_colors(tab_states[st], light, af, shadow_glass)
+		_recolor_theme_box(thm, "AboutTabContainer", st, tab_cols[0], tab_cols[1], tab_cols[2])
+	_recolor_theme_item(thm, "AboutTabContainer", "font_selected_color", at)
+	_recolor_theme_item(thm, "AboutTabContainer", "font_unselected_color", gs)
+	_recolor_theme_item(thm, "AboutTabContainer", "font_hovered_color", gp)
+
+	# 关于页 / 设置列表玻璃面板
+	var panel_glass_bg := Color(1, 1, 1, 0.50) if light else Color(0.031, 0.035, 0.051, 0.52)
+	var panel_glass_border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.14)
+	var panel_glass_shadow := Color(0, 0, 0, 0.16 if light else 0.35)
+	for t in ["PanelGlassList", "PanelAbout"]:
+		_recolor_theme_box(thm, t, "panel", panel_glass_bg, panel_glass_border, panel_glass_shadow)
+
+	# 设置项输入控件
+	for st in ["normal", "hover", "pressed", "focus", "disabled"]:
+		var opt_cols := _glass_input_box_colors(st, light, af)
+		_recolor_theme_box(thm, "GlassOption", st, opt_cols[0], opt_cols[1], zero)
+	for key in ["font_color", "font_hover_color", "font_focus_color"]:
+		_recolor_theme_item(thm, "GlassOption", key, gp)
+	_recolor_theme_item(thm, "GlassOption", "font_pressed_color", at)
+	_recolor_theme_item(thm, "GlassOption", "font_hover_pressed_color", at)
+	_recolor_theme_item(thm, "GlassOption", "font_disabled_color", gd)
+
+	for t in ["GlassLineEdit", "CommentInputEdit"]:
+		for st in ["normal", "focus", "read_only"]:
+			var le_cols := _glass_input_box_colors(st, light, af)
+			_recolor_theme_box(thm, t, st, le_cols[0], le_cols[1], zero)
+		_recolor_theme_item(thm, t, "font_color", gp)
+		_recolor_theme_item(thm, t, "font_placeholder_color", gd)
+		_recolor_theme_item(thm, t, "font_uneditable_color", gd)
+		_recolor_theme_item(thm, t, "caret_color", af)
+		_recolor_theme_item(thm, t, "selection_color", Color(af.r, af.g, af.b, 0.30))
+		_recolor_theme_item(thm, t, "font_selected_color", gp)
+
+	var picker_rest := Color(0.05, 0.06, 0.1, 0.30) if light else Color(1, 1, 1, 0.28)
+	_recolor_theme_box(thm, "GlassColorPicker", "normal", zero, picker_rest, zero)
+	_recolor_theme_box(thm, "GlassColorPicker", "hover", zero, af, zero)
+	_recolor_theme_box(thm, "GlassColorPicker", "pressed", zero, af, zero)
+	var picker_focus := _glass_input_box_colors("focus", light, af)
+	_recolor_theme_box(thm, "GlassColorPicker", "focus", picker_focus[0], picker_focus[1], zero)
+	_recolor_theme_box(thm, "GlassColorPicker", "disabled", zero, Color(0.5, 0.5, 0.55, 0.16), zero)
+
+	for st in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
+		var vb_state: String = "pressed" if st == "hover_pressed" else st
+		var vb_cols := _glass_input_box_colors(vb_state, light, af)
+		_recolor_theme_box(thm, "GlassValueButton", st, vb_cols[0], vb_cols[1], zero)
+	_recolor_theme_item(thm, "GlassValueButton", "font_color", at)
+	for key in ["font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+		_recolor_theme_item(thm, "GlassValueButton", key, gp)
+	_recolor_theme_item(thm, "GlassValueButton", "font_focus_color", at)
+	_recolor_theme_item(thm, "GlassValueButton", "font_disabled_color", gd)
+
+	for st in ["normal", "hover", "pressed", "focus", "disabled"]:
+		var yo_cols := _glass_input_box_colors(st, light, af)
+		_recolor_theme_box(thm, "GlassYearOption", st, yo_cols[0], yo_cols[1], zero)
+	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		_recolor_theme_item(thm, "GlassYearOption", key, gp)
+	_recolor_theme_item(thm, "GlassYearOption", "font_disabled_color", gd)
+
+	# 资源管理页：搜索框 / 标签按钮 / 扁平操作按钮 / 移除按钮
+	for st in ["normal", "focus", "read_only"]:
+		var rs_state: String = "disabled" if st == "read_only" else st
+		var rs_cols := _glass_input_box_colors(rs_state, light, af)
+		_recolor_theme_box(thm, "ResourceSearchEdit", st, rs_cols[0], rs_cols[1], zero)
+	_recolor_theme_item(thm, "ResourceSearchEdit", "font_color", gp)
+	_recolor_theme_item(thm, "ResourceSearchEdit", "font_placeholder_color", gd)
+	_recolor_theme_item(thm, "ResourceSearchEdit", "font_selected_color", gp)
+	_recolor_theme_item(thm, "ResourceSearchEdit", "caret_color", af)
+	_recolor_theme_item(thm, "ResourceSearchEdit", "selection_color", Color(af.r, af.g, af.b, 0.30))
+
+	_recolor_theme_box(thm, "ResourceTabButton", "normal", Color(1, 1, 1, 0.35 if light else 0.05), Color(0.05, 0.06, 0.1, 0.18) if light else Color(1, 1, 1, 0.18), zero)
+	var rt_hover := _glass_input_box_colors("hover", light, af)
+	_recolor_theme_box(thm, "ResourceTabButton", "hover", rt_hover[0], rt_hover[1], zero)
+	_recolor_theme_box(thm, "ResourceTabButton", "pressed", Color(af.r, af.g, af.b, 0.20 if light else 0.26), Color(af.r, af.g, af.b, 0.85), zero)
+	_recolor_theme_box(thm, "ResourceTabButton", "hover_pressed", Color(af.r, af.g, af.b, 0.20 if light else 0.26), Color(af.r, af.g, af.b, 0.85), zero)
+	var rt_focus := _glass_input_box_colors("focus", light, af)
+	_recolor_theme_box(thm, "ResourceTabButton", "focus", rt_focus[0], rt_focus[1], zero)
+	var rt_disabled := _glass_input_box_colors("disabled", light, af)
+	_recolor_theme_box(thm, "ResourceTabButton", "disabled", rt_disabled[0], rt_disabled[1], zero)
+	for key in ["font_color", "font_hover_color", "font_focus_color", "icon_normal_color", "icon_hover_color", "icon_focus_color"]:
+		_recolor_theme_item(thm, "ResourceTabButton", key, gp)
+	for key in ["font_pressed_color", "font_hover_pressed_color", "icon_pressed_color", "icon_hover_pressed_color"]:
+		_recolor_theme_item(thm, "ResourceTabButton", key, at)
+
+	for spec in [["ResourceFlatButton", af, at, false], ["ResourceDestructiveButton", afp, atp, true]]:
+		var t: String = spec[0]
+		var base: Color = spec[1]
+		var base_text: Color = spec[2]
+		var destructive: bool = spec[3]
+		_recolor_theme_box(thm, t, "normal", Color(1, 1, 1, 0.38 if light else 0.06), Color(base.r, base.g, base.b, 0.42), zero)
+		_recolor_theme_box(thm, t, "hover", Color(base.r, base.g, base.b, 0.16 if light else 0.20), Color(base.r, base.g, base.b, 0.65), zero)
+		_recolor_theme_box(thm, t, "pressed", Color(base.r, base.g, base.b, 0.26 if light else 0.32), Color(base.r, base.g, base.b, 0.85), zero)
+		_recolor_theme_box(thm, t, "hover_pressed", Color(base.r, base.g, base.b, 0.26 if light else 0.32), Color(base.r, base.g, base.b, 0.85), zero)
+		_recolor_theme_box(thm, t, "focus", rt_focus[0], Color(base.r, base.g, base.b, 0.95), zero)
+		_recolor_theme_box(thm, t, "disabled", rt_disabled[0], rt_disabled[1], zero)
+		var idle := base_text if destructive else gp
+		for key in ["font_color", "font_hover_color", "font_focus_color"]:
+			_recolor_theme_item(thm, t, key, idle)
+		_recolor_theme_item(thm, t, "font_pressed_color", base_text)
+		_recolor_theme_item(thm, t, "font_hover_pressed_color", base_text)
+		_recolor_theme_item(thm, t, "font_disabled_color", gd)
+
+	_recolor_theme_box(thm, "GlassRemoveButton", "normal", zero, zero, zero)
+	_recolor_theme_box(thm, "GlassRemoveButton", "hover", Color(afp.r, afp.g, afp.b, 0.18), Color(afp.r, afp.g, afp.b, 0.55), zero)
+	_recolor_theme_box(thm, "GlassRemoveButton", "pressed", Color(afp.r, afp.g, afp.b, 0.28), Color(afp.r, afp.g, afp.b, 0.55), zero)
+	_recolor_theme_item(thm, "GlassRemoveButton", "icon_normal_color", gs)
+	_recolor_theme_item(thm, "GlassRemoveButton", "icon_hover_color", atp)
+	_recolor_theme_item(thm, "GlassRemoveButton", "icon_pressed_color", atp)
+
+	# 音乐播放器页变体
+	_recolor_theme_box(thm, "MPVBottomBar", "panel", Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.46), border_card, Color(0, 0, 0, 0.14 if light else 0.32))
+	_recolor_theme_box(thm, "MPVLibraryCard", "panel", Color(1, 1, 1, 0.42) if light else Color(0.031, 0.035, 0.051, 0.34), border_card, shadow_card)
+	_recolor_theme_box(thm, "MPVPanel", "panel", Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.48), border_card, shadow_card)
+
+	var panel_btn_bg := Color(1, 1, 1, 0.34) if light else Color(0.031, 0.035, 0.051, 0.30)
+	var panel_hover_bg := Color(1, 1, 1, 0.50) if light else Color(0.031, 0.035, 0.051, 0.42)
+	_recolor_theme_box(thm, "MPVCardActionButton", "normal", panel_btn_bg, border_card, zero)
+	_recolor_theme_box(thm, "MPVCardActionButton", "disabled", panel_btn_bg, border_card, zero)
+	_recolor_theme_box(thm, "MPVCardActionButton", "hover", panel_hover_bg, Color(af.r, af.g, af.b, 0.80), zero)
+	_recolor_theme_box(thm, "MPVCardActionButton", "pressed", btn_press_bg, Color(af.r, af.g, af.b, 0.80), zero)
+	_recolor_theme_box(thm, "MPVCardActionButton", "hover_pressed", btn_press_bg, Color(af.r, af.g, af.b, 0.80), zero)
+	_recolor_theme_box(thm, "MPVCardActionButton", "focus", zero, af, zero)
+	for key in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+		_recolor_theme_item(thm, "MPVCardActionButton", key, at)
+	_recolor_theme_item(thm, "MPVCardActionButton", "icon_disabled_color", gd)
+
+	_recolor_theme_box(thm, "MPVGlassButton", "normal", Color(1, 1, 1, 0.34) if light else Color(0.031, 0.035, 0.051, 0.32), border_card, zero)
+	_recolor_theme_box(thm, "MPVGlassButton", "hover", panel_hover_bg, Color(af.r, af.g, af.b, 0.78), zero)
+	_recolor_theme_box(thm, "MPVGlassButton", "pressed", btn_press_bg, Color(af.r, af.g, af.b, 0.78), zero)
+	_recolor_theme_box(thm, "MPVGlassButton", "hover_pressed", btn_press_bg, Color(af.r, af.g, af.b, 0.78), zero)
+	_recolor_theme_box(thm, "MPVGlassButton", "focus", zero, af, zero)
+	for key in ["font_color", "font_hover_color", "font_focus_color"]:
+		_recolor_theme_item(thm, "MPVGlassButton", key, gp)
+	_recolor_theme_item(thm, "MPVGlassButton", "font_pressed_color", at)
+	_recolor_theme_item(thm, "MPVGlassButton", "icon_normal_color", gs)
+	_recolor_theme_item(thm, "MPVGlassButton", "icon_hover_color", gp)
+	_recolor_theme_item(thm, "MPVGlassButton", "icon_pressed_color", at)
+	_recolor_theme_item(thm, "MPVGlassButton", "icon_focus_color", gp)
+
+	for t in ["MPVPanelButton", "MPVPanelOptionButton"]:
+		_recolor_theme_box(thm, t, "normal", panel_btn_bg, border_card, zero)
+		_recolor_theme_box(thm, t, "disabled", panel_btn_bg, border_card, zero)
+		_recolor_theme_box(thm, t, "hover", panel_hover_bg, Color(af.r, af.g, af.b, 0.78), zero)
+		_recolor_theme_box(thm, t, "pressed", btn_press_bg, Color(af.r, af.g, af.b, 0.78), zero)
+		_recolor_theme_box(thm, t, "hover_pressed", btn_press_bg, Color(af.r, af.g, af.b, 0.78), zero)
+		_recolor_theme_box(thm, t, "focus", zero, af, zero)
+		for key in ["font_color", "font_hover_color", "font_focus_color"]:
+			_recolor_theme_item(thm, t, key, gp)
+	_recolor_theme_item(thm, "MPVPanelButton", "font_pressed_color", at)
+	_recolor_theme_item(thm, "MPVPanelOptionButton", "font_pressed_color", at)
+
+	_recolor_theme_box(thm, "MPVPlaylistRowButton", "normal", Color(1, 1, 1, 0.30) if light else Color(0.031, 0.035, 0.051, 0.26), border_soft_glass, zero)
+	_recolor_theme_box(thm, "MPVPlaylistRowButton", "hover", Color(1, 1, 1, 0.46) if light else Color(0.031, 0.035, 0.051, 0.38), Color(af.r, af.g, af.b, 0.75), zero)
+	_recolor_theme_box(thm, "MPVPlaylistRowButton", "pressed", btn_press_bg, Color(af.r, af.g, af.b, 0.75), zero)
+	_recolor_theme_box(thm, "MPVPlaylistRowButton", "hover_pressed", btn_press_bg, Color(af.r, af.g, af.b, 0.75), zero)
+	_recolor_theme_box(thm, "MPVPlaylistRowButton", "focus", zero, af, zero)
+
+	_recolor_theme_box(thm, "MPVRowButton", "normal", Color(1, 1, 1, 0.28) if light else Color(0.031, 0.035, 0.051, 0.24), border_soft_glass, zero)
+	_recolor_theme_box(thm, "MPVRowButton", "hover", Color(1, 1, 1, 0.45) if light else Color(0.031, 0.035, 0.051, 0.36), Color(af.r, af.g, af.b, 0.75), zero)
+	_recolor_theme_box(thm, "MPVRowButton", "pressed", btn_press_bg, Color(af.r, af.g, af.b, 0.75), zero)
+	_recolor_theme_box(thm, "MPVRowButton", "hover_pressed", btn_press_bg, Color(af.r, af.g, af.b, 0.75), zero)
+	_recolor_theme_box(thm, "MPVRowButton", "focus", zero, af, zero)
+	_recolor_theme_item(thm, "MPVRowButton", "font_color", gs)
+	_recolor_theme_item(thm, "MPVRowButton", "font_hover_color", gp)
+	_recolor_theme_item(thm, "MPVRowButton", "font_pressed_color", at)
+	_recolor_theme_item(thm, "MPVRowButton", "font_focus_color", gp)
+
+	var search_bg := Color(1, 1, 1, 0.42) if light else Color(0.031, 0.035, 0.051, 0.36)
+	var search_border := Color(0.05, 0.06, 0.1, 0.18) if light else Color(1, 1, 1, 0.16)
+	_recolor_theme_box(thm, "MPVSearchEdit", "normal", search_bg, search_border, zero)
+	_recolor_theme_box(thm, "MPVSearchEdit", "read_only", search_bg, search_border, zero)
+	_recolor_theme_box(thm, "MPVSearchEdit", "focus", search_bg, Color(af.r, af.g, af.b, 0.78), zero)
+	_recolor_theme_item(thm, "MPVSearchEdit", "font_color", gp)
+	_recolor_theme_item(thm, "MPVSearchEdit", "font_placeholder_color", gd)
+	_recolor_theme_item(thm, "MPVSearchEdit", "caret_color", af)
+	_recolor_theme_item(thm, "MPVSearchEdit", "selection_color", Color(af.r, af.g, af.b, 0.35))
+
+	# 排行榜行 / 个人资料历史筛选按钮
+	var rk_border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.16)
+	var rk_shadow := Color(0, 0, 0, 0.14)
+	var rk_normal_bg := Color(1, 1, 1, 0.48) if light else Color(0.031, 0.035, 0.051, 0.44)
+	var rk_hover_bg := Color(1, 1, 1, 0.66) if light else Color(0.031, 0.035, 0.051, 0.56)
+	var rk_pressed_bg := Color(af.r, af.g, af.b, 0.16 if light else 0.20)
+	_recolor_theme_box(thm, "RankRow", "normal", rk_normal_bg, rk_border, rk_shadow)
+	_recolor_theme_box(thm, "RankRow", "disabled", rk_normal_bg, rk_border, rk_shadow)
+	_recolor_theme_box(thm, "RankRow", "hover", rk_hover_bg, Color(af.r, af.g, af.b, 0.65), rk_shadow)
+	_recolor_theme_box(thm, "RankRow", "pressed", rk_pressed_bg, Color(af.r, af.g, af.b, 0.85), rk_shadow)
+	_recolor_theme_box(thm, "RankRow", "hover_pressed", rk_pressed_bg, Color(af.r, af.g, af.b, 0.85), rk_shadow)
+	_recolor_theme_box(thm, "RankRow", "focus", zero, Color(af.r, af.g, af.b, 0.85), rk_shadow)
+	_recolor_theme_box(thm, "RankRowSelf", "normal", Color(af.r, af.g, af.b, 0.14 if light else 0.16), Color(af.r, af.g, af.b, 0.60), rk_shadow)
+	_recolor_theme_box(thm, "RankRowSelf", "hover", Color(af.r, af.g, af.b, 0.20 if light else 0.24), Color(af.r, af.g, af.b, 0.90), rk_shadow)
+	_recolor_theme_box(thm, "RankRowSelf", "pressed", rk_pressed_bg, Color(af.r, af.g, af.b, 0.85), rk_shadow)
+	_recolor_theme_box(thm, "RankRowSelf", "hover_pressed", rk_pressed_bg, Color(af.r, af.g, af.b, 0.85), rk_shadow)
+	_recolor_theme_box(thm, "RankRowSelf", "focus", zero, Color(af.r, af.g, af.b, 0.85), rk_shadow)
+	_recolor_theme_box(thm, "RankRowSelf", "disabled", rk_normal_bg, rk_border, rk_shadow)
+
+	_recolor_theme_box(thm, "ProfileHistoryButton", "normal", Color(1, 1, 1, 0.28) if light else Color(1, 1, 1, 0.05), Color(0.05, 0.06, 0.1, 0.14) if light else Color(1, 1, 1, 0.14), zero)
+	_recolor_theme_box(thm, "ProfileHistoryButton", "hover", Color(af.r, af.g, af.b, 0.10), Color(af.r, af.g, af.b, 0.45), zero)
+	_recolor_theme_box(thm, "ProfileHistoryButton", "pressed", Color(af.r, af.g, af.b, 0.20), Color(af.r, af.g, af.b, 0.65), zero)
+	_recolor_theme_box(thm, "ProfileHistoryButton", "hover_pressed", Color(af.r, af.g, af.b, 0.20), Color(af.r, af.g, af.b, 0.65), zero)
+	_recolor_theme_box(thm, "ProfileHistoryButton", "focus", zero, Color(af.r, af.g, af.b, 0.80), zero)
+	_recolor_theme_item(thm, "ProfileHistoryButton", "font_color", gs)
+	_recolor_theme_item(thm, "ProfileHistoryButton", "font_hover_color", gp)
+	var active_text := at if light else gp
+	_recolor_theme_item(thm, "ProfileHistoryButton", "font_pressed_color", active_text)
+	_recolor_theme_item(thm, "ProfileHistoryButton", "font_hover_pressed_color", active_text)
+	_recolor_theme_item(thm, "ProfileHistoryButton", "font_focus_color", gp)
+
+	# 商店 / 资源卡片与下载行、封面、徽标
+	_recolor_theme_box(thm, "ButtonCardLarge", "normal", Color(1, 1, 1, 0.42) if light else Color(0.031, 0.035, 0.051, 0.34), border_card, shadow_card)
+	_recolor_theme_box(thm, "ButtonCardLarge", "disabled", Color(1, 1, 1, 0.42) if light else Color(0.031, 0.035, 0.051, 0.34), border_card, shadow_card)
+	_recolor_theme_box(thm, "ButtonCardLarge", "hover", Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.44), Color(af.r, af.g, af.b, 0.75), shadow_card)
+	_recolor_theme_box(thm, "ButtonCardLarge", "pressed", btn_press_bg, Color(af.r, af.g, af.b, 0.75), shadow_card)
+	_recolor_theme_box(thm, "ButtonCardLarge", "hover_pressed", btn_press_bg, Color(af.r, af.g, af.b, 0.75), shadow_card)
+	_recolor_theme_box(thm, "ButtonCardLarge", "focus", zero, af, zero)
+
+	var cc_border := Color(0.05, 0.06, 0.1, 0.18) if light else Color(1, 1, 1, 0.16)
+	_recolor_theme_box(thm, "ButtonCardCompact", "normal", Color(1, 1, 1, 0.52) if light else Color(0.031, 0.035, 0.051, 0.48), cc_border, shadow_card)
+	_recolor_theme_box(thm, "ButtonCardCompact", "hover", Color(1, 1, 1, 0.64) if light else Color(0.031, 0.035, 0.051, 0.56), Color(af.r, af.g, af.b, 0.55), shadow_card)
+	_recolor_theme_box(thm, "ButtonCardCompact", "pressed", Color(af.r, af.g, af.b, 0.22 if light else 0.28), Color(af.r, af.g, af.b, 0.80), shadow_card)
+	_recolor_theme_box(thm, "ButtonCardCompact", "hover_pressed", Color(af.r, af.g, af.b, 0.22 if light else 0.28), Color(af.r, af.g, af.b, 0.80), shadow_card)
+	_recolor_theme_box(thm, "ButtonCardCompact", "focus", zero, Color(af.r, af.g, af.b, 0.90), zero)
+	_recolor_theme_box(thm, "ButtonCardCompact", "disabled", Color(0.5, 0.5, 0.55, 0.10), Color(0.5, 0.5, 0.55, 0.16), zero)
+
+	_recolor_theme_box(thm, "ButtonRowDownload", "normal", Color(1, 1, 1, 0.34) if light else Color(0.031, 0.035, 0.051, 0.30), border_row, zero)
+	_recolor_theme_box(thm, "ButtonRowDownload", "disabled", Color(1, 1, 1, 0.34) if light else Color(0.031, 0.035, 0.051, 0.30), border_row, zero)
+	_recolor_theme_box(thm, "ButtonRowDownload", "hover", Color(1, 1, 1, 0.50) if light else Color(0.031, 0.035, 0.051, 0.40), Color(af.r, af.g, af.b, 0.75), zero)
+	_recolor_theme_box(thm, "ButtonRowDownload", "pressed", Color(af.r, af.g, af.b, 0.20 if light else 0.22), Color(af.r, af.g, af.b, 0.75), zero)
+	_recolor_theme_box(thm, "ButtonRowDownload", "hover_pressed", Color(af.r, af.g, af.b, 0.20 if light else 0.22), Color(af.r, af.g, af.b, 0.75), zero)
+	_recolor_theme_box(thm, "ButtonRowDownload", "focus", zero, af, zero)
+
+	_recolor_theme_box(thm, "ButtonRowPending", "normal", zero, zero, zero)
+	_recolor_theme_box(thm, "ButtonRowPending", "hover", Color(af.r, af.g, af.b, 0.14 if light else 0.18), Color(af.r, af.g, af.b, 0.45), zero)
+	_recolor_theme_box(thm, "ButtonRowPending", "pressed", Color(af.r, af.g, af.b, 0.22 if light else 0.26), Color(af.r, af.g, af.b, 0.70), zero)
+	_recolor_theme_box(thm, "ButtonRowPending", "focus", zero, Color(af.r, af.g, af.b, 0.85), zero)
+
+	var cover_border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.14)
+	_recolor_theme_box(thm, "PanelCardCover", "panel", Color(1, 1, 1, 0.30) if light else Color(0.031, 0.035, 0.051, 0.42), cover_border, zero)
+	_recolor_theme_box(thm, "PanelCardCoverCompact", "panel", Color(1, 1, 1, 0.30) if light else Color(0, 0, 0, 0.25), cover_border, zero)
+	_recolor_theme_box(thm, "PanelCardSelected", "panel", zero, Color(af.r, af.g, af.b, 0.95), Color(af.r, af.g, af.b, 0.30))
+	_recolor_theme_box(thm, "LabelCardBadge", "normal", Color(af.r, af.g, af.b, 0.18 if light else 0.22), Color(af.r, af.g, af.b, 0.55), zero)
+	_recolor_theme_item(thm, "LabelCardBadge", "font_color", at)
+
+	# 个人资料统计小格 / 底部导航 / 玩家面板输入框
+	_recolor_theme_box(thm, "PanelStatTile", "panel",
+		Color(1, 1, 1, 0.42) if light else Color(1, 1, 1, 0.07),
+		Color(0.05, 0.06, 0.1, 0.12) if light else Color(1, 1, 1, 0.13), zero)
+	_recolor_theme_box(thm, "ProfileNaviPanel", "panel",
+		Color(1, 1, 1, 0.58) if light else Color(0.031, 0.035, 0.051, 0.58),
+		Color(0.05, 0.06, 0.1, 0.14) if light else Color(1, 1, 1, 0.15),
+		Color(0, 0, 0, 0.16 if light else 0.38))
+	_recolor_theme_box(thm, "ProfileNavButton", "normal",
+		Color(1, 1, 1, 0.22) if light else Color(1, 1, 1, 0.04), Color(0, 0, 0, 0), zero)
+	_recolor_theme_box(thm, "ProfileNavButton", "hover",
+		Color(af.r, af.g, af.b, 0.10 if light else 0.12), Color(af.r, af.g, af.b, 0.45), zero)
+	_recolor_theme_box(thm, "ProfileNavButton", "pressed",
+		Color(af.r, af.g, af.b, 0.18 if light else 0.22), Color(af.r, af.g, af.b, 0.65), zero)
+	_recolor_theme_box(thm, "ProfileNavButton", "hover_pressed",
+		Color(af.r, af.g, af.b, 0.18 if light else 0.22), Color(af.r, af.g, af.b, 0.65), zero)
+	_recolor_theme_box(thm, "ProfileNavButton", "focus", zero, Color(af.r, af.g, af.b, 0.80), zero)
+	_recolor_theme_item(thm, "ProfileNavButton", "icon_normal_color", gs)
+	_recolor_theme_item(thm, "ProfileNavButton", "icon_hover_color", at)
+	_recolor_theme_item(thm, "ProfileNavButton", "icon_pressed_color", at)
+	_recolor_theme_item(thm, "ProfileNavButton", "icon_focus_color", at)
+	var pl_normal := _glass_input_box_colors("normal", light, af)
+	var pl_focus := _glass_input_box_colors("focus", light, af)
+	_recolor_theme_box(thm, "PlayerLineEdit", "normal", pl_normal[0], pl_normal[1], zero)
+	_recolor_theme_box(thm, "PlayerLineEdit", "read_only", pl_normal[0], pl_normal[1], zero)
+	_recolor_theme_box(thm, "PlayerLineEdit", "focus", pl_focus[0], pl_focus[1], zero)
+	_recolor_theme_item(thm, "PlayerLineEdit", "font_color", gp)
+	_recolor_theme_item(thm, "PlayerLineEdit", "font_placeholder_color", gd)
+	_recolor_theme_item(thm, "PlayerLineEdit", "caret_color", at)
+	_recolor_theme_item(thm, "PlayerLineEdit", "selection_color", Color(af.r, af.g, af.b, 0.28))
+
+	# 商店工具条 / 标签页 / 搜索框 / 分页框
+	var store_btn_border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.15)
+	var store_n_bg := Color(1, 1, 1, 0.34) if light else Color(0.031, 0.035, 0.051, 0.32)
+	var store_h_bg := Color(1, 1, 1, 0.50) if light else Color(0.031, 0.035, 0.051, 0.42)
+	for t in ["StoreGlassButton", "StoreTabButton"]:
+		_recolor_theme_box(thm, t, "normal", store_n_bg, store_btn_border, zero)
+		_recolor_theme_box(thm, t, "disabled", store_n_bg, store_btn_border, zero)
+		_recolor_theme_box(thm, t, "hover", store_h_bg, Color(af.r, af.g, af.b, 0.75), zero)
+		_recolor_theme_box(thm, t, "pressed", btn_press_bg, Color(af.r, af.g, af.b, 0.75), zero)
+		_recolor_theme_box(thm, t, "hover_pressed", btn_press_bg, Color(af.r, af.g, af.b, 0.75), zero)
+		_recolor_theme_box(thm, t, "focus", zero, af, zero)
+		_recolor_theme_item(thm, t, "icon_hover_color", gp)
+		_recolor_theme_item(thm, t, "icon_pressed_color", at)
+		_recolor_theme_item(thm, t, "icon_hover_pressed_color", at)
+		_recolor_theme_item(thm, t, "icon_focus_color", gp)
+		_recolor_theme_item(thm, t, "icon_disabled_color", gd)
+	_recolor_theme_item(thm, "StoreGlassButton", "font_color", gp)
+	_recolor_theme_item(thm, "StoreGlassButton", "font_hover_color", gp)
+	_recolor_theme_item(thm, "StoreGlassButton", "font_focus_color", gp)
+	_recolor_theme_item(thm, "StoreGlassButton", "font_pressed_color", at)
+	_recolor_theme_item(thm, "StoreGlassButton", "font_hover_pressed_color", at)
+	_recolor_theme_item(thm, "StoreGlassButton", "icon_normal_color", gs)
+	_recolor_theme_item(thm, "StoreTabButton", "font_color", gs)
+	_recolor_theme_item(thm, "StoreTabButton", "font_hover_color", gp)
+	_recolor_theme_item(thm, "StoreTabButton", "font_focus_color", gp)
+	_recolor_theme_item(thm, "StoreTabButton", "font_pressed_color", at)
+	_recolor_theme_item(thm, "StoreTabButton", "font_hover_pressed_color", at)
+	_recolor_theme_item(thm, "StoreTabButton", "icon_normal_color", gs)
+
+	var store_search_bg := Color(1, 1, 1, 0.42) if light else Color(0.031, 0.035, 0.051, 0.36)
+	var store_search_border := Color(0.05, 0.06, 0.1, 0.18) if light else Color(1, 1, 1, 0.16)
+	for t in ["StoreSearchEdit", "StorePagerEdit"]:
+		_recolor_theme_box(thm, t, "normal", store_search_bg, store_search_border, zero)
+		_recolor_theme_box(thm, t, "read_only", store_search_bg, store_search_border, zero)
+		_recolor_theme_box(thm, t, "focus", store_search_bg, Color(af.r, af.g, af.b, 0.75), zero)
+		_recolor_theme_item(thm, t, "font_color", gp)
+		_recolor_theme_item(thm, t, "caret_color", af)
+		_recolor_theme_item(thm, t, "selection_color", Color(af.r, af.g, af.b, 0.35))
+	_recolor_theme_item(thm, "StoreSearchEdit", "font_placeholder_color", gd)
+	_recolor_theme_item(thm, "StorePagerEdit", "font_uneditable_color", gs)
+
+	# 商店卡片下载按钮（StoreSongCard / StoreCategoryCard）
+	var store_dl_keys := {"Idle": "violet", "Busy": "violet", "Done": "cyan", "Error": "pink"}
+	for prefix in ["StoreDownloadButton", "StoreCategoryDownloadButton"]:
+		for st in store_dl_keys:
+			var dl_key: String = store_dl_keys[st]
+			var dl_acc := GlassStyle.accent_fill(dl_key)
+			var dl_acc_text := GlassStyle.accent_text(dl_key)
+			var dl_type: String = prefix + st
+			var dl_border := Color(dl_acc.r, dl_acc.g, dl_acc.b, 0.62)
+			var dl_border_hi := Color(dl_acc.r, dl_acc.g, dl_acc.b, 0.90)
+			_recolor_theme_box(thm, dl_type, "normal",
+				Color(dl_acc.r, dl_acc.g, dl_acc.b, 0.22 if light else 0.20), dl_border, zero)
+			_recolor_theme_box(thm, dl_type, "hover",
+				Color(dl_acc.r, dl_acc.g, dl_acc.b, 0.34 if light else 0.32), dl_border_hi, zero)
+			_recolor_theme_box(thm, dl_type, "pressed",
+				Color(dl_acc.r, dl_acc.g, dl_acc.b, 0.44), dl_border_hi, zero)
+			_recolor_theme_box(thm, dl_type, "hover_pressed",
+				Color(dl_acc.r, dl_acc.g, dl_acc.b, 0.44), dl_border_hi, zero)
+			_recolor_theme_box(thm, dl_type, "focus", zero, dl_acc, zero)
+			for ckey in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+				_recolor_theme_item(thm, dl_type, ckey, dl_acc_text)
+			_recolor_theme_item(thm, dl_type, "icon_disabled_color", gd)
+
+	# 列表行边框 / 列表标签 / 评论头像
+	var asrc := GlassStyle.accent_source("violet")
+	var row_border := Color(0.05, 0.06, 0.1, 0.18) if light else Color(1, 1, 1, 0.18)
+	var row_fill := Color(1, 1, 1, 0.16) if light else Color(1, 1, 1, 0.05)
+	var row_fill_hi := Color(asrc.r, asrc.g, asrc.b, 0.16 if light else 0.10)
+	var row_shadow := Color(0, 0, 0, 0.14 if light else 0.28)
+	var row_shadow_hover := Color(asrc.r, asrc.g, asrc.b, 0.25)
+	var row_shadow_press := Color(asrc.r, asrc.g, asrc.b, 0.38)
+	for t in ["AlbumRow", "SongRow", "SortedMidiRow"]:
+		_recolor_theme_box(thm, t, "normal", row_fill, row_border, row_shadow)
+		_recolor_theme_box(thm, t, "hover", row_fill_hi, Color(asrc.r, asrc.g, asrc.b, 0.72), row_shadow_hover)
+		_recolor_theme_box(thm, t, "pressed", row_fill_hi, asrc, row_shadow_press)
+		_recolor_theme_box(thm, t, "hover_pressed", row_fill_hi, asrc, row_shadow_press)
+		_recolor_theme_box(thm, t, "focus", zero, asrc, zero)
+	_recolor_theme_box(thm, "AlbumRow", "pressed", row_fill, asrc, row_shadow_press)
+	_recolor_theme_box(thm, "AlbumRow", "hover_pressed", row_fill, asrc, row_shadow_press)
+	_recolor_theme_box(thm, "AlbumAbbr", "normal",
+		Color(0.04, 0.04, 0.08, 0.60) if light else Color(0.02, 0.02, 0.03, 0.52),
+		Color(1, 1, 1, 0.26), Color(0, 0, 0, 0.25))
+	_recolor_theme_box(thm, "SortedMidiDataBadge", "normal",
+		Color(0.04, 0.04, 0.08, 0.38) if light else Color(0.02, 0.02, 0.03, 0.30),
+		Color(1, 1, 1, 0.18), Color(0, 0, 0, 0.24))
+	_recolor_theme_box(thm, "SortedMidiStatusBadge", "normal",
+		Color(asrc.r, asrc.g, asrc.b, 0.22 if light else 0.18),
+		Color(asrc.r, asrc.g, asrc.b, 0.72), zero)
+	_recolor_theme_item(thm, "SortedMidiStatusBadge", "font_color", asrc.lightened(0.18))
+
+	var midi_border := Color(af.r, af.g, af.b, 0.85)
+	_recolor_theme_box(thm, "MidiRow", "normal", zero, Color(1, 1, 1, 0.18), zero)
+	_recolor_theme_box(thm, "MidiRow", "hover", zero, Color(af.r, af.g, af.b, 0.60), zero)
+	_recolor_theme_box(thm, "MidiRow", "pressed", Color(af.r, af.g, af.b, 0.12), midi_border, zero)
+	_recolor_theme_box(thm, "MidiRow", "hover_pressed", Color(af.r, af.g, af.b, 0.12), midi_border, zero)
+	_recolor_theme_box(thm, "MidiRow", "focus", zero, midi_border, zero)
+
+	var score_shadow := Color(0, 0, 0, 0.14)
+	_recolor_theme_box(thm, "ScoreRow", "normal",
+		Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.46),
+		Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.16), score_shadow)
+	_recolor_theme_box(thm, "ScoreRow", "hover",
+		Color(1, 1, 1, 0.68) if light else Color(0.031, 0.035, 0.051, 0.56),
+		Color(af.r, af.g, af.b, 0.65), score_shadow)
+	_recolor_theme_box(thm, "ScoreRow", "pressed",
+		Color(af.r, af.g, af.b, 0.16 if light else 0.20), midi_border, score_shadow)
+	_recolor_theme_box(thm, "ScoreRow", "hover_pressed",
+		Color(af.r, af.g, af.b, 0.16 if light else 0.20), midi_border, score_shadow)
+	_recolor_theme_box(thm, "ScoreRow", "focus", zero, midi_border, score_shadow)
+
+	_recolor_theme_box(thm, "CommentAvatar", "panel", zero, Color(af.r, af.g, af.b, 0.65), zero)
+	_recolor_theme_box(thm, "CommentCard", "panel",
+		Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.44),
+		border_card,
+		Color(0, 0, 0, 0.14 if light else 0.32))
+	_recolor_theme_item(thm, "CommentLikeButton", "font_color", gs)
+	_recolor_theme_item(thm, "CommentLikeButton", "font_hover_color", at)
+	_recolor_theme_item(thm, "CommentLikeButton", "font_pressed_color", at)
+	_recolor_theme_item(thm, "CommentLikeButton", "font_disabled_color", gd)
+	_recolor_theme_item(thm, "CommentLikeButton", "icon_normal_color", gs)
+	_recolor_theme_item(thm, "CommentLikeButton", "icon_pressed_color", at)
+
+	# 谱面详情选项面板、评论点赞/点踩与输入区
+	_recolor_theme_box(thm, "OptionPanelGlass", "panel",
+		Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.48),
+		Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.16),
+		Color(0, 0, 0, 0.16 if light else 0.36))
+	var opt_tab_border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.14)
+	_recolor_theme_box(thm, "OptionTabButton", "normal",
+		Color(1, 1, 1, 0.12) if light else Color(1, 1, 1, 0.04), opt_tab_border, zero)
+	_recolor_theme_box(thm, "OptionTabButton", "hover",
+		Color(1, 1, 1, 0.30) if light else Color(1, 1, 1, 0.09), opt_tab_border, zero)
+	_recolor_theme_box(thm, "OptionTabButton", "pressed",
+		Color(af.r, af.g, af.b, 0.20 if light else 0.24), Color(af.r, af.g, af.b, 0.55), zero)
+	_recolor_theme_box(thm, "OptionTabButton", "hover_pressed",
+		Color(af.r, af.g, af.b, 0.20 if light else 0.24), Color(af.r, af.g, af.b, 0.55), zero)
+	_recolor_theme_box(thm, "OptionTabButton", "focus", zero, Color(af.r, af.g, af.b, 0.8), zero)
+	_recolor_theme_item(thm, "OptionTabButton", "icon_normal_color", gs)
+	_recolor_theme_item(thm, "OptionTabButton", "icon_hover_color", gp)
+	_recolor_theme_item(thm, "OptionTabButton", "icon_pressed_color", at)
+	_recolor_theme_item(thm, "OptionTabButton", "icon_hover_pressed_color", at)
+	_recolor_theme_item(thm, "OptionTabButton", "icon_focus_color", at)
+	var opt_sel_glass := Color(1, 1, 1, 0.45) if light else Color(0.031, 0.035, 0.051, 0.40)
+	var opt_sel_border := Color(0.05, 0.06, 0.1, 0.18) if light else Color(1, 1, 1, 0.18)
+	var opt_sel_hover := Color(1, 1, 1, 0.65) if light else Color(1, 1, 1, 0.10)
+	_recolor_theme_box(thm, "OptionSelectButton", "normal", opt_sel_glass, opt_sel_border, zero)
+	_recolor_theme_box(thm, "OptionSelectButton", "hover", opt_sel_hover, Color(af.r, af.g, af.b, 0.55), zero)
+	_recolor_theme_box(thm, "OptionSelectButton", "pressed",
+		Color(af.r, af.g, af.b, 0.22 if light else 0.26), opt_sel_border, zero)
+	_recolor_theme_box(thm, "OptionSelectButton", "disabled",
+		Color(opt_sel_glass.r, opt_sel_glass.g, opt_sel_glass.b, opt_sel_glass.a * 0.7),
+		Color(opt_sel_border.r, opt_sel_border.g, opt_sel_border.b, opt_sel_border.a * 0.6), zero)
+	_recolor_theme_box(thm, "OptionSelectButton", "focus", zero, Color(af.r, af.g, af.b, 0.8), zero)
+	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+		_recolor_theme_item(thm, "OptionSelectButton", key, gp)
+	_recolor_theme_item(thm, "OptionSelectButton", "font_disabled_color", Color(gp.r, gp.g, gp.b, 0.65))
+	var comment_action_border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.16)
+	_recolor_theme_box(thm, "CommentActionButton", "normal",
+		Color(1, 1, 1, 0.30) if light else Color(1, 1, 1, 0.07), comment_action_border,
+		Color(0, 0, 0, 0.12) if light else Color(0, 0, 0, 0.28))
+	_recolor_theme_box(thm, "CommentActionButton", "hover",
+		Color(1, 1, 1, 0.42) if light else Color(1, 1, 1, 0.11),
+		Color(af.r, af.g, af.b, 0.65), zero)
+	_recolor_theme_box(thm, "CommentActionButton", "pressed",
+		Color(af.r, af.g, af.b, 0.25 if light else 0.30),
+		Color(af.r, af.g, af.b, 0.8), zero)
+	_recolor_theme_box(thm, "CommentActionButton", "disabled",
+		Color(1, 1, 1, 0.18) if light else Color(1, 1, 1, 0.04),
+		comment_action_border, zero)
+	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+		_recolor_theme_item(thm, "CommentActionButton", key, gp)
+	_recolor_theme_item(thm, "CommentActionButton", "font_focus_color", at)
+	_recolor_theme_item(thm, "CommentActionButton", "font_disabled_color", gd)
+	_recolor_theme_item(thm, "CommentActionButton", "icon_normal_color", gp)
+	_recolor_theme_item(thm, "CommentActionButton", "icon_hover_color", at)
+	_recolor_theme_item(thm, "CommentActionButton", "icon_pressed_color", at)
+
+## 刷新日志面板 / 通知横幅 / 音轨页 / 乐器菜单等组件变体（MainTheme.tres 内定义）随主题与明暗变化的颜色
+func _refresh_component_variants(thm: Theme) -> void:
+	var light := _appearance == "light"
+	var gp := GlassStyle.text_primary()
+	var gs := GlassStyle.text_secondary()
+	var gd := GlassStyle.text_dim()
+	var af := GlassStyle.accent_fill("violet")
+	var at := GlassStyle.accent_text("violet")
+	var zero := Color(0, 0, 0, 0)
+	var border_col := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.16)
+
+	_recolor_theme_box(thm, "LogConsolePanel", "panel",
+		Color(1, 1, 1, 0.86) if light else Color(0.031, 0.035, 0.051, 0.88), border_col,
+		Color(0, 0, 0, 0.2 if light else 0.45))
+	_recolor_theme_box(thm, "LogConsoleHeader", "panel",
+		Color(0.05, 0.06, 0.1, 0.04) if light else Color(1, 1, 1, 0.04), zero, zero)
+	_recolor_theme_box(thm, "LogConsoleBodyPanel", "panel",
+		Color(1, 1, 1, 0.48) if light else Color(0.031, 0.035, 0.051, 0.46), border_col, zero)
+
+	var p := get_color("primary")
+	_recolor_theme_box(thm, "LogConsoleBadge", "normal", Color(p.r, p.g, p.b, 0.14),
+		Color(p.r, p.g, p.b, 0.35), zero)
+	_recolor_theme_item(thm, "LogConsoleBadge", "font_color",
+		get_color("primary_dark") if light else get_color("primary_light"))
+	_recolor_theme_box(thm, "LogConsoleKeyHint", "normal",
+		Color(1, 1, 1, 0.42 if light else 0.08), border_col, zero)
+	_recolor_theme_item(thm, "LogConsoleKeyHint", "font_color", get_color("text_dim"))
+
+	var le_normal := _glass_input_box_colors("normal", light, af)
+	var le_focus := _glass_input_box_colors("focus", light, af)
+	_recolor_theme_box(thm, "LogConsoleSearchEdit", "normal", le_normal[0], le_normal[1], zero)
+	_recolor_theme_box(thm, "LogConsoleSearchEdit", "read_only", le_normal[0], le_normal[1], zero)
+	_recolor_theme_box(thm, "LogConsoleSearchEdit", "focus", le_focus[0], le_focus[1], zero)
+	_recolor_theme_item(thm, "LogConsoleSearchEdit", "font_color", gp)
+	_recolor_theme_item(thm, "LogConsoleSearchEdit", "font_placeholder_color", gd)
+	_recolor_theme_item(thm, "LogConsoleSearchEdit", "caret_color", at)
+	_recolor_theme_item(thm, "LogConsoleSearchEdit", "selection_color", Color(af.r, af.g, af.b, 0.28))
+
+	var text_secondary := get_color("text_secondary")
+	var filter_tones := {
+		"LogFilterDebug": Color(text_secondary.r, text_secondary.g, text_secondary.b, 0.85),
+		"LogFilterInfo": get_color("info"),
+		"LogFilterWarning": get_color("warning"),
+		"LogFilterError": get_color("danger"),
+	}
+	for t in filter_tones.keys():
+		var tone: Color = filter_tones[t]
+		var idle_bg := Color(tone.r, tone.g, tone.b, 0.0 if light else 0.05)
+		var active_bg := Color(tone.r, tone.g, tone.b, 0.22 if light else 0.16)
+		_recolor_theme_box(thm, t, "normal", idle_bg, Color(tone.r, tone.g, tone.b, 0.28), zero)
+		_recolor_theme_box(thm, t, "hover", idle_bg, Color(tone.r, tone.g, tone.b, 0.28), zero)
+		_recolor_theme_box(thm, t, "pressed", active_bg, Color(tone.r, tone.g, tone.b, 0.70), zero)
+		_recolor_theme_box(thm, t, "hover_pressed", active_bg, Color(tone.r, tone.g, tone.b, 0.70), zero)
+		for key in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+			_recolor_theme_item(thm, t, key, tone)
+
+	_recolor_theme_box(thm, "NotificationBannerPanel", "panel",
+		Color(1, 1, 1, 0.82) if light else Color(0.031, 0.035, 0.051, 0.84), border_col,
+		Color(0, 0, 0, 0.16 if light else 0.35))
+	_recolor_theme_item(thm, "NotificationBannerButton", "font_color", gp)
+	_recolor_theme_item(thm, "NotificationBannerButton", "font_hover_color", at)
+	_recolor_theme_item(thm, "NotificationBannerButton", "font_pressed_color", at)
+	_recolor_theme_item(thm, "NotificationBannerButton", "font_focus_color", gp)
+	_recolor_theme_item(thm, "NotificationBannerButton", "icon_normal_color", af)
+	_recolor_theme_item(thm, "NotificationBannerButton", "icon_hover_color", at)
+	_recolor_theme_item(thm, "NotificationBannerButton", "icon_pressed_color", at)
+
+	var pte_readonly := _glass_input_box_colors("read_only", light, af)
+	_recolor_theme_box(thm, "PopupTextEdit", "normal", le_normal[0], le_normal[1], zero)
+	_recolor_theme_box(thm, "PopupTextEdit", "read_only", pte_readonly[0], pte_readonly[1], zero)
+	_recolor_theme_box(thm, "PopupTextEdit", "focus", le_focus[0], le_focus[1], zero)
+	_recolor_theme_item(thm, "PopupTextEdit", "font_color", gp)
+	_recolor_theme_item(thm, "PopupTextEdit", "font_placeholder_color", gd)
+	_recolor_theme_item(thm, "PopupTextEdit", "font_readonly_color", gd)
+	_recolor_theme_item(thm, "PopupTextEdit", "caret_color", at)
+	_recolor_theme_item(thm, "PopupTextEdit", "selection_color", Color(af.r, af.g, af.b, 0.28))
+
+	_recolor_theme_box(thm, "ScoreDetailCard", "panel",
+		Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.52), border_col, zero)
+
+	_recolor_theme_box(thm, "TrackGlassPanel", "panel",
+		Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.48), border_col,
+		Color(0, 0, 0, 0.16 if light else 0.38))
+	_recolor_theme_box(thm, "TrackNoteFlowPanel", "panel",
+		Color(1, 1, 1, 0.42) if light else Color(0.031, 0.035, 0.051, 0.30), border_col, zero)
+	_recolor_theme_box(thm, "TrackNoteCounterPanel", "panel",
+		Color(1, 1, 1, 0.42) if light else Color(0.031, 0.035, 0.051, 0.30), border_col,
+		Color(0, 0, 0, 0.14 if light else 0.32))
+
+	_recolor_theme_box(thm, "TrackExpandButton", "normal", zero, zero, zero)
+	_recolor_theme_box(thm, "TrackExpandButton", "hover", zero, Color(af.r, af.g, af.b, 0.65), zero)
+	_recolor_theme_box(thm, "TrackExpandButton", "hover_pressed", zero, Color(af.r, af.g, af.b, 0.65), zero)
+	_recolor_theme_box(thm, "TrackExpandButton", "pressed", zero, zero, zero)
+	var expand_pressed: StyleBoxFlat = _theme_box(thm, "TrackExpandButton", "pressed") as StyleBoxFlat
+	if expand_pressed != null:
+		expand_pressed.border_color = Color(af.r, af.g, af.b, 0.45)
+	else:
+		GLogger.error("主题缺少样式盒: TrackExpandButton/pressed", "ThemeManager")
+
+	var danger := get_color("danger")
+	var vocal_shadow := Color(0, 0, 0, 0.14 if light else 0.30)
+	_recolor_theme_box(thm, "TrackVocalEnableButton", "normal",
+		Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.48), border_col, vocal_shadow)
+	_recolor_theme_box(thm, "TrackVocalEnableButton", "hover",
+		Color(1, 1, 1, 0.66) if light else Color(1, 1, 1, 0.10), Color(af.r, af.g, af.b, 0.55), vocal_shadow)
+	_recolor_theme_box(thm, "TrackVocalEnableButton", "pressed",
+		Color(danger.r, danger.g, danger.b, 0.92),
+		Color(danger.r, danger.g, danger.b, 0.9).lightened(0.25), vocal_shadow)
+	_recolor_theme_box(thm, "TrackVocalEnableButton", "hover_pressed",
+		Color(danger.r, danger.g, danger.b, 0.96).lightened(0.12),
+		Color(danger.r, danger.g, danger.b, 0.9).lightened(0.35), vocal_shadow)
+	_recolor_theme_item(thm, "TrackVocalEnableButton", "font_color", gp)
+	_recolor_theme_item(thm, "TrackVocalEnableButton", "font_hover_color", gp)
+	_recolor_theme_item(thm, "TrackVocalEnableButton", "font_focus_color", gp)
+	_recolor_theme_item(thm, "TrackVocalEnableButton", "font_pressed_color", Color.WHITE)
+	_recolor_theme_item(thm, "TrackVocalEnableButton", "font_hover_pressed_color", Color.WHITE)
+
+	_recolor_theme_box(thm, "TrackLatencyEdit", "normal",
+		Color(1, 1, 1, 0.45) if light else Color(1, 1, 1, 0.07), border_col, zero)
+	_recolor_theme_box(thm, "TrackLatencyEdit", "focus",
+		Color(1, 1, 1, 0.45) if light else Color(1, 1, 1, 0.07), Color(af.r, af.g, af.b, 0.8), zero)
+	_recolor_theme_item(thm, "TrackLatencyEdit", "font_color", gp)
+	_recolor_theme_item(thm, "TrackLatencyEdit", "caret_color", at)
+
+	_recolor_theme_box(thm, "TrackSlider", "slider",
+		Color(0.05, 0.06, 0.1, 0.14) if light else Color(1, 1, 1, 0.12), zero, zero)
+	_recolor_theme_box(thm, "TrackSlider", "grabber_area", af, zero, zero)
+	_recolor_theme_box(thm, "TrackSlider", "grabber_area_highlight", af.lightened(0.12), zero, zero)
+
+	_recolor_theme_box(thm, "InstrumentMenu", "panel",
+		Color(1, 1, 1, 0.92) if light else Color(0.055, 0.060, 0.085, 0.96),
+		Color(0.05, 0.06, 0.1, 0.18) if light else Color(1, 1, 1, 0.16),
+		Color(0, 0, 0, 0.18 if light else 0.42))
+	_recolor_theme_box(thm, "InstrumentMenu", "hover",
+		Color(af.r, af.g, af.b, 0.20 if light else 0.26), zero, zero)
+	_recolor_theme_item(thm, "InstrumentMenu", "font_color", gp)
+	_recolor_theme_item(thm, "InstrumentMenu", "font_hover_color", gp)
+	_recolor_theme_item(thm, "InstrumentMenu", "font_disabled_color", gd)
+	_recolor_theme_item(thm, "InstrumentMenu", "font_accelerator_color", gs)
+
+## 刷新弹窗主题中新增的 Popup* 变体颜色
+func _refresh_popup_variants(thm: Theme) -> void:
+	var light := _appearance == "light"
+	var gp := GlassStyle.text_primary()
+	var gd := GlassStyle.text_dim()
+	var af := GlassStyle.accent_fill("violet")
+	var at := GlassStyle.accent_text("violet")
+	var zero := Color(0, 0, 0, 0)
+	_recolor_theme_box(thm, "PopupWindowBG", "panel", Color(1, 1, 1, 0.80) if light else Color(0.031, 0.035, 0.051, 0.86), Color(0.05, 0.06, 0.1, 0.18) if light else Color(1, 1, 1, 0.16), Color(0, 0, 0, 0.22 if light else 0.45))
+	_recolor_theme_box(thm, "PopupAccentBar", "panel", af, zero, zero)
+	_recolor_theme_box(thm, "PopupHeaderLine", "panel", Color(0.05, 0.06, 0.1, 0.14) if light else Color(1, 1, 1, 0.12), zero, zero)
+
+	var ghost_border := Color(0.05, 0.06, 0.1, 0.18) if light else Color(1, 1, 1, 0.15)
+	for t in ["PopupButtonGhost", "PopupButtonToggle"]:
+		_recolor_theme_box(thm, t, "normal", Color(1, 1, 1, 0.34) if light else Color(1, 1, 1, 0.06), ghost_border, zero)
+		_recolor_theme_box(thm, t, "hover", Color(1, 1, 1, 0.56) if light else Color(1, 1, 1, 0.11), af, zero)
+		_recolor_theme_box(thm, t, "pressed", Color(af.r, af.g, af.b, 0.20 if light else 0.24), af, zero)
+		_recolor_theme_box(thm, t, "focus", zero, af, zero)
+	_recolor_theme_box(thm, "PopupButtonToggle", "hover_pressed", Color(af.r, af.g, af.b, 0.26 if light else 0.30), af, zero)
+	_recolor_theme_item(thm, "PopupButtonGhost", "font_color", gp)
+	_recolor_theme_item(thm, "PopupButtonGhost", "font_hover_color", af)
+	_recolor_theme_item(thm, "PopupButtonGhost", "font_focus_color", gp)
+	_recolor_theme_item(thm, "PopupButtonGhost", "font_pressed_color", af)
+	_recolor_theme_item(thm, "PopupButtonGhost", "icon_normal_color", gp)
+	_recolor_theme_item(thm, "PopupButtonGhost", "icon_hover_color", af)
+	_recolor_theme_item(thm, "PopupButtonGhost", "icon_pressed_color", af)
+	_recolor_theme_item(thm, "PopupButtonGhost", "icon_focus_color", gp)
+	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		_recolor_theme_item(thm, "PopupButtonToggle", key, gp)
+	_recolor_theme_item(thm, "PopupButtonToggle", "icon_normal_color", gp)
+	_recolor_theme_item(thm, "PopupButtonToggle", "icon_hover_color", af)
+	_recolor_theme_item(thm, "PopupButtonToggle", "icon_pressed_color", gp)
+	_recolor_theme_item(thm, "PopupButtonToggle", "icon_focus_color", gp)
+
+	var le_normal := _glass_input_box_colors("normal", light, af)
+	var le_focus := _glass_input_box_colors("focus", light, af)
+	_recolor_theme_box(thm, "PopupLineEdit", "normal", le_normal[0], le_normal[1], zero)
+	_recolor_theme_box(thm, "PopupLineEdit", "read_only", le_normal[0], le_normal[1], zero)
+	_recolor_theme_box(thm, "PopupLineEdit", "focus", le_focus[0], le_focus[1], zero)
+	_recolor_theme_item(thm, "PopupLineEdit", "font_color", gp)
+	_recolor_theme_item(thm, "PopupLineEdit", "font_uneditable_color", Color(gp.r, gp.g, gp.b, 0.55))
+	_recolor_theme_item(thm, "PopupLineEdit", "font_placeholder_color", gd)
+	_recolor_theme_item(thm, "PopupLineEdit", "caret_color", at)
+	_recolor_theme_item(thm, "PopupLineEdit", "selection_color", Color(af.r, af.g, af.b, 0.28))
+
+	_recolor_theme_box(thm, "PopupOptionButton", "normal", le_normal[0], le_normal[1], zero)
+	_recolor_theme_box(thm, "PopupOptionButton", "hover", Color(1, 1, 1, 0.56) if light else Color(1, 1, 1, 0.11), af, zero)
+	_recolor_theme_box(thm, "PopupOptionButton", "pressed", Color(af.r, af.g, af.b, 0.18 if light else 0.22), af, zero)
+	_recolor_theme_box(thm, "PopupOptionButton", "focus", le_focus[0], le_focus[1], zero)
+	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		_recolor_theme_item(thm, "PopupOptionButton", key, gp)
+	_recolor_theme_item(thm, "PopupOptionButton", "font_disabled_color", gd)
+
+	var picker_border := Color(0.05, 0.06, 0.1, 0.30) if light else Color(1, 1, 1, 0.28)
+	_recolor_theme_box(thm, "PopupColorPicker", "normal", zero, picker_border, zero)
+	_recolor_theme_box(thm, "PopupColorPicker", "disabled", zero, picker_border, zero)
+	_recolor_theme_box(thm, "PopupColorPicker", "hover", zero, af, zero)
+	_recolor_theme_box(thm, "PopupColorPicker", "pressed", zero, af, zero)
+	_recolor_theme_box(thm, "PopupColorPicker", "focus", le_focus[0], le_focus[1], zero)
 
 func _refresh_theme_colors_impl(thm: Theme) -> void:
 	var p := get_color("primary")
@@ -1312,6 +2130,7 @@ func _refresh_theme_colors_impl(thm: Theme) -> void:
 	# 原先这些字色散落在 StoreView / ResourceView / ChartDetailPanel / 卡片脚本里逐个 override，
 	# 现在一处定义，节点只在 tscn 挂 variation 名字。
 	tmp.set_color("font_color", "LabelMuted", get_color("text_secondary") if is_light else get_color("text_dim"))
+	tmp.set_color("font_color", "LabelDim", get_color("text_dim"))
 	tmp.set_color("font_color", "LabelSecondary", get_color("text_secondary"))
 	tmp.set_color("font_color", "LabelAccent", get_color("primary_dark") if is_light else get_color("primary_light"))
 	tmp.set_color("font_color", "LabelOnAccent", Color.WHITE)
@@ -1394,54 +2213,15 @@ func _refresh_theme_colors_impl(thm: Theme) -> void:
 			tmp.set_color(c, t, Color.WHITE)
 		tmp.set_color("font_disabled_color", t, dl_disabled_text)
 		tmp.set_color("icon_disabled_color", t, dl_disabled_text)
-	# 卡片 / 列表项变体：样式盒几何已经搬进 MainTheme.tres（原先散在各卡片的 .tscn 里），
-	# 这里只刷颜色，各卡片原本的 alpha 语义原样保留。
-	# 它们都是池化列表项 —— N 个实例共用主题里这一份实例，所以一处写入即全省生效，
-	# 池化脚本的 apply_theme 里不再需要「共享样式盒写前比对」那套逻辑。
-	var card_states := [
-		["normal", surface_high, 0.94, border, 0.85],
-		["hover", surface_hover, 0.98, p, 0.85],
-		["pressed", surface_low, 1.0, pl, 0.85],
-	]
-	for t in ["ButtonCardLarge", "ButtonCardCompact"]:
-		for s in card_states:
-			var csb := _theme_box(thm, t, s[0])
-			csb.bg_color = _tint_keep_alpha(s[1], s[2])
-			csb.border_color = _tint_keep_alpha(s[3], s[4])
-		var focus_box := _theme_box(thm, t, "focus")
-		focus_box.border_color = _tint_keep_alpha(accent, 0.9)
-		focus_box.shadow_color = Color(p.r, p.g, p.b, 0.35)
-
-	# 下载管理行：常态近乎透明，靠悬停 / 按下浮现
-	var row_states := [
-		["normal", surface, 0.42, border_soft, 0.55],
-		["hover", surface_hover, 0.7, p, 0.55],
-		["pressed", surface_low, 0.9, p, 0.55],
-	]
-	for s in row_states:
-		var dsb := _theme_box(thm, "ButtonRowDownload", s[0])
-		dsb.bg_color = _tint_keep_alpha(s[1], s[2])
-		dsb.border_color = _tint_keep_alpha(s[3], s[4])
-	_theme_box(thm, "ButtonRowDownload", "focus").border_color = _tint_keep_alpha(accent, 0.9)
-
-	# 待操作行：底色更淡，三态描边统一用弱边框
-	for s in [["normal", surface, 0.25], ["hover", surface_hover, 0.65], ["pressed", surface_low, 0.9]]:
-		var psb := _theme_box(thm, "ButtonRowPending", s[0])
-		psb.bg_color = _tint_keep_alpha(s[1], s[2])
-		psb.border_color = _tint_keep_alpha(border_soft, 0.6)
-	_theme_box(thm, "ButtonRowPending", "focus").border_color = accent
-
-	# 封面框：浅色模式比卡片深一档，白底上白色音符预览才看得见
-	var cover_bg := surface_high if is_light else surface_low
-	for t in ["PanelCardCover", "PanelCardCoverCompact"]:
-		var cover_box := _theme_box(thm, t, "panel")
-		cover_box.bg_color = cover_bg
-		cover_box.border_color = border
-	_theme_box(thm, "PanelCardSelected", "panel").border_color = _tint_keep_alpha(accent, 0.95)
-	_theme_box(thm, "LabelCardBadge", "normal").bg_color = _tint_keep_alpha(pd, 0.9)
+	# 卡片 / 列表项 / GlassStyle 变体：几何收在 MainTheme.tres，这里按当前主题刷色
+	_refresh_glass_variants(thm)
+	_refresh_component_variants(thm)
 	var record_box := _theme_box(thm, "PanelRecordRow", "panel")
 	record_box.bg_color = surface_high
 	record_box.border_color = border_soft
+	var record_box_container := _theme_box(thm, "PanelRecordRowContainer", "panel")
+	record_box_container.bg_color = surface_high
+	record_box_container.border_color = border_soft
 	var comment_box := _theme_box(thm, "PanelContainerCommentCard", "panel")
 	comment_box.bg_color = _tint_keep_alpha(surface_high, 0.9)
 	comment_box.border_color = border_soft

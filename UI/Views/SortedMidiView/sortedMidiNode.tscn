@@ -1,6 +1,5 @@
 [gd_scene format=3 uid="uid://ddhnyragi1haf"]
 
-[ext_resource type="Theme" uid="uid://cm3mry6cxo28t" path="res://UI/Theme/BtnTheme/ListBtn-ColorBorder.tres" id="1_aaj07"]
 [ext_resource type="Script" uid="uid://c4gjvjg4gl57p" path="res://UI/Views/SortedMidiView/SortedMidiListItem.gd" id="1_sx7kd"]
 
 [node name="MidiNode" type="Button" unique_id=1823057639]
@@ -11,7 +10,7 @@ size_flags_horizontal = 0
 size_flags_vertical = 0
 offset_transform_enabled = true
 mouse_filter = 1
-theme = ExtResource("1_aaj07")
+theme_type_variation = &"SortedMidiRow"
 toggle_mode = true
 script = ExtResource("1_sx7kd")
 metadata/index = 0
@@ -42,13 +41,13 @@ expand_mode = 5
 stretch_mode = 6
 
 [node name="Data" type="Label" parent="." unique_id=2008931109]
+theme_type_variation = &"SortedMidiDataBadge"
 layout_mode = 0
 offset_left = 14.0
 offset_top = 5.0
 offset_right = 432.0
 offset_bottom = 26.0
 mouse_filter = 2
-theme_override_colors/font_color = Color(0.96, 0.96, 0.98, 1)
 theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.75)
 theme_override_constants/shadow_outline_size = 4
 theme_override_constants/shadow_offset_x = 0
@@ -97,6 +96,7 @@ text = "Midi Author"
 vertical_alignment = 1
 
 [node name="Status" type="Label" parent="MidiName" unique_id=1694469925]
+theme_type_variation = &"SortedMidiStatusBadge"
 layout_mode = 1
 anchors_preset = -1
 anchor_left = 1.0
@@ -109,7 +109,6 @@ offset_right = 0.0
 offset_bottom = -2.0
 grow_horizontal = 0
 grow_vertical = 0
-theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_font_sizes/font_size = 15
 text = "Pending"
 horizontal_alignment = 1

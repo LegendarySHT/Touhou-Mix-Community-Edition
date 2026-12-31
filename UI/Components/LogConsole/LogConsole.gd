@@ -46,7 +46,6 @@ const LEVEL_NAMES := ["调试", "信息", "警告", "错误"]
 
 @onready var _panel: PanelContainer = %Panel
 @onready var _header: PanelContainer = %Header
-@onready var _body_panel: PanelContainer = %BodyPanel
 
 @onready var _title_label: Label = %TitleLabel
 @onready var _subtitle_label: Label = %SubtitleLabel
@@ -215,48 +214,14 @@ func _stack_text_color() -> Color:
 		return _colors.text_primary
 	return _colors.text_secondary
 
-func _box(color: Color, border: Color = Color.TRANSPARENT, radius: int = 4, shadow: bool = false) -> StyleBoxFlat:
-	var box := StyleBoxFlat.new()
-	box.bg_color = color
-	box.border_color = border
-	box.set_border_width_all(1 if border.a > 0.0 else 0)
-	box.set_corner_radius_all(mini(radius, 4))
-	if shadow:
-		box.shadow_color = Color(0, 0, 0, 0.2 if ThemeMGR.get_appearance() == "light" else 0.45)
-		box.shadow_size = 20
-		box.shadow_offset = Vector2(0, 6)
-	return box
-
-## 主题刷新：只改颜色与样式盒，不动任何布局尺寸
+## 主题刷新：动态状态色与字体，其余样式由 Theme 变体承担
 func apply_theme() -> void:
 	if not is_node_ready():
 		return
 	_cache_colors()
-	var light := ThemeMGR.get_appearance() == "light"
 
-	var border_col := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.16)
-	_panel.add_theme_stylebox_override("panel", _box(
-		Color(1, 1, 1, 0.86) if light else Color(0.031, 0.035, 0.051, 0.88), border_col, 4, true))
-	_header.add_theme_stylebox_override("panel", _box(
-		Color(0.05, 0.06, 0.1, 0.04) if light else Color(1, 1, 1, 0.04), Color.TRANSPARENT, 0))
-	_body_panel.add_theme_stylebox_override("panel", _box(
-		Color(1, 1, 1, 0.48) if light else Color(0.031, 0.035, 0.051, 0.46), border_col, 4))
-
-	var dim_color: Color = _colors.text_dim
-	_title_label.add_theme_color_override("font_color", _colors.text_primary)
-	_subtitle_label.add_theme_color_override("font_color", dim_color)
-	_badge_label.add_theme_color_override("font_color",
-		_colors.primary_dark if light else _colors.primary_light)
-	_badge_label.add_theme_stylebox_override("normal",
-		_box(_tint(_colors.primary, 0.14), _tint(_colors.primary, 0.35), 4))
-	_status_label.add_theme_color_override("font_color", _colors.text_secondary)
-	_shortcut_label.add_theme_color_override("font_color", dim_color)
-	_shortcut_label.add_theme_stylebox_override("normal",
-		_box(Color(1, 1, 1, 0.08) if not light else Color(1, 1, 1, 0.42), border_col, 4))
-	_session_label.add_theme_color_override("font_color", dim_color)
-	_result_label.add_theme_color_override("font_color", _colors.text_secondary)
-	_empty_title.add_theme_color_override("font_color", _colors.text_secondary)
-	_empty_hint.add_theme_color_override("font_color", dim_color)
+	# 提示色属于动态状态色，其余标签、面板与按钮配色由 Theme 变体承担
+	_result_label.remove_theme_color_override("font_color")
 	_pending_label.add_theme_color_override("font_color", _colors.warning)
 
 	# 状态点：绿=跟随中，黄=已暂停
@@ -265,24 +230,12 @@ func apply_theme() -> void:
 		_status_dot.draw_circle(_status_dot.size * 0.5, 3.0, dot_color), CONNECT_ONE_SHOT)
 	_status_dot.queue_redraw()
 
-	# 筛选按钮：文字与描边用当前外观的语义色；浅色下底色更淡，否则整排糊成色块
-	for level in range(4):
-		var btn: Button = _filter_buttons[level]
-		var tone: Color = _level_color(level)
-		for slot in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
-			btn.add_theme_color_override(slot, tone)
-		for state in ["normal", "hover", "pressed", "hover_pressed"]:
-			var active: bool = state in ["pressed", "hover_pressed"]
-			var alpha: float = (0.16 if active else 0.05) if not light else (0.22 if active else 0.0)
-			var border_alpha: float = 0.70 if active else 0.28
-			btn.add_theme_stylebox_override(state,
-				_box(_tint(tone, alpha), _tint(tone, border_alpha), 4))
-	_apply_log_console_fonts_and_inputs(light)
+	_apply_log_console_fonts_and_inputs()
 	_refresh_counts()
 	_rebuild_list()
 
 ## 字体与输入/按钮玻璃样式：统一日志面板的尺寸与层级
-func _apply_log_console_fonts_and_inputs(light: bool) -> void:
+func _apply_log_console_fonts_and_inputs() -> void:
 	GlassStyle.apply_font(_title_label, "title", 20)
 	GlassStyle.apply_font(_subtitle_label, "regular", 14)
 	GlassStyle.apply_font(_badge_label, "label", 12)
@@ -298,24 +251,12 @@ func _apply_log_console_fonts_and_inputs(light: bool) -> void:
 	for btn in _filter_buttons:
 		GlassStyle.apply_font(btn, "medium", 14)
 	for btn in [_reset_btn, _reload_btn, _copy_btn, _clear_btn]:
-		GlassStyle.apply_ghost_button(btn)
 		GlassStyle.apply_font(btn, "medium", 15)
 	# 缩放手柄无底板，只随主题改文字色
 	GlassStyle.apply_font(_grip, "medium", 20)
 	_grip.add_theme_color_override("font_color", _colors.text_dim)
 	_grip.add_theme_color_override("font_hover_color", _colors.text_primary)
 	_grip.add_theme_color_override("font_pressed_color", _colors.text_primary)
-	# 搜索框毛玻璃样式
-	_search.add_theme_stylebox_override("normal", _input_box(light, false))
-	_search.add_theme_stylebox_override("focus", _input_box(light, true))
-	_search.add_theme_stylebox_override("read_only", _input_box(light, false))
-	_search.add_theme_color_override("font_color", GlassStyle.text_primary())
-	_search.add_theme_color_override("font_placeholder_color", GlassStyle.text_dim())
-	_search.add_theme_color_override("caret_color", GlassStyle.accent_text("violet"))
-	_search.add_theme_color_override("selection_color", Color(GlassStyle.accent_fill("violet"), 0.28))
-
-func _input_box(_light: bool, focused: bool) -> StyleBoxFlat:
-	return GlassStyle.input_box("focus" if focused else "normal", 4.0, 10.0, 10.0, 6.0)
 
 # ===== 数据 =====
 
@@ -578,7 +519,7 @@ func _on_clear_pressed() -> void:
 func _reset_clear_mode() -> void:
 	_clear_mode = false
 	_clear_btn.text = "清空日志"
-	_clear_btn.add_theme_color_override("font_color", _colors.text_secondary)
+	_clear_btn.remove_theme_color_override("font_color")
 
 func _show_toast(template: String, args: Array = []) -> void:
 	_result_label.text = I18n.fmt(template, args)
@@ -593,7 +534,7 @@ func _process(delta: float) -> void:
 			_reset_clear_mode()
 		_clear_reset_ms = 0
 		_refresh_counts()
-		_result_label.add_theme_color_override("font_color", _colors.text_secondary)
+		_result_label.remove_theme_color_override("font_color")
 	# 只拉新增：每次同步都是增量合并，列表按需重建
 	_refresh_accum += delta
 	if _refresh_accum < REFRESH_INTERVAL:

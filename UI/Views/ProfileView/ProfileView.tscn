@@ -223,40 +223,6 @@ corner_radius_top_right = 25
 corner_radius_bottom_right = 25
 corner_radius_bottom_left = 25
 
-[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_i6pqd"]
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_j02sm"]
-bg_color = Color(0.486, 0.361, 1, 0.22)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.486, 0.361, 1, 0.65)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-content_margin_left = 16.0
-content_margin_top = 6.0
-content_margin_right = 16.0
-content_margin_bottom = 6.0
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_hs1if"]
-bg_color = Color(0.486, 0.361, 1, 0.10)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.486, 0.361, 1, 0.45)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-content_margin_left = 16.0
-content_margin_top = 6.0
-content_margin_right = 16.0
-content_margin_bottom = 6.0
-
 [sub_resource type="ButtonGroup" id="ButtonGroup_3y6u5"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_3xm0o"]
@@ -270,49 +236,6 @@ corner_radius_top_left = 4
 corner_radius_top_right = 4
 corner_radius_bottom_right = 4
 corner_radius_bottom_left = 4
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_3y6u5"]
-bg_color = Color(0.031, 0.035, 0.051, 0.58)
-border_width_top = 1
-border_color = Color(1, 1, 1, 0.15)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-expand_margin_left = 500.0
-expand_margin_right = 500.0
-shadow_color = Color(0, 0, 0, 0.35)
-shadow_size = 12
-shadow_offset = Vector2(0, -10)
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_gvb4a"]
-bg_color = Color(0.0941, 0.1176, 0.1686, 1)
-border_width_left = 1
-border_width_right = 1
-border_color = Color(0.1686, 0.2039, 0.2745, 1)
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_evr7o"]
-bg_color = Color(0.0627, 0.0784, 0.1137, 1)
-border_width_left = 1
-border_width_right = 1
-border_color = Color(0.1686, 0.2039, 0.2745, 1)
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_js0an"]
-bg_color = Color(0.2784, 0.4431, 0.8627, 1)
-border_width_left = 1
-border_width_right = 1
-border_color = Color(0.52, 0.66, 1, 0.8)
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_navihp"]
-border_width_left = 1
-border_width_right = 1
-border_color = Color(0.1686, 0.2039, 0.2745, 1)
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_aeku2"]
-bg_color = Color(0.1333, 0.1647, 0.2314, 1)
-border_width_left = 1
-border_width_right = 1
-border_color = Color(0.1686, 0.2039, 0.2745, 1)
 
 [sub_resource type="ButtonGroup" id="ButtonGroup_ag846"]
 
@@ -450,6 +373,7 @@ text = "已收集角色"
 horizontal_alignment = 1
 
 [node name="CollectProgress" type="Label" parent="PageContent/Profile/Main/Displayer/CharaInfoPanel/InfoColumn" unique_id=1116389370]
+theme_type_variation = &"GlassLabelAccent"
 layout_mode = 2
 theme_override_font_sizes/font_size = 24
 text = "1/100"
@@ -498,6 +422,7 @@ alignment = 1
 [node name="ProfileNameText" type="Label" parent="PageContent/Profile/Main/ProfileHeaderPanel/HeaderRow/NameLevelVBox" unique_id=468589443]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 48)
+theme_type_variation = &"GlassLabelDisplay"
 layout_mode = 2
 size_flags_vertical = 6
 theme_override_font_sizes/font_size = 32
@@ -517,6 +442,7 @@ vertical_alignment = 2
 
 [node name="ProfilePPText" type="Label" parent="PageContent/Profile/Main/ProfileHeaderPanel/HeaderRow/NameLevelVBox/Level" unique_id=351044655]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabelAccent"
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 34
@@ -582,7 +508,7 @@ alignment = 1
 
 [node name="Eyebrow" type="Label" parent="PageContent/Profile/Data/ProfileDescRow/DescCard/Box/Head/Titles" unique_id=990002006]
 layout_mode = 2
-theme_type_variation = &"LabelAccent"
+theme_type_variation = &"GlassLabelAccent"
 theme_override_font_sizes/font_size = 13
 text = "PLAYER NOTE"
 
@@ -621,13 +547,14 @@ alignment = 1
 [node name="RankTotalCaption" type="Label" parent="PageContent/Profile/Data/ProfileDescRow/RankRow/RankTotal/Box" unique_id=5253447]
 unique_name_in_owner = true
 layout_mode = 2
-theme_type_variation = &"LabelSecondary"
+theme_type_variation = &"GlassLabelSecondary"
 theme_override_font_sizes/font_size = 17
 text = "全球排名"
 horizontal_alignment = 1
 
 [node name="RankTotalValue" type="Label" parent="PageContent/Profile/Data/ProfileDescRow/RankRow/RankTotal/Box" unique_id=995132753]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabelDisplay"
 layout_mode = 2
 theme_override_font_sizes/font_size = 36
 text = "#0"
@@ -636,7 +563,7 @@ horizontal_alignment = 1
 [node name="RankTotalCount" type="Label" parent="PageContent/Profile/Data/ProfileDescRow/RankRow/RankTotal/Box" unique_id=396939373]
 unique_name_in_owner = true
 layout_mode = 2
-theme_type_variation = &"LabelMuted"
+theme_type_variation = &"GlassLabelDim"
 theme_override_font_sizes/font_size = 13
 text = "完成谱面后参与排名"
 horizontal_alignment = 1
@@ -662,6 +589,7 @@ horizontal_alignment = 1
 
 [node name="RankPastValue" type="Label" parent="PageContent/Profile/Data/ProfileDescRow/RankRow/RankPast/Box" unique_id=1103544077]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabelDisplay"
 layout_mode = 2
 theme_override_font_sizes/font_size = 36
 text = "#1"
@@ -688,6 +616,7 @@ horizontal_alignment = 1
 
 [node name="RankPast2Value" type="Label" parent="PageContent/Profile/Data/ProfileDescRow/RankRow/RankPast2/Box" unique_id=1428837707]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabelDisplay"
 layout_mode = 2
 theme_override_font_sizes/font_size = 36
 text = "#1"
@@ -725,7 +654,7 @@ alignment = 1
 
 [node name="Eyebrow" type="Label" parent="PageContent/Profile/Data/StatsPanel/Box/Head/Titles" unique_id=990002014]
 layout_mode = 2
-theme_type_variation = &"LabelAccent"
+theme_type_variation = &"GlassLabelAccent"
 theme_override_font_sizes/font_size = 13
 text = "PLAYER STATS"
 
@@ -746,7 +675,7 @@ custom_minimum_size = Vector2(0, 72)
 clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_type_variation = &"PanelSunken"
+theme_type_variation = &"PanelStatTile"
 
 [node name="Box" type="VBoxContainer" parent="PageContent/Profile/Data/StatsPanel/Box/StatGrid/StatTilePlays" unique_id=990002030]
 layout_mode = 1
@@ -770,7 +699,7 @@ text = "0"
 
 [node name="StatPlaysCaption" type="Label" parent="PageContent/Profile/Data/StatsPanel/Box/StatGrid/StatTilePlays/Box" unique_id=990001008]
 layout_mode = 2
-theme_type_variation = &"LabelSecondary"
+theme_type_variation = &"GlassLabelSecondary"
 theme_override_font_sizes/font_size = 15
 text = "完整游玩"
 
@@ -779,7 +708,7 @@ custom_minimum_size = Vector2(0, 72)
 clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_type_variation = &"PanelSunken"
+theme_type_variation = &"PanelStatTile"
 
 [node name="Box" type="VBoxContainer" parent="PageContent/Profile/Data/StatsPanel/Box/StatGrid/StatTileCharts" unique_id=990002031]
 layout_mode = 1
@@ -803,7 +732,7 @@ text = "0"
 
 [node name="StatChartsCaption" type="Label" parent="PageContent/Profile/Data/StatsPanel/Box/StatGrid/StatTileCharts/Box" unique_id=990001012]
 layout_mode = 2
-theme_type_variation = &"LabelSecondary"
+theme_type_variation = &"GlassLabelSecondary"
 theme_override_font_sizes/font_size = 15
 text = "游玩谱面"
 
@@ -812,7 +741,7 @@ custom_minimum_size = Vector2(0, 72)
 clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_type_variation = &"PanelSunken"
+theme_type_variation = &"PanelStatTile"
 
 [node name="Box" type="VBoxContainer" parent="PageContent/Profile/Data/StatsPanel/Box/StatGrid/StatTileAccuracy" unique_id=990002032]
 layout_mode = 1
@@ -836,7 +765,7 @@ text = "0.00%"
 
 [node name="StatAccuracyCaption" type="Label" parent="PageContent/Profile/Data/StatsPanel/Box/StatGrid/StatTileAccuracy/Box" unique_id=990001016]
 layout_mode = 2
-theme_type_variation = &"LabelSecondary"
+theme_type_variation = &"GlassLabelSecondary"
 theme_override_font_sizes/font_size = 15
 text = "平均准确率"
 
@@ -845,7 +774,7 @@ custom_minimum_size = Vector2(0, 72)
 clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_type_variation = &"PanelSunken"
+theme_type_variation = &"PanelStatTile"
 
 [node name="Box" type="VBoxContainer" parent="PageContent/Profile/Data/StatsPanel/Box/StatGrid/StatTileScore" unique_id=990002033]
 layout_mode = 1
@@ -869,7 +798,7 @@ text = "0"
 
 [node name="StatScoreCaption" type="Label" parent="PageContent/Profile/Data/StatsPanel/Box/StatGrid/StatTileScore/Box" unique_id=990001020]
 layout_mode = 2
-theme_type_variation = &"LabelSecondary"
+theme_type_variation = &"GlassLabelSecondary"
 theme_override_font_sizes/font_size = 15
 text = "平均分数"
 
@@ -878,7 +807,7 @@ custom_minimum_size = Vector2(0, 72)
 clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_type_variation = &"PanelSunken"
+theme_type_variation = &"PanelStatTile"
 
 [node name="Box" type="VBoxContainer" parent="PageContent/Profile/Data/StatsPanel/Box/StatGrid/StatTileAvgPp" unique_id=990002034]
 layout_mode = 1
@@ -902,7 +831,7 @@ text = "0.00"
 
 [node name="StatAvgPpCaption" type="Label" parent="PageContent/Profile/Data/StatsPanel/Box/StatGrid/StatTileAvgPp/Box" unique_id=990001024]
 layout_mode = 2
-theme_type_variation = &"LabelSecondary"
+theme_type_variation = &"GlassLabelSecondary"
 theme_override_font_sizes/font_size = 15
 text = "平均 PP"
 
@@ -911,7 +840,7 @@ custom_minimum_size = Vector2(0, 72)
 clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_type_variation = &"PanelSunken"
+theme_type_variation = &"PanelStatTile"
 
 [node name="Box" type="VBoxContainer" parent="PageContent/Profile/Data/StatsPanel/Box/StatGrid/StatTileBestPp" unique_id=990002035]
 layout_mode = 1
@@ -935,7 +864,7 @@ text = "0.00"
 
 [node name="StatBestPpCaption" type="Label" parent="PageContent/Profile/Data/StatsPanel/Box/StatGrid/StatTileBestPp/Box" unique_id=990001028]
 layout_mode = 2
-theme_type_variation = &"LabelSecondary"
+theme_type_variation = &"GlassLabelSecondary"
 theme_override_font_sizes/font_size = 15
 text = "单曲最佳 PP"
 
@@ -944,7 +873,7 @@ custom_minimum_size = Vector2(0, 72)
 clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_type_variation = &"PanelSunken"
+theme_type_variation = &"PanelStatTile"
 
 [node name="Box" type="VBoxContainer" parent="PageContent/Profile/Data/StatsPanel/Box/StatGrid/StatTileCombo" unique_id=990002036]
 layout_mode = 1
@@ -968,7 +897,7 @@ text = "0"
 
 [node name="StatComboCaption" type="Label" parent="PageContent/Profile/Data/StatsPanel/Box/StatGrid/StatTileCombo/Box" unique_id=990001032]
 layout_mode = 2
-theme_type_variation = &"LabelSecondary"
+theme_type_variation = &"GlassLabelSecondary"
 theme_override_font_sizes/font_size = 15
 text = "最大连击"
 
@@ -977,7 +906,7 @@ custom_minimum_size = Vector2(0, 72)
 clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_type_variation = &"PanelSunken"
+theme_type_variation = &"PanelStatTile"
 
 [node name="Box" type="VBoxContainer" parent="PageContent/Profile/Data/StatsPanel/Box/StatGrid/StatTileTime" unique_id=990002037]
 layout_mode = 1
@@ -1001,7 +930,7 @@ text = "0:00"
 
 [node name="StatTimeCaption" type="Label" parent="PageContent/Profile/Data/StatsPanel/Box/StatGrid/StatTileTime/Box" unique_id=990001036]
 layout_mode = 2
-theme_type_variation = &"LabelSecondary"
+theme_type_variation = &"GlassLabelSecondary"
 theme_override_font_sizes/font_size = 15
 text = "累计演奏"
 
@@ -1042,7 +971,7 @@ alignment = 1
 
 [node name="Eyebrow" type="Label" parent="PageContent/Profile/Data/InsightsRow/GradePanel/Box/Head/Titles" unique_id=990002044]
 layout_mode = 2
-theme_type_variation = &"LabelAccent"
+theme_type_variation = &"GlassLabelAccent"
 theme_override_font_sizes/font_size = 13
 text = "RANK MIX"
 
@@ -1055,7 +984,7 @@ text = "成绩评级构成"
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 8
-theme_type_variation = &"LabelMuted"
+theme_type_variation = &"GlassLabelDim"
 theme_override_font_sizes/font_size = 14
 text = "0 次记录"
 horizontal_alignment = 2
@@ -1086,6 +1015,7 @@ alignment = 1
 
 [node name="GradeRingDominant" type="Label" parent="PageContent/Profile/Data/InsightsRow/GradePanel/Box/Body/GradeRing/Center" unique_id=990001048]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabelDisplay"
 layout_mode = 2
 theme_override_font_sizes/font_size = 40
 text = "-"
@@ -1093,7 +1023,7 @@ horizontal_alignment = 1
 
 [node name="Caption" type="Label" parent="PageContent/Profile/Data/InsightsRow/GradePanel/Box/Body/GradeRing/Center" unique_id=990001049]
 layout_mode = 2
-theme_type_variation = &"LabelMuted"
+theme_type_variation = &"GlassLabelDim"
 theme_override_font_sizes/font_size = 15
 text = "最常取得"
 horizontal_alignment = 1
@@ -1136,7 +1066,7 @@ alignment = 1
 
 [node name="Eyebrow" type="Label" parent="PageContent/Profile/Data/InsightsRow/JudgmentPanel/Box/Head/Titles" unique_id=990002054]
 layout_mode = 2
-theme_type_variation = &"LabelAccent"
+theme_type_variation = &"GlassLabelAccent"
 theme_override_font_sizes/font_size = 13
 text = "TIMING MIX"
 
@@ -1149,7 +1079,7 @@ text = "判定构成"
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 8
-theme_type_variation = &"LabelMuted"
+theme_type_variation = &"GlassLabelDim"
 theme_override_font_sizes/font_size = 14
 text = "0 个音符"
 horizontal_alignment = 2
@@ -1258,8 +1188,8 @@ columns = 7
 
 [node name="GradeHeaderCaption" type="Label" parent="PageContent/History/HistoryPanel/TopBar/HistoryStatsPanel/Grid" unique_id=1815740216]
 custom_minimum_size = Vector2(0, 50)
+theme_type_variation = &"GlassLabel"
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_font_sizes/font_size = 32
 theme_override_styles/normal = SubResource("StyleBoxLine_3y6u5")
 text = "Performace"
@@ -1331,8 +1261,8 @@ vertical_alignment = 1
 
 [node name="HistoryPp" type="Label" parent="PageContent/History/HistoryPanel/TopBar/HistoryStatsPanel/Grid" unique_id=1041702721]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabelAccent"
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_font_sizes/font_size = 24
 text = "999999.99 pp"
 horizontal_alignment = 1
@@ -1340,8 +1270,8 @@ vertical_alignment = 2
 
 [node name="GradeCountS" type="Label" parent="PageContent/History/HistoryPanel/TopBar/HistoryStatsPanel/Grid" unique_id=391717684]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabel"
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_font_sizes/font_size = 24
 text = "9999"
 horizontal_alignment = 1
@@ -1349,8 +1279,8 @@ vertical_alignment = 2
 
 [node name="GradeCountA" type="Label" parent="PageContent/History/HistoryPanel/TopBar/HistoryStatsPanel/Grid" unique_id=1189915291]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabel"
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_font_sizes/font_size = 24
 text = "9999"
 horizontal_alignment = 1
@@ -1358,8 +1288,8 @@ vertical_alignment = 2
 
 [node name="GradeCountB" type="Label" parent="PageContent/History/HistoryPanel/TopBar/HistoryStatsPanel/Grid" unique_id=39213604]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabel"
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_font_sizes/font_size = 24
 text = "9999"
 horizontal_alignment = 1
@@ -1367,8 +1297,8 @@ vertical_alignment = 2
 
 [node name="GradeCountC" type="Label" parent="PageContent/History/HistoryPanel/TopBar/HistoryStatsPanel/Grid" unique_id=935287760]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabel"
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_font_sizes/font_size = 24
 text = "9999"
 horizontal_alignment = 1
@@ -1376,8 +1306,8 @@ vertical_alignment = 2
 
 [node name="GradeCountD" type="Label" parent="PageContent/History/HistoryPanel/TopBar/HistoryStatsPanel/Grid" unique_id=1927077247]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabel"
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_font_sizes/font_size = 24
 text = "9999"
 horizontal_alignment = 1
@@ -1385,8 +1315,8 @@ vertical_alignment = 2
 
 [node name="GradeCountF" type="Label" parent="PageContent/History/HistoryPanel/TopBar/HistoryStatsPanel/Grid" unique_id=788456564]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabel"
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_font_sizes/font_size = 24
 text = "9999"
 horizontal_alignment = 1
@@ -1404,16 +1334,9 @@ theme_override_constants/separation = 12
 [node name="RecentPlayBtn" type="Button" parent="PageContent/History/HistoryPanel/TopBar/TopBtns" unique_id=1473519099]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(140, 44)
+theme_type_variation = &"ProfileHistoryButton"
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 1)
-theme_override_colors/font_pressed_color = Color(1, 1, 1, 1)
-theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
-theme_override_colors/font_hover_pressed_color = Color(1, 1, 1, 1)
 theme_override_font_sizes/font_size = 20
-theme_override_styles/normal = SubResource("StyleBoxEmpty_i6pqd")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_j02sm")
-theme_override_styles/hover = SubResource("StyleBoxFlat_hs1if")
-theme_override_styles/hover_pressed = SubResource("StyleBoxFlat_hs1if")
 toggle_mode = true
 button_pressed = true
 button_group = SubResource("ButtonGroup_3y6u5")
@@ -1422,16 +1345,9 @@ text = "最近游玩"
 [node name="BestPlayBtn" type="Button" parent="PageContent/History/HistoryPanel/TopBar/TopBtns" unique_id=477589048]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(140, 44)
+theme_type_variation = &"ProfileHistoryButton"
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 1)
-theme_override_colors/font_pressed_color = Color(1, 1, 1, 1)
-theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
-theme_override_colors/font_hover_pressed_color = Color(1, 1, 1, 1)
 theme_override_font_sizes/font_size = 20
-theme_override_styles/normal = SubResource("StyleBoxEmpty_i6pqd")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_j02sm")
-theme_override_styles/hover = SubResource("StyleBoxFlat_hs1if")
-theme_override_styles/hover_pressed = SubResource("StyleBoxFlat_hs1if")
 toggle_mode = true
 button_group = SubResource("ButtonGroup_3y6u5")
 text = "最佳记录"
@@ -1439,16 +1355,9 @@ text = "最佳记录"
 [node name="MostPlayBtn" type="Button" parent="PageContent/History/HistoryPanel/TopBar/TopBtns" unique_id=343271832]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(140, 44)
+theme_type_variation = &"ProfileHistoryButton"
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 1)
-theme_override_colors/font_pressed_color = Color(1, 1, 1, 1)
-theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
-theme_override_colors/font_hover_pressed_color = Color(1, 1, 1, 1)
 theme_override_font_sizes/font_size = 20
-theme_override_styles/normal = SubResource("StyleBoxEmpty_i6pqd")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_j02sm")
-theme_override_styles/hover = SubResource("StyleBoxFlat_hs1if")
-theme_override_styles/hover_pressed = SubResource("StyleBoxFlat_hs1if")
 toggle_mode = true
 button_group = SubResource("ButtonGroup_3y6u5")
 text = "最多游玩"
@@ -1512,7 +1421,7 @@ alignment = 1
 
 [node name="Eyebrow" type="Label" parent="PageContent/Edit/Columns/AvatarColumn/AvatarCard/Box/Head/Titles" unique_id=990003008]
 layout_mode = 2
-theme_type_variation = &"LabelAccent"
+theme_type_variation = &"GlassLabelAccent"
 theme_override_font_sizes/font_size = 13
 text = "AVATAR"
 
@@ -1592,7 +1501,7 @@ alignment = 1
 
 [node name="Eyebrow" type="Label" parent="PageContent/Edit/Columns/AvatarColumn/NicknameCard/Box/Head/Titles" unique_id=990003025]
 layout_mode = 2
-theme_type_variation = &"LabelAccent"
+theme_type_variation = &"GlassLabelAccent"
 theme_override_font_sizes/font_size = 13
 text = "PROFILE"
 
@@ -1607,6 +1516,7 @@ theme_override_constants/separation = 16
 
 [node name="NicknameEdit" type="LineEdit" parent="PageContent/Edit/Columns/AvatarColumn/NicknameCard/Box/Nickname" unique_id=752248277]
 unique_name_in_owner = true
+theme_type_variation = &"PopupLineEdit"
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
@@ -1655,7 +1565,7 @@ alignment = 1
 
 [node name="Eyebrow" type="Label" parent="PageContent/Edit/Columns/InfoColumn/DescCard/Box/Head/Titles" unique_id=990003036]
 layout_mode = 2
-theme_type_variation = &"LabelAccent"
+theme_type_variation = &"GlassLabelAccent"
 theme_override_font_sizes/font_size = 13
 text = "BIO"
 
@@ -1714,7 +1624,7 @@ alignment = 1
 
 [node name="Eyebrow" type="Label" parent="PageContent/Edit/Columns/InfoColumn/PasswordCard/Box/Head/Titles" unique_id=990003045]
 layout_mode = 2
-theme_type_variation = &"LabelAccent"
+theme_type_variation = &"GlassLabelAccent"
 theme_override_font_sizes/font_size = 13
 text = "ACCOUNT"
 
@@ -1729,12 +1639,13 @@ theme_override_constants/separation = 6
 
 [node name="Title" type="Label" parent="PageContent/Edit/Columns/InfoColumn/PasswordCard/Box/OldPasswordField" unique_id=990003048]
 layout_mode = 2
-theme_type_variation = &"LabelSecondary"
+theme_type_variation = &"GlassLabelSecondary"
 theme_override_font_sizes/font_size = 18
 text = "原密码"
 
 [node name="PasswordEdit" type="LineEdit" parent="PageContent/Edit/Columns/InfoColumn/PasswordCard/Box/OldPasswordField" unique_id=195476193]
 unique_name_in_owner = true
+theme_type_variation = &"PopupLineEdit"
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 
@@ -1744,7 +1655,7 @@ theme_override_constants/separation = 6
 
 [node name="Title" type="Label" parent="PageContent/Edit/Columns/InfoColumn/PasswordCard/Box/NewPasswordField" unique_id=990003050]
 layout_mode = 2
-theme_type_variation = &"LabelSecondary"
+theme_type_variation = &"GlassLabelSecondary"
 theme_override_font_sizes/font_size = 18
 text = "新密码"
 
@@ -1754,6 +1665,7 @@ theme_override_constants/separation = 16
 
 [node name="NewPasswordEdit" type="LineEdit" parent="PageContent/Edit/Columns/InfoColumn/PasswordCard/Box/NewPasswordField/NewPassword" unique_id=120020574]
 unique_name_in_owner = true
+theme_type_variation = &"PopupLineEdit"
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
@@ -1769,7 +1681,7 @@ text = "保存"
 
 [node name="Hint" type="Label" parent="PageContent/Edit/Columns/InfoColumn/PasswordCard/Box" unique_id=990003074]
 layout_mode = 2
-theme_type_variation = &"LabelMuted"
+theme_type_variation = &"GlassLabelDim"
 theme_override_font_sizes/font_size = 14
 text = "修改成功后需要用新密码重新登录"
 autowrap_mode = 2
@@ -1805,7 +1717,7 @@ alignment = 1
 
 [node name="Eyebrow" type="Label" parent="PageContent/Edit/Columns/DraftCard/Box/Head/Titles" unique_id=990003066]
 layout_mode = 2
-theme_type_variation = &"LabelAccent"
+theme_type_variation = &"GlassLabelAccent"
 theme_override_font_sizes/font_size = 13
 text = "DRAFT BOX"
 
@@ -1818,7 +1730,7 @@ text = "待上传曲目"
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 8
-theme_type_variation = &"LabelMuted"
+theme_type_variation = &"GlassLabelDim"
 theme_override_font_sizes/font_size = 14
 text = "0 首"
 horizontal_alignment = 2
@@ -1837,7 +1749,7 @@ theme_override_constants/separation = 10
 [node name="Hint" type="Label" parent="PageContent/Edit/Columns/DraftCard/Box" unique_id=990003075]
 unique_name_in_owner = true
 layout_mode = 2
-theme_type_variation = &"LabelMuted"
+theme_type_variation = &"GlassLabelDim"
 theme_override_font_sizes/font_size = 14
 text = "草稿已上传，可到网页修改并上传"
 autowrap_mode = 2
@@ -1853,7 +1765,7 @@ anchor_bottom = 1.0
 offset_top = -104.0
 grow_horizontal = 2
 grow_vertical = 0
-theme_override_styles/panel = SubResource("StyleBoxFlat_3y6u5")
+theme_type_variation = &"ProfileNaviPanel"
 
 [node name="Btns" type="HBoxContainer" parent="Navi" unique_id=1048938432]
 layout_mode = 2
@@ -1864,11 +1776,7 @@ alignment = 1
 unique_name_in_owner = true
 custom_minimum_size = Vector2(120, 0)
 layout_mode = 2
-theme_override_styles/normal = SubResource("StyleBoxFlat_gvb4a")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_evr7o")
-theme_override_styles/hover = SubResource("StyleBoxFlat_js0an")
-theme_override_styles/hover_pressed = SubResource("StyleBoxFlat_navihp")
-theme_override_styles/focus = SubResource("StyleBoxFlat_aeku2")
+theme_type_variation = &"ProfileNavButton"
 toggle_mode = true
 button_group = SubResource("ButtonGroup_ag846")
 icon = SubResource("AtlasTexture_i1we6")
@@ -1878,11 +1786,7 @@ icon_alignment = 1
 unique_name_in_owner = true
 custom_minimum_size = Vector2(120, 0)
 layout_mode = 2
-theme_override_styles/normal = SubResource("StyleBoxFlat_gvb4a")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_evr7o")
-theme_override_styles/hover = SubResource("StyleBoxFlat_js0an")
-theme_override_styles/hover_pressed = SubResource("StyleBoxFlat_navihp")
-theme_override_styles/focus = SubResource("StyleBoxFlat_aeku2")
+theme_type_variation = &"ProfileNavButton"
 toggle_mode = true
 button_group = SubResource("ButtonGroup_ag846")
 icon = SubResource("AtlasTexture_q71vh")
@@ -1892,11 +1796,7 @@ icon_alignment = 1
 unique_name_in_owner = true
 custom_minimum_size = Vector2(120, 0)
 layout_mode = 2
-theme_override_styles/normal = SubResource("StyleBoxFlat_gvb4a")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_evr7o")
-theme_override_styles/hover = SubResource("StyleBoxFlat_js0an")
-theme_override_styles/hover_pressed = SubResource("StyleBoxFlat_navihp")
-theme_override_styles/focus = SubResource("StyleBoxFlat_aeku2")
+theme_type_variation = &"ProfileNavButton"
 toggle_mode = true
 button_group = SubResource("ButtonGroup_ag846")
 icon = SubResource("AtlasTexture_p7r7c")

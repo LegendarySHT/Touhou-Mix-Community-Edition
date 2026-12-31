@@ -122,56 +122,14 @@ func _focus_default() -> Control:
 
 ## 应用主题色（由 ThemeManager 广播调用 + _ready 首次自调）
 func apply_theme() -> void:
-	%SettingList.apply_button_theme(GlassStyle.accent_fill("violet"))
 	_style_nav_buttons()
 	_style_setting_list()
 	if _about_ready:
 		_style_about_page_theme()
 
 
-## 毛玻璃样式盒：用于设置页的导航按钮、面板与输入控件
-func _make_glass_box(state: String = "normal", radius: int = 4, with_shadow: bool = true) -> StyleBoxFlat:
-	var light := GlassStyle.is_light()
-	var accent := GlassStyle.accent_fill("violet")
-	var fill := Color(1, 1, 1, 0.44) if light else Color(1, 1, 1, 0.07)
-	var border := Color(0.05, 0.06, 0.1, 0.22) if light else Color(1, 1, 1, 0.16)
-	var shadow := Color(0, 0, 0, 0.16) if light else Color(0, 0, 0, 0.32)
-	var border_width := 1
-	match state:
-		"hover":
-			fill = Color(1, 1, 1, 0.58) if light else Color(1, 1, 1, 0.11)
-			border = Color(accent.r, accent.g, accent.b, 0.55)
-		"pressed":
-			fill = Color(accent.r, accent.g, accent.b, 0.24 if light else 0.30)
-			border = Color(accent.r, accent.g, accent.b, 0.85)
-		"disabled":
-			fill = Color(0.5, 0.5, 0.55, 0.10)
-			border = Color(0.5, 0.5, 0.55, 0.16)
-			shadow = Color(0, 0, 0, 0)
-		"focus":
-			fill = Color(0, 0, 0, 0)
-			border = Color(accent.r, accent.g, accent.b, 0.95)
-			border_width = 2
-			shadow = Color(0, 0, 0, 0)
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = fill
-	sb.border_color = border
-	sb.set_border_width_all(border_width)
-	sb.set_corner_radius_all(radius)
-	if state != "focus":
-		sb.content_margin_left = 16.0
-		sb.content_margin_right = 16.0
-		sb.content_margin_top = 8.0
-		sb.content_margin_bottom = 8.0
-	sb.shadow_color = shadow
-	sb.shadow_size = 8 if with_shadow and state == "normal" else 0
-	return sb
-
-
-## 左侧分组导航按钮：半透明玻璃标签，选中态使用主题强调色淡染与描边
+## 左侧分组导航按钮：半透明毛玻璃标签，选中态使用主题强调色淡描边与描边
 func _style_nav_buttons() -> void:
-	var primary := GlassStyle.text_primary()
-	var accent_text := GlassStyle.accent_text("violet")
 	short_cut_btns.custom_minimum_size.x = 200.0
 	for btn in short_cut_btns.get_children():
 		if not (btn is Button):
@@ -179,34 +137,10 @@ func _style_nav_buttons() -> void:
 		var b := btn as Button
 		b.custom_minimum_size.y = 84.0
 		GlassStyle.apply_font(b, "medium", 28)
-		b.add_theme_stylebox_override("normal", _make_glass_box("normal"))
-		b.add_theme_stylebox_override("hover", _make_glass_box("hover"))
-		b.add_theme_stylebox_override("pressed", _make_glass_box("pressed"))
-		b.add_theme_stylebox_override("hover_pressed", _make_glass_box("pressed"))
-		b.add_theme_stylebox_override("focus", _make_glass_box("focus"))
-		b.add_theme_stylebox_override("disabled", _make_glass_box("disabled"))
-		b.add_theme_color_override("font_color", primary)
-		b.add_theme_color_override("font_hover_color", primary)
-		b.add_theme_color_override("font_pressed_color", accent_text)
-		b.add_theme_color_override("font_hover_pressed_color", accent_text)
-		b.add_theme_color_override("font_focus_color", primary)
 
 
-## 设置列表容器：半透明玻璃面板
+## 设置列表容器：半透明毛玻璃面板
 func _style_setting_list() -> void:
-	var light := GlassStyle.is_light()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(1, 1, 1, 0.50) if light else Color(0.031, 0.035, 0.051, 0.52)
-	sb.border_color = Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.14)
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(4)
-	sb.shadow_color = Color(0, 0, 0, 0.16) if light else Color(0, 0, 0, 0.35)
-	sb.shadow_size = 16
-	sb.content_margin_left = 28.0
-	sb.content_margin_right = 56.0
-	sb.content_margin_top = 14.0
-	sb.content_margin_bottom = 14.0
-	%SettingList.add_theme_stylebox_override("panel", sb)
 	var grid := %SettingList.get_node("GridC") as GridContainer
 	grid.add_theme_constant_override("h_separation", 32)
 	grid.add_theme_constant_override("v_separation", 18)
@@ -247,64 +181,14 @@ func _init_about_static() -> void:
 
 ## 关于页随主题变化的配色与样式盒
 func _style_about_page_theme() -> void:
-	var light := GlassStyle.is_light()
-	var primary := GlassStyle.text_primary()
-	var secondary := GlassStyle.text_secondary()
-	var accent_text := GlassStyle.accent_text("violet")
 	var accent := GlassStyle.accent_fill("violet")
-	var panel := StyleBoxFlat.new()
-	panel.bg_color = Color(1, 1, 1, 0.50) if light else Color(0.031, 0.035, 0.051, 0.52)
-	panel.border_color = Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.14)
-	panel.set_border_width_all(1)
-	panel.set_corner_radius_all(4)
-	panel.shadow_color = Color(0, 0, 0, 0.16) if light else Color(0, 0, 0, 0.35)
-	panel.shadow_size = 16
-	%AboutPage.add_theme_stylebox_override("panel", panel)
-
-	# 头部：标题 / 版本
-	var name_label := %AboutPage.get_node("Project/Info/Name") as Label
-	name_label.add_theme_color_override("font_color", primary)
-	var version_label := %AboutPage.get_node("Project/Info/Version") as Label
-	version_label.add_theme_color_override("font_color", secondary)
 	var line := %AboutPage.get_node("Line") as PanelContainer
 	var line_sb := StyleBoxFlat.new()
 	line_sb.bg_color = Color(accent.r, accent.g, accent.b, 0.45)
 	line.add_theme_stylebox_override("panel", line_sb)
-
-	# 标签页
-	var tabs := %AboutPage.get_node("TabContainer") as TabContainer
-	tabs.add_theme_color_override("font_selected_color", accent_text)
-	tabs.add_theme_color_override("font_unselected_color", secondary)
-	tabs.add_theme_color_override("font_hovered_color", primary)
-	tabs.add_theme_stylebox_override("panel", _make_glass_box("normal", 4, false))
-	tabs.add_theme_stylebox_override("tab_selected", _make_glass_box("pressed", 4, false))
-	tabs.add_theme_stylebox_override("tab_unselected", _make_glass_box("normal", 4, false))
-	tabs.add_theme_stylebox_override("tab_hovered", _make_glass_box("hover", 4, false))
-	tabs.add_theme_stylebox_override("tab_focus", _make_glass_box("focus", 4, false))
-	tabs.add_theme_stylebox_override("tab_disabled", _make_glass_box("disabled", 4, false))
-
-	# 更新操作按钮
-	for btn in [%AutoUpdateBtn, %ManualUpdateBtn, %DownloadUpdateBtn]:
-		if btn is Button:
-			var b := btn as Button
-			b.add_theme_stylebox_override("normal", _make_glass_box("normal"))
-			b.add_theme_stylebox_override("hover", _make_glass_box("hover"))
-			b.add_theme_stylebox_override("pressed", _make_glass_box("pressed"))
-			b.add_theme_stylebox_override("hover_pressed", _make_glass_box("pressed"))
-			b.add_theme_stylebox_override("focus", _make_glass_box("focus"))
-			b.add_theme_stylebox_override("disabled", _make_glass_box("disabled"))
-			b.add_theme_color_override("font_color", primary)
-			b.add_theme_color_override("font_hover_color", primary)
-			b.add_theme_color_override("font_pressed_color", accent_text)
-			b.add_theme_color_override("font_hover_pressed_color", accent_text)
-			b.add_theme_color_override("font_focus_color", primary)
-			b.add_theme_color_override("font_disabled_color", GlassStyle.text_dim())
-
-	%UpdateStatusText.add_theme_color_override("font_color", secondary)
-
 	for rt in [%AboutProjectText, %LicenseText, %VersionHistoryText]:
 		if rt is RichTextLabel:
-			(rt as RichTextLabel).add_theme_color_override("default_color", primary)
+			(rt as RichTextLabel).add_theme_color_override("default_color", GlassStyle.text_primary())
 
 
 ## 关于页头部/标签页/富文本边距使用设计基准尺寸

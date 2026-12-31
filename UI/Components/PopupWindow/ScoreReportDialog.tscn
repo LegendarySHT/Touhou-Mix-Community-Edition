@@ -44,12 +44,14 @@ theme_override_constants/separation = 14
 [node name="TitleLabel" type="Label" parent="Center/Panel/Content"]
 unique_name_in_owner = true
 layout_mode = 2
+theme_type_variation = &"GlassLabel"
 theme_override_font_sizes/font_size = 22
 text = "举报成绩"
 
 [node name="MessageLabel" type="Label" parent="Center/Panel/Content"]
 unique_name_in_owner = true
 layout_mode = 2
+theme_type_variation = &"GlassLabelSecondary"
 size_flags_horizontal = 3
 text = "请填写举报原因，确认后将提交举报"
 autowrap_mode = 3
@@ -58,6 +60,7 @@ autowrap_mode = 3
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 132)
 layout_mode = 2
+theme_type_variation = &"PopupTextEdit"
 size_flags_horizontal = 3
 wrap_mode = 1
 placeholder_text = "请输入举报原因"
@@ -77,14 +80,14 @@ alignment = 2
 unique_name_in_owner = true
 custom_minimum_size = Vector2(112, 40)
 layout_mode = 2
-theme_type_variation = &"ButtonFlat"
+theme_type_variation = &"PopupButtonGhost"
 text = "取消"
 
 [node name="SubmitButton" type="Button" parent="Center/Panel/Content/Buttons"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(128, 40)
 layout_mode = 2
-theme_type_variation = &"ButtonPrimary"
+theme_type_variation = &"GlassButtonViolet"
 text = "提交举报"
 
 [connection signal="gui_input" from="Dim" to="." method="_on_dim_gui_input"]

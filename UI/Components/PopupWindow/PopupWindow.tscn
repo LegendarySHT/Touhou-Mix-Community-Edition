@@ -25,28 +25,6 @@
 content_margin_left = 20.0
 content_margin_right = 20.0
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_3y6u5"]
-bg_color = Color(0.031, 0.035, 0.051, 0.86)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(1, 1, 1, 0.16)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-corner_detail = 4
-shadow_color = Color(0, 0, 0, 0.45)
-shadow_size = 20
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_accent"]
-bg_color = Color(0.58, 0.72, 1, 1)
-corner_radius_top_left = 3
-corner_radius_top_right = 3
-corner_radius_bottom_right = 3
-corner_radius_bottom_left = 3
-
 [sub_resource type="AtlasTexture" id="AtlasTexture_popupclose"]
 atlas = ExtResource("20_4gkd0")
 region = Rect2(80, 80, 80, 80)
@@ -57,42 +35,6 @@ bg_color = Color(0.1216, 0.149, 0.2039, 0.6)
 [sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_qxcsx"]
 content_margin_left = 50.0
 content_margin_right = 50.0
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_x3yn0"]
-draw_center = false
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.1686, 0.2039, 0.2745, 1)
-corner_radius_top_left = 10
-corner_radius_top_right = 10
-corner_radius_bottom_right = 10
-corner_radius_bottom_left = 10
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_mplfx"]
-bg_color = Color(0.0353, 0.0471, 0.0745, 1)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.1686, 0.2039, 0.2745, 1)
-corner_radius_top_left = 10
-corner_radius_top_right = 10
-corner_radius_bottom_right = 10
-corner_radius_bottom_left = 10
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_gyych"]
-bg_color = Color(0.1333, 0.1647, 0.2314, 1)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.1686, 0.2039, 0.2745, 1)
-corner_radius_top_left = 10
-corner_radius_top_right = 10
-corner_radius_bottom_right = 10
-corner_radius_bottom_left = 10
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_xncey"]
 bg_color = Color(0.0941, 0.1176, 0.1686, 1)
@@ -137,24 +79,6 @@ corner_radius_bottom_left = 12
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_2xvos"]
 bg_color = Color(0.576, 0.706, 1, 0.9)
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_addbtn_normal"]
-corner_radius_top_left = 10
-corner_radius_top_right = 10
-corner_radius_bottom_right = 10
-corner_radius_bottom_left = 10
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_addbtn_pressed"]
-corner_radius_top_left = 10
-corner_radius_top_right = 10
-corner_radius_bottom_right = 10
-corner_radius_bottom_left = 10
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_addbtn_hover"]
-corner_radius_top_left = 10
-corner_radius_top_right = 10
-corner_radius_bottom_right = 10
-corner_radius_bottom_left = 10
 
 [sub_resource type="AtlasTexture" id="AtlasTexture_3b0ty"]
 atlas = ExtResource("20_4gkd0")
@@ -279,7 +203,7 @@ offset_right = -20.0
 offset_bottom = -20.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_styles/panel = SubResource("StyleBoxFlat_3y6u5")
+theme_type_variation = &"PopupWindowBG"
 
 [node name="Accent" type="Panel" parent="Window/WindowBG" unique_id=733659218]
 unique_name_in_owner = true
@@ -292,7 +216,7 @@ offset_right = -24.0
 offset_bottom = 17.0
 grow_horizontal = 2
 mouse_filter = 2
-theme_override_styles/panel = SubResource("StyleBoxFlat_accent")
+theme_type_variation = &"PopupAccentBar"
 
 [node name="Header" type="HBoxContainer" parent="Window/WindowBG" unique_id=733659219]
 layout_mode = 1
@@ -336,7 +260,7 @@ offset_right = -24.0
 offset_bottom = 77.0
 grow_horizontal = 2
 mouse_filter = 2
-theme_override_styles/panel = SubResource("StyleBoxFlat_headerline")
+theme_type_variation = &"PopupHeaderLine"
 
 [node name="Tabs" type="TabContainer" parent="Window/WindowBG" unique_id=1894010959]
 unique_name_in_owner = true
@@ -387,10 +311,8 @@ offset_left = 100.0
 offset_top = -20.0
 offset_right = -80.0
 grow_horizontal = 2
+theme_type_variation = &"PopupOptionButton"
 theme_override_font_sizes/font_size = 18
-theme_override_styles/normal = SubResource("StyleBoxFlat_x3yn0")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_mplfx")
-theme_override_styles/hover = SubResource("StyleBoxFlat_gyych")
 theme_override_constants/arrow_margin = 24
 alignment = 1
 selected = 0
@@ -421,7 +343,7 @@ alignment = 1
 unique_name_in_owner = true
 custom_minimum_size = Vector2(160, 44)
 layout_mode = 2
-theme_type_variation = &"ButtonFlat"
+theme_type_variation = &"PopupButtonGhost"
 theme_override_font_sizes/font_size = 19
 text = "取消"
 
@@ -429,7 +351,7 @@ text = "取消"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(160, 44)
 layout_mode = 2
-theme_type_variation = &"ButtonPrimary"
+theme_type_variation = &"GlassButtonViolet"
 theme_override_font_sizes/font_size = 19
 text = "确定"
 
@@ -560,6 +482,7 @@ alignment = 1
 unique_name_in_owner = true
 custom_minimum_size = Vector2(120, 44)
 layout_mode = 2
+theme_type_variation = &"PopupLineEdit"
 theme_override_font_sizes/font_size = 18
 placeholder_text = "0"
 alignment = 1
@@ -579,7 +502,7 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(220, 48)
 layout_mode = 2
 size_flags_horizontal = 4
-theme_type_variation = &"ButtonPrimary"
+theme_type_variation = &"GlassButtonViolet"
 theme_override_font_sizes/font_size = 19
 action_mode = 0
 shortcut = SubResource("Shortcut_krk8y")
@@ -756,6 +679,7 @@ anchor_left = 0.44
 anchor_right = 1.0
 grow_horizontal = 0
 size_flags_vertical = 0
+theme_type_variation = &"PopupOptionButton"
 theme_override_font_sizes/font_size = 20
 alignment = 1
 clip_text = true
@@ -785,6 +709,7 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_vertical = 4
+theme_type_variation = &"PopupOptionButton"
 theme_override_font_sizes/font_size = 20
 alignment = 1
 clip_text = true
@@ -809,6 +734,7 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_vertical = 4
+theme_type_variation = &"PopupOptionButton"
 theme_override_font_sizes/font_size = 20
 alignment = 1
 clip_text = true
@@ -833,6 +759,7 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_vertical = 4
+theme_type_variation = &"PopupOptionButton"
 theme_override_font_sizes/font_size = 20
 alignment = 1
 clip_text = true
@@ -884,6 +811,7 @@ size_flags_horizontal = 8
 size_flags_vertical = 4
 color = Color(1, 1, 1, 1)
 edit_alpha = false
+theme_type_variation = &"PopupColorPicker"
 
 [node name="NoteRandomBlockColor" type="CheckBox" parent="Window/WindowBG/Tabs/NoteSkinAdjust/NoteSkinOptionsGrid" unique_id=11380007]
 unique_name_in_owner = true
@@ -916,6 +844,7 @@ size_flags_horizontal = 8
 size_flags_vertical = 4
 color = Color(1, 1, 1, 1)
 edit_alpha = false
+theme_type_variation = &"PopupColorPicker"
 
 [node name="NoteRandomSlideColor" type="CheckBox" parent="Window/WindowBG/Tabs/NoteSkinAdjust/NoteSkinOptionsGrid" unique_id=300101144]
 unique_name_in_owner = true
@@ -948,6 +877,7 @@ size_flags_horizontal = 8
 size_flags_vertical = 4
 color = Color(1, 1, 1, 1)
 edit_alpha = false
+theme_type_variation = &"PopupColorPicker"
 
 [node name="NoteRandomLongColor" type="CheckBox" parent="Window/WindowBG/Tabs/NoteSkinAdjust/NoteSkinOptionsGrid" unique_id=518020625]
 unique_name_in_owner = true
@@ -1001,6 +931,7 @@ alignment = 1
 unique_name_in_owner = true
 custom_minimum_size = Vector2(135, 50)
 layout_mode = 2
+theme_type_variation = &"PopupButtonToggle"
 theme_override_font_sizes/font_size = 18
 toggle_mode = true
 button_group = SubResource("ButtonGroup_tewhg")
@@ -1010,6 +941,7 @@ text = "Perfect"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(135, 50)
 layout_mode = 2
+theme_type_variation = &"PopupButtonToggle"
 theme_override_font_sizes/font_size = 18
 toggle_mode = true
 button_group = SubResource("ButtonGroup_tewhg")
@@ -1019,6 +951,7 @@ text = "Great"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(135, 50)
 layout_mode = 2
+theme_type_variation = &"PopupButtonToggle"
 theme_override_font_sizes/font_size = 18
 toggle_mode = true
 button_group = SubResource("ButtonGroup_tewhg")
@@ -1028,6 +961,7 @@ text = "Good"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(135, 50)
 layout_mode = 2
+theme_type_variation = &"PopupButtonToggle"
 theme_override_font_sizes/font_size = 18
 toggle_mode = true
 button_group = SubResource("ButtonGroup_tewhg")
@@ -1058,6 +992,7 @@ clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
+theme_type_variation = &"PopupLineEdit"
 theme_override_font_sizes/font_size = 20
 placeholder_text = "num..."
 alignment = 1
@@ -1093,6 +1028,7 @@ clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
+theme_type_variation = &"PopupLineEdit"
 theme_override_font_sizes/font_size = 20
 placeholder_text = "num..."
 alignment = 1
@@ -1128,6 +1064,7 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(400, 44)
 layout_mode = 2
 size_flags_vertical = 0
+theme_type_variation = &"PopupOptionButton"
 theme_override_font_sizes/font_size = 20
 alignment = 1
 clip_text = true
@@ -1146,6 +1083,7 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(400, 44)
 layout_mode = 2
 size_flags_vertical = 0
+theme_type_variation = &"PopupOptionButton"
 theme_override_font_sizes/font_size = 20
 alignment = 1
 clip_text = true
@@ -1171,6 +1109,7 @@ clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
+theme_type_variation = &"PopupLineEdit"
 theme_override_font_sizes/font_size = 20
 placeholder_text = "num..."
 alignment = 1
@@ -1227,6 +1166,7 @@ anchor_right = 1.0
 grow_horizontal = 2
 size_flags_horizontal = 4
 size_flags_vertical = 0
+theme_type_variation = &"PopupOptionButton"
 theme_override_font_sizes/font_size = 20
 alignment = 1
 selected = 0
@@ -1272,6 +1212,7 @@ custom_maximum_size = Vector2(500, -1)
 layout_mode = 2
 size_flags_vertical = 4
 mouse_filter = 1
+theme_type_variation = &"PopupOptionButton"
 theme_override_font_sizes/font_size = 20
 alignment = 1
 clip_text = true
@@ -1293,6 +1234,7 @@ custom_maximum_size = Vector2(500, -1)
 layout_mode = 2
 size_flags_vertical = 4
 mouse_filter = 1
+theme_type_variation = &"PopupOptionButton"
 theme_override_font_sizes/font_size = 20
 alignment = 1
 clip_text = true
@@ -1325,6 +1267,7 @@ theme_override_constants/separation = 20
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
+theme_type_variation = &"PopupLineEdit"
 theme_override_font_sizes/font_size = 22
 alignment = 1
 max_length = 10
@@ -1336,6 +1279,7 @@ layout_mode = 2
 size_flags_horizontal = 8
 size_flags_vertical = 4
 color = Color(1, 1, 1, 1)
+theme_type_variation = &"PopupColorPicker"
 
 [node name="EndColorLabel" type="Label" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions" unique_id=334453555]
 unique_name_in_owner = true
@@ -1359,6 +1303,7 @@ theme_override_constants/separation = 20
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
+theme_type_variation = &"PopupLineEdit"
 theme_override_font_sizes/font_size = 22
 alignment = 1
 max_length = 10
@@ -1370,6 +1315,7 @@ layout_mode = 2
 size_flags_horizontal = 8
 size_flags_vertical = 4
 color = Color(1, 1, 1, 1)
+theme_type_variation = &"PopupColorPicker"
 
 [node name="FromXRow" type="HBoxContainer" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions" unique_id=432298304]
 unique_name_in_owner = true
@@ -1394,6 +1340,7 @@ clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
+theme_type_variation = &"PopupLineEdit"
 theme_override_font_sizes/font_size = 20
 text = "0"
 placeholder_text = "0"
@@ -1424,6 +1371,7 @@ clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
+theme_type_variation = &"PopupLineEdit"
 theme_override_font_sizes/font_size = 20
 text = "0"
 placeholder_text = "0"
@@ -1454,6 +1402,7 @@ clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
+theme_type_variation = &"PopupLineEdit"
 theme_override_font_sizes/font_size = 20
 text = "0"
 placeholder_text = "0"
@@ -1484,6 +1433,7 @@ clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
+theme_type_variation = &"PopupLineEdit"
 theme_override_font_sizes/font_size = 20
 text = "0"
 placeholder_text = "0"
@@ -1513,6 +1463,7 @@ theme_override_constants/separation = 20
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
+theme_type_variation = &"PopupLineEdit"
 theme_override_font_sizes/font_size = 22
 alignment = 1
 max_length = 10
@@ -1524,6 +1475,7 @@ layout_mode = 2
 size_flags_horizontal = 8
 size_flags_vertical = 4
 color = Color(1, 1, 1, 1)
+theme_type_variation = &"PopupColorPicker"
 
 [node name="CoverBlurLabel" type="Label" parent="Window/WindowBG/Tabs/ImageAdjust/OtherOptions" unique_id=1801040894]
 unique_name_in_owner = true
@@ -1544,6 +1496,7 @@ propagate_maximum_size = true
 layout_mode = 2
 size_flags_vertical = 4
 mouse_filter = 1
+theme_type_variation = &"PopupLineEdit"
 mouse_default_cursor_shape = 0
 theme_override_font_sizes/font_size = 20
 text = "0.0"
@@ -1570,6 +1523,7 @@ custom_maximum_size = Vector2(500, -1)
 layout_mode = 2
 size_flags_vertical = 4
 mouse_filter = 1
+theme_type_variation = &"PopupOptionButton"
 theme_override_font_sizes/font_size = 20
 alignment = 1
 clip_text = true
@@ -1657,10 +1611,8 @@ layout_mode = 2
 size_flags_horizontal = 4
 size_flags_vertical = 4
 focus_mode = 0
+theme_type_variation = &"GlassButtonViolet"
 theme_override_font_sizes/font_size = 20
-theme_override_styles/normal = SubResource("StyleBoxFlat_addbtn_normal")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_addbtn_pressed")
-theme_override_styles/hover = SubResource("StyleBoxFlat_addbtn_hover")
 icon = SubResource("AtlasTexture_3b0ty")
 text_overrun_behavior = 3
 icon_alignment = 1
@@ -1705,6 +1657,7 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
+theme_type_variation = &"PopupLineEdit"
 theme_override_font_sizes/font_size = 22
 
 [node name="KeyLabel" type="Label" parent="Window/WindowBG/Tabs/KBModeAdjust/Side/DetailGrid" unique_id=733659306]
@@ -1719,6 +1672,7 @@ vertical_alignment = 1
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
+theme_type_variation = &"PopupButtonGhost"
 theme_override_font_sizes/font_size = 22
 
 [node name="GapLabel" type="Label" parent="Window/WindowBG/Tabs/KBModeAdjust/Side/DetailGrid" unique_id=733659307]
@@ -1734,6 +1688,7 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
+theme_type_variation = &"PopupLineEdit"
 theme_override_font_sizes/font_size = 22
 
 [node name="Line1" type="Panel" parent="Window/WindowBG/Tabs/KBModeAdjust/Side" unique_id=733659308]
@@ -1821,6 +1776,7 @@ vertical_alignment = 1
 unique_name_in_owner = true
 custom_minimum_size = Vector2(80, 44)
 layout_mode = 2
+theme_type_variation = &"PopupLineEdit"
 theme_override_font_sizes/font_size = 22
 text = "2"
 
@@ -1918,6 +1874,7 @@ custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 0
+theme_type_variation = &"PopupOptionButton"
 theme_override_font_sizes/font_size = 20
 alignment = 1
 selected = 0
@@ -1954,6 +1911,7 @@ clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
+theme_type_variation = &"PopupLineEdit"
 theme_override_font_sizes/font_size = 20
 text = "1.0"
 placeholder_text = "1.0"
@@ -1992,6 +1950,7 @@ vertical_alignment = 1
 [node name="FallFunc" type="OptionButton" parent="Window/WindowBG/Tabs/FallingAdjust/VBoxC/OtherOptions" unique_id=310210819]
 unique_name_in_owner = true
 layout_mode = 2
+theme_type_variation = &"PopupOptionButton"
 theme_override_font_sizes/font_size = 20
 alignment = 1
 selected = 0
@@ -2029,6 +1988,7 @@ vertical_alignment = 1
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
+theme_type_variation = &"PopupOptionButton"
 theme_override_font_sizes/font_size = 20
 alignment = 1
 selected = 0
@@ -2071,6 +2031,7 @@ clip_contents = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
+theme_type_variation = &"PopupLineEdit"
 theme_override_font_sizes/font_size = 20
 text = "1.0"
 placeholder_text = "1.0"
@@ -2098,6 +2059,7 @@ vertical_alignment = 1
 [node name="FallFunc2" type="OptionButton" parent="Window/WindowBG/Tabs/FallingAdjust/VBoxC/OtherOptions" unique_id=232636450]
 unique_name_in_owner = true
 layout_mode = 2
+theme_type_variation = &"PopupOptionButton"
 theme_override_font_sizes/font_size = 20
 alignment = 1
 selected = 0
@@ -2135,6 +2097,7 @@ vertical_alignment = 1
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
+theme_type_variation = &"PopupOptionButton"
 theme_override_font_sizes/font_size = 20
 alignment = 1
 selected = 0
@@ -2183,6 +2146,7 @@ theme_override_constants/separation = 16
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
+theme_type_variation = &"PopupLineEdit"
 theme_override_font_sizes/font_size = 18
 placeholder_text = "输入存储路径，或点击浏览选择"
 max_length = 512
@@ -2191,7 +2155,7 @@ caret_blink = true
 [node name="BrowseBtn" type="Button" parent="Window/WindowBG/Tabs/StorageLocationAdjust/Content/VBox/PathHBox" unique_id=1281762289]
 custom_minimum_size = Vector2(140, 0)
 layout_mode = 2
-theme_type_variation = &"ButtonFlat"
+theme_type_variation = &"PopupButtonGhost"
 theme_override_font_sizes/font_size = 18
 text = "浏览..."
 
@@ -2220,14 +2184,14 @@ theme_override_constants/separation = 60
 [node name="CancelBtn" type="Button" parent="Window/WindowBG/Tabs/StorageLocationAdjust/Btns" unique_id=2144481369]
 custom_minimum_size = Vector2(160, 44)
 layout_mode = 2
-theme_type_variation = &"ButtonFlat"
+theme_type_variation = &"PopupButtonGhost"
 theme_override_font_sizes/font_size = 19
 text = "取消"
 
 [node name="ConfirmBtn" type="Button" parent="Window/WindowBG/Tabs/StorageLocationAdjust/Btns" unique_id=173765801]
 custom_minimum_size = Vector2(160, 44)
 layout_mode = 2
-theme_type_variation = &"ButtonPrimary"
+theme_type_variation = &"GlassButtonViolet"
 theme_override_font_sizes/font_size = 19
 text = "确定"
 
@@ -2290,14 +2254,14 @@ theme_override_constants/separation = 40
 [node name="Overwrite" type="Button" parent="Window/WindowBG/Tabs/StorageConflictAdjust/Btns" unique_id=1894284258]
 custom_minimum_size = Vector2(280, 0)
 layout_mode = 2
-theme_type_variation = &"ButtonFlat"
+theme_type_variation = &"PopupButtonGhost"
 theme_override_font_sizes/font_size = 18
 text = "用当前版本覆盖目标"
 
 [node name="KeepTarget" type="Button" parent="Window/WindowBG/Tabs/StorageConflictAdjust/Btns" unique_id=2078120594]
 custom_minimum_size = Vector2(320, 0)
 layout_mode = 2
-theme_type_variation = &"ButtonPrimary"
+theme_type_variation = &"GlassButtonViolet"
 theme_override_font_sizes/font_size = 18
 text = "保留目标已有版本（合并补缺）"
 
@@ -2597,6 +2561,7 @@ visible = false
 custom_minimum_size = Vector2(132, 44)
 layout_mode = 2
 size_flags_vertical = 4
+theme_type_variation = &"PopupButtonGhost"
 mouse_default_cursor_shape = 2
 theme_override_font_sizes/font_size = 17
 text = "查看成绩"

@@ -103,36 +103,14 @@ func apply_theme() -> void:
 	_panel.add_theme_stylebox_override("panel", panel_sb)
 
 	GlassStyle.apply_font(_title_label, "semibold", 22)
-	_title_label.add_theme_color_override("font_color", GlassStyle.text_primary())
 	GlassStyle.apply_font(_message_label, "regular", 15)
-	_message_label.add_theme_color_override("font_color", GlassStyle.text_secondary())
 	GlassStyle.apply_font(_hint_label, "regular", 13)
 	_hint_label.add_theme_color_override("font_color", GlassStyle.status_text_color("error"))
 
-	_input_edit.add_theme_stylebox_override("normal",
-		GlassStyle.input_box("normal", 4.0, 12.0, 12.0, 10.0))
-	_input_edit.add_theme_stylebox_override("focus",
-		GlassStyle.input_box("focus", 4.0, 12.0, 12.0, 10.0))
-	_input_edit.add_theme_stylebox_override("read_only",
-		GlassStyle.input_box("read_only", 4.0, 12.0, 12.0, 10.0))
 	GlassStyle.apply_font(_input_edit, "regular", 16)
-	var primary := GlassStyle.text_primary()
-	_input_edit.add_theme_color_override("font_color", primary)
-	_input_edit.add_theme_color_override("font_placeholder_color", GlassStyle.text_dim())
-	_input_edit.add_theme_color_override("font_readonly_color", GlassStyle.text_dim())
-	_input_edit.add_theme_color_override("caret_color", GlassStyle.accent_text("violet"))
-	_input_edit.add_theme_color_override("selection_color",
-		Color(GlassStyle.accent_fill("violet"), 0.28))
 
 	GlassStyle.apply_font(_cancel_btn, "medium", 16)
-	GlassStyle.apply_ghost_button(_cancel_btn)
-	var accent := GlassStyle.accent_fill("violet")
-	_cancel_btn.add_theme_color_override("font_focus_color", primary)
-	_cancel_btn.add_theme_color_override("font_pressed_color", accent)
-	_cancel_btn.add_theme_color_override("font_hover_pressed_color", accent)
-
 	GlassStyle.apply_font(_submit_btn, "medium", 16)
-	GlassStyle.apply_violet_button(_submit_btn)
 
 func _focus_input() -> void:
 	if not visible:

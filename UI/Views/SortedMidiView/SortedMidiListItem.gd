@@ -6,8 +6,6 @@ class_name SortedMidiListItem
 
 const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 
-## 列表项圆角（克制，与斜切卡片协调）
-const FRAME_RADIUS := 4.0
 ## 封面/遮罩上的固定浅色文字
 const COVER_TEXT_COLOR := Color("#F4F5FA")
 
@@ -37,16 +35,8 @@ signal _init_fin
 
 var _has_ready: bool = false
 
-var _frame_normal: StyleBoxFlat = null
-var _frame_hover: StyleBoxFlat = null
-var _frame_selected: StyleBoxFlat = null
-var _frame_focus: StyleBoxFlat = null
-var _data_sb: StyleBoxFlat = null
-var _status_sb: StyleBoxFlat = null
-
 func _ready() -> void:
 	cover_texture = $C/Cover
-	_setup_item_styles()
 	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 	# 状态、名称、作者与统计行为业务数据或 I18n 译文，关闭自动翻译避免二次翻译
@@ -73,80 +63,15 @@ func _on_language_changed(_language_index: int) -> void:
 	_update_data_text()
 	_refresh_author_text()
 
-## 创建列表项边框、数据标签与状态标签的本地样式盒
-func _setup_item_styles() -> void:
-	_frame_normal = StyleBoxFlat.new()
-	_frame_hover = StyleBoxFlat.new()
-	_frame_selected = StyleBoxFlat.new()
-	_frame_focus = StyleBoxFlat.new()
-	_data_sb = StyleBoxFlat.new()
-	_status_sb = StyleBoxFlat.new()
-	for sb in [_frame_normal, _frame_hover, _frame_selected, _frame_focus, _data_sb, _status_sb]:
-		sb.set_corner_radius_all(int(FRAME_RADIUS))
-	_frame_normal.shadow_size = 6
-	_frame_hover.shadow_size = 6
-	_frame_selected.shadow_size = 10
-	_frame_focus.draw_center = false
-	_frame_focus.set_border_width_all(2)
-	_data_sb.set_border_width_all(1)
-	_data_sb.shadow_size = 4
-	_data_sb.shadow_color = Color(0, 0, 0, 0.24)
-	_data_sb.content_margin_left = 8.0
-	_data_sb.content_margin_right = 8.0
-	_data_sb.content_margin_top = 3.0
-	_data_sb.content_margin_bottom = 3.0
-	_status_sb.set_border_width_all(1)
-	_status_sb.content_margin_left = 6.0
-	_status_sb.content_margin_right = 6.0
-	_status_sb.content_margin_top = 2.0
-	_status_sb.content_margin_bottom = 2.0
-	add_theme_stylebox_override("normal", _frame_normal)
-	add_theme_stylebox_override("hover", _frame_hover)
-	add_theme_stylebox_override("pressed", _frame_selected)
-	add_theme_stylebox_override("hover_pressed", _frame_selected)
-	add_theme_stylebox_override("focus", _frame_focus)
-	data_label.add_theme_stylebox_override("normal", _data_sb)
-	status_label.add_theme_stylebox_override("normal", _status_sb)
-
-## 主题刷新：边框、文字层级与玻璃标签随主题色/深浅色重算
+## 主题刷新：文字层级与封面文字颜色（边框与标签样式盒由 SortedMidiRow / SortedMidiDataBadge / SortedMidiStatusBadge 主题变体提供）
 func apply_theme() -> void:
-	if _frame_normal == null:
-		return
-	var light := GlassStyle.is_light()
-	var accent := GlassStyle.accent_source("violet")
-	var border_soft := Color(0.05, 0.06, 0.1, 0.18) if light else Color(1, 1, 1, 0.18)
-	var fill_glass := Color(1, 1, 1, 0.16) if light else Color(1, 1, 1, 0.05)
-	var fill_glass_hi := Color(accent.r, accent.g, accent.b, 0.16) if light else Color(accent.r, accent.g, accent.b, 0.10)
-	_frame_normal.bg_color = fill_glass
-	_frame_normal.draw_center = false
-	_frame_normal.border_color = border_soft
-	_frame_normal.set_border_width_all(1)
-	_frame_normal.shadow_color = Color(0, 0, 0, 0.14) if light else Color(0, 0, 0, 0.28)
-	_frame_hover.bg_color = fill_glass_hi
-	_frame_hover.draw_center = false
-	_frame_hover.border_color = Color(accent.r, accent.g, accent.b, 0.72)
-	_frame_hover.set_border_width_all(1)
-	_frame_hover.shadow_color = Color(accent.r, accent.g, accent.b, 0.25)
-	_frame_selected.bg_color = fill_glass_hi
-	_frame_selected.border_color = accent
-	_frame_selected.set_border_width_all(2)
-	_frame_selected.shadow_color = Color(accent.r, accent.g, accent.b, 0.38)
-	_frame_focus.border_color = accent
-	# 顶部元数据标签：深色玻璃胶囊
-	_data_sb.bg_color = Color(0.02, 0.02, 0.03, 0.30) if not light else Color(0.04, 0.04, 0.08, 0.38)
-	_data_sb.border_color = Color(1, 1, 1, 0.18)
 	GlassStyle.apply_font(data_label, "medium", 15)
-	data_label.add_theme_color_override("font_color", COVER_TEXT_COLOR)
 	# 标题与作者
 	GlassStyle.apply_font(midi_name_label, "semibold", 19)
 	midi_name_label.add_theme_color_override("font_color", COVER_TEXT_COLOR)
 	GlassStyle.apply_font(author_label, "regular", 15)
 	author_label.add_theme_color_override("font_color", Color(0.96, 0.97, 1.0, 0.92))
-	# 状态标签：主题色玻璃描边
-	_status_sb.bg_color = Color(accent.r, accent.g, accent.b, 0.18) if not light else Color(accent.r, accent.g, accent.b, 0.22)
-	_status_sb.border_color = Color(accent.r, accent.g, accent.b, 0.72)
 	GlassStyle.apply_font(status_label, "label", 15)
-	status_label.add_theme_color_override("font_color", accent.lightened(0.18))
 	_apply_text_layout()
 
 
@@ -154,12 +79,7 @@ func apply_theme() -> void:
 func _apply_text_layout() -> void:
 	var item_h := 114.0
 	# 数据条：左上角贴边，自身高度随字号与内边距撑开
-	var data_margin_h := 8.0
 	var data_margin_v := 3.0
-	_data_sb.content_margin_left = data_margin_h
-	_data_sb.content_margin_right = data_margin_h
-	_data_sb.content_margin_top = data_margin_v
-	_data_sb.content_margin_bottom = data_margin_v
 	var data_h := maxf(data_label.get_theme_font("font").get_height(data_label.get_theme_font_size("font_size")) + data_margin_v * 2.0, 22.0)
 	var data_top := 3.0
 	data_label.offset_left = 13.0
@@ -194,8 +114,6 @@ func _apply_text_layout() -> void:
 	status_label.offset_top = -author_h
 	status_label.offset_right = 0.0
 	status_label.offset_bottom = 0.0
-	_data_sb.content_margin_left = data_margin_h
-	_data_sb.content_margin_right = data_margin_h
 
 ## 刷新显示数据并重新加载封面（新建与复用共用）
 ## 复用时先 switch_cover_data 重置加载状态（保留旧 texture 显示），再 start_cover_load 加载新封面；

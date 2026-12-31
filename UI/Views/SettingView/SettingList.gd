@@ -9,9 +9,7 @@ var setting_items: Dictionary = {}  # 存储所有设置项，键为id，值为S
 
 const OnlineCache := preload("res://Core/OnlineContentCache.gd")
 const ReplayDiagnosticsLib := preload("res://Game/ReplayDiagnostics.gd")
-const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 const VALUE_BUTTON_SCENE := preload("res://UI/Views/SettingView/ValueButton.tscn")
-var _value_button_instance: Button = null
 # 在线内容缓存与日志目录大小在后台线程统计，避免设置页初始化时扫描磁盘
 var _cache_size_gen: int = 0
 var _cache_size_value: int = -1
@@ -73,8 +71,6 @@ func _ready() -> void:
 	setting_groups = SettingGroupsData.get_setting_groups()
 	work_state = UIStateManager.UIState.SETTINGS_VIEW
 	super._ready()
-	_value_button_instance = VALUE_BUTTON_SCENE.instantiate()
-	apply_button_theme(ThemeMGR.get_color("primary"))
 	get_v_scroll_bar().value_changed.connect(func (_v):
 		# 列表被隐藏时（如切到「关于」面板）不做按钮联动：
 		# 隐藏期间容器仍可能程序性钳制滚动值，会误触发 toggled 把面板强行切回列表
@@ -1876,33 +1872,6 @@ func _apply_note_color_dependency_state() -> void:
 		var item: SettingItem = setting_items.get(setting_id)
 		if item != null:
 			item.set_enabled(not random_on)
-
-## ========== 主题化 ==========
-
-## 通过 StyleBoxFlat 共享引用自动同步，无需遍历 setting_items
-## ValueButton.tscn 自带独立 Theme（不再引用共享的 R12NoBorder.tres），因此这里就地改色的
-## 只影响设置项的值按钮，不会波及其它使用 R12 的弹窗/播放界面按钮。
-## 注意：必须直接操作按钮自带 Theme 资源的 StyleBox（而非 Control.get_theme_stylebox）——
-## 临时刻件未入树时 get_theme_stylebox 会沿引擎默认主题链解析，既不生效也触发
-## "Viewport Texture must be set to use it" 报错；theme.get_stylebox 才是共享引用改色的正确入口
-func apply_button_theme(_color: Color) -> void:
-	if not _value_button_instance:
-		return
-	var button_theme: Theme = _value_button_instance.theme
-	var light := GlassStyle.is_light()
-	var accent := GlassStyle.accent_fill("violet")
-	var glass := Color(1, 1, 1, 0.45) if light else Color(1, 1, 1, 0.07)
-	var normal := button_theme.get_stylebox("normal", "Button")
-	var hover := button_theme.get_stylebox("hover", "Button")
-	var pressed := button_theme.get_stylebox("pressed", "Button")
-	var focus := button_theme.get_stylebox("focus", "Button")
-	normal.bg_color = glass
-	normal.border_color = Color(accent.r, accent.g, accent.b, 0.45)
-	hover.bg_color = Color(accent.r, accent.g, accent.b, 0.18)
-	hover.border_color = Color(accent.r, accent.g, accent.b, 0.65)
-	pressed.bg_color = Color(accent.r, accent.g, accent.b, 0.28)
-	pressed.border_color = Color(accent.r, accent.g, accent.b, 0.85)
-	focus.border_color = accent
 
 ## 供 SettingListItem.setup_item 调用：从场景直接 instantiate 出 TYPE_BUTTON 的 value_node
 func make_value_button() -> Button:

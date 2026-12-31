@@ -1327,11 +1327,8 @@ func apply_theme() -> void:
 		return
 	_theme_dirty = false
 	var light := GlassStyle.is_light()
-	var primary := GlassStyle.text_primary()
 	var secondary := GlassStyle.text_secondary()
-	var dim := GlassStyle.text_dim()
 	var accent := GlassStyle.accent_fill("violet")
-	var accent_text := GlassStyle.accent_text("violet")
 	var glass_fill := Color(1, 1, 1, 0.56) if light else Color(0.031, 0.035, 0.051, 0.62)
 	var shadow := Color(0, 0, 0, 0.14) if light else Color(0, 0, 0, 0.32)
 
@@ -1348,28 +1345,18 @@ func apply_theme() -> void:
 
 	# 搜索框与计数
 	GlassStyle.apply_font(%SearchEdit, "medium", 20)
-	%SearchEdit.add_theme_stylebox_override("normal", _input_box("normal", 36.0))
-	%SearchEdit.add_theme_stylebox_override("focus", _input_box("focus", 36.0))
-	%SearchEdit.add_theme_stylebox_override("read_only", _input_box("disabled", 36.0))
-	%SearchEdit.add_theme_color_override("font_color", primary)
-	%SearchEdit.add_theme_color_override("font_placeholder_color", dim)
-	%SearchEdit.add_theme_color_override("font_selected_color", primary)
-	%SearchEdit.add_theme_color_override("caret_color", accent)
-	%SearchEdit.add_theme_color_override("selection_color", Color(accent.r, accent.g, accent.b, 0.30))
 	%SearchIcon.modulate = secondary
 	GlassStyle.apply_font(%CountText, "medium", 18)
-	%CountText.add_theme_color_override("font_color", secondary)
 
 	# 标签页与下划线
 	for btn in _tab_buttons:
-		_style_tab_button(btn, primary, accent, accent_text)
+		GlassStyle.apply_font(btn, "medium", 19)
 	var underline := StyleBoxFlat.new()
 	underline.bg_color = accent
 	%TabUnderlinePanel.add_theme_stylebox_override("panel", underline)
 
 	# 空状态
 	GlassStyle.apply_font(%PageEmpty, "regular", 22)
-	%PageEmpty.add_theme_color_override("font_color", secondary)
 
 	# 底部待操作抽屉
 	var pending_sb := StyleBoxFlat.new()
@@ -1386,84 +1373,10 @@ func apply_theme() -> void:
 	%PendingBarPanel.add_theme_stylebox_override("panel", pending_sb)
 
 	GlassStyle.apply_font(%PendingTitle, "semibold", 20)
-	%PendingTitle.add_theme_color_override("font_color", primary)
 	GlassStyle.apply_font(%PendingCount, "regular", 16)
-	%PendingCount.add_theme_color_override("font_color", dim)
 	GlassStyle.apply_font(%PendingEmpty, "regular", 16)
-	%PendingEmpty.add_theme_color_override("font_color", dim)
 
-	_style_flat_button(%SelectAllBtn, primary, accent, accent_text, false)
-	_style_flat_button(%ExpandBtn, primary, accent, accent_text, false)
-	_style_flat_button(%DeleteVocalBtn, primary, accent, accent_text, true)
-	_style_flat_button(%DeleteSongBtn, primary, accent, accent_text, true)
-	_style_flat_button(%ResetBtn, primary, accent, accent_text, false)
-	_style_flat_button(%FavBtn, primary, accent, accent_text, false)
-	_style_flat_button(%ClearBtn, primary, accent, accent_text, true)
+	for btn in [%SelectAllBtn, %ExpandBtn, %DeleteVocalBtn, %DeleteSongBtn, %ResetBtn, %FavBtn, %ClearBtn]:
+		GlassStyle.apply_font(btn as Button, "medium", 17)
 	_apply_layout()
 	_set_pending_expanded(_pending_expanded, true)
-
-
-## 输入框毛玻璃样式盒（right_margin 为右侧图标预留空间）
-func _input_box(state: String = "normal", right_margin: float = 14.0) -> StyleBoxFlat:
-	return GlassStyle.input_box(state, 4.0, 14.0, right_margin, 6.0)
-
-
-## 顶部标签按钮：半透明玻璃底，选中态用主题色淡染
-func _style_tab_button(btn: Button, primary: Color, accent: Color, accent_text: Color) -> void:
-	var light := GlassStyle.is_light()
-	var normal := _input_box("normal", 14.0)
-	normal.bg_color = Color(1, 1, 1, 0.35) if light else Color(1, 1, 1, 0.05)
-	var hover := _input_box("hover", 14.0)
-	var pressed := _input_box("pressed", 14.0)
-	pressed.bg_color = Color(accent.r, accent.g, accent.b, 0.20 if light else 0.26)
-	var focus := _input_box("focus", 14.0)
-	GlassStyle.apply_font(btn, "medium", 19)
-	btn.add_theme_stylebox_override("normal", normal)
-	btn.add_theme_stylebox_override("hover", hover)
-	btn.add_theme_stylebox_override("pressed", pressed)
-	btn.add_theme_stylebox_override("hover_pressed", pressed)
-	btn.add_theme_stylebox_override("focus", focus)
-	btn.add_theme_stylebox_override("disabled", _input_box("disabled", 14.0))
-	btn.add_theme_color_override("font_color", primary)
-	btn.add_theme_color_override("font_hover_color", primary)
-	btn.add_theme_color_override("font_pressed_color", accent_text)
-	btn.add_theme_color_override("font_hover_pressed_color", accent_text)
-	btn.add_theme_color_override("font_focus_color", primary)
-	btn.add_theme_color_override("icon_normal_color", primary)
-	btn.add_theme_color_override("icon_hover_color", primary)
-	btn.add_theme_color_override("icon_pressed_color", accent_text)
-	btn.add_theme_color_override("icon_hover_pressed_color", accent_text)
-	btn.add_theme_color_override("icon_focus_color", primary)
-
-
-## 待操作抽屉里的扁平操作按钮：玻璃底，删除类用暖/粉强调色
-func _style_flat_button(btn: Button, primary: Color, accent: Color, accent_text: Color, destructive: bool) -> void:
-	var base := GlassStyle.accent_fill("pink") if destructive else accent
-	var base_text := GlassStyle.accent_text("pink") if destructive else accent_text
-	var light := GlassStyle.is_light()
-	var dim_text := GlassStyle.text_dim()
-	var normal := _input_box("normal", 12.0)
-	normal.bg_color = Color(1, 1, 1, 0.38) if light else Color(1, 1, 1, 0.06)
-	normal.border_color = Color(base.r, base.g, base.b, 0.42)
-	var hover := _input_box("hover", 12.0)
-	hover.bg_color = Color(base.r, base.g, base.b, 0.16 if light else 0.20)
-	hover.border_color = Color(base.r, base.g, base.b, 0.65)
-	var pressed := _input_box("pressed", 12.0)
-	pressed.bg_color = Color(base.r, base.g, base.b, 0.26 if light else 0.32)
-	pressed.border_color = Color(base.r, base.g, base.b, 0.85)
-	var focus := _input_box("focus", 12.0)
-	focus.border_color = Color(base.r, base.g, base.b, 0.95)
-	var disabled := _input_box("disabled", 12.0)
-	GlassStyle.apply_font(btn, "medium", 17)
-	btn.add_theme_stylebox_override("normal", normal)
-	btn.add_theme_stylebox_override("hover", hover)
-	btn.add_theme_stylebox_override("pressed", pressed)
-	btn.add_theme_stylebox_override("hover_pressed", pressed)
-	btn.add_theme_stylebox_override("focus", focus)
-	btn.add_theme_stylebox_override("disabled", disabled)
-	btn.add_theme_color_override("font_color", base_text if destructive else primary)
-	btn.add_theme_color_override("font_hover_color", base_text if destructive else primary)
-	btn.add_theme_color_override("font_pressed_color", base_text)
-	btn.add_theme_color_override("font_hover_pressed_color", base_text)
-	btn.add_theme_color_override("font_focus_color", base_text if destructive else primary)
-	btn.add_theme_color_override("font_disabled_color", dim_text)

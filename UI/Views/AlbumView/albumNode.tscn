@@ -1,6 +1,5 @@
 [gd_scene format=3 uid="uid://cmg2kkhga3yj5"]
 
-[ext_resource type="Theme" uid="uid://cm3mry6cxo28t" path="res://UI/Theme/BtnTheme/ListBtn-ColorBorder.tres" id="1_fljdd"]
 [ext_resource type="Script" uid="uid://dye4gnjw1k7du" path="res://UI/Views/AlbumView/AlbumListItem.gd" id="1_pxpjj"]
 [ext_resource type="Script" uid="uid://kvvwetb1qkcl" path="res://UI/Components/TextScrollHelper.gd" id="5_fljdd"]
 
@@ -28,7 +27,7 @@ offset_bottom = 108.0
 size_flags_horizontal = 0
 size_flags_vertical = 0
 mouse_filter = 1
-theme = ExtResource("1_fljdd")
+theme_type_variation = &"AlbumRow"
 toggle_mode = true
 script = ExtResource("1_pxpjj")
 metadata/index = 0
@@ -77,6 +76,7 @@ expand_mode = 1
 stretch_mode = 0
 
 [node name="Abbr" type="Label" parent="." unique_id=1130162255]
+theme_type_variation = &"AlbumAbbr"
 custom_minimum_size = Vector2(0, 28)
 layout_mode = 1
 anchors_preset = -1
@@ -133,6 +133,7 @@ outline_color = Color(0.02, 0.02, 0.04, 0.72)
 end_padding = 0.0
 
 [node name="SongCount" type="Label" parent="." unique_id=549591743]
+theme_type_variation = &"LabelOnAccent"
 unique_name_in_owner = true
 show_behind_parent = true
 layout_mode = 1
@@ -144,7 +145,6 @@ offset_top = 10.0
 offset_right = -12.0
 offset_bottom = 82.0
 grow_horizontal = 0
-theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_font_sizes/font_size = 60
 text = "9"
 horizontal_alignment = 1

@@ -15,7 +15,6 @@ var item: Dictionary = {}
 
 var _press_pos := Vector2.INF
 var _has_ready := false
-var _style_key: String = ""
 
 
 func _ready() -> void:
@@ -52,47 +51,10 @@ func set_entry(p_item: Dictionary, state: int, stage: int = -1, percent: float =
 	apply_theme()
 
 
-func _apply_row_style() -> void:
-	var light := GlassStyle.is_light()
-	var accent := GlassStyle.accent_fill("violet")
-	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.14)
-	var hover_border := Color(accent.r, accent.g, accent.b, 0.75)
-	var normal_bg := Color(1, 1, 1, 0.34) if light else Color(0.031, 0.035, 0.051, 0.30)
-	var hover_bg := Color(1, 1, 1, 0.50) if light else Color(0.031, 0.035, 0.051, 0.40)
-	var pressed_bg := Color(accent.r, accent.g, accent.b, 0.20 if light else 0.22)
-	var normal := StyleBoxFlat.new()
-	normal.bg_color = normal_bg
-	normal.border_color = border
-	normal.set_border_width_all(1)
-	normal.set_corner_radius_all(4)
-	var hover := normal.duplicate() as StyleBoxFlat
-	hover.bg_color = hover_bg
-	hover.border_color = hover_border
-	var pressed_style := normal.duplicate() as StyleBoxFlat
-	pressed_style.bg_color = pressed_bg
-	pressed_style.border_color = hover_border
-	var focus := StyleBoxFlat.new()
-	focus.draw_center = false
-	focus.border_color = accent
-	focus.set_border_width_all(2)
-	focus.set_corner_radius_all(4)
-	add_theme_stylebox_override("normal", normal)
-	add_theme_stylebox_override("hover", hover)
-	add_theme_stylebox_override("pressed", pressed_style)
-	add_theme_stylebox_override("hover_pressed", pressed_style)
-	add_theme_stylebox_override("disabled", normal)
-	add_theme_stylebox_override("focus", focus)
-
 func apply_theme() -> void:
 	if not _has_ready:
 		return
 	_apply_layout()
-	var style_key := ("L" if GlassStyle.is_light() else "D") + GlassStyle.accent_fill("violet").to_html()
-	if style_key != _style_key:
-		_style_key = style_key
-		_apply_row_style()
-	%Name.call("set_locked_color", GlassStyle.text_primary())
-
 	var title_text := str(item.get("title", ""))
 	%Name.set_scroll_text(title_text if not title_text.is_empty() else I18n.t("未命名"))
 	var state := int(item.get("_row_state", STATE_QUEUED))

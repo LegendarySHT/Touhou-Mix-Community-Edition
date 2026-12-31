@@ -25,9 +25,6 @@ const QUEUE_GAP := 0.12
 const SLIDE_MARGIN := 16.0
 ## 横幅最大宽度（占视口比例），超出按省略号截断
 const MAX_WIDTH_RATIO := 0.8
-## 按钮高亮圆角与各态不透明度
-const BTN_CORNER_RADIUS := 4
-const BTN_STATE_ALPHA := {"hover": 0.06, "pressed": 0.12, "hover_pressed": 0.08}
 
 ## 场景里配置的默认图标
 var _default_icon: Texture2D = null
@@ -46,6 +43,9 @@ func _ready() -> void:
 	visible = false
 	offset_transform_position = Vector2.ZERO
 	custom_minimum_size = Vector2(0, 48)
+	# 横幅面板与按钮样式交由主题变体承担
+	theme_type_variation = &"NotificationBannerPanel"
+	%NotiBannerBtn.theme_type_variation = &"NotificationBannerButton"
 	%NotiBannerBtn.add_theme_constant_override("h_separation", 10)
 	%NotiBannerBtn.add_theme_constant_override("icon_max_width", 24)
 	%NotiBannerBtn.expand_icon = true
@@ -93,31 +93,10 @@ func clear() -> void:
 	_queue.clear()
 	dismiss()
 
-## 主题刷新：毛玻璃横幅底 + 统一字体尺寸
+## 主题刷新：统一字体尺寸，面板与按钮配色由变体承担
 func apply_theme() -> void:
-	var light := GlassStyle.is_light()
-	var panel: StyleBoxFlat = get_theme_stylebox("panel")
-	panel.bg_color = Color(1, 1, 1, 0.82) if light else Color(0.031, 0.035, 0.051, 0.84)
-	panel.border_color = Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.16)
-	panel.set_border_width_all(1)
-	panel.set_corner_radius_all(4)
-	panel.content_margin_left = 12.0
-	panel.content_margin_right = 12.0
-	panel.content_margin_top = 4.0
-	panel.content_margin_bottom = 4.0
-	panel.shadow_color = Color(0, 0, 0, 0.16) if light else Color(0, 0, 0, 0.35)
-	panel.shadow_size = 10
-	var primary := GlassStyle.text_primary()
-	var accent := GlassStyle.accent_text("violet")
 	var btn := %NotiBannerBtn as Button
 	GlassStyle.apply_font(btn, "medium", 18)
-	btn.add_theme_color_override("font_color", primary)
-	btn.add_theme_color_override("font_hover_color", accent)
-	btn.add_theme_color_override("font_pressed_color", accent)
-	btn.add_theme_color_override("font_focus_color", primary)
-	btn.add_theme_color_override("icon_normal_color", GlassStyle.accent_fill("violet"))
-	btn.add_theme_color_override("icon_hover_color", accent)
-	btn.add_theme_color_override("icon_pressed_color", accent)
 
 # ========== 内部 ==========
 

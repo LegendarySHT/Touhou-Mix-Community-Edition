@@ -60,52 +60,10 @@ func _get_current_midi() -> MidiData:
 	return GlobalNodes.midi_list.get_selection()
 
 
-## 应用 Shader Gradient 毛玻璃主题样式并随主题刷新
+## 选项面板配色由 OptionPanelGlass / OptionTabButton / OptionSelectButton 主题变体提供
 func apply_theme() -> void:
-	var light := GlassStyle.is_light()
-	var primary := GlassStyle.text_primary()
-	var secondary := GlassStyle.text_secondary()
-	var accent := GlassStyle.accent_fill("violet")
-	var accent_text := GlassStyle.accent_text("violet")
-	var glass_bg := Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.48)
-	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.16)
+	_apply_button_styleboxes(_layout_k())
 
-	# 右侧选项面板玻璃底
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = glass_bg
-	sb.border_color = border
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(4)
-	sb.shadow_color = Color(0, 0, 0, 0.16) if light else Color(0, 0, 0, 0.36)
-	sb.shadow_size = 16
-	sb.shadow_offset = Vector2(0, 4)
-	add_theme_stylebox_override("panel", sb)
-
-	for i in %OptTabBtns.get_children():
-		if not i is Button:
-			continue
-		var btn := i as Button
-		btn.add_theme_stylebox_override("normal", _tab_box(light, false, false))
-		btn.add_theme_stylebox_override("hover", _tab_box(light, true, false))
-		btn.add_theme_stylebox_override("pressed", _tab_box(light, false, true))
-		btn.add_theme_stylebox_override("hover_pressed", _tab_box(light, true, true))
-		var focus := _tab_box(light, false, false)
-		focus.draw_center = false
-		focus.border_color = Color(accent.r, accent.g, accent.b, 0.8)
-		focus.set_border_width_all(2)
-		btn.add_theme_stylebox_override("focus", focus)
-		btn.add_theme_color_override("icon_normal_color", secondary)
-		btn.add_theme_color_override("icon_hover_color", primary)
-		btn.add_theme_color_override("icon_pressed_color", accent_text)
-		btn.add_theme_color_override("icon_hover_pressed_color", accent_text)
-		btn.add_theme_color_override("icon_focus_color", accent_text)
-
-	# 难度/模式/音轨预设选项按钮样式
-	for ob in _option_buttons():
-		_style_option_button(ob as OptionButton)
-
-	var fail_lbl := get_node("OptTabs/FailMessage") as Label
-	fail_lbl.add_theme_color_override("font_color", GlassStyle.text_dim())
 
 
 ## 当前界面布局缩放基准
@@ -130,23 +88,7 @@ func _apply_layout() -> void:
 	GlassStyle.apply_font(%TrackPresetSelect, "medium", maxi(1, roundi(16.0 * k)))
 	var fail_font := get_node("OptTabs/FailMessage") as Label
 	GlassStyle.apply_font(fail_font, "medium", maxi(1, roundi(28.0 * k)))
-	for child in %OptTabBtns.get_children():
-		if child is Button:
-			for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
-				var tab_sb := (child as Button).get_theme_stylebox(state) as StyleBoxFlat
-				if tab_sb != null:
-					tab_sb.content_margin_left = 10.0 * k
-					tab_sb.content_margin_right = 10.0 * k
-					tab_sb.content_margin_top = 6.0 * k
-					tab_sb.content_margin_bottom = 6.0 * k
-	for ob in _option_buttons():
-		for state in ["normal", "hover", "pressed", "focus", "disabled"]:
-			var opt_sb := (ob as Button).get_theme_stylebox(state) as StyleBoxFlat
-			if opt_sb != null:
-				opt_sb.content_margin_left = 14.0 * k
-				opt_sb.content_margin_right = 14.0 * k
-				opt_sb.content_margin_top = 8.0 * k
-				opt_sb.content_margin_bottom = 8.0 * k
+	_apply_button_styleboxes(k)
 	var tab_h := 88.0 * k
 	var tab_btns := %OptTabBtns as Control
 	tab_btns.custom_minimum_size.y = tab_h
@@ -220,24 +162,43 @@ func _apply_layout() -> void:
 	_style_option_popups()
 
 
-func _tab_box(light: bool, hover: bool, pressed: bool) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	var accent := GlassStyle.accent_fill("violet")
-	if pressed:
-		sb.bg_color = Color(accent.r, accent.g, accent.b, 0.20 if light else 0.24)
-		sb.border_color = Color(accent.r, accent.g, accent.b, 0.55)
-	else:
-		sb.bg_color = Color(1, 1, 1, 0.30 if hover else 0.12) if light else Color(1, 1, 1, 0.09 if hover else 0.04)
-		sb.border_color = Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.14)
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(4)
-	var k := _layout_k()
-	sb.content_margin_left = 10.0 * k
-	sb.content_margin_top = 6.0 * k
-	sb.content_margin_right = 10.0 * k
-	sb.content_margin_bottom = 6.0 * k
-	return sb
+## 按布局缩放写入页签/选项按钮的样式盒覆盖：主题变体样式盒为共享资源，直接改写会触发全局主题刷新
+func _apply_button_styleboxes(k: float) -> void:
+	for child in %OptTabBtns.get_children():
+		if not child is Button:
+			continue
+		var tab_btn := child as Button
+		for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+			var tab_sb := _duplicate_stylebox(tab_btn, state)
+			if tab_sb == null:
+				GLogger.error("选项页签按钮缺少样式盒: %s" % state, "OptionPanel")
+				continue
+			tab_sb.content_margin_left = 10.0 * k
+			tab_sb.content_margin_right = 10.0 * k
+			tab_sb.content_margin_top = 6.0 * k
+			tab_sb.content_margin_bottom = 6.0 * k
+			tab_btn.add_theme_stylebox_override(state, tab_sb)
+	for ob in _option_buttons():
+		var opt_btn := ob as Button
+		for state in ["normal", "hover", "pressed", "focus", "disabled"]:
+			var opt_sb := _duplicate_stylebox(opt_btn, state)
+			if opt_sb == null:
+				GLogger.error("选项按钮缺少样式盒: %s" % state, "OptionPanel")
+				continue
+			opt_sb.content_margin_left = 14.0 * k
+			opt_sb.content_margin_right = 14.0 * k
+			opt_sb.content_margin_top = 8.0 * k
+			opt_sb.content_margin_bottom = 8.0 * k
+			opt_btn.add_theme_stylebox_override(state, opt_sb)
 
+## 取主题变体的样式盒副本（先去掉旧覆盖再读取，主题切换后可拿到最新配色）
+func _duplicate_stylebox(btn: Control, state: String) -> StyleBoxFlat:
+	if btn.has_theme_stylebox_override(state):
+		btn.remove_theme_stylebox_override(state)
+	var source := btn.get_theme_stylebox(state) as StyleBoxFlat
+	if source == null:
+		return null
+	return source.duplicate() as StyleBoxFlat
 
 ## 选项按钮固定两列等宽铺开，并限制选中项图标尺寸避免溢出
 func _apply_option_grid() -> void:
@@ -298,45 +259,6 @@ func _style_option_popups() -> void:
 		var popup := btn.get_popup()
 		GlassStyle.apply_popup_font(popup, "medium", maxi(1, roundi(float(entry[1]) * k)))
 		popup.add_theme_constant_override("icon_max_width", icon_w)
-
-func _style_option_button(btn: OptionButton) -> void:
-	var light := GlassStyle.is_light()
-	var primary := GlassStyle.text_primary()
-	var accent := GlassStyle.accent_fill("violet")
-	var glass_bg := Color(1, 1, 1, 0.45) if light else Color(0.031, 0.035, 0.051, 0.40)
-	var border := Color(0.05, 0.06, 0.1, 0.18) if light else Color(1, 1, 1, 0.18)
-	var hover_bg := Color(1, 1, 1, 0.65) if light else Color(1, 1, 1, 0.10)
-	var normal := StyleBoxFlat.new()
-	normal.bg_color = glass_bg
-	normal.border_color = border
-	normal.set_border_width_all(1)
-	normal.set_corner_radius_all(4)
-	var k := _layout_k()
-	normal.content_margin_left = 14.0 * k
-	normal.content_margin_right = 14.0 * k
-	normal.content_margin_top = 8.0 * k
-	normal.content_margin_bottom = 8.0 * k
-	var hover := normal.duplicate() as StyleBoxFlat
-	hover.bg_color = hover_bg
-	hover.border_color = Color(accent.r, accent.g, accent.b, 0.55)
-	var pressed := normal.duplicate() as StyleBoxFlat
-	pressed.bg_color = Color(accent.r, accent.g, accent.b, 0.22 if light else 0.26)
-	var focus := normal.duplicate() as StyleBoxFlat
-	focus.draw_center = false
-	focus.border_color = Color(accent.r, accent.g, accent.b, 0.8)
-	focus.set_border_width_all(2)
-	# 禁用态仍保留玻璃底与描边，避免无选中曲目时按钮看起来消失
-	var disabled := normal.duplicate() as StyleBoxFlat
-	disabled.bg_color = Color(glass_bg.r, glass_bg.g, glass_bg.b, glass_bg.a * 0.7)
-	disabled.border_color = Color(border.r, border.g, border.b, border.a * 0.6)
-	btn.add_theme_stylebox_override("normal", normal)
-	btn.add_theme_stylebox_override("hover", hover)
-	btn.add_theme_stylebox_override("pressed", pressed)
-	btn.add_theme_stylebox_override("disabled", disabled)
-	btn.add_theme_stylebox_override("focus", focus)
-	for color_key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
-		btn.add_theme_color_override(color_key, primary)
-	btn.add_theme_color_override("font_disabled_color", Color(primary.r, primary.g, primary.b, 0.65))
 
 func _sync_mode_from_config() -> void:
 	var is_auto := ServiceHub.config.get_int("auto_mode") == 1

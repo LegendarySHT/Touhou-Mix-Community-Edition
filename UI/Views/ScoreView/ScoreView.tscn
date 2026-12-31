@@ -350,6 +350,7 @@ grow_vertical = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_scoreband")
 
 [node name="ScoreText" type="Label" parent="ScorePanel" unique_id=87915455]
+theme_type_variation = &"GlassLabelDisplay"
 unique_name_in_owner = true
 layout_mode = 1
 anchors_preset = 13
@@ -360,7 +361,6 @@ offset_left = -699.5
 offset_right = -200.5
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_colors/font_shadow_color = Color(0.6392157, 0.6392157, 0.6392157, 0.972549)
 theme_override_constants/shadow_offset_x = 2
 theme_override_constants/shadow_offset_y = 0
@@ -371,6 +371,7 @@ horizontal_alignment = 2
 vertical_alignment = 1
 
 [node name="PpText" type="Label" parent="ScorePanel/ScoreText" unique_id=21851494]
+theme_type_variation = &"GlassLabelAccent"
 unique_name_in_owner = true
 layout_mode = 1
 anchors_preset = -1
@@ -497,6 +498,7 @@ layout_mode = 2
 size_flags_vertical = 4
 
 [node name="Album" type="Label" parent="BottomPanel/Skew/SkewContent/SongInfo/Info" unique_id=1795148437]
+theme_type_variation = &"GlassLabelAccent"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(400, 0)
 layout_mode = 2
@@ -509,6 +511,7 @@ outline_size = 0
 end_padding = 0.0
 
 [node name="Song" type="Label" parent="BottomPanel/Skew/SkewContent/SongInfo/Info" unique_id=639353669]
+theme_type_variation = &"GlassLabel"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(400, 0)
 layout_mode = 2
@@ -526,6 +529,7 @@ custom_minimum_size = Vector2(0, 50)
 layout_mode = 2
 
 [node name="MidiName" type="Label" parent="BottomPanel/Skew/SkewContent/SongInfo/Info" unique_id=203874956]
+theme_type_variation = &"GlassLabelSecondary"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(400, 0)
 layout_mode = 2
@@ -538,6 +542,7 @@ outline_size = 0
 end_padding = 0.0
 
 [node name="MidiAuthor" type="Label" parent="BottomPanel/Skew/SkewContent/SongInfo/Info" unique_id=1530134955]
+theme_type_variation = &"GlassLabelDim"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(400, 0)
 layout_mode = 2
@@ -828,7 +833,7 @@ layout_mode = 2
 [node name="RatioCaption" type="Label" parent="BottomPanel/Skew/SkewContent/StatsColumn/StatsPanel/RatioBlock/Head" unique_id=500000134]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_colors/font_color = Color(0.3608, 0.4078, 0.5137, 1)
+theme_type_variation = &"GlassLabelSecondary"
 theme_override_font_sizes/font_size = 19
 text = "JUDGE RATIO"
 vertical_alignment = 1
@@ -837,7 +842,7 @@ vertical_alignment = 1
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0.3608, 0.4078, 0.5137, 1)
+theme_type_variation = &"GlassLabelDim"
 theme_override_font_sizes/font_size = 19
 text = "0 NOTES"
 horizontal_alignment = 2
@@ -874,7 +879,7 @@ theme_override_constants/separation = 16
 [node name="ComboCaption" type="Label" parent="BottomPanel/Skew/SkewContent/StatsColumn/StatsPanel/Metrics/ComboCard/Box/Head" unique_id=500000141]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_colors/font_color = Color(0.3608, 0.4078, 0.5137, 1)
+theme_type_variation = &"GlassLabelSecondary"
 theme_override_font_sizes/font_size = 19
 text = "MAX COMBO"
 vertical_alignment = 1
@@ -990,6 +995,7 @@ horizontal_alignment = 2
 vertical_alignment = 1
 
 [node name="RankText" type="Label" parent="." unique_id=1315821145]
+theme_type_variation = &"GlassLabelDisplay"
 unique_name_in_owner = true
 layout_mode = 1
 anchors_preset = 8
@@ -1005,7 +1011,6 @@ grow_horizontal = 2
 grow_vertical = 2
 pivot_offset = Vector2(232, 197)
 offset_transform_enabled = true
-theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.49400002)
 theme_override_constants/shadow_offset_x = 5
 theme_override_constants/shadow_offset_y = 2
@@ -1061,6 +1066,7 @@ theme_override_constants/separation = 6
 alignment = 1
 
 [node name="Name" type="Label" parent="LevelingProgressPanel/LevelInfoBox" unique_id=254156086]
+theme_type_variation = &"GlassLabel"
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 30
@@ -1068,6 +1074,7 @@ text = "Anonymous Player"
 vertical_alignment = 2
 
 [node name="Level" type="Label" parent="LevelingProgressPanel/LevelInfoBox" unique_id=1772319336]
+theme_type_variation = &"GlassLabelAccent"
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 30
@@ -1075,6 +1082,7 @@ text = "Lv256"
 vertical_alignment = 2
 
 [node name="LevelPp" type="Label" parent="LevelingProgressPanel/LevelInfoBox/Level" unique_id=1060842480]
+theme_type_variation = &"GlassLabelSecondary"
 unique_name_in_owner = true
 layout_mode = 1
 anchors_preset = -1
@@ -1133,6 +1141,7 @@ expand_icon = true
 flat = true
 
 [node name="RankInfo" type="Label" parent="." unique_id=300000010]
+theme_type_variation = &"GlassLabelAccent"
 unique_name_in_owner = true
 visible = false
 custom_minimum_size = Vector2(0, 44)

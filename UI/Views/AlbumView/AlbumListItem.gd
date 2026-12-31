@@ -20,8 +20,6 @@ const EXPANDED_TEXT_MARGIN := 18.0
 const EXPANDED_LINE_THICKNESS := 3.0
 ## 展开/收起动画时长（同一帧内多个项由共享补间同步驱动）
 const EXPAND_TWEEN_DURATION := 0.15
-## 列表项圆角（克制，与斜切卡片协调）
-const FRAME_RADIUS := 4.0
 ## 封面/遮罩上的固定浅色文字
 const COVER_TEXT_COLOR := Color("#F4F5FA")
 
@@ -40,14 +38,8 @@ var song_count_accent: Color = Color("#A06BFF"):
 	set(value):
 		song_count_accent = value
 		_apply_badge_style()
-
-# 玻璃边框样式盒（每个列表项独立持有，随主题刷新）
-var _frame_normal: StyleBoxFlat = null
-var _frame_hover: StyleBoxFlat = null
-var _frame_selected: StyleBoxFlat = null
-var _frame_focus: StyleBoxFlat = null
+# 计数角标样式盒（边框与缩写标签由 AlbumRow / AlbumAbbr 主题变体提供）
 var _badge_sb: StyleBoxFlat = null
-var _abbr_sb: StyleBoxFlat = null
 
 ## 独立使用（SelectedAlbum 头卡）时的本地展开补间
 var expand_tween: Tween
@@ -214,73 +206,20 @@ func _layout_expanded_title(height: float, font_size: int = -1) -> void:
 func _exit_tree() -> void:
 	ThemeMGR.unregister_theme_applier(self)
 
-## 创建列表项边框、角标与缩写标签的本地样式盒
+## 创建计数角标的本地样式盒（边框与缩写标签由 AlbumRow / AlbumAbbr 主题变体提供）
 func _setup_item_styles() -> void:
-	_frame_normal = StyleBoxFlat.new()
-	_frame_hover = StyleBoxFlat.new()
-	_frame_selected = StyleBoxFlat.new()
-	_frame_focus = StyleBoxFlat.new()
 	_badge_sb = StyleBoxFlat.new()
-	_abbr_sb = StyleBoxFlat.new()
-	for sb in [_frame_normal, _frame_hover, _frame_selected, _frame_focus, _abbr_sb]:
-		sb.set_corner_radius_all(int(FRAME_RADIUS))
 	_badge_sb.set_corner_radius_all(75)
-	_frame_normal.shadow_size = 6
-	_frame_hover.shadow_size = 6
-	_frame_selected.shadow_size = 10
 	_badge_sb.shadow_size = 0
 	_badge_sb.set_border_width_all(0)
-	_abbr_sb.shadow_size = 4
-	_abbr_sb.shadow_color = Color(0, 0, 0, 0.25)
-	_abbr_sb.set_border_width_all(1)
-	_abbr_sb.content_margin_left = 8.0
-	_abbr_sb.content_margin_right = 8.0
-	_abbr_sb.content_margin_top = 2.0
-	_abbr_sb.content_margin_bottom = 2.0
-	_frame_focus.draw_center = false
-	_frame_focus.set_border_width_all(2)
-	# StyleBoxFlat 在 draw_center 时会把 shadow_color 填充整个内部（见 style_box_flat.cpp draw()）。
-	# 选中态 shadow_color 为主题色，若不关闭中心填充，封面会被整片蓝色覆盖；关闭后只保留描边与外侧辉光。
-	_frame_selected.draw_center = false
-	add_theme_stylebox_override("normal", _frame_normal)
-	add_theme_stylebox_override("hover", _frame_hover)
-	add_theme_stylebox_override("pressed", _frame_selected)
-	add_theme_stylebox_override("hover_pressed", _frame_selected)
-	add_theme_stylebox_override("focus", _frame_focus)
-	abbr_label.add_theme_stylebox_override("normal", _abbr_sb)
 	song_count_label.add_theme_stylebox_override("normal", _badge_sb)
 
-## 主题刷新：边框、角标、标签与文字颜色随主题色/深浅色重算
+## 主题刷新：角标、分隔线、锁定文字与强调色随主题重算（边框由 AlbumRow 主题变体提供）
 func apply_theme() -> void:
-	if _frame_normal == null:
+	if _badge_sb == null:
 		return
-	var light := GlassStyle.is_light()
 	var accent := GlassStyle.accent_source("violet")
 	song_count_accent = GlassStyle.accent_fill("violet")
-	var border_soft := Color(0.05, 0.06, 0.1, 0.18) if light else Color(1, 1, 1, 0.18)
-	var fill_glass := Color(1, 1, 1, 0.16) if light else Color(1, 1, 1, 0.05)
-	var fill_glass_hi := Color(accent.r, accent.g, accent.b, 0.16) if light else Color(accent.r, accent.g, accent.b, 0.10)
-	# 普通态：半透明玻璃细描边
-	_frame_normal.bg_color = fill_glass
-	_frame_normal.border_color = border_soft
-	_frame_normal.set_border_width_all(1)
-	_frame_normal.shadow_color = Color(0, 0, 0, 0.14) if light else Color(0, 0, 0, 0.28)
-	_frame_hover.bg_color = fill_glass_hi
-	_frame_hover.border_color = Color(accent.r, accent.g, accent.b, 0.72)
-	_frame_hover.set_border_width_all(1)
-	_frame_hover.shadow_color = Color(accent.r, accent.g, accent.b, 0.25)
-	# 选中态（含选中后鼠标仍停在项上）：只保留主题色描边与外侧辉光，不填充内部，避免封面整体变蓝。
-	_frame_selected.bg_color = fill_glass
-	_frame_selected.border_color = accent
-	_frame_selected.set_border_width_all(2)
-	_frame_selected.shadow_color = Color(accent.r, accent.g, accent.b, 0.38)
-	_frame_focus.border_color = accent
-	# 计数角标：白色数字
-	song_count_label.add_theme_color_override("font_color", Color("#FFFFFF"))
-	# 专辑缩写标签：半透明玻璃小标签
-	_abbr_sb.bg_color = Color(0.02, 0.02, 0.03, 0.52) if not light else Color(0.04, 0.04, 0.08, 0.60)
-	_abbr_sb.border_color = Color(1, 1, 1, 0.26)
-	abbr_label.add_theme_color_override("font_color", COVER_TEXT_COLOR)
 	# 展开时底部主题色分隔线
 	var line_sb := line.get_theme_stylebox("panel") as StyleBoxLine
 	if line_sb != null:
@@ -291,7 +230,7 @@ func apply_theme() -> void:
 
 ## 按缩放系数与展开态刷新字体、分隔线与标题布局（不重刷主题配色）
 func _apply_scale_layout() -> void:
-	if _frame_normal == null:
+	if _badge_sb == null:
 		return
 	var k := layout_scale
 	GlassStyle.apply_font(song_count_label, "semibold", maxi(1, roundi(44.0 * k)))

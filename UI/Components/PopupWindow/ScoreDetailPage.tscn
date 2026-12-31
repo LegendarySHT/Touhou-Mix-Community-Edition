@@ -9,38 +9,6 @@
 [ext_resource type="Script" uid="uid://bteqkr1ep0nxh" path="res://UI/Views/ScoreView/TimingDistributionChart.gd" id="7_timing_chart"]
 [ext_resource type="Script" uid="uid://cn0hki7b1p8s3" path="res://UI/Views/ScoreView/AccuracyHistoryChart.gd" id="8_accuracy_chart"]
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_player_card"]
-content_margin_left = 16.0
-content_margin_right = 16.0
-content_margin_top = 12.0
-content_margin_bottom = 12.0
-bg_color = Color(0.031, 0.035, 0.051, 0.52)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(1, 1, 1, 0.16)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_section_card"]
-content_margin_left = 16.0
-content_margin_right = 16.0
-content_margin_top = 12.0
-content_margin_bottom = 12.0
-bg_color = Color(0.031, 0.035, 0.051, 0.52)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(1, 1, 1, 0.16)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_chip_card"]
 content_margin_left = 10.0
 content_margin_right = 10.0
@@ -87,7 +55,7 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 104)
 layout_mode = 2
 mouse_filter = 1
-theme_override_styles/panel = SubResource("StyleBoxFlat_player_card")
+theme_type_variation = &"ScoreDetailCard"
 
 [node name="PlayerRow" type="HBoxContainer" parent="Margin/RootBox/PlayerCard"]
 layout_mode = 2
@@ -206,6 +174,7 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 42)
 layout_mode = 2
 size_flags_horizontal = 3
+theme_type_variation = &"PopupButtonToggle"
 toggle_mode = true
 button_pressed = true
 text = "成绩数据"
@@ -215,6 +184,7 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 42)
 layout_mode = 2
 size_flags_horizontal = 3
+theme_type_variation = &"PopupButtonToggle"
 toggle_mode = true
 text = "用户配置"
 
@@ -223,6 +193,7 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 42)
 layout_mode = 2
 size_flags_horizontal = 3
+theme_type_variation = &"PopupButtonToggle"
 toggle_mode = true
 text = "更多信息"
 
@@ -248,7 +219,7 @@ unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
-theme_override_styles/panel = SubResource("StyleBoxFlat_section_card")
+theme_type_variation = &"ScoreDetailCard"
 
 [node name="Body" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/StatsPane/JudgeCard"]
 layout_mode = 2
@@ -484,7 +455,7 @@ unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
-theme_override_styles/panel = SubResource("StyleBoxFlat_section_card")
+theme_type_variation = &"ScoreDetailCard"
 
 [node name="Body" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/StatsPane/AccuracyCard"]
 layout_mode = 2
@@ -526,7 +497,7 @@ unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
-theme_override_styles/panel = SubResource("StyleBoxFlat_section_card")
+theme_type_variation = &"ScoreDetailCard"
 
 [node name="Body" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/StatsPane/TimingCard"]
 layout_mode = 2
@@ -667,7 +638,7 @@ unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
-theme_override_styles/panel = SubResource("StyleBoxFlat_section_card")
+theme_type_variation = &"ScoreDetailCard"
 
 [node name="Body" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraInfoCard"]
 layout_mode = 2
@@ -838,7 +809,7 @@ visible = false
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 1
-theme_override_styles/panel = SubResource("StyleBoxFlat_section_card")
+theme_type_variation = &"ScoreDetailCard"
 
 [node name="Body" type="VBoxContainer" parent="Margin/RootBox/Scroll/Content/ExtraPane/ExtraReplayCard"]
 layout_mode = 2
@@ -1147,6 +1118,7 @@ clip_text = true
 unique_name_in_owner = true
 custom_minimum_size = Vector2(140, 42)
 layout_mode = 2
+theme_type_variation = &"PopupButtonGhost"
 theme_override_font_sizes/font_size = 16
 text = "查看谱面"
 
@@ -1154,6 +1126,7 @@ text = "查看谱面"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(140, 42)
 layout_mode = 2
+theme_type_variation = &"PopupButtonGhost"
 theme_override_font_sizes/font_size = 16
 text = "查看个人信息"
 
@@ -1161,6 +1134,7 @@ text = "查看个人信息"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(140, 42)
 layout_mode = 2
+theme_type_variation = &"PopupButtonGhost"
 theme_override_font_sizes/font_size = 16
 text = "查看回放"
 
@@ -1168,5 +1142,6 @@ text = "查看回放"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(110, 42)
 layout_mode = 2
+theme_type_variation = &"PopupButtonGhost"
 theme_override_font_sizes/font_size = 16
 text = "举报"

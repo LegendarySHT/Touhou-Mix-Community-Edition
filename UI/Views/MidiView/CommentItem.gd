@@ -8,8 +8,6 @@ signal interaction_invalidated(result: Dictionary)
 
 @onready var like_btn: Button = $HBox/VBox/Foot/Like
 
-var _card_sb: StyleBoxFlat = null
-
 
 func _ready() -> void:
 	ThemeMGR.register_theme_applier(self)
@@ -26,13 +24,7 @@ func refresh_layout() -> void:
 	_apply_layout_scale(ThemeMGR.get_design_scale(get_viewport_rect().size))
 
 func _apply_layout_scale(k: float) -> void:
-	var card := _card_stylebox()
-	card.content_margin_left = 16.0 * k
-	card.content_margin_top = 12.0 * k
-	card.content_margin_right = 16.0 * k
-	card.content_margin_bottom = 12.0 * k
-	card.shadow_size = roundi(10.0 * k)
-	card.shadow_offset = Vector2(0.0, 3.0 * k)
+	_apply_card_stylebox(k)
 	custom_minimum_size = Vector2(540.0 * k, 112.0 * k)
 	var hbox := get_node("HBox") as Control
 	hbox.add_theme_constant_override("separation", roundi(16.0 * k))
@@ -64,39 +56,26 @@ func _apply_like_font(k: float) -> void:
 	var shrink := maxi(like_btn.text.length() - 3, 0) * 2
 	GlassStyle.apply_font(like_btn, "medium", maxi(1, roundi(maxf(16.0 - shrink, 12.0) * k)))
 
-func _card_stylebox() -> StyleBoxFlat:
-	if _card_sb == null:
-		_card_sb = StyleBoxFlat.new()
-		_card_sb.set_border_width_all(1)
-		_card_sb.set_corner_radius_all(4)
-		add_theme_stylebox_override("panel", _card_sb)
-	return _card_sb
-
-## 应用 Shader Gradient 毛玻璃卡片样式
+## 评论卡片与点赞按钮配色由 CommentCard / CommentAvatar / CommentLikeButton 主题变体提供
 func apply_theme() -> void:
-	var light := GlassStyle.is_light()
-	var primary := GlassStyle.text_primary()
-	var secondary := GlassStyle.text_secondary()
-	var accent := GlassStyle.accent_fill("violet")
-	var sb := _card_stylebox()
-	sb.bg_color = Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.44)
-	sb.border_color = Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.15)
-	sb.shadow_color = Color(0, 0, 0, 0.14) if light else Color(0, 0, 0, 0.32)
-	(get_node("HBox/VBox/Head/Name") as Label).add_theme_color_override("font_color", primary)
-	(get_node("HBox/VBox/Head/Time") as Label).add_theme_color_override("font_color", secondary)
-	(get_node("HBox/VBox/Content") as Label).add_theme_color_override("font_color", primary)
-	like_btn.add_theme_color_override("font_color", GlassStyle.text_secondary())
-	like_btn.add_theme_color_override("font_pressed_color", GlassStyle.accent_text("violet"))
-	like_btn.add_theme_color_override("font_hover_color", GlassStyle.accent_text("violet"))
-	like_btn.add_theme_color_override("font_disabled_color", GlassStyle.text_dim())
-	like_btn.add_theme_color_override("icon_normal_color", GlassStyle.text_secondary())
-	like_btn.add_theme_color_override("icon_pressed_color", GlassStyle.accent_text("violet"))
-	var avatar_node := get_node("HBox/Avator") as PanelContainer
-	var avatar_sb := avatar_node.get_theme_stylebox("panel") as StyleBoxFlat
-	if avatar_sb:
-		avatar_sb.border_color = Color(accent.r, accent.g, accent.b, 0.65)
-		avatar_sb.set_border_width_all(1)
-		avatar_sb.set_corner_radius_all(4)
+	_apply_card_stylebox(ThemeMGR.get_design_scale(get_viewport_rect().size))
+
+## 按缩放系数重建卡片样式盒覆盖：主题变体的 panel 样式盒为共享资源，直接改写会触发全局主题刷新
+func _apply_card_stylebox(k: float) -> void:
+	if has_theme_stylebox_override("panel"):
+		remove_theme_stylebox_override("panel")
+	var source := get_theme_stylebox("panel") as StyleBoxFlat
+	if source == null:
+		GLogger.error("评论卡片缺少 panel 样式盒", "CommentItem")
+		return
+	var card_sb := source.duplicate() as StyleBoxFlat
+	card_sb.content_margin_left = 16.0 * k
+	card_sb.content_margin_top = 12.0 * k
+	card_sb.content_margin_right = 16.0 * k
+	card_sb.content_margin_bottom = 12.0 * k
+	card_sb.shadow_size = roundi(10.0 * k)
+	card_sb.shadow_offset = Vector2(0.0, 3.0 * k)
+	add_theme_stylebox_override("panel", card_sb)
 
 var _comment_id: int = 0
 var _liked_by_me: bool = false

@@ -34,37 +34,10 @@ func _on_language_changed(_language_index: int) -> void:
 	var data := ServiceHub.chara.get_chara_data(_detail_key)
 	%CharaAuthor.text = I18n.fmt("立绘 %s", [str(data.get("author", ""))])
 
-## 应用主题：标题玻璃条、详情文字/按钮、角色列表与装饰点均跟随主题色与明暗外观。
+## 应用主题：标题与选择按钮样式由 CharaViewTitleLabel / CharaSelectButton 变体提供，装饰点随主题亮色
 func apply_theme() -> void:
-	var light := GlassStyle.is_light()
-	var accent := GlassStyle.accent_fill("violet")
 	var accent_text := GlassStyle.accent_text("violet")
-	# 标题：毛玻璃横条 + 底部强调线
-	var title_sb := StyleBoxFlat.new()
-	title_sb.bg_color = Color(1, 1, 1, 0.56) if light else Color(0.031, 0.035, 0.051, 0.52)
-	title_sb.border_color = Color(accent.r, accent.g, accent.b, 0.75)
-	title_sb.border_width_bottom = 2
-	title_sb.set_corner_radius_all(4)
-	title_sb.content_margin_left = 32.0
-	title_sb.content_margin_right = 32.0
-	title_sb.content_margin_top = 10.0
-	title_sb.content_margin_bottom = 8.0
-	%CharaViewTitle.add_theme_stylebox_override("normal", title_sb)
-	%CharaViewTitle.add_theme_color_override("font_color", GlassStyle.display_text_color())
 	GlassStyle.apply_font(%CharaViewTitle, "display", 60)
-
-	# 选择按钮：主按钮使用主题色实心样式，已选中/禁用态使用玻璃禁用底
-	GlassStyle.apply_violet_button(%SelectBtn)
-	var disabled_sb := StyleBoxFlat.new()
-	disabled_sb.bg_color = Color(1, 1, 1, 0.08) if not light else Color(0.05, 0.06, 0.1, 0.10)
-	disabled_sb.border_color = Color(1, 1, 1, 0.14) if not light else Color(0.05, 0.06, 0.1, 0.14)
-	disabled_sb.set_border_width_all(1)
-	disabled_sb.set_corner_radius_all(4)
-	%SelectBtn.add_theme_stylebox_override("disabled", disabled_sb)
-	%SelectBtn.add_theme_color_override("font_color", Color.WHITE)
-	%SelectBtn.add_theme_color_override("font_hover_color", Color.WHITE)
-	%SelectBtn.add_theme_color_override("font_pressed_color", Color.WHITE)
-	%SelectBtn.add_theme_color_override("font_disabled_color", GlassStyle.text_dim())
 	GlassStyle.apply_font(%SelectBtn, "semibold", 20)
 
 	# 详情背景点阵装饰跟随主题亮色

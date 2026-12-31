@@ -38,27 +38,10 @@ func _on_language_changed(_language_index: int) -> void:
 		_apply_info_text()
 
 
+## 角色名/说明配色由 CharaListNameLabel / CharaListInfoLabel 主题变体提供，仅刷新字体层级
 func apply_theme() -> void:
-	var light := GlassStyle.is_light()
-	var accent := GlassStyle.accent_text("violet")
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(1, 1, 1, 0.60) if light else Color(0.031, 0.035, 0.051, 0.58)
-	sb.border_color = Color(accent.r, accent.g, accent.b, 0.45 if light else 0.55)
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(4)
-	sb.shadow_color = Color(0, 0, 0, 0.16) if light else Color(0, 0, 0, 0.35)
-	sb.shadow_size = 8
-	sb.content_margin_left = 12.0
-	sb.content_margin_right = 12.0
-	sb.content_margin_top = 4.0
-	sb.content_margin_bottom = 4.0
-	name_label.add_theme_stylebox_override("normal", sb)
 	GlassStyle.apply_font(name_label, "title", 28)
-	name_label.add_theme_color_override("font_color",
-		GlassStyle.display_text_color() if light else GlassStyle.text_primary())
 	GlassStyle.apply_font(info_label, "medium", 17)
-	info_label.add_theme_color_override("font_color",
-		Color(0.12, 0.13, 0.16, 0.72) if light else Color(1, 1, 1, 0.74))
 
 ## 由 CharaView 构建列表时调用：填充角色图、姓名与解锁方式
 func setup_chara(chara_key: String, data: Dictionary) -> void:

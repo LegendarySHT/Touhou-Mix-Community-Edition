@@ -1,7 +1,6 @@
 [gd_scene format=3 uid="uid://b8gxe8bw01br7"]
 
 [ext_resource type="Script" uid="uid://bt0e0os76bnfm" path="res://UI/Views/SongView/SongListItem.gd" id="1_5wnnw"]
-[ext_resource type="Theme" uid="uid://cm3mry6cxo28t" path="res://UI/Theme/BtnTheme/ListBtn-ColorBorder.tres" id="1_krpnw"]
 [ext_resource type="Script" uid="uid://kvvwetb1qkcl" path="res://UI/Components/TextScrollHelper.gd" id="5_3ky2n"]
 
 [sub_resource type="Gradient" id="Gradient_scrim"]
@@ -22,7 +21,7 @@ offset_bottom = 108.0
 size_flags_horizontal = 1
 size_flags_vertical = 0
 mouse_filter = 1
-theme = ExtResource("1_krpnw")
+theme_type_variation = &"SongRow"
 toggle_mode = true
 script = ExtResource("1_5wnnw")
 metadata/index = 0
@@ -110,6 +109,7 @@ grow_horizontal = 2
 mouse_filter = 2
 
 [node name="SongCount" type="Label" parent="HBoxC" unique_id=1861393487]
+theme_type_variation = &"LabelOnAccent"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(116, 0)
 custom_maximum_size = Vector2(-1, 108)
@@ -117,7 +117,6 @@ propagate_maximum_size = true
 layout_mode = 2
 size_flags_horizontal = 8
 size_flags_vertical = 1
-theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_font_sizes/font_size = 58
 text = "9"
 horizontal_alignment = 1

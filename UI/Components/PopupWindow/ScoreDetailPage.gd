@@ -255,9 +255,7 @@ func apply_theme() -> void:
 		if not is_instance_valid(card):
 			continue
 		live_cards.append(card)
-		var sb := card.get_theme_stylebox("panel") as StyleBoxFlat
-		if sb != null:
-			_apply_card_style(sb)
+		card.theme_type_variation = &"ScoreDetailCard"
 	_cards = live_cards
 	var live_tones: Array[Dictionary] = []
 	for entry in _tone_labels:
@@ -1908,26 +1906,12 @@ func _clear_container(container: Container) -> void:
 		child.queue_free()
 
 
-func _apply_card_style(sb: StyleBoxFlat) -> void:
-	var light := GlassStyle.is_light()
-	sb.bg_color = Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.52)
-	sb.border_color = Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.16)
-
-
-func _make_card(margin_h: float = 16.0, margin_v: float = 12.0) -> PanelContainer:
+func _make_card() -> PanelContainer:
 	var card := PanelContainer.new()
 	# PanelContainer 默认 STOP 会截断滚轮/拖动，允许事件冒泡给外层 ScrollContainer
 	card.mouse_filter = Control.MOUSE_FILTER_PASS
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var sb := StyleBoxFlat.new()
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(4)
-	sb.content_margin_left = margin_h
-	sb.content_margin_right = margin_h
-	sb.content_margin_top = margin_v
-	sb.content_margin_bottom = margin_v
-	_apply_card_style(sb)
-	card.add_theme_stylebox_override("panel", sb)
+	card.theme_type_variation = &"ScoreDetailCard"
 	_cards.append(card)
 	return card
 

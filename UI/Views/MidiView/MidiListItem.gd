@@ -133,39 +133,13 @@ func apply_responsive_layout(item_width: float) -> void:
 	if %MidiName.has_method("refresh"):
 		%MidiName.call("refresh")
 
-## 应用 Shader Gradient 毛玻璃列表卡片样式
+## 主题刷新：卡片边框由 MidiRow 主题变体提供，只更新主题色分隔线
 func apply_theme() -> void:
 	var accent := GlassStyle.accent_fill("violet")
-	# 封面铺底：卡片本身只用透明描边，不叠深色填充
-	var normal := _make_card_box(Color(0, 0, 0, 0), Color(1, 1, 1, 0.18))
-	var hover := _make_card_box(Color(0, 0, 0, 0), Color(accent.r, accent.g, accent.b, 0.60))
-	var pressed := _make_card_box(Color(accent.r, accent.g, accent.b, 0.12), Color(accent.r, accent.g, accent.b, 0.85))
-	var focus := StyleBoxFlat.new()
-	focus.draw_center = false
-	focus.border_color = Color(accent.r, accent.g, accent.b, 0.85)
-	focus.set_border_width_all(2)
-	focus.set_corner_radius_all(4)
-	if button:
-		button.add_theme_stylebox_override("normal", normal)
-		button.add_theme_stylebox_override("hover", hover)
-		button.add_theme_stylebox_override("pressed", pressed)
-		button.add_theme_stylebox_override("hover_pressed", pressed.duplicate() as StyleBoxFlat)
-		button.add_theme_stylebox_override("focus", focus)
 	var line := get_node("VBoxC/Line") as Panel
 	var line_sb := line.get_theme_stylebox("panel") as StyleBoxFlat
 	if line_sb:
 		line_sb.bg_color = Color(accent.r, accent.g, accent.b, 0.8)
-
-
-func _make_card_box(bg: Color, border: Color) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(4)
-	if bg.a <= 0.0:
-		sb.draw_center = false
-	return sb
 
 func _update_display() -> void:
 	%State.text = midi_data.status

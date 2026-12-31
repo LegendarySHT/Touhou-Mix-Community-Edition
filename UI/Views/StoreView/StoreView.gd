@@ -1971,57 +1971,6 @@ func _apply_fonts() -> void:
 func _glass_box(bg: Color, border: Color, radius: float = 4.0, shadow_size: int = 0) -> StyleBoxFlat:
 	return GlassStyle.glass_box(bg, border, radius, shadow_size)
 
-func _focus_box(color: Color) -> StyleBoxFlat:
-	return GlassStyle.focus_box(color)
-
-func _input_box(accent: Color, focused: bool, right_pad: float = 14.0) -> StyleBoxFlat:
-	var light := GlassStyle.is_light()
-	var border := Color(accent.r, accent.g, accent.b, 0.75) if focused else (
-		Color(0.05, 0.06, 0.1, 0.18) if light else Color(1, 1, 1, 0.16))
-	var sb := _glass_box(Color(1, 1, 1, 0.42) if light else Color(0.031, 0.035, 0.051, 0.36), border)
-	sb.content_margin_left = 14.0
-	sb.content_margin_right = roundf(right_pad)
-	sb.content_margin_top = 6.0
-	sb.content_margin_bottom = 6.0
-	return sb
-
-func _style_glass_button(btn: Button, accent_key: String = "violet") -> void:
-	var light := GlassStyle.is_light()
-	var accent := GlassStyle.accent_fill(accent_key)
-	var accent_text := GlassStyle.accent_text(accent_key)
-	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.15)
-	var hover_border := Color(accent.r, accent.g, accent.b, 0.75)
-	var normal_bg := Color(1, 1, 1, 0.34) if light else Color(0.031, 0.035, 0.051, 0.32)
-	var hover_bg := Color(1, 1, 1, 0.50) if light else Color(0.031, 0.035, 0.051, 0.42)
-	var pressed_bg := Color(accent.r, accent.g, accent.b, 0.22 if light else 0.24)
-	var normal := _glass_box(normal_bg, border)
-	var hover := _glass_box(hover_bg, hover_border)
-	var pressed := _glass_box(pressed_bg, hover_border)
-	for sb in [normal, hover, pressed]:
-		sb.content_margin_left = 10.0
-		sb.content_margin_right = 10.0
-		sb.content_margin_top = 6.0
-		sb.content_margin_bottom = 6.0
-	btn.add_theme_stylebox_override("normal", normal)
-	btn.add_theme_stylebox_override("hover", hover)
-	btn.add_theme_stylebox_override("pressed", pressed)
-	btn.add_theme_stylebox_override("hover_pressed", pressed)
-	btn.add_theme_stylebox_override("disabled", normal)
-	btn.add_theme_stylebox_override("focus", _focus_box(accent))
-	var primary := GlassStyle.text_primary()
-	var secondary := GlassStyle.text_secondary()
-	btn.add_theme_color_override("font_color", primary)
-	btn.add_theme_color_override("font_hover_color", primary)
-	btn.add_theme_color_override("font_pressed_color", accent_text)
-	btn.add_theme_color_override("font_hover_pressed_color", accent_text)
-	btn.add_theme_color_override("font_focus_color", primary)
-	btn.add_theme_color_override("icon_normal_color", secondary)
-	btn.add_theme_color_override("icon_hover_color", primary)
-	btn.add_theme_color_override("icon_pressed_color", accent_text)
-	btn.add_theme_color_override("icon_hover_pressed_color", accent_text)
-	btn.add_theme_color_override("icon_focus_color", primary)
-	btn.add_theme_color_override("icon_disabled_color", GlassStyle.text_dim())
-
 ## 按可用宽度计算商店卡片网格列数/间距：1.5x 档两列，其余档位三列（极窄窗口按最小卡宽兜底）
 func _card_grid_metrics() -> Dictionary:
 	var avail := maxf(get_viewport_rect().size.x - 64.0, 240.0)
@@ -2175,11 +2124,9 @@ func _on_language_changed(_language_index: int) -> void:
 
 func apply_theme() -> void:
 	var light := GlassStyle.is_light()
-	var primary := GlassStyle.text_primary()
 	var secondary := GlassStyle.text_secondary()
 	var dim := GlassStyle.text_dim()
 	var accent := GlassStyle.accent_fill("violet")
-	var accent_text := GlassStyle.accent_text("violet")
 	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.15)
 
 	# 顶栏：通栏半透明玻璃条
@@ -2189,53 +2136,15 @@ func apply_theme() -> void:
 	top_sb.border_width_right = 0
 	%TopBar.add_theme_stylebox_override("panel", top_sb)
 
-	# 搜索框与工具条
-	%SearchEdit.add_theme_stylebox_override("normal", _input_box(accent, false, 44.0))
-	%SearchEdit.add_theme_stylebox_override("focus", _input_box(accent, true, 44.0))
-	%SearchEdit.add_theme_stylebox_override("read_only", _input_box(accent, false, 44.0))
-	%SearchEdit.add_theme_color_override("font_color", primary)
-	%SearchEdit.add_theme_color_override("font_placeholder_color", dim)
-	%SearchEdit.add_theme_color_override("caret_color", accent)
-	%SearchEdit.add_theme_color_override("selection_color", Color(accent.r, accent.g, accent.b, 0.35))
+	# 搜索图标着色（工具条按钮与搜索/分页输入框走主题变体）
 	%SearchIcon.modulate = secondary
-	for b in [%FilterDataBtn, %SortOrderBtn, %BatchDownloadBtn, %VocalBtn]:
-		_style_glass_button(b as Button)
-	for b in [%FilterDataBtn, %SortOrderBtn]:
-		(b as Button).add_theme_color_override("icon_normal_color", secondary)
-	# 标签页
-	for b in _tab_buttons:
-		_style_glass_button(b)
-		var bb := b as Button
-		bb.add_theme_color_override("font_color", secondary)
-		bb.add_theme_color_override("font_hover_color", primary)
-		bb.add_theme_color_override("font_pressed_color", accent_text)
-		bb.add_theme_color_override("font_hover_pressed_color", accent_text)
-		bb.add_theme_color_override("icon_normal_color", secondary)
-		bb.add_theme_color_override("icon_hover_color", primary)
-		bb.add_theme_color_override("icon_pressed_color", accent_text)
-		bb.add_theme_color_override("icon_hover_pressed_color", accent_text)
+
+	# 标签下划线（强调色块）
 	var underline := StyleBoxFlat.new()
 	underline.bg_color = accent
 	underline.set_corner_radius_all(2)
 	underline.border_color = accent
 	%TabUnderlinePanel.add_theme_stylebox_override("panel", underline)
-
-	# 空状态提示
-	for label in [%PageEmpty, %HeroEmpty, %DownloadsEmpty]:
-		(label as Label).add_theme_color_override("font_color", secondary)
-
-	# 分页
-	for btn in [%PreviBtn, %NextBtn]:
-		_style_glass_button(btn as Button)
-		(btn as Button).add_theme_color_override("icon_normal_color", secondary)
-		(btn as Button).add_theme_color_override("icon_hover_color", primary)
-	%PagerText.add_theme_stylebox_override("normal", _input_box(accent, false))
-	%PagerText.add_theme_stylebox_override("read_only", _input_box(accent, false))
-	%PagerText.add_theme_stylebox_override("focus", _input_box(accent, true))
-	%PagerText.add_theme_color_override("font_color", primary)
-	%PagerText.add_theme_color_override("font_uneditable_color", secondary)
-	%PagerText.add_theme_color_override("caret_color", accent)
-	%PagerText.add_theme_color_override("selection_color", Color(accent.r, accent.g, accent.b, 0.35))
 
 	# 下载管理
 	%HeroPanel.add_theme_stylebox_override("panel",
@@ -2248,14 +2157,6 @@ func apply_theme() -> void:
 	var prog_fill := GlassStyle.make_progress_fill()
 	%HeroProgress.add_theme_stylebox_override("background", prog_bg)
 	%HeroProgress.add_theme_stylebox_override("fill", prog_fill)
-	%TitleText.call("set_locked_color", primary)
-	%StageText.add_theme_color_override("font_color", accent_text)
-	%MetaText.call("set_locked_color", secondary)
-	%PercentText.add_theme_color_override("font_color", primary)
-	%DetailText.add_theme_color_override("font_color", dim)
-	%RecentTitleText.add_theme_color_override("font_color", secondary)
-	for btn in [%DownloadPauseBtn, %DownloadRetryBtn, %DownloadsClearDoneBtn, %DownloadsClearBtn]:
-		_style_glass_button(btn as Button)
 
 	_refresh_hero()
 	_update_task_badges()

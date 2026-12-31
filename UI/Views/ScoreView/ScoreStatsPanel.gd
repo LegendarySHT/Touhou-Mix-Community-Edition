@@ -86,6 +86,7 @@ func _bind_nodes() -> void:
 		var value := get_node("%" + key + "Value") as Label
 		GlassStyle.apply_font(title, "label", 16)
 		GlassStyle.apply_font(value, "semibold", CHIP_FONT_SIZE)
+		value.theme_type_variation = &"GlassLabel"
 		_chips.append({
 			"node": chip,
 			"dot_sb": (get_node("%" + key + "Dot") as Panel).get_theme_stylebox("panel") as StyleBoxFlat,
@@ -107,15 +108,20 @@ func _bind_nodes() -> void:
 	for scope_name in ["RatioCaption", "ComboCaption", "TimingCaption"]:
 		var cap := get_node("%" + scope_name) as Label
 		GlassStyle.apply_font(cap, "label", 17)
+		cap.theme_type_variation = &"GlassLabelSecondary"
 		_captions.append(cap)
 	_sub_captions.clear()
 	for sub_name in ["MeanCaption", "StdCaption", "TimingSamples", "TotalNotes"]:
 		var sub := get_node("%" + sub_name) as Label
 		GlassStyle.apply_font(sub, "label", 15)
+		sub.theme_type_variation = &"GlassLabelDim"
 		_sub_captions.append(sub)
 	GlassStyle.apply_font(_combo_value, "semibold", METRIC_FONT_SIZE)
 	GlassStyle.apply_font(_mean_value, "semibold", METRIC_FONT_SIZE)
 	GlassStyle.apply_font(_std_value, "semibold", METRIC_FONT_SIZE)
+	_combo_value.theme_type_variation = &"GlassLabel"
+	_mean_value.theme_type_variation = &"GlassLabel"
+	_std_value.theme_type_variation = &"GlassLabel"
 	GlassStyle.apply_font(_early_value, "label", 15)
 	GlassStyle.apply_font(_late_value, "label", 15)
 	_bound = true
@@ -126,9 +132,6 @@ func apply_theme() -> void:
 	if not _bound:
 		return
 	var is_light := GlassStyle.is_light()
-	var text_primary := GlassStyle.text_primary()
-	var text_secondary := GlassStyle.text_secondary()
-	var text_dim := GlassStyle.text_dim()
 	for i in _chips.size():
 		var chip: Dictionary = _chips[i]
 		var accent := _judge_color(i, is_light)
@@ -142,15 +145,8 @@ func apply_theme() -> void:
 		dot_sb.bg_color = accent
 		dot_sb.set_corner_radius_all(2)
 		(chip.title as Label).add_theme_color_override("font_color", accent)
-		(chip.value as Label).add_theme_color_override("font_color", text_primary)
-	_combo_value.add_theme_color_override("font_color", text_primary)
-	_std_value.add_theme_color_override("font_color", text_primary)
 	_early_value.add_theme_color_override("font_color", GlassStyle.accent_text("cyan"))
 	_late_value.add_theme_color_override("font_color", GlassStyle.accent_text("pink"))
-	for caption in _captions:
-		caption.add_theme_color_override("font_color", text_secondary)
-	for sub in _sub_captions:
-		sub.add_theme_color_override("font_color", text_dim)
 	_refresh_mean_color()
 
 

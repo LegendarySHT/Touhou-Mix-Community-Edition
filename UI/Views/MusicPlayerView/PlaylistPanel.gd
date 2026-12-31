@@ -116,57 +116,15 @@ func _on_reshuffle_pressed() -> void:
 	if mgr != null:
 		mgr.shuffle_playlist_from_head()
 
-func _glass_box(bg: Color, border: Color, shadow_size: int = 0) -> StyleBoxFlat:
-	return GlassStyle.glass_box(bg, border, 4.0, shadow_size)
-
-func _style_button(btn: Button) -> void:
-	var light := GlassStyle.is_light()
-	var accent := GlassStyle.accent_fill("violet")
-	var accent_text := GlassStyle.accent_text("violet")
-	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.15)
-	var hover_border := Color(accent.r, accent.g, accent.b, 0.78)
-	var normal := _glass_box(Color(1, 1, 1, 0.34) if light else Color(0.031, 0.035, 0.051, 0.30), border)
-	var hover := _glass_box(Color(1, 1, 1, 0.50) if light else Color(0.031, 0.035, 0.051, 0.42), hover_border)
-	var pressed := _glass_box(Color(accent.r, accent.g, accent.b, 0.22 if light else 0.24), hover_border)
-	for sb in [normal, hover, pressed]:
-		sb.content_margin_left = 10.0
-		sb.content_margin_right = 10.0
-		sb.content_margin_top = 4.0
-		sb.content_margin_bottom = 4.0
-	var focus := GlassStyle.focus_box(accent)
-	btn.add_theme_stylebox_override("normal", normal)
-	btn.add_theme_stylebox_override("hover", hover)
-	btn.add_theme_stylebox_override("pressed", pressed)
-	btn.add_theme_stylebox_override("hover_pressed", pressed)
-	btn.add_theme_stylebox_override("disabled", normal)
-	btn.add_theme_stylebox_override("focus", focus)
-	btn.add_theme_color_override("font_color", GlassStyle.text_primary())
-	btn.add_theme_color_override("font_hover_color", GlassStyle.text_primary())
-	btn.add_theme_color_override("font_pressed_color", accent_text)
-	btn.add_theme_color_override("font_focus_color", GlassStyle.text_primary())
-
 func apply_theme() -> void:
-	var light := GlassStyle.is_light()
-	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.15)
-	add_theme_stylebox_override("panel",
-		_glass_box(Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.48), border, 20))
 	GlassStyle.apply_font(%PlTitle, "semibold", 24)
-	%PlTitle.add_theme_color_override("font_color", GlassStyle.text_primary())
 	GlassStyle.apply_font(%ReshuffleBtn, "medium", 18)
-	_style_button(%ReshuffleBtn)
 	GlassStyle.apply_font(%FavSelectLabel, "medium", 18)
-	%FavSelectLabel.add_theme_color_override("font_color", GlassStyle.text_secondary())
-	_style_button(%FavSelectBtn)
-	%FavSelectBtn.add_theme_color_override("font_color", GlassStyle.text_primary())
-	%FavSelectBtn.add_theme_color_override("font_hover_color", GlassStyle.text_primary())
+	# 收藏歌单选择框按下态保持正文色，与面板按钮的强调色按下态区分
 	%FavSelectBtn.add_theme_color_override("font_pressed_color", GlassStyle.text_primary())
-	%FavSelectBtn.add_theme_color_override("font_focus_color", GlassStyle.text_primary())
 	GlassStyle.apply_font(%PlaylistAddFavBtn, "medium", 18)
-	_style_button(%PlaylistAddFavBtn)
 	GlassStyle.apply_font(%PlaylistClearBtn, "medium", 18)
-	_style_button(%PlaylistClearBtn)
 	GlassStyle.apply_font(%PlEmpty, "regular", 20)
-	%PlEmpty.add_theme_color_override("font_color", GlassStyle.text_dim())
 
 func _process(delta: float) -> void:
 	if not visible:

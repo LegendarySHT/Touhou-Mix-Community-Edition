@@ -3,20 +3,6 @@
 [ext_resource type="Script" uid="uid://cax20p7g1wjmk" path="res://UI/Views/MidiView/MidiListItem.gd" id="1_t5w3i"]
 [ext_resource type="Script" uid="uid://kvvwetb1qkcl" path="res://UI/Components/TextScrollHelper.gd" id="4_u2pgb"]
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_pxpjj"]
-draw_center = false
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(1, 1, 1, 0.18)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-
-[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_egxst"]
-
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_3y6u5"]
 bg_color = Color(0.63, 0.42, 1, 0.8)
 corner_radius_top_left = 2
@@ -30,11 +16,7 @@ clip_contents = true
 offset_right = 679.0
 offset_bottom = 150.0
 mouse_filter = 1
-theme_override_styles/normal = SubResource("StyleBoxFlat_pxpjj")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_pxpjj")
-theme_override_styles/hover = SubResource("StyleBoxFlat_pxpjj")
-theme_override_styles/hover_pressed = SubResource("StyleBoxFlat_pxpjj")
-theme_override_styles/focus = SubResource("StyleBoxEmpty_egxst")
+theme_type_variation = &"MidiRow"
 toggle_mode = true
 script = ExtResource("1_t5w3i")
 metadata/index = 0

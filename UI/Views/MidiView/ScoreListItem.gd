@@ -43,61 +43,14 @@ func _on_language_changed(_language_index: int) -> void:
 		_apply_player_name()
 
 
-## 应用 Shader Gradient 毛玻璃成绩卡片样式
+## 主题刷新：卡片边框由 ScoreRow 主题变体提供，只更新评分文字颜色
 func apply_theme() -> void:
-	var light := GlassStyle.is_light()
-	var primary := GlassStyle.text_primary()
-	var secondary := GlassStyle.text_secondary()
-	var accent := GlassStyle.accent_fill("violet")
 	var accent_text := GlassStyle.accent_text("violet")
-	var normal := _make_box(
-		Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.46),
-		Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.16))
-	var hover := _make_box(
-		Color(1, 1, 1, 0.68) if light else Color(0.031, 0.035, 0.051, 0.56),
-		Color(accent.r, accent.g, accent.b, 0.65))
-	var pressed := _make_box(
-		Color(accent.r, accent.g, accent.b, 0.16 if light else 0.20),
-		Color(accent.r, accent.g, accent.b, 0.85))
-	var focus := _make_box(Color(0, 0, 0, 0), Color(accent.r, accent.g, accent.b, 0.85))
-	focus.draw_center = false
-	focus.set_border_width_all(2)
-	add_theme_stylebox_override("normal", normal)
-	add_theme_stylebox_override("hover", hover)
-	add_theme_stylebox_override("pressed", pressed)
-	add_theme_stylebox_override("hover_pressed", pressed.duplicate() as StyleBoxFlat)
-	add_theme_stylebox_override("focus", focus)
-
-	%Rank.add_theme_color_override("font_color", accent_text)
-	if %Name.has_method("set_locked_color"):
-		%Name.call("set_locked_color", primary)
-	else:
-		%Name.add_theme_color_override("font_color", primary)
-	for lbl in [%Perfect, %Great, %Good, %Bad, %Miss]:
-		(lbl as Label).add_theme_color_override("font_color", primary)
-	%MaxCombo.add_theme_color_override("font_color", secondary)
-	%Score.add_theme_color_override("font_color", primary)
-	%Acc.add_theme_color_override("font_color", secondary)
-	%PP.add_theme_color_override("font_color", accent_text)
-	%PPUnit.add_theme_color_override("font_color", accent_text)
 	var settings: LabelSettings = %ScoreRank.label_settings
 	if settings:
 		settings.font_color = accent_text
-	%Avatar.set("corner_radius", 4.0)
 	if %Name.has_method("refresh"):
 		%Name.call("refresh")
-
-
-func _make_box(bg: Color, border: Color) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(4)
-	sb.shadow_color = Color(0, 0, 0, 0.14)
-	sb.shadow_size = 8
-	sb.shadow_offset = Vector2(0, 3)
-	return sb
 
 ## 根据当前面板宽度更新各子组件字号与尺寸
 func _update_scale() -> void:

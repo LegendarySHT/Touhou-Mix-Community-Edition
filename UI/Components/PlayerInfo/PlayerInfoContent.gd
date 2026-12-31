@@ -211,21 +211,13 @@ func _set_avatar_rect_size(node: TextureRect, rect_size: Vector2) -> void:
 	var mat := node.material as ShaderMaterial
 	mat.set_shader_parameter("rect_size", rect_size)
 
-## 概要页卡片：文字层次随主题刷新
+## 概要页卡片：底盒随主题刷新（文字层次由 GlassLabel* 变体提供）
 func _apply_summary_card_styles() -> void:
 	var light := GlassStyle.is_light()
 	var bg := Color(1, 1, 1, 0.42) if light else Color(1, 1, 1, 0.06)
 	var card := _summary_card_stylebox()
 	card.bg_color = bg
 	card.border_color = GlassStyle.border_soft(light)
-	for node in [%ProfileBio, %TotalPlaysLabel, %AccuracyLabel, %MaxComboLabel, %PlayTimeLabel]:
-		(node as Label).add_theme_color_override("font_color", GlassStyle.text_primary())
-	%ProfileBio.add_theme_color_override("font_color", GlassStyle.text_secondary())
-	%ProfileRank.add_theme_color_override("font_color", GlassStyle.accent_text("violet"))
-	%ProfileName.add_theme_color_override("font_color", GlassStyle.text_primary())
-	%MiniName.add_theme_color_override("font_color", GlassStyle.text_primary())
-	%MiniLevel.add_theme_color_override("font_color", GlassStyle.accent_text("violet"))
-	%MiniPp.add_theme_color_override("font_color", GlassStyle.text_secondary())
 
 ## 概要页卡片底盒：按缩放更新内边距
 func _apply_summary_card_layout() -> void:
@@ -280,7 +272,7 @@ func _apply_player_control_font(node: Control) -> void:
 		kind = "medium"
 	GlassStyle.apply_font(node, kind, target)
 
-## 统一玩家面板内的玻璃控件样式（幂等）
+## 统一玩家面板内的玻璃控件样式（幂等）；具体状态样式由主题变体提供
 func _style_player_controls(root: Node) -> void:
 	for child in root.get_children():
 		if child is Control:
@@ -288,32 +280,21 @@ func _style_player_controls(root: Node) -> void:
 		_style_player_controls(child)
 
 func _style_player_control(node: Control) -> void:
-	var light := GlassStyle.is_light()
 	if node is LineEdit:
-		var edit := node as LineEdit
-		edit.add_theme_stylebox_override("normal", _player_input_box(light, false))
-		edit.add_theme_stylebox_override("focus", _player_input_box(light, true))
-		edit.add_theme_stylebox_override("read_only", _player_input_box(light, false))
-		edit.add_theme_color_override("font_color", GlassStyle.text_primary())
-		edit.add_theme_color_override("font_placeholder_color", GlassStyle.text_dim())
-		edit.add_theme_color_override("caret_color", GlassStyle.accent_text("violet"))
-		edit.add_theme_color_override("selection_color", Color(GlassStyle.accent_fill("violet"), 0.28))
+		(node as LineEdit).theme_type_variation = &"PlayerLineEdit"
 	elif node is Button:
 		var btn := node as Button
 		if btn == %RegisterBtn:
-			pass
-		elif btn == %SubmitBtn or btn == %ExpandBtn:
-			GlassStyle.apply_violet_button(btn)
+			return
+		if btn == %SubmitBtn or btn == %ExpandBtn:
+			btn.theme_type_variation = &"GlassButtonViolet"
 		else:
-			GlassStyle.apply_ghost_button(btn)
+			btn.theme_type_variation = &"GlassButtonGhost"
 	elif node is Panel:
 		var raw: StyleBox = node.get_theme_stylebox("panel")
 		if raw is StyleBoxFlat:
 			var sb := raw as StyleBoxFlat
 			sb.set_corner_radius_all(4)
-
-func _player_input_box(_light: bool, focused: bool) -> StyleBoxFlat:
-	return GlassStyle.input_box("focus" if focused else "normal")
 
 ## 「前往网页注册」链接按钮的字色：浅色底用 primary_dark（深一档），
 ## 深色底用 primary_light；hover/pressed 在此基础上做明暗反馈。

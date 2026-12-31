@@ -283,7 +283,6 @@ func _apply_fonts() -> void:
 func _style_individual_nodes() -> void:
 	var light := GlassStyle.is_light()
 	var primary := GlassStyle.text_primary()
-	var secondary := GlassStyle.text_secondary()
 	var accent := GlassStyle.accent_fill("violet")
 	var accent_border := Color(accent.r, accent.g, accent.b, 0.55)
 	var glass_bg := Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.48)
@@ -324,21 +323,6 @@ func _style_individual_nodes() -> void:
 	%MidiDescription.add_theme_color_override("default_color", primary)
 	%MidiDescription.add_theme_color_override("selection_color", Color(accent.r, accent.g, accent.b, 0.30))
 
-	# 左侧翻页/折叠按钮与右侧信息/删除按钮：玻璃描边按钮
-	GlassStyle.apply_ghost_button(%PreviBtn)
-	GlassStyle.apply_ghost_button(%NextBtn)
-	GlassStyle.apply_ghost_button(%InfoBtn)
-	GlassStyle.apply_ghost_button(%DeleteBtn)
-
-	# 主操作按钮
-	GlassStyle.apply_ghost_button(%TrackViewBtn)
-	GlassStyle.apply_violet_button(%PlayBtn)
-	GlassStyle.apply_ghost_button(%FavorListBtn)
-
-	# 简介下方跳转按钮
-	GlassStyle.apply_ghost_button(%CheckinWebBtn)
-	GlassStyle.apply_ghost_button(%UploadSongBtn)
-
 	# DetailData 的两块面板：上层不透明面板 + 下层错位投影，避免半透明叠加出现色块分层
 	var fore_sb := %ForePanel.get_theme_stylebox("panel") as StyleBoxFlat
 	if fore_sb:
@@ -352,17 +336,9 @@ func _style_individual_nodes() -> void:
 		back_sb.border_color = Color(1, 1, 1, 0.08) if light else Color(1, 1, 1, 0.10)
 		back_sb.set_corner_radius_all(4)
 		back_sb.shadow_size = 0
-	%Duration.add_theme_color_override("font_color", primary)
-	%NoteTotal.add_theme_color_override("font_color", primary)
-	%NotePerMinute.add_theme_color_override("font_color", primary)
-	for lbl in [%Duration.get_node("Label"), %NoteTotal.get_node("Label"), %NotePerMinute.get_node("Label")]:
-		(lbl as Label).add_theme_color_override("font_color", secondary)
 	var note_sb := %NoteTotal.get_theme_stylebox("normal") as StyleBoxFlat
 	if note_sb:
 		note_sb.border_color = accent_border
-	%TrackCtn.add_theme_color_override("font_color", primary)
-	%MidiHash.add_theme_color_override("font_color", secondary)
-	%VocalState.add_theme_color_override("font_color", secondary)
 
 ## 出场：整页淡出，播完后收起详情面板
 func _play_exit() -> Tween:

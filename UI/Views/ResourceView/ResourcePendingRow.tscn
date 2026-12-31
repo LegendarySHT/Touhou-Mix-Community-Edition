@@ -3,20 +3,6 @@
 [ext_resource type="Script" uid="uid://dpy54j42axbjr" path="res://UI/Views/ResourceView/ResourcePendingRow.gd" id="1_row"]
 [ext_resource type="Script" uid="uid://kvvwetb1qkcl" path="res://UI/Components/TextScrollHelper.gd" id="2_scroll"]
 
-[sub_resource type="StyleBoxFlat" id="SB_flat"]
-bg_color = Color(0, 0, 0, 0)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-
-[sub_resource type="StyleBoxFlat" id="SB_flat_hover"]
-bg_color = Color(1, 1, 1, 0.10)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-
 [node name="ResourcePendingRow" type="Button" unique_id=1717002660]
 custom_minimum_size = Vector2(0, 40)
 offset_right = 600.0
@@ -30,6 +16,7 @@ script = ExtResource("1_row")
 [node name="Name" type="Label" parent="." unique_id=1793121931]
 unique_name_in_owner = true
 layout_mode = 1
+theme_type_variation = &"GlassLabel"
 anchors_preset = -1
 anchor_right = 1.0
 anchor_bottom = 1.0
@@ -59,9 +46,7 @@ offset_right = -8.0
 grow_horizontal = 0
 grow_vertical = 2
 mouse_default_cursor_shape = 2
+theme_type_variation = &"GlassRemoveButton"
 theme_override_constants/icon_max_width = 18
-theme_override_styles/normal = SubResource("SB_flat")
-theme_override_styles/pressed = SubResource("SB_flat_hover")
-theme_override_styles/hover = SubResource("SB_flat_hover")
 icon_alignment = 1
 expand_icon = true

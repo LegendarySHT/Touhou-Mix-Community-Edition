@@ -7,32 +7,10 @@
 
 [sub_resource type="ButtonGroup" id="ButtonGroup_tf36t"]
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_xkn3i"]
-bg_color = Color(0.2520276, 0.25202766, 0.25202754, 1)
-expand_margin_left = 100.0
-
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_2rkhg"]
 bg_color = Color(1, 1, 1, 1)
 
 [sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_2rkhg"]
-
-[sub_resource type="StyleBoxFlat" id="SB_settinglist_glass"]
-content_margin_left = 24.0
-content_margin_top = 12.0
-content_margin_right = 56.0
-content_margin_bottom = 12.0
-bg_color = Color(0.031, 0.035, 0.051, 0.5)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(1, 1, 1, 0.14)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-shadow_color = Color(0, 0, 0, 0.35)
-shadow_size = 16
 
 [node name="SettingView" type="Control" unique_id=151413608]
 layout_mode = 3
@@ -67,6 +45,7 @@ theme_override_constants/separation = 8
 alignment = 1
 
 [node name="Btn1" type="Button" parent="SettingView/ShortCutBtns" unique_id=156541801]
+theme_type_variation = &"GlassNavButton"
 custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 toggle_mode = true
@@ -74,6 +53,7 @@ button_group = SubResource("ButtonGroup_tf36t")
 text = "常规"
 
 [node name="Btn2" type="Button" parent="SettingView/ShortCutBtns" unique_id=1013103172]
+theme_type_variation = &"GlassNavButton"
 custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 toggle_mode = true
@@ -81,6 +61,7 @@ button_group = SubResource("ButtonGroup_tf36t")
 text = "音频"
 
 [node name="Btn3" type="Button" parent="SettingView/ShortCutBtns" unique_id=619785561]
+theme_type_variation = &"GlassNavButton"
 custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 toggle_mode = true
@@ -88,6 +69,7 @@ button_group = SubResource("ButtonGroup_tf36t")
 text = "生成"
 
 [node name="Btn4" type="Button" parent="SettingView/ShortCutBtns" unique_id=1115311117]
+theme_type_variation = &"GlassNavButton"
 custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 toggle_mode = true
@@ -95,6 +77,7 @@ button_group = SubResource("ButtonGroup_tf36t")
 text = "演奏"
 
 [node name="Btn5" type="Button" parent="SettingView/ShortCutBtns" unique_id=1128822496]
+theme_type_variation = &"GlassNavButton"
 custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 toggle_mode = true
@@ -102,6 +85,7 @@ button_group = SubResource("ButtonGroup_tf36t")
 text = "外观"
 
 [node name="Btn6" type="Button" parent="SettingView/ShortCutBtns" unique_id=1692895041]
+theme_type_variation = &"GlassNavButton"
 custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 toggle_mode = true
@@ -109,6 +93,7 @@ button_group = SubResource("ButtonGroup_tf36t")
 text = "界面"
 
 [node name="Btn7" type="Button" parent="SettingView/ShortCutBtns" unique_id=1566842465]
+theme_type_variation = &"GlassNavButton"
 custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 toggle_mode = true
@@ -127,7 +112,7 @@ offset_transform_enabled = true
 mouse_filter = 0
 follow_focus = true
 horizontal_scroll_mode = 0
-theme_override_styles/panel = SubResource("SB_settinglist_glass")
+theme_type_variation = &"PanelGlassList"
 script = ExtResource("2_3x48f")
 container_path = NodePath("GridC")
 list_item_class = "res://UI/Views/SettingView/SettingListItem.tscn"
@@ -152,7 +137,7 @@ layout_mode = 2
 size_flags_horizontal = 3
 size_flags_stretch_ratio = 5.0
 offset_transform_enabled = true
-theme_override_styles/panel = SubResource("StyleBoxFlat_xkn3i")
+theme_type_variation = &"PanelAbout"
 
 [node name="Project" type="HBoxContainer" parent="SettingView/AboutPage" unique_id=392165728]
 custom_minimum_size = Vector2(0, 156)
@@ -182,11 +167,13 @@ alignment = 1
 
 [node name="Name" type="Label" parent="SettingView/AboutPage/Project/Info" unique_id=504147345]
 layout_mode = 2
+theme_type_variation = &"GlassLabel"
 theme_override_font_sizes/font_size = 32
 text = "Touhou Mix Community Edition"
 
 [node name="Version" type="Label" parent="SettingView/AboutPage/Project/Info" unique_id=740686161]
 layout_mode = 2
+theme_type_variation = &"GlassLabelSecondary"
 theme_override_font_sizes/font_size = 22
 text = "版本信息未获取"
 horizontal_alignment = 2
@@ -216,7 +203,7 @@ offset_top = 194.0
 offset_right = -100.0
 focus_mode = 3
 mouse_filter = 0
-theme_override_font_sizes/font_size = 20
+theme_type_variation = &"AboutTabContainer"
 current_tab = 0
 tab_0/title = "关于项目"
 tab_1/title = "许可证"
@@ -291,10 +278,12 @@ alignment = 2
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
+theme_type_variation = &"GlassLabelSecondary"
 theme_override_font_sizes/font_size = 18
 vertical_alignment = 1
 
 [node name="AutoUpdateBtn" type="Button" parent="SettingView/AboutPage/TabContainer/History/Update" unique_id=1877191385]
+theme_type_variation = &"GlassUpdateButton"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(96, 40)
 layout_mode = 2
@@ -303,6 +292,7 @@ toggle_mode = true
 text = "启动时自动检查"
 
 [node name="ManualUpdateBtn" type="Button" parent="SettingView/AboutPage/TabContainer/History/Update" unique_id=1792173923]
+theme_type_variation = &"GlassUpdateButton"
 unique_name_in_owner = true
 custom_minimum_size = Vector2(96, 40)
 layout_mode = 2
@@ -310,6 +300,7 @@ theme_override_font_sizes/font_size = 18
 text = "手动检查更新"
 
 [node name="DownloadUpdateBtn" type="Button" parent="SettingView/AboutPage/TabContainer/History/Update" unique_id=1731450288]
+theme_type_variation = &"GlassUpdateButton"
 unique_name_in_owner = true
 visible = false
 custom_minimum_size = Vector2(96, 40)

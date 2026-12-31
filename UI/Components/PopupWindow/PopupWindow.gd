@@ -8,10 +8,6 @@ const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 const ReplayLauncherLib := preload("res://Game/ReplayLauncher.gd")
 const ScoreReportDialogScene := preload("res://UI/Components/PopupWindow/ScoreReportDialog.tscn")
 
-## 弹窗样式盒缓存：同主题下所有控件共享，降低打开弹窗时的分配与内存占用
-var _style_cache: Dictionary = {}
-var _style_cache_sig: String = ""
-
 signal window_close
 ## 详情页点了下载（宿主决定是否真的开始下载）
 signal chart_download_requested(item: Dictionary)
@@ -377,22 +373,9 @@ func _on_tab_changed(tab: int) -> void:
 
 ## 应用主题色（由 ThemeManager 广播调用 + _ready 首次自调）
 func apply_theme() -> void:
-	var light := GlassStyle.is_light()
-	# 窗体：无边框毛玻璃面板（半透明填充 + 1px 浅描边 + 柔和阴影）
-	var sb: StyleBoxFlat = (%WindowBG as Panel).get_theme_stylebox("panel")
-	sb.bg_color = Color(1, 1, 1, 0.80) if light else Color(0.031, 0.035, 0.051, 0.86)
-	sb.border_color = Color(0.05, 0.06, 0.1, 0.18) if light else Color(1, 1, 1, 0.16)
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(4)
-	sb.shadow_color = Color(0, 0, 0, 0.22) if light else Color(0, 0, 0, 0.45)
-	sb.shadow_size = 20
-	# 顶部强调线与标题栏分隔线
-	(%Accent as Panel).get_theme_stylebox("panel").bg_color = GlassStyle.accent_fill("violet")
-	(%HeaderLine as Panel).get_theme_stylebox("panel").bg_color = \
-		Color(1, 1, 1, 0.12) if not light else Color(0.05, 0.06, 0.1, 0.14)
 	_apply_popup_tree_theme()
 
-## 当前主题/强调色签名：弹窗遍历按签名缓存，避免每次打开或切页重复创建样式盒
+## 当前主题/强调色签名：弹窗遍历按签名标记已处理控件，避免重复归一字体与尺寸
 func _popup_style_sig() -> String:
 	var appearance := "light" if GlassStyle.is_light() else "dark"
 	return "%s|%s" % [appearance, GlassStyle.accent_fill("violet").to_html()]
@@ -406,15 +389,11 @@ func _capture_orig_min_sizes(node: Node) -> void:
 				ctrl.set_meta("_sg_orig_min", ctrl.custom_minimum_size)
 		_capture_orig_min_sizes(child)
 
-## 遍历弹窗内控件，统一字体、尺寸与玻璃样式（只处理当前页签，按主题签名缓存）
+## 遍历弹窗内控件，统一字体、尺寸与未迁移面板的玻璃填充（只处理当前页签，按主题签名缓存）
 func _apply_popup_tree_theme() -> void:
 	if not is_inside_tree():
 		return
-	var sig := _popup_style_sig()
-	if sig != _style_cache_sig:
-		_style_cache_sig = sig
-		_style_cache.clear()
-	_apply_popup_controls(self, sig)
+	_apply_popup_controls(self, _popup_style_sig())
 
 func _apply_popup_controls(root: Node, sig: String) -> void:
 	for child in root.get_children():
@@ -434,7 +413,6 @@ func _style_popup_control(node: Control, sig: String) -> void:
 	if String(node.get_meta("_sg_style_sig", "")) == sig:
 		return
 	node.set_meta("_sg_style_sig", sig)
-	var light := GlassStyle.is_light()
 	if node == %WindowBG:
 		_normalize_control_font(node, "title", 24)
 		return
@@ -447,18 +425,36 @@ func _style_popup_control(node: Control, sig: String) -> void:
 		_normalize_control_font(node, "regular", -1)
 	elif node is OptionButton:
 		_normalize_control_font(node, "medium", -1)
-		_style_option_button(node as OptionButton, light)
+		# 动态生成的控件没有场景变体，遍历时补挂
+		if node.theme_type_variation == &"":
+			node.theme_type_variation = &"PopupOptionButton"
 	elif node is LineEdit:
 		_normalize_control_font(node, "medium", -1)
-		_style_line_edit(node as LineEdit, light)
+		if node.theme_type_variation == &"":
+			node.theme_type_variation = &"PopupLineEdit"
 	elif node is BaseButton:
 		_normalize_control_font(node, "medium", -1)
-		_style_popup_button(node as BaseButton, light)
+		# 动态生成的控件没有场景变体，遍历时按原样式分类补挂
+		if node is ColorPickerButton and node.theme_type_variation == &"":
+			node.theme_type_variation = &"PopupColorPicker"
+		elif node is CheckBox or node is CheckButton:
+			var primary := GlassStyle.text_primary()
+			for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+				node.add_theme_color_override(key, primary)
+		elif node is KeySequenceItem:
+			var key_item := node as KeySequenceItem
+			# KeySequenceItem 自带本地 Theme 会遮蔽弹窗变体，改用弹窗变体前清掉本地主题
+			key_item.theme = null
+			key_item.theme_type_variation = &"PopupButtonToggle"
+		elif node is Button and node.theme_type_variation == &"":
+			var button := node as Button
+			if button.toggle_mode:
+				button.theme_type_variation = &"PopupButtonToggle"
+			else:
+				button.theme_type_variation = &"PopupButtonGhost"
 	# 2) 面板/卡片玻璃填充
-	if node == %WindowBG:
-		return
 	if node is Panel or node is PanelContainer:
-		_style_popup_panel(node, light)
+		_style_popup_panel(node, GlassStyle.is_light())
 	# 3) 控件尺寸归一
 	_normalize_control_size(node)
 
@@ -579,194 +575,6 @@ func _style_popup_panel(node: Control, light: bool) -> void:
 	sb.set_corner_radius_all(4)
 	if sb.shadow_size > 0:
 		sb.shadow_color = Color(0, 0, 0, 0.16) if light else Color(0, 0, 0, 0.35)
-
-func _glass_input_box(light: bool, focused: bool = false) -> StyleBoxFlat:
-	var key := "input:%s:%s" % [light, focused]
-	if _style_cache.has(key):
-		return _style_cache[key]
-	var sb := GlassStyle.input_box("focus" if focused else "normal")
-	_style_cache[key] = sb
-	return sb
-
-func _style_line_edit(edit: LineEdit, light: bool) -> void:
-	edit.add_theme_stylebox_override("normal", _glass_input_box(light, false))
-	edit.add_theme_stylebox_override("focus", _glass_input_box(light, true))
-	edit.add_theme_stylebox_override("read_only", _glass_input_box(light, false))
-	var primary := GlassStyle.text_primary()
-	edit.add_theme_color_override("font_color", primary)
-	edit.add_theme_color_override("font_uneditable_color",
-		Color(primary.r, primary.g, primary.b, 0.55))
-	edit.add_theme_color_override("font_placeholder_color", GlassStyle.text_dim())
-	edit.add_theme_color_override("caret_color", GlassStyle.accent_text("violet"))
-	edit.add_theme_color_override("selection_color",
-		Color(GlassStyle.accent_fill("violet"), 0.28))
-
-func _style_option_button(opt: OptionButton, light: bool) -> void:
-	var normal := _glass_input_box(light, false)
-	var hover := _glass_option_box(light, "hover")
-	var pressed := _glass_option_box(light, "pressed")
-	var focus := _glass_input_box(light, true)
-	opt.add_theme_stylebox_override("normal", normal)
-	opt.add_theme_stylebox_override("hover", hover)
-	opt.add_theme_stylebox_override("pressed", pressed)
-	opt.add_theme_stylebox_override("focus", focus)
-	var primary := GlassStyle.text_primary()
-	opt.add_theme_color_override("font_color", primary)
-	opt.add_theme_color_override("font_hover_color", primary)
-	opt.add_theme_color_override("font_pressed_color", primary)
-	opt.add_theme_color_override("font_hover_pressed_color", primary)
-	opt.add_theme_color_override("font_focus_color", primary)
-	opt.add_theme_color_override("font_disabled_color", GlassStyle.text_dim())
-
-func _style_popup_button(btn: BaseButton, light: bool) -> void:
-	if btn is ColorPickerButton:
-		_style_popup_color_picker(btn as ColorPickerButton, light)
-		return
-	if btn is CheckBox or btn is CheckButton:
-		var primary := GlassStyle.text_primary()
-		btn.add_theme_color_override("font_color", primary)
-		btn.add_theme_color_override("font_hover_color", primary)
-		btn.add_theme_color_override("font_pressed_color", primary)
-		btn.add_theme_color_override("font_focus_color", primary)
-		btn.add_theme_color_override("font_hover_pressed_color", primary)
-		return
-	var button := btn as Button
-	if button == null:
-		return
-	var variation := String(button.theme_type_variation)
-	if button == %KBModeAdjustAddBtn or variation == "ButtonPrimary":
-		GlassStyle.apply_violet_button(button)
-		return
-	if variation.begins_with("ButtonDownload"):
-		return
-	var accent := GlassStyle.accent_fill("violet")
-	if button.toggle_mode:
-		var normal := _glass_button_box(light, false)
-		var hover := _glass_button_box(light, true)
-		var pressed := _toggle_pressed_box(light, false)
-		var hover_pressed := _toggle_pressed_box(light, true)
-		var focus := _accent_focus_box()
-		button.flat = false
-		button.add_theme_stylebox_override("normal", normal)
-		button.add_theme_stylebox_override("hover", hover)
-		button.add_theme_stylebox_override("pressed", pressed)
-		button.add_theme_stylebox_override("hover_pressed", hover_pressed)
-		button.add_theme_stylebox_override("focus", focus)
-		var primary := GlassStyle.text_primary()
-		for key in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
-			button.add_theme_color_override(key, primary)
-		button.add_theme_color_override("icon_normal_color", primary)
-		button.add_theme_color_override("icon_hover_color", accent)
-		button.add_theme_color_override("icon_pressed_color", primary)
-		button.add_theme_color_override("icon_focus_color", primary)
-	else:
-		_apply_popup_ghost_button(button, light)
-
-## 弹窗取色按钮：与设置页取色按钮一致的细描边玻璃方框
-func _style_popup_color_picker(btn: ColorPickerButton, light: bool) -> void:
-	var normal := _glass_picker_box(light, false)
-	var hover := _glass_picker_box(light, true)
-	var pressed := _glass_picker_box(light, true)
-	var accent := GlassStyle.accent_fill("violet")
-	pressed.border_color = accent
-	btn.add_theme_stylebox_override("normal", normal)
-	btn.add_theme_stylebox_override("hover", hover)
-	btn.add_theme_stylebox_override("pressed", pressed)
-	btn.add_theme_stylebox_override("focus", _glass_input_box(light, true))
-	btn.add_theme_stylebox_override("disabled", normal)
-
-func _glass_picker_box(light: bool, hovered: bool) -> StyleBoxFlat:
-	var key := "picker:%s:%s" % [light, hovered]
-	if _style_cache.has(key):
-		return _style_cache[key]
-	var accent := GlassStyle.accent_fill("violet")
-	var sb := StyleBoxFlat.new()
-	sb.draw_center = false
-	sb.border_color = accent if hovered else (Color(0.05, 0.06, 0.1, 0.30) if light else Color(1, 1, 1, 0.28))
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(4)
-	sb.content_margin_left = 2.0
-	sb.content_margin_right = 2.0
-	sb.content_margin_top = 2.0
-	sb.content_margin_bottom = 2.0
-	_style_cache[key] = sb
-	return sb
-
-func _glass_option_box(light: bool, state: String) -> StyleBoxFlat:
-	var key := "option:%s:%s" % [light, state]
-	if _style_cache.has(key):
-		return _style_cache[key]
-	var accent := GlassStyle.accent_fill("violet")
-	var sb := _glass_input_box(light, false).duplicate() as StyleBoxFlat
-	if state == "hover":
-		sb.bg_color = Color(1, 1, 1, 0.56) if light else Color(1, 1, 1, 0.11)
-		sb.border_color = accent
-	else:
-		sb.bg_color = Color(accent.r, accent.g, accent.b, 0.18 if light else 0.22)
-		sb.border_color = accent
-	_style_cache[key] = sb
-	return sb
-
-func _glass_button_box(light: bool, hovered: bool) -> StyleBoxFlat:
-	var key := "btn:%s:%s" % [light, hovered]
-	if _style_cache.has(key):
-		return _style_cache[key]
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = (Color(1, 1, 1, 0.56) if light else Color(1, 1, 1, 0.11)) if hovered else (Color(1, 1, 1, 0.34) if light else Color(1, 1, 1, 0.06))
-	var accent := GlassStyle.accent_fill("violet")
-	sb.border_color = accent if hovered else (Color(0.05, 0.06, 0.1, 0.18) if light else Color(1, 1, 1, 0.15))
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(4)
-	sb.content_margin_left = 12.0
-	sb.content_margin_right = 12.0
-	sb.content_margin_top = 6.0
-	sb.content_margin_bottom = 6.0
-	_style_cache[key] = sb
-	return sb
-
-func _toggle_pressed_box(light: bool, hovered: bool) -> StyleBoxFlat:
-	var key := "toggle:%s:%s" % [light, hovered]
-	if _style_cache.has(key):
-		return _style_cache[key]
-	var accent := GlassStyle.accent_fill("violet")
-	var sb := _glass_button_box(light, false).duplicate() as StyleBoxFlat
-	sb.bg_color = Color(accent.r, accent.g, accent.b, (0.26 if hovered else 0.20) if light else (0.30 if hovered else 0.24))
-	sb.border_color = accent
-	_style_cache[key] = sb
-	return sb
-
-func _accent_focus_box() -> StyleBoxFlat:
-	if _style_cache.has("accent_focus"):
-		return _style_cache["accent_focus"]
-	var accent := GlassStyle.accent_fill("violet")
-	var focus := StyleBoxFlat.new()
-	focus.bg_color = Color(0, 0, 0, 0)
-	focus.border_color = accent
-	focus.set_border_width_all(2)
-	focus.set_corner_radius_all(4)
-	_style_cache["accent_focus"] = focus
-	return focus
-
-func _apply_popup_ghost_button(button: Button, light: bool) -> void:
-	var accent := GlassStyle.accent_fill("violet")
-	var normal := _glass_button_box(light, false)
-	var hovered := _glass_button_box(light, true)
-	var pressed := _toggle_pressed_box(light, false)
-	var focus := _accent_focus_box()
-	button.flat = false
-	button.add_theme_stylebox_override("normal", normal)
-	button.add_theme_stylebox_override("hover", hovered)
-	button.add_theme_stylebox_override("pressed", pressed)
-	button.add_theme_stylebox_override("focus", focus)
-	var text := GlassStyle.text_primary()
-	button.add_theme_color_override("icon_normal_color", text)
-	button.add_theme_color_override("icon_hover_color", accent)
-	button.add_theme_color_override("icon_pressed_color", accent)
-	button.add_theme_color_override("icon_focus_color", text)
-	button.add_theme_color_override("font_color", text)
-	button.add_theme_color_override("font_hover_color", accent)
-	button.add_theme_color_override("font_focus_color", text)
-	button.add_theme_color_override("font_pressed_color", accent)
 
 func _exit_tree() -> void:
 	ThemeMGR.unregister_theme_applier(self)

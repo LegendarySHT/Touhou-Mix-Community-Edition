@@ -159,9 +159,6 @@ func _apply_fonts() -> void:
 ## 应用主题色（由 ThemeManager 广播调用 + _ready 首次自调）
 func apply_theme() -> void:
 	var light := GlassStyle.is_light()
-	var primary := GlassStyle.text_primary()
-	var secondary := GlassStyle.text_secondary()
-	var dim := GlassStyle.text_dim()
 	_apply_scrim(light)
 	# 面板：毛玻璃填充，替换原本的纯色底
 	%ScorePanel.add_theme_stylebox_override("panel", GlassStyle.make_band_stylebox())
@@ -180,35 +177,15 @@ func apply_theme() -> void:
 	GlassStyle.apply_difficulty_style(%Difficulty)
 
 	# 成绩与大字层：浅色下用主题色压暗的深色，避免粗黑笔画显得生硬
-	var display_color := GlassStyle.display_text_color()
-	%ScoreText.add_theme_color_override("font_color", display_color)
 	%ScoreText.add_theme_color_override("font_shadow_color",
 		Color(0, 0, 0, 0.14) if light else Color(0, 0, 0, 0.5))
-	%PpText.add_theme_color_override("font_color", GlassStyle.accent_text("violet"))
 	%PpText.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0))
 	%AccuracyText.add_theme_color_override("font_color", Color(0, 0, 0, 0))
 	%AccuracyText.add_theme_color_override("font_outline_color",
 		Color(0.086, 0.09, 0.114, 0.26) if light else Color(1, 1, 1, 0.30))
 	_apply_accuracy_gradient(light)
-	%RankText.add_theme_color_override("font_color", display_color)
 	%RankText.add_theme_color_override("font_shadow_color",
 		Color(0, 0, 0, 0.16) if light else Color(0, 0, 0, 0.45))
-
-	# 玩家等级面板
-	%Name.add_theme_color_override("font_color", primary)
-	%Level.add_theme_color_override("font_color", GlassStyle.accent_text("violet"))
-	%LevelPp.add_theme_color_override("font_color", secondary)
-
-	# 歌曲信息滚动文字
-	_call_scroll_color(%Album, GlassStyle.accent_text("violet"))
-	_call_scroll_color(%Song, primary)
-	_call_scroll_color(%MidiName, secondary)
-	_call_scroll_color(%MidiAuthor, dim)
-	%Difficulty.add_theme_color_override("font_color", GlassStyle.accent_text("violet"))
-
-func _call_scroll_color(label: Control, color: Color) -> void:
-	if label.has_method("set_locked_color"):
-		label.call("set_locked_color", color)
 
 ## 可读性遮罩：文字区域压暗（浅色下提亮），避免直接压在渐变场上
 func _apply_scrim(light: bool) -> void:
@@ -289,7 +266,6 @@ func _translated_args(args: Array, arg_translate: Array) -> Array:
 ## 在线排名提示样式：纯文字强调色，随主题刷新
 func _apply_rank_info_style() -> void:
 	%RankInfo.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
-	%RankInfo.add_theme_color_override("font_color", GlassStyle.accent_text("violet"))
 
 ## 是否处于在线模式（关闭线上模式时不显示在线排名）
 func _is_online_mode_enabled() -> bool:

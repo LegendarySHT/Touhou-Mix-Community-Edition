@@ -103,7 +103,7 @@ alignment = 2
 unique_name_in_owner = true
 custom_minimum_size = Vector2(150, 44)
 layout_mode = 2
-theme_type_variation = &"ButtonFlat"
+theme_type_variation = &"PopupButtonGhost"
 text = "忽略此版本"
 
 [node name="Spacer" type="Control" parent="Margin/VBox/Buttons"]
@@ -114,12 +114,12 @@ size_flags_horizontal = 3
 unique_name_in_owner = true
 custom_minimum_size = Vector2(140, 44)
 layout_mode = 2
-theme_type_variation = &"ButtonFlat"
+theme_type_variation = &"PopupButtonGhost"
 text = "稍后提醒"
 
 [node name="DownloadBtn" type="Button" parent="Margin/VBox/Buttons"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(160, 44)
 layout_mode = 2
-theme_type_variation = &"ButtonPrimary"
+theme_type_variation = &"GlassButtonViolet"
 text = "前往下载"

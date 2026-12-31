@@ -59,6 +59,7 @@ alignment = 1
 [node name="DisplayName" type="Label" parent="Content/NameVBox" unique_id=990006006]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(120, 0)
+theme_type_variation = &"GlassLabel"
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 22
@@ -70,6 +71,7 @@ end_padding = 0.0
 
 [node name="Username" type="Label" parent="Content/NameVBox" unique_id=990006007]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabelSecondary"
 layout_mode = 2
 theme_override_font_sizes/font_size = 14
 text = "@username"
@@ -90,6 +92,7 @@ alignment = 1
 
 [node name="PPValue" type="Label" parent="Content/Stats/PPBox" unique_id=990006010]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabelAccent"
 layout_mode = 2
 theme_override_font_sizes/font_size = 26
 text = "0.00"
@@ -97,6 +100,7 @@ vertical_alignment = 1
 
 [node name="PPCaption" type="Label" parent="Content/Stats/PPBox" unique_id=990006011]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabelDim"
 layout_mode = 2
 theme_override_font_sizes/font_size = 12
 text = "PP"
@@ -110,6 +114,7 @@ alignment = 1
 
 [node name="DurationValue" type="Label" parent="Content/Stats/DurationBox" unique_id=990006013]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabel"
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
 text = "0:00"
@@ -117,6 +122,7 @@ vertical_alignment = 1
 
 [node name="DurationCaption" type="Label" parent="Content/Stats/DurationBox" unique_id=990006014]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabelDim"
 layout_mode = 2
 theme_override_font_sizes/font_size = 12
 text = "游玩时长"
@@ -130,6 +136,7 @@ alignment = 1
 
 [node name="AccuracyValue" type="Label" parent="Content/Stats/AccuracyBox" unique_id=990006016]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabel"
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
 text = "0.00%"
@@ -137,6 +144,7 @@ vertical_alignment = 1
 
 [node name="AccuracyCaption" type="Label" parent="Content/Stats/AccuracyBox" unique_id=990006017]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabelDim"
 layout_mode = 2
 theme_override_font_sizes/font_size = 12
 text = "平均准度"
@@ -150,6 +158,7 @@ alignment = 1
 
 [node name="ScoreValue" type="Label" parent="Content/Stats/ScoreBox" unique_id=990006019]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabel"
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
 text = "0"
@@ -157,6 +166,7 @@ vertical_alignment = 1
 
 [node name="ScoreCaption" type="Label" parent="Content/Stats/ScoreBox" unique_id=990006020]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabelDim"
 layout_mode = 2
 theme_override_font_sizes/font_size = 12
 text = "总分"
@@ -170,6 +180,7 @@ alignment = 1
 
 [node name="PlaysValue" type="Label" parent="Content/Stats/PlaysBox" unique_id=990006022]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabel"
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
 text = "0"
@@ -177,6 +188,7 @@ vertical_alignment = 1
 
 [node name="PlaysCaption" type="Label" parent="Content/Stats/PlaysBox" unique_id=990006023]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabelDim"
 layout_mode = 2
 theme_override_font_sizes/font_size = 12
 text = "游玩次数"
@@ -203,6 +215,7 @@ vertical_alignment = 1
 
 [node name="SCaption" type="Label" parent="Content/Stats/GradesBox/SBox" unique_id=990006027]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabelDim"
 layout_mode = 2
 theme_override_font_sizes/font_size = 12
 text = "S"
@@ -225,6 +238,7 @@ vertical_alignment = 1
 
 [node name="ACaption" type="Label" parent="Content/Stats/GradesBox/ABox" unique_id=990006030]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabelDim"
 layout_mode = 2
 theme_override_font_sizes/font_size = 12
 text = "A"
@@ -247,6 +261,7 @@ vertical_alignment = 1
 
 [node name="BCaption" type="Label" parent="Content/Stats/GradesBox/BBox" unique_id=990006033]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabelDim"
 layout_mode = 2
 theme_override_font_sizes/font_size = 12
 text = "B"

@@ -171,8 +171,6 @@ func _activate_page() -> void:
 	# （LibraryLayer.LIBRARY_GROW_BUDGET）。进页时预热等于在用户没看曲库的时候
 	# 白建一屏卡片 + 白解码一屏封面，代价却落在刚进页面、还在看封面的那一秒。
 
-## 接入主题色：页面背景 / 底栏。曲库层的样式在 LibraryLayer.apply_theme。
-## tscn 里的颜色只是占位，运行时以主题 token 为准。
 func _apply_fonts() -> void:
 	GlassStyle.apply_font(%SongTitleText, "semibold", 26)
 	GlassStyle.apply_font(%SongArtistText, "regular", 20)
@@ -181,25 +179,8 @@ func _apply_fonts() -> void:
 	GlassStyle.apply_font(%MidiVolLabel, "medium", 17)
 	GlassStyle.apply_font(%VocalVolLabel, "medium", 17)
 
+## 接入主题色：底栏与文字色由主题变体提供，这里刷新图标贴图染色。
 func apply_theme() -> void:
-	# 本页不再有独立的 Bg 底色矩形：底色交给全局背景（与其它视图一致），
-	# 免得在这里多一个"要跟着主题走"的色块，也少一处要维护的背景设置。
-	var light := GlassStyle.is_light()
-	var border := Color(0.05, 0.06, 0.1, 0.16) if light else Color(1, 1, 1, 0.15)
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(1, 1, 1, 0.55) if light else Color(0.031, 0.035, 0.051, 0.46)
-	sb.border_color = border
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(4)
-	sb.shadow_color = Color(0, 0, 0, 0.14) if light else Color(0, 0, 0, 0.32)
-	sb.shadow_size = 16
-	%BottomBar.add_theme_stylebox_override("panel", sb)
-	%SongTitleText.call("set_locked_color", GlassStyle.text_primary())
-	%SongArtistText.call("set_locked_color", GlassStyle.text_secondary())
-	%CurrentTimeText.add_theme_color_override("font_color", GlassStyle.text_primary())
-	%TotalTimeText.add_theme_color_override("font_color", GlassStyle.text_secondary())
-	%MidiVolLabel.add_theme_color_override("font_color", GlassStyle.text_secondary())
-	%VocalVolLabel.add_theme_color_override("font_color", GlassStyle.text_secondary())
 	_apply_icon_tints()
 
 ## 出场：整页缩放淡出

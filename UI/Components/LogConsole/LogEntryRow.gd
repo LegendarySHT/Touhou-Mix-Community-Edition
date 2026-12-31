@@ -381,13 +381,12 @@ func set_column_visibility(show_time: bool, show_source: bool) -> void:
 ##
 ## stack_bg / stack_text 必须成对传入：调用栈块是「深底浅字 / 浅底深字」，
 ## 只传底色会导致浅色模式下深底压深字（用户反馈的看不清问题）。
-func apply_theme_colors(text_color: Color, muted_color: Color, row_bg: Color,
+func apply_theme_colors(text_color: Color, _muted_color: Color, row_bg: Color,
 		stack_bg: Color, stack_text: Color) -> void:
 	if not is_node_ready():
 		return
 	_message_label.add_theme_color_override("font_color", accent_color if level >= 2 else text_color)
-	_time_label.add_theme_color_override("font_color", muted_color)
-	_source_label.add_theme_color_override("font_color", muted_color)
+	# 时间、来源与详情沿用变体字色
 	var row_box := get_theme_stylebox("panel") as StyleBoxFlat
 	if row_box != null:
 		row_box.bg_color = row_bg
@@ -395,7 +394,6 @@ func apply_theme_colors(text_color: Color, muted_color: Color, row_bg: Color,
 	if stack_box != null:
 		stack_box.bg_color = stack_bg
 	_stack_label.add_theme_color_override("font_color", stack_text)
-	_detail_label.add_theme_color_override("font_color", muted_color)
 	GlassStyle.apply_font(_level_label, "label", 12)
 	GlassStyle.apply_font(_time_label, "regular", 15)
 	GlassStyle.apply_font(_source_label, "regular", 15)

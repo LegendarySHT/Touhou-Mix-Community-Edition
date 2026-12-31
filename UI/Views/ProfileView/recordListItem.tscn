@@ -54,6 +54,7 @@ alignment = 1
 
 [node name="MidiName" type="Label" parent="Info" unique_id=747897909]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabel"
 layout_mode = 2
 theme_override_font_sizes/font_size = 28
 text = "Midi Name"
@@ -64,6 +65,7 @@ end_padding = 0.0
 [node name="MidiAuthor" type="Label" parent="Info" unique_id=165219667]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 28)
+theme_type_variation = &"GlassLabelSecondary"
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
 text = "Midi Author"
@@ -73,6 +75,7 @@ end_padding = 0.0
 
 [node name="RecordDate" type="Label" parent="Info" unique_id=924962951]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabelDim"
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
 text = "2026-01-01 19:00:00"
@@ -103,6 +106,7 @@ theme_override_constants/separation = 14
 
 [node name="Score" type="Label" parent="HBox/VBox/Score" unique_id=744592564]
 unique_name_in_owner = true
+theme_type_variation = &"GlassLabelDisplay"
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 5
@@ -115,6 +119,7 @@ vertical_alignment = 2
 [node name="PP" type="Label" parent="HBox/VBox/Score" unique_id=704681004]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(86, 0)
+theme_type_variation = &"GlassLabelAccent"
 layout_mode = 2
 size_flags_vertical = 5
 theme_override_font_sizes/font_size = 24
@@ -130,6 +135,7 @@ mouse_filter = 2
 [node name="MaxCombo" type="Label" parent="HBox/VBox/Count" unique_id=1548668064]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(100, 0)
+theme_type_variation = &"GlassLabel"
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 20
@@ -138,6 +144,7 @@ horizontal_alignment = 1
 vertical_alignment = 1
 
 [node name="UpperTitle" type="Label" parent="HBox/VBox/Count/MaxCombo" unique_id=632379466]
+theme_type_variation = &"GlassLabelDim"
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -203,6 +210,7 @@ vertical_alignment = 1
 [node name="MainInfo" type="Label" parent="HBox" unique_id=1529464611]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(150, 80)
+theme_type_variation = &"GlassLabelAccent"
 layout_mode = 2
 theme_override_font_sizes/font_size = 28
 text = "111"

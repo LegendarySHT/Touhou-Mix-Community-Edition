@@ -5,66 +5,6 @@
 [ext_resource type="Texture2D" uid="uid://65e7xhqxd2c6" path="res://Resources/icon/icon_set.png" id="3_3id1m"]
 [ext_resource type="Script" uid="uid://b7vogqpkrg617" path="res://UI/Views/TrackView/TrackViewRoot.gd" id="4_root"]
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_31lmn"]
-bg_color = Color(0.031, 0.035, 0.051, 0.48)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(1, 1, 1, 0.16)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-shadow_color = Color(0, 0, 0, 0.38)
-shadow_size = 16
-shadow_offset = Vector2(0, 4)
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_3id1m"]
-bg_color = Color(0.031, 0.035, 0.051, 0.26)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(1, 1, 1, 0.15)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_7vp1s"]
-draw_center = false
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_w422c"]
-draw_center = false
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_8bk0u"]
-draw_center = false
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-border_color = Color(0.63, 0.42, 1, 0.65)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_xcqgn"]
-bg_color = Color(0.031, 0.035, 0.051, 0.38)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(1, 1, 1, 0.16)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-shadow_color = Color(0, 0, 0, 0.35)
-shadow_size = 10
-shadow_offset = Vector2(0, 3)
-
 [sub_resource type="StyleBoxLine" id="StyleBoxLine_3id1m"]
 color = Color(1, 1, 1, 0.6)
 thickness = 4
@@ -72,66 +12,6 @@ thickness = 4
 [sub_resource type="AtlasTexture" id="AtlasTexture_kpleu"]
 atlas = ExtResource("3_3id1m")
 region = Rect2(240, 320, 80, 80)
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_mvguw"]
-bg_color = Color(0.031, 0.035, 0.051, 0.48)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(1, 1, 1, 0.16)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-shadow_color = Color(0, 0, 0, 0.3)
-shadow_size = 8
-shadow_offset = Vector2(0, 4)
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_kqmq3"]
-bg_color = Color(1, 0.3608, 0.4235, 0.92)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(1, 0.5, 0.55, 1)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-shadow_color = Color(0, 0, 0, 0.3)
-shadow_size = 8
-shadow_offset = Vector2(0, 4)
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_6r2xy"]
-bg_color = Color(1, 1, 1, 0.10)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.63, 0.42, 1, 0.55)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-shadow_color = Color(0, 0, 0, 0.3)
-shadow_size = 8
-shadow_offset = Vector2(0, 4)
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_mxrqf"]
-bg_color = Color(1, 0.5, 0.55, 0.95)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(1, 0.65, 0.68, 1)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-shadow_color = Color(0, 0, 0, 0.3)
-shadow_size = 8
-shadow_offset = Vector2(0, 4)
 
 [sub_resource type="DPITexture" id="DPITexture_3id1m"]
 
@@ -144,52 +24,11 @@ _source = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"4\" height=\"8\"><p
 "
 base_scale = 3.0
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_fmr41"]
-content_margin_left = 4.0
-content_margin_top = 4.0
-content_margin_right = 4.0
-content_margin_bottom = 4.0
-bg_color = Color(1, 1, 1, 0.5647059)
-corner_radius_top_left = 2
-corner_radius_top_right = 2
-corner_radius_bottom_right = 2
-corner_radius_bottom_left = 2
-corner_detail = 5
-expand_margin_top = 6.0
-expand_margin_bottom = 6.0
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_lhfau"]
-content_margin_left = 4.0
-content_margin_top = 4.0
-content_margin_right = 4.0
-content_margin_bottom = 4.0
-bg_color = Color(1, 1, 1, 0.75)
-corner_radius_top_left = 2
-corner_radius_top_right = 2
-corner_radius_bottom_right = 2
-corner_radius_bottom_left = 2
-corner_detail = 5
-expand_margin_top = 6.0
-expand_margin_bottom = 6.0
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_y5rhe"]
-bg_color = Color(0, 0, 0, 0.49411765)
-corner_radius_top_left = 2
-corner_radius_top_right = 2
-corner_radius_bottom_right = 2
-corner_radius_bottom_left = 2
-corner_detail = 5
-expand_margin_top = 6.0
-expand_margin_bottom = 6.0
-
 [sub_resource type="Theme" id="Theme_tygxf"]
 HSlider/icons/grabber = SubResource("DPITexture_3id1m")
 HSlider/icons/grabber_disabled = SubResource("DPITexture_xcqgn")
 HSlider/icons/grabber_highlight = SubResource("DPITexture_mxrqf")
 HSlider/icons/tick = SubResource("DPITexture_7vp1s")
-HSlider/styles/grabber_area = SubResource("StyleBoxFlat_fmr41")
-HSlider/styles/grabber_area_highlight = SubResource("StyleBoxFlat_lhfau")
-HSlider/styles/slider = SubResource("StyleBoxFlat_y5rhe")
 
 [sub_resource type="AtlasTexture" id="AtlasTexture_xcqgn"]
 atlas = ExtResource("3_3id1m")
@@ -248,8 +87,8 @@ theme_override_constants/separation = 18
 unique_name_in_owner = true
 custom_minimum_size = Vector2(1600, 310)
 layout_mode = 2
+theme_type_variation = &"TrackGlassPanel"
 mouse_filter = 1
-theme_override_styles/panel = SubResource("StyleBoxFlat_31lmn")
 
 [node name="VBoxC" type="VBoxContainer" parent="PageContent/VBox/TotalView" unique_id=699392840]
 layout_mode = 1
@@ -276,10 +115,10 @@ script = ExtResource("2_8bk0u")
 [node name="NoteFlowArea" type="Panel" parent="PageContent/VBox/TotalView/VBoxC/MasterNoteDisplayer" unique_id=759561544]
 custom_minimum_size = Vector2(1250, 230)
 layout_mode = 2
+theme_type_variation = &"TrackNoteFlowPanel"
 size_flags_horizontal = 3
 size_flags_stretch_ratio = 10.08
 mouse_filter = 1
-theme_override_styles/panel = SubResource("StyleBoxFlat_3id1m")
 
 [node name="NoteCanvas" type="Panel" parent="PageContent/VBox/TotalView/VBoxC/MasterNoteDisplayer/NoteFlowArea" unique_id=1164057364]
 unique_name_in_owner = true
@@ -294,28 +133,26 @@ grow_vertical = 2
 [node name="ExpandBtn" type="Button" parent="PageContent/VBox/TotalView/VBoxC/MasterNoteDisplayer/NoteFlowArea" unique_id=69255031]
 unique_name_in_owner = true
 layout_mode = 1
+theme_type_variation = &"TrackExpandButton"
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 1
-theme_override_styles/normal = SubResource("StyleBoxFlat_7vp1s")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_w422c")
-theme_override_styles/hover = SubResource("StyleBoxFlat_8bk0u")
-theme_override_styles/hover_pressed = SubResource("StyleBoxFlat_8bk0u")
 toggle_mode = true
 
 [node name="NoteCounterPanel" type="Panel" parent="PageContent/VBox/TotalView/VBoxC/MasterNoteDisplayer" unique_id=892610285]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
+theme_type_variation = &"TrackNoteCounterPanel"
 mouse_filter = 1
-theme_override_styles/panel = SubResource("StyleBoxFlat_xcqgn")
 
 [node name="NotePassed" type="Label" parent="PageContent/VBox/TotalView/VBoxC/MasterNoteDisplayer/NoteCounterPanel" unique_id=1298249897]
 unique_name_in_owner = true
 layout_mode = 1
+theme_type_variation = &"GlassLabel"
 anchors_preset = -1
 anchor_top = 0.5
 anchor_right = 1.0
@@ -353,6 +190,7 @@ theme_override_styles/separator = SubResource("StyleBoxLine_3id1m")
 unique_name_in_owner = true
 custom_minimum_size = Vector2(150, 0)
 layout_mode = 1
+theme_type_variation = &"GlassLabel"
 anchors_preset = -1
 anchor_top = 0.5
 anchor_right = 1.0
@@ -375,6 +213,7 @@ alignment = 1
 unique_name_in_owner = true
 custom_minimum_size = Vector2(100, 0)
 layout_mode = 2
+theme_type_variation = &"GlassLabel"
 theme_override_font_sizes/font_size = 18
 text = "00:00:00"
 horizontal_alignment = 1
@@ -384,6 +223,7 @@ vertical_alignment = 1
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 20)
 layout_mode = 2
+theme_type_variation = &"TrackSlider"
 size_flags_horizontal = 3
 size_flags_vertical = 4
 
@@ -391,6 +231,7 @@ size_flags_vertical = 4
 unique_name_in_owner = true
 custom_minimum_size = Vector2(100, 0)
 layout_mode = 2
+theme_type_variation = &"GlassLabel"
 theme_override_font_sizes/font_size = 18
 text = "99:60:60"
 horizontal_alignment = 1
@@ -399,8 +240,8 @@ vertical_alignment = 1
 [node name="VolumeView" type="Panel" parent="PageContent/VBox" unique_id=1305853142]
 custom_minimum_size = Vector2(1600, 200)
 layout_mode = 2
+theme_type_variation = &"TrackGlassPanel"
 mouse_filter = 1
-theme_override_styles/panel = SubResource("StyleBoxFlat_31lmn")
 
 [node name="HBoxC" type="HBoxContainer" parent="PageContent/VBox/VolumeView" unique_id=557361818]
 layout_mode = 1
@@ -433,13 +274,10 @@ stretch_mode = 5
 unique_name_in_owner = true
 custom_minimum_size = Vector2(225, 120)
 layout_mode = 2
+theme_type_variation = &"TrackVocalEnableButton"
 size_flags_horizontal = 0
 focus_mode = 0
 theme_override_font_sizes/font_size = 38
-theme_override_styles/normal = SubResource("StyleBoxFlat_mvguw")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_kqmq3")
-theme_override_styles/hover = SubResource("StyleBoxFlat_6r2xy")
-theme_override_styles/hover_pressed = SubResource("StyleBoxFlat_mxrqf")
 toggle_mode = true
 text = "人声已启用"
 
@@ -452,12 +290,14 @@ alignment = 1
 unique_name_in_owner = true
 custom_minimum_size = Vector2(100, 0)
 layout_mode = 2
+theme_type_variation = &"TrackLatencyEdit"
 alignment = 1
 keep_editing_on_text_submit = true
 emoji_menu_enabled = false
 
 [node name="Label" type="Label" parent="PageContent/VBox/VolumeView/HBoxC/VBoxC2/VocalLatencyRow" unique_id=377052159]
 layout_mode = 2
+theme_type_variation = &"GlassLabelSecondary"
 tooltip_text = "人声相对 MIDI 的偏移：正数=人声领先，负数=人声落后，0=对齐（毫秒）"
 theme_override_font_sizes/font_size = 27
 text = "ms"
@@ -485,6 +325,7 @@ stretch_mode = 5
 unique_name_in_owner = true
 custom_minimum_size = Vector2(600, 40)
 layout_mode = 2
+theme_type_variation = &"TrackSlider"
 size_flags_horizontal = 3
 size_flags_vertical = 4
 max_value = 1.0
@@ -494,6 +335,7 @@ step = 0.01
 unique_name_in_owner = true
 custom_minimum_size = Vector2(100, 0)
 layout_mode = 2
+theme_type_variation = &"GlassLabel"
 theme_override_font_sizes/font_size = 30
 text = "-1.99 dB"
 vertical_alignment = 1
@@ -512,6 +354,7 @@ stretch_mode = 5
 unique_name_in_owner = true
 custom_minimum_size = Vector2(600, 40)
 layout_mode = 2
+theme_type_variation = &"TrackSlider"
 size_flags_horizontal = 3
 size_flags_vertical = 4
 max_value = 1.0
@@ -521,6 +364,7 @@ step = 0.01
 unique_name_in_owner = true
 custom_minimum_size = Vector2(100, 0)
 layout_mode = 2
+theme_type_variation = &"GlassLabel"
 theme_override_font_sizes/font_size = 30
 text = "-1.99 dB"
 vertical_alignment = 1
