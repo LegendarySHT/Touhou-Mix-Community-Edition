@@ -60,6 +60,10 @@ var _restore_default_running: bool = false
 var _difficulty_edit_mode: bool = false
 # 正在批量应用难度预设，避免响应自身发出的 config_changed
 var _applying_difficulty_preset: bool = false
+# 防止「刷新所有歌曲信息」运行期间重复点击
+var _refresh_chart_info_running: bool = false
+# 用户在进度界面点击取消后置位，由刷新协程在页/条目间隙检查
+var _refresh_chart_info_cancel_requested: bool = false
 
 # 即时型设置的运行时应用器注册表（由设置数据的 "applier" 字段引用）
 # 键为 applier 名，值为 Callable(id, converted_value)；仅负责把变更应用到运行时
@@ -226,6 +230,7 @@ func load_settings(setting: Dictionary = {}):
 	# 清除缓存/日志按钮的文案带实时占用大小，每次重建设置列表时刷新
 	_refresh_cache_clear_button()
 	_refresh_log_clear_button()
+	_refresh_chart_info_button()
 
 	# 连接状态项同理：文案/按钮态取决于 NetManager 当前状态，重建设置列表时同步一次
 	_refresh_connection_item()
@@ -829,6 +834,95 @@ func _popup_view_background_adjust(view_name: String) -> void:
 	# play 的 cover 模式由 PlayView 在切回 PLAY_VIEW 时通过 Background 节点（ViewBackground）重新应用
 	ThemeMGR.set_view_background(view_name, config)
 	GLogger.info("视图背景已更新: %s type=%s" % [view_name, type_str], "SettingList")
+
+# ===== 刷新所有歌曲信息入口 =====
+
+## 把「刷新所有歌曲信息」按钮恢复为可点击状态并更新文案
+func _refresh_chart_info_button() -> void:
+	var item: SettingItem = setting_items.get("refresh_all_chart_info")
+	if item == null or item.value_node == null:
+		return
+	var btn := item.value_node as Button
+	if btn == null:
+		return
+	I18n.set_tooltip(btn, "联网刷新所有本地谱面的歌曲、专辑与统计信息")
+	btn.disabled = _refresh_chart_info_running
+	if _refresh_chart_info_running:
+		I18n.set_text(btn, "刷新中…")
+	else:
+		I18n.set_text(btn, "开始刷新")
+
+
+## 联网刷新所有本地谱面的歌曲、专辑与统计信息，完成后通知结果并刷新排序与列表
+func _refresh_all_chart_info() -> void:
+	if _refresh_chart_info_running:
+		return
+	if ServiceHub.net == null or not ServiceHub.net.is_online:
+		EvtBus.notify("当前未联网，无法刷新歌曲信息")
+		return
+	var resource := ServiceHub.resource
+	if resource == null:
+		EvtBus.notify("刷新歌曲信息失败，请稍后重试")
+		return
+	_refresh_chart_info_running = true
+	_refresh_chart_info_cancel_requested = false
+	_refresh_chart_info_button()
+	var fs := ServiceHub.fs
+	var ui: Dictionary = {}
+	if fs != null:
+		ui = fs.show_progress_ui(I18n.t("正在刷新歌曲信息"), 1)
+	var tip: Label = ui.get("tip")
+	var bar: ProgressBar = ui.get("bar")
+	var cancel_btn: Button = GlobalNodes.process_cancel
+	if cancel_btn != null:
+		cancel_btn.visible = true
+		cancel_btn.disabled = false
+		I18n.set_text(cancel_btn, "取消")
+		if not cancel_btn.pressed.is_connected(_cancel_refresh_all_chart_info):
+			cancel_btn.pressed.connect(_cancel_refresh_all_chart_info)
+	var on_progress := func(done: int, total: int) -> void:
+		if bar != null:
+			bar.max_value = maxi(total, 1)
+			bar.value = clampi(done, 0, int(bar.max_value))
+		if tip != null:
+			I18n.set_text(tip, "正在刷新歌曲信息（%d/%d）", [done, total])
+	var is_cancelled := func() -> bool: return _refresh_chart_info_cancel_requested
+	var result: Dictionary = await resource.refresh_all_chart_info(on_progress, is_cancelled)
+	_refresh_chart_info_running = false
+	_refresh_chart_info_cancel_requested = false
+	if fs != null:
+		fs.hide_progress_ui()
+	if tip != null:
+		tip.visible = false
+	_refresh_chart_info_button()
+	if not result.get("ok", false):
+		match str(result.get("reason", "")):
+			"offline":
+				EvtBus.notify("当前未联网，无法刷新歌曲信息")
+			"cancelled":
+				EvtBus.notify("已取消刷新歌曲信息")
+			"partial_failed":
+				EvtBus.notify("部分歌曲信息刷新失败（更新 %d 个谱面，跳过 %d 个）", Callable(),
+					[int(result.get("updated", 0)), int(result.get("skipped", 0))])
+			"running":
+				pass
+			_:
+				EvtBus.notify("刷新歌曲信息失败，请稍后重试")
+		return
+	EvtBus.notify("歌曲信息刷新完成（更新 %d 个谱面，跳过 %d 个）", Callable(),
+		[int(result.get("updated", 0)), int(result.get("skipped", 0))])
+
+
+## 全屏刷新进度界面的取消按钮回调
+func _cancel_refresh_all_chart_info() -> void:
+	if not _refresh_chart_info_running:
+		return
+	_refresh_chart_info_cancel_requested = true
+	var cancel_btn: Button = GlobalNodes.process_cancel
+	if cancel_btn != null:
+		cancel_btn.disabled = true
+		I18n.set_text(cancel_btn, "正在取消…")
+
 
 # ===== 在线内容缓存清除入口 =====
 # TYPE_BUTTON 通过 on_click 直连本方法（SettingListItem.gd 用 Callable(setting_list, 方法名)），

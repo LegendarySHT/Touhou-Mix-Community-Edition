@@ -193,6 +193,10 @@ static func get_difficulty_presets_path() -> String:
 static func get_user_favorites_path() -> String:
 	return get_settings_dir() + "favorites.json"
 
+## 谱面在线刷新时间缓存（设置页「刷新所有歌曲信息」用于跳过近一小时内刷新过的谱面）
+static func get_chart_refresh_cache_path() -> String:
+	return get_settings_dir() + "chart_refresh_cache.json"
+
 ## 认证文件路径（固定引导目录，设备/账号级数据，永不随存储根迁移）
 static func get_auth_file() -> String:
 	return get_boot_dir() + "auth.json"

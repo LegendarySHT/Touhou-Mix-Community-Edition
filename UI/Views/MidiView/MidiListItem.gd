@@ -152,6 +152,8 @@ func refresh_metadata() -> void:
 	if midi_data == null:
 		return
 	_update_display()
+	# 后台补封面后路径会变化：强制重新解析封面路径并替换贴图
+	switch_cover_data()
 	start_cover_load()
 	if parent_node != null and parent_node.selected_item == item_index:
 		_update_data_display()

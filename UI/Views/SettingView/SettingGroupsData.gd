@@ -155,36 +155,45 @@ static func get_setting_groups() -> Array:
 					{"text_en": "On", "text_zh": "开启"}
 				]
 			},
-		{
-			"id": "cache_show_when_offline",
-			"name_en": "Show Cache When Offline",
-			"name_zh": "离线显示缓存内容",
-			"description": "离线时显示已缓存的在线内容",
-			"type": "TYPE_OPTION",
-			"advanced": true,
-			"options": [
-				{"text_en": "Off", "text_zh": "关闭"},
-				{"text_en": "On", "text_zh": "开启"}
-			]
-		},
-		{
-			"id": "clear_online_cache",
-			"name_en": "Clear Online Cache",
-			"name_zh": "清除在线内容缓存",
-			"description": "删除本地在线内容缓存",
-			"type": "TYPE_BUTTON",
-			"on_click": "_clear_online_cache"
-		},
-		{
-			"id": "clear_log_files",
-			"name_en": "Clear Log Files",
-			"name_zh": "清除所有日志文件",
-			"description": "删除本地日志文件与回放诊断文件",
-			"type": "TYPE_BUTTON",
-			"advanced": true,
-			"on_click": "_clear_log_files"
-		},
-		{
+			{
+				"id": "cache_show_when_offline",
+				"name_en": "Show Cache When Offline",
+				"name_zh": "离线显示缓存内容",
+				"description": "离线时显示已缓存的在线内容",
+				"type": "TYPE_OPTION",
+				"advanced": true,
+				"options": [
+					{"text_en": "Off", "text_zh": "关闭"},
+					{"text_en": "On", "text_zh": "开启"}
+				]
+			},
+			{
+				"id": "clear_online_cache",
+				"name_en": "Clear Online Cache",
+				"name_zh": "清除在线内容缓存",
+				"description": "删除本地在线内容缓存",
+				"type": "TYPE_BUTTON",
+				"on_click": "_clear_online_cache"
+			},
+			{
+				"id": "clear_log_files",
+				"name_en": "Clear Log Files",
+				"name_zh": "清除所有日志文件",
+				"description": "删除本地日志文件与回放诊断文件",
+				"type": "TYPE_BUTTON",
+				"advanced": true,
+				"on_click": "_clear_log_files"
+			},
+			{
+				"id": "refresh_all_chart_info",
+				"name_en": "Refresh All Song Info",
+				"name_zh": "刷新所有歌曲信息",
+				"description": "联网刷新所有本地谱面的歌曲、专辑与统计信息",
+				"type": "TYPE_BUTTON",
+				"advanced": true,
+				"on_click": "_refresh_all_chart_info"
+			},
+			{
 			"id": "auto_upload_score",
 			"name_en": "Auto Upload Score",
 				"name_zh": "自动上传成绩",

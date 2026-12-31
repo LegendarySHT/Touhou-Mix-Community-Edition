@@ -38,6 +38,8 @@ static var popup_window_shader: ColorRect
 static var task_progress: ProgressBar
 static var process_tip: Label
 static var process_progress: ProgressBar
+## 全屏进度 UI 的取消按钮（仅支持取消的任务显示）
+static var process_cancel: Button
 
 # ========== 常驻列表 ==========
 

@@ -56,6 +56,7 @@ func _enter_tree() -> void:
 	GlobalNodes.task_progress = %TaskProgress
 	GlobalNodes.process_tip = %ProcessTip
 	GlobalNodes.process_progress = %ProcessProgress
+	GlobalNodes.process_cancel = %ProcessCancel
 
 	# 角落导航按钮只走方向键，不占页面的 Tab 循环
 	(GlobalNodes.lt_btn as Control).set_meta(&"focus_no_tab", true)

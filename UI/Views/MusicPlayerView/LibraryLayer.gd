@@ -51,11 +51,22 @@ func _ready() -> void:
 	ThemeMGR.register_theme_applier(self)
 	apply_theme()
 	EvtBus.sort_finished.connect(_on_library_items_ready)
+	EvtBus.chart_metadata_updated.connect(_on_chart_metadata_updated)
 	if not visible:
 		ServiceHub.textScroll.suspend_page(self)
 
 func _exit_tree() -> void:
 	ThemeMGR.unregister_theme_applier(self)
+	if EvtBus.chart_metadata_updated.is_connected(_on_chart_metadata_updated):
+		EvtBus.chart_metadata_updated.disconnect(_on_chart_metadata_updated)
+
+## 后台补充封面后刷新曲库可见卡片的封面
+func _on_chart_metadata_updated(_chart_key: String) -> void:
+	if not visible or _vlist == null:
+		return
+	for card in _vlist.pool:
+		if is_instance_valid(card) and card.has_method("refresh_cover"):
+			card.call("refresh_cover")
 
 func _apply_fonts() -> void:
 	GlassStyle.apply_font(%SearchEdit, "medium", 21)

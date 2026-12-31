@@ -381,6 +381,9 @@ func _on_chart_metadata_updated(chart_key: String) -> void:
 	var midi_list := %MidiList as MidiList
 	if midi_list == null:
 		return
+	if chart_key.is_empty():
+		midi_list.refresh_metadata()
+		return
 	var key_low := chart_key.to_lower()
 	var matched := false
 	for midi in midi_list.current_midis:

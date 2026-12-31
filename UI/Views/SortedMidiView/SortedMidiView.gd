@@ -59,8 +59,20 @@ func _ready() -> void:
 	eb.sort_finished.connect(_on_sort_finished)
 	sm.state_changed.connect(_hide_label)
 	eb.favorite_selected_for_browse.connect(_on_favorite_selected_for_browse)
+	eb.chart_metadata_updated.connect(_on_chart_metadata_updated)
 
 	super._ready()
+
+## 后台封面补充/元数据刷新后，替换当前可见池项的封面贴图
+func _on_chart_metadata_updated(_chart_key: String) -> void:
+	if sm.current_state != work_state or _vlist == null:
+		return
+	for slot in _vlist.occupied:
+		var item := _vlist.pool[int(slot)] as SortedMidiListItem
+		if item == null:
+			continue
+		item.switch_cover_data()
+		item.start_cover_load()
 
 ## 重写基类状态切换处理：退回 ALBUM_VIEW/SONG_VIEW 时清空列表（保留池，隐藏项）。
 ## 入场/出场平移由 AnimationManager 驱动滚动容器（池项是它的子节点，跟着一起走）

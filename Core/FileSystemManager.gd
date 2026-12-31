@@ -408,8 +408,11 @@ func hide_progress_ui() -> void:
 	var overlay: Control = GlobalNodes.popup_window_shader
 	var tip: Label = GlobalNodes.process_tip
 	var bar: ProgressBar = GlobalNodes.process_progress
+	var cancel: Button = GlobalNodes.process_cancel
 	if bar:
 		bar.visible = false
+	if cancel:
+		cancel.visible = false
 	if tip:
 		tip.text = LOADING_TIP_TEXT
 	if overlay:
@@ -2494,6 +2497,99 @@ static func _apply_meta_to_hydrated_midi(midi: MidiData, json: Dictionary, flat:
 
 ## 把服务端谱面元数据与统计写回本地：info.json + ChartDB + 已水合的 MidiData。
 ## 返回 {changed, metadata_changed, stats_changed, chart_key}；字段无变化时不写盘、不刷 DB。
+## 封面路径是否真实可用（res:// 需考虑导出后只剩导入资源的情况）
+func _cover_path_exists(path: String) -> bool:
+	if path.is_empty():
+		return false
+	if path.begins_with("res://"):
+		return ResourceLoader.exists(path) or FileAccess.file_exists(path)
+	return FileAccess.file_exists(path)
+
+## 在中央封面目录按 coverHash 查找已导入封面资源
+func _find_central_cover(cover_hash: String) -> String:
+	if cover_hash.is_empty():
+		return ""
+	for ext in COVER_HASH_EXTS:
+		var path := "%s%s.%s" % [DEFAULT_COVERS_SRC, cover_hash, ext]
+		if ResourceLoader.exists(path) or FileAccess.file_exists(path):
+			return path
+	return ""
+
+## 读取内置谱面原始 info.json 里的旧 coverHash（谱面被刷新复制到用户目录后旧值仍可从内置资源找回）
+func _read_builtin_cover_hash(folder_name: String) -> String:
+	var json_path := DEFAULT_CHARTS_SRC.path_join(folder_name).path_join("info.json")
+	if not FileAccess.file_exists(json_path):
+		return ""
+	var f := FileAccess.open(json_path, FileAccess.READ)
+	if f == null:
+		return ""
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if not parsed is Dictionary:
+		return ""
+	return str((parsed as Dictionary).get("coverHash", ""))
+
+## 查找本地已有可用封面：谱面封面路径 → 谱面目录 cover.* → 旧 hash 中央封面 →
+## 内置原始 info.json 的旧 hash 中央封面 → 新 hash 中央封面
+func _find_existing_cover_path(folder_name: String, meta: ChartMetadata,
+		old_cover_hash: String, new_cover_hash: String) -> String:
+	if not meta.cover_path.is_empty() and _cover_path_exists(meta.cover_path):
+		return meta.cover_path
+	if not meta.path.is_empty():
+		for cover_name in ["cover.jpg", "cover.jpeg", "cover.png", "cover.webp"]:
+			var local_path := meta.path.path_join(cover_name)
+			if FileAccess.file_exists(local_path):
+				return local_path
+	var from_old := _find_central_cover(old_cover_hash)
+	if not from_old.is_empty():
+		return from_old
+	var builtin_hash := _read_builtin_cover_hash(folder_name)
+	var from_builtin := _find_central_cover(builtin_hash)
+	if not from_builtin.is_empty():
+		return from_builtin
+	return _find_central_cover(new_cover_hash)
+
+## 采用回退封面路径；若来自中央只读封面且谱面目录可写，复制为本地 cover.jpg 以便重扫后仍能找到
+func _adopt_cover_path(meta: ChartMetadata, cover_path: String) -> String:
+	if cover_path.begins_with(DEFAULT_COVERS_SRC) and not meta.path.is_empty() \
+			and not meta.path.begins_with("res://"):
+		var dest := meta.path.path_join("cover.jpg")
+		if not FileAccess.file_exists(dest) and _copy_image_via_resource_loader(cover_path, dest):
+			return dest
+	return cover_path
+
+## 检查本地谱面封面是否已有可用路径（全量刷新的跳过判断用）
+func chart_cover_ready(meta: ChartMetadata) -> bool:
+	return meta != null and _cover_path_exists(meta.cover_path)
+
+## 本地封面文件的内容哈希前缀（与服务端 coverHash 同算法：封面字节 SHA-256 前 32 位）
+func compute_local_cover_hash(file_path: String) -> String:
+	if file_path.is_empty() or not FileAccess.file_exists(file_path):
+		return ""
+	return FileAccess.get_sha256(file_path).to_lower().substr(0, 32)
+
+## 检查本地谱面封面文件内容是否已与给定 coverHash 一致（避免哈希相同仍重复下载）
+func local_cover_matches_hash(chart_key: String, cover_hash: String) -> bool:
+	var target := cover_hash.strip_edges().to_lower()
+	if target.is_empty():
+		return false
+	var found := lookup_chart(chart_key)
+	if found.is_empty():
+		return false
+	var meta: ChartMetadata = found["metadata"]
+	var candidates: Array[String] = []
+	if not meta.cover_path.is_empty():
+		candidates.append(meta.cover_path)
+	if not meta.path.is_empty():
+		for cover_name in ["cover.jpg", "cover.png", "cover.webp"]:
+			var path := meta.path.path_join(cover_name)
+			if not candidates.has(path):
+				candidates.append(path)
+	for path in candidates:
+		if FileAccess.file_exists(path) and compute_local_cover_hash(path) == target:
+			return true
+	return false
+
 func update_chart_from_server(chart_id: String, data: Dictionary) -> Dictionary:
 	var result := {"changed": false, "metadata_changed": false, "stats_changed": false, "chart_key": "",
 		"cover_changed": false, "chart_dir": "", "cover_url": ""}
@@ -2532,7 +2628,22 @@ func update_chart_from_server(chart_id: String, data: Dictionary) -> Dictionary:
 	var old_cover_url := str(json.get("coverUrl", ""))
 	var stats_changed := apply_chart_stats_to_local_json(json, data)
 	var meta_changed := apply_chart_meta_to_local_json(json, data) or normalized_changed
+	var new_cover_hash := str(json.get("coverHash", ""))
+	# 已刷新过但封面路径为空的旧记录（如内置谱面刷新后覆盖了旧 coverHash）：只修复封面路径
 	if not stats_changed and not meta_changed:
+		var repair_source := _find_existing_cover_path(folder_name, meta, old_cover_hash, new_cover_hash)
+		if not repair_source.is_empty() and repair_source != meta.cover_path:
+			var adopted := _adopt_cover_path(meta, repair_source)
+			if meta.cover_path != adopted:
+				meta.cover_path = adopted
+				if ChartDB.IsOpen():
+					ChartDB.UpdateChartInfo(folder_name, {"cover_path": adopted}, 0)
+				invalidate_cover_path_memo()
+				clear_cover_cache()
+				result["changed"] = true
+				result["metadata_changed"] = true
+				result["chart_dir"] = meta.path
+				result["chart_key"] = folder_name
 		return result
 	var need_cow := meta.path.begins_with("res://") or json_path.begins_with("res://")
 	var writable_dir := meta.path
@@ -2564,19 +2675,31 @@ func update_chart_from_server(chart_id: String, data: Dictionary) -> Dictionary:
 			meta.audio_path = writable_dir.path_join(meta.audio_path.get_file())
 			db_fields["audio_path"] = meta.audio_path
 		GLogger.info("谱面已复制到用户目录以供写入: %s -> %s" % [folder_name, writable_dir], "FileSystemManager")
+	# 封面路径回退修复：旧 info.json 的 coverHash 被服务端新哈希覆盖后，确保仍有可用封面路径
+	var existing_cover := _find_existing_cover_path(folder_name, meta, old_cover_hash, new_cover_hash)
+	if not existing_cover.is_empty():
+		existing_cover = _adopt_cover_path(meta, existing_cover)
+		if meta.cover_path != existing_cover:
+			meta.cover_path = existing_cover
+			db_fields["cover_path"] = existing_cover
+			invalidate_cover_path_memo()
+			clear_cover_cache()
 	if ChartDB.IsOpen():
 		ChartDB.UpdateChartInfo(folder_name, db_fields, json_mtime)
 	if DataMGR.midis.has(folder_name):
 		var midi: MidiData = DataMGR.midis[folder_name]
 		if midi != null:
 			_apply_meta_to_hydrated_midi(midi, json, flat, folder_name)
-	var new_cover_hash := str(json.get("coverHash", ""))
 	var new_cover_url := str(json.get("coverUrl", ""))
 	# coverHash 内容寻址：hash 未变说明封面文件未变。仅旧 info.json 缺少 coverUrl 时
 	# 不应触发重新下载封面，避免首次进入谱面产生无谓的网络/写盘卡顿。
 	var cover_changed := new_cover_hash != old_cover_hash
 	if not cover_changed and new_cover_url != old_cover_url and not new_cover_url.is_empty():
 		cover_changed = old_cover_hash.is_empty() and new_cover_hash.is_empty()
+	# 旧 info.json 可能没有记录 coverHash：先比对本地封面文件内容哈希，相同视为未变化
+	if cover_changed and not new_cover_hash.is_empty() \
+			and local_cover_matches_hash(folder_name, new_cover_hash):
+		cover_changed = false
 	if cover_changed:
 		invalidate_cover_path_memo()
 		clear_cover_cache()

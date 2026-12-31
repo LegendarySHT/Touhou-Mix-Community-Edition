@@ -48,6 +48,31 @@ var _data_reload_delay := 0.0
 ## 谱面统计在线刷新在途表（hash -> true）：同一 hash 不重复发请求
 var _chart_stats_inflight: Dictionary = {}
 
+## 是否正在执行「刷新所有歌曲信息」：避免设置页重复点击并发翻页
+var _refresh_all_chart_info_running := false
+
+## 全量刷新每页拉取的服务端谱面数
+const REFRESH_ALL_CHART_PAGE_SIZE := 100
+## 全量刷新同时拉取的页数（经 NetworkPool 并发请求，避免逐页串行等待）
+const REFRESH_ALL_CONCURRENCY := 4
+## 单页/列表请求最大尝试次数与指数退避基数（秒）
+const REFRESH_ALL_MAX_ATTEMPTS := 4
+const REFRESH_ALL_RETRY_BASE_DELAY := 1.0
+## 全量刷新跳过时间窗口（秒）：近一小时内成功刷新过的谱面不再重复写盘
+const CHART_REFRESH_SKIP_SECONDS := 3600.0
+## 刷新时间缓存文件（按服务器隔离，存设置目录）
+const CHART_REFRESH_CACHE_FILE := "chart_refresh_cache.json"
+
+## 刷新时间缓存在内存中的副本：{hash -> unix秒}，按当前服务器隔离
+var _chart_refresh_times_cache: Dictionary = {}
+var _chart_refresh_times_server: String = ""
+var _chart_refresh_times_loaded: bool = false
+
+## 后台封面补充并发数与待处理队列（按封面内容分组，避免同一封面重复下载）
+const BACKGROUND_COVER_CONCURRENCY := 4
+var _cover_sync_queue: Dictionary = {}
+var _cover_sync_running := false
+
 ## 封面并行下载信箱（download_chart 与 _on_cover_downloaded 回调之间传递结果）。
 ## _cover_done 初始 true（无任务），启动封面下载时置 false，回调置 true 并写 _cover_result。
 var _cover_done := true
@@ -134,11 +159,28 @@ func refresh_chart_stats(chart_hash: String, chart_key: String = "") -> void:
 		return
 	if ServiceHub.fs == null:
 		return
-	var updated: Dictionary = ServiceHub.fs.update_chart_from_server(target_key, data as Dictionary)
-	if not updated.get("changed", false):
+	if not ServiceHub.fs.lookup_chart(target_key).is_empty():
+		_mark_chart_refreshed(hash_key)
+	var data_dict: Dictionary = data as Dictionary
+	var updated: Dictionary = ServiceHub.fs.update_chart_from_server(target_key, data_dict)
+	# 封面：哈希变化或本地封面文件缺失时才下载（全量刷新会跳过封面，留给单谱面按需补齐）
+	var need_cover := bool(updated.get("cover_changed", false))
+	var remote_cover_hash := str(data_dict.get("coverHash", ""))
+	if not need_cover and not remote_cover_hash.is_empty():
+		need_cover = not ServiceHub.fs.local_cover_matches_hash(target_key, remote_cover_hash)
+	if need_cover:
+		var cover_updated: Dictionary = updated
+		if not bool(updated.get("changed", false)):
+			var found_cover := ServiceHub.fs.lookup_chart(target_key)
+			if not found_cover.is_empty():
+				var meta_cover: ChartMetadata = found_cover["metadata"]
+				cover_updated = {"chart_key": str(found_cover.get("folder_name", "")),
+					"chart_dir": meta_cover.path}
+		if await _refresh_chart_cover(hash_key, data_dict, cover_updated):
+			if not bool(updated.get("changed", false)):
+				EvtBus.chart_metadata_updated.emit(str(cover_updated.get("chart_key", "")))
+	if not bool(updated.get("changed", false)):
 		return
-	if bool(updated.get("cover_changed", false)):
-		await _refresh_chart_cover(hash_key, data as Dictionary, updated)
 	var meta_changed := bool(updated.get("metadata_changed", false))
 	if meta_changed:
 		EvtBus.chart_metadata_updated.emit(str(updated.get("chart_key", "")))
@@ -148,6 +190,444 @@ func refresh_chart_stats(chart_hash: String, chart_key: String = "") -> void:
 			sort_engine.refresh_after_chart_metadata_changed()
 		elif updated.get("stats_changed", false):
 			sort_engine.refresh_after_chart_stats_changed()
+
+## 联网刷新所有本地谱面的元数据与统计：分页拉取服务端谱面列表，按 hash 匹配本地谱面并写回
+## info.json / ChartDB / 已水合 MidiData。分页请求并发执行、失败自动退避重试，
+## 近 CHART_REFRESH_SKIP_SECONDS 内刷新过的谱面跳过。on_progress 可选
+## Callable(done: int, total: int)，每处理完一个服务端谱面条目回调一次；
+## is_cancelled 可选 Callable() -> bool，返回 true 时尽快停止。
+## 返回 {ok, reason, error, total, matched, skipped, updated, metadata_changed, stats_changed,
+## cover_downloaded, failed_cover, failed_pages}；取消时 ok=false、reason="cancelled"。
+func refresh_all_chart_info(on_progress: Callable = Callable(), is_cancelled: Callable = Callable()) -> Dictionary:
+	if _refresh_all_chart_info_running:
+		return {"ok": false, "reason": "running"}
+	if ServiceHub.net == null or not ServiceHub.net.is_online:
+		return {"ok": false, "reason": "offline"}
+	if ServiceHub.fs == null:
+		return {"ok": false, "reason": "unavailable"}
+	_refresh_all_chart_info_running = true
+	var summary := {
+		"ok": true, "reason": "", "error": "", "total": 0, "matched": 0, "skipped": 0,
+		"updated": 0, "metadata_changed": 0, "stats_changed": 0,
+		"cover_downloaded": 0, "failed_cover": 0, "failed_pages": 0,
+	}
+	var server_url := ServiceHub.net.server_url
+	var refresh_times := _get_chart_refresh_times(server_url)
+	var now := int(Time.get_unix_time_from_system())
+	var local_by_hash := _build_local_chart_hash_map()
+	var pending_covers: Dictionary = {}
+	var first_response: Dictionary = await _get_chart_list_with_retry(1, is_cancelled)
+	if not first_response.get("ok", false):
+		var cancelled_first := str(first_response.get("error", "")) == "cancelled"
+		_refresh_all_chart_info_running = false
+		_finish_refresh_all_chart_info(refresh_times, now, false, "", false, false)
+		summary["ok"] = false
+		summary["reason"] = "cancelled" if cancelled_first else "request_failed"
+		summary["error"] = str(first_response.get("error", ""))
+		GLogger.warning("刷新所有歌曲信息失败: 首页请求失败 error=%s" % str(summary["error"]), "ResourceManager")
+		return summary
+	var first_payload: Variant = first_response.get("data")
+	var first_charts_variant: Variant = null
+	if first_payload is Dictionary:
+		first_charts_variant = (first_payload as Dictionary).get("charts", [])
+	if not first_payload is Dictionary or not first_charts_variant is Array:
+		_refresh_all_chart_info_running = false
+		_finish_refresh_all_chart_info(refresh_times, now, false, "", false, false)
+		summary["ok"] = false
+		summary["reason"] = "invalid_response"
+		GLogger.warning("刷新所有歌曲信息失败: 首页响应格式无效", "ResourceManager")
+		return summary
+	var first_charts: Array = first_charts_variant
+	var total := int((first_payload as Dictionary).get("total", first_charts.size()))
+	summary["total"] = total
+	var total_pages := 1
+	if not first_charts.is_empty() and total > 0:
+		total_pages = maxi(1, ceili(float(total) / float(REFRESH_ALL_CHART_PAGE_SIZE)))
+	var page_state := {"in_flight": 0, "results": {1: first_response}}
+	var next_page := 2
+	while next_page <= total_pages and int(page_state["in_flight"]) < REFRESH_ALL_CONCURRENCY:
+		page_state["in_flight"] = int(page_state["in_flight"]) + 1
+		_fetch_chart_page_worker(next_page, page_state, is_cancelled)
+		next_page += 1
+	var handled := 0
+	var any_metadata := false
+	var any_stats := false
+	var last_meta_key := ""
+	var cancelled := false
+	while true:
+		if not cancelled and is_cancelled.is_valid() and bool(is_cancelled.call()):
+			cancelled = true
+		if cancelled:
+			break
+		if (page_state["results"] as Dictionary).is_empty() and int(page_state["in_flight"]) == 0:
+			break
+		var done_pages: Array = (page_state["results"] as Dictionary).keys()
+		done_pages.sort()
+		for page_variant in done_pages:
+			if is_cancelled.is_valid() and bool(is_cancelled.call()):
+				cancelled = true
+				break
+			var page := int(page_variant)
+			var response: Dictionary = page_state["results"][page]
+			(page_state["results"] as Dictionary).erase(page)
+			if not response.get("ok", false):
+				summary["failed_pages"] = int(summary["failed_pages"]) + 1
+				if str(summary["error"]).is_empty():
+					summary["error"] = str(response.get("error", ""))
+				GLogger.warning("刷新所有歌曲信息: 第 %d 页请求失败 status=%d error=%s" % [
+					page, int(response.get("status", 0)), str(response.get("error", ""))], "ResourceManager")
+				continue
+			var payload_variant: Variant = response.get("data")
+			if not payload_variant is Dictionary or not (payload_variant as Dictionary).get("charts", []) is Array:
+				summary["failed_pages"] = int(summary["failed_pages"]) + 1
+				continue
+			var chart_list: Array = (payload_variant as Dictionary).get("charts", [])
+			for item_variant in chart_list:
+				if is_cancelled.is_valid() and bool(is_cancelled.call()):
+					cancelled = true
+					break
+				handled += 1
+				if not item_variant is Dictionary:
+					continue
+				var item: Dictionary = item_variant
+				var hash_key := str(item.get("hash", "")).strip_edges().to_lower()
+				if hash_key.is_empty():
+					continue
+				var keys: Array = local_by_hash.get(hash_key, [])
+				if keys.is_empty():
+					continue
+				var last_refresh := int(refresh_times.get(hash_key, 0))
+				var covers_ready := true
+				if last_refresh > 0 and now - last_refresh < int(CHART_REFRESH_SKIP_SECONDS):
+					for key_variant in keys:
+						var found_local: Dictionary = ServiceHub.fs.lookup_chart(str(key_variant))
+						if found_local.is_empty():
+							covers_ready = false
+							break
+						var local_meta: ChartMetadata = found_local["metadata"]
+						if not ServiceHub.fs.chart_cover_ready(local_meta):
+							covers_ready = false
+							break
+				if last_refresh > 0 and now - last_refresh < int(CHART_REFRESH_SKIP_SECONDS) and covers_ready:
+					summary["skipped"] = int(summary["skipped"]) + keys.size()
+					if on_progress.is_valid():
+						on_progress.call(handled, total)
+					continue
+				var key_results: Dictionary = {}
+				for key_variant in keys:
+					summary["matched"] = int(summary["matched"]) + 1
+					var key := str(key_variant)
+					var updated: Dictionary = ServiceHub.fs.update_chart_from_server(key, item)
+					key_results[key] = updated
+					if not updated.get("changed", false):
+						continue
+					summary["updated"] = int(summary["updated"]) + 1
+					if bool(updated.get("metadata_changed", false)):
+						summary["metadata_changed"] = int(summary["metadata_changed"]) + 1
+						any_metadata = true
+						last_meta_key = str(updated.get("chart_key", key))
+					if bool(updated.get("stats_changed", false)):
+						summary["stats_changed"] = int(summary["stats_changed"]) + 1
+						any_stats = true
+				# 封面不在刷新进度里同步下载：收集缺失/变化的封面交给后台队列
+				var remote_cover_hash := str(item.get("coverHash", "")).strip_edges().to_lower()
+				var remote_cover_url := str(item.get("coverUrl", ""))
+				if not remote_cover_hash.is_empty() or not remote_cover_url.is_empty():
+					for key_variant in keys:
+						var key := str(key_variant)
+						var key_updated: Dictionary = key_results.get(key, {})
+						var needs_cover := bool(key_updated.get("cover_changed", false))
+						var found_local: Dictionary = ServiceHub.fs.lookup_chart(key)
+						if found_local.is_empty():
+							continue
+						var local_meta: ChartMetadata = found_local["metadata"]
+						if not needs_cover:
+							needs_cover = not ServiceHub.fs.chart_cover_ready(local_meta)
+						if not needs_cover:
+							continue
+						var group_key := remote_cover_hash
+						if group_key.is_empty():
+							group_key = "url:" + remote_cover_url
+						var group: Dictionary = pending_covers.get(group_key, {})
+						if group.is_empty():
+							group = {"data": item, "chart_hash": hash_key, "targets": {}}
+							pending_covers[group_key] = group
+						var targets: Dictionary = group["targets"]
+						if not targets.has(key):
+							targets[key] = {"chart_key": key, "chart_dir": local_meta.path}
+				refresh_times[hash_key] = now
+				if on_progress.is_valid():
+					on_progress.call(handled, total)
+			if cancelled:
+				break
+		while next_page <= total_pages and int(page_state["in_flight"]) < REFRESH_ALL_CONCURRENCY:
+			page_state["in_flight"] = int(page_state["in_flight"]) + 1
+			_fetch_chart_page_worker(next_page, page_state, is_cancelled)
+			next_page += 1
+		if cancelled:
+			break
+		await get_tree().process_frame
+	if cancelled:
+		# 等在途请求收尾，避免下一轮刷新与残留协程并发
+		while int(page_state["in_flight"]) > 0:
+			await get_tree().process_frame
+		summary["ok"] = false
+		summary["reason"] = "cancelled"
+	elif int(summary["failed_pages"]) > 0:
+		summary["ok"] = false
+		summary["reason"] = "partial_failed"
+	_refresh_all_chart_info_running = false
+	_finish_refresh_all_chart_info(refresh_times, now, any_metadata, last_meta_key, any_stats, int(summary["updated"]) > 0)
+	_enqueue_background_covers(pending_covers)
+	GLogger.info("刷新所有歌曲信息完成: ok=%s reason=%s total=%d matched=%d skipped=%d updated=%d metadata=%d stats=%d cover=%d failed_cover=%d failed_pages=%d pending_covers=%d" % [
+		str(summary["ok"]), str(summary["reason"]), int(summary["total"]), int(summary["matched"]),
+		int(summary["skipped"]), int(summary["updated"]), int(summary["metadata_changed"]),
+		int(summary["stats_changed"]), int(summary["cover_downloaded"]), int(summary["failed_cover"]),
+		int(summary["failed_pages"]), pending_covers.size()], "ResourceManager")
+	return summary
+
+## 全量刷新收尾：持久化刷新时间，并按变化类型刷新排序与视图
+func _finish_refresh_all_chart_info(refresh_times: Dictionary, now: int,
+		any_metadata: bool, last_meta_key: String, any_stats: bool, any_updated: bool) -> void:
+	_prune_chart_refresh_times(refresh_times, now)
+	_chart_refresh_times_cache = refresh_times
+	_save_chart_refresh_times()
+	if not any_updated:
+		return
+	if any_metadata:
+		EvtBus.chart_metadata_updated.emit(last_meta_key)
+	var sort_engine: SortingEngine = ServiceHub.sort
+	if sort_engine != null:
+		if any_metadata:
+			sort_engine.refresh_after_chart_metadata_changed()
+		elif any_stats:
+			sort_engine.refresh_after_chart_stats_changed()
+
+## 并发拉取一页并写入共享状态；由 refresh_all_chart_info 以语句形式启动（不等 await）
+func _fetch_chart_page_worker(page: int, state: Dictionary, is_cancelled: Callable) -> void:
+	var response: Dictionary = await _get_chart_list_with_retry(page, is_cancelled)
+	state["results"][page] = response
+	state["in_flight"] = int(state["in_flight"]) - 1
+
+## 拉取一页服务端谱面列表，网络/5xx/408/429 失败按指数退避重试
+func _get_chart_list_with_retry(page: int, is_cancelled: Callable) -> Dictionary:
+	var attempt := 0
+	while true:
+		if is_cancelled.is_valid() and bool(is_cancelled.call()):
+			return {"ok": false, "status": 0, "error": "cancelled", "data": null}
+		attempt += 1
+		var response: Dictionary = await get_chart_list(page, REFRESH_ALL_CHART_PAGE_SIZE, "", "", "")
+		if response.get("ok", false):
+			return response
+		var status := int(response.get("status", 0))
+		if status >= 400 and status < 500 and status != 408 and status != 429:
+			return response
+		if attempt >= REFRESH_ALL_MAX_ATTEMPTS:
+			return response
+		var delay := REFRESH_ALL_RETRY_BASE_DELAY * pow(2.0, float(attempt - 1))
+		GLogger.warning("刷新歌曲信息拉取第 %d 页失败（第 %d 次）: status=%d error=%s，%.1f 秒后重试" % [
+			page, attempt, status, str(response.get("error", "")), delay], "ResourceManager")
+		await _wait_cancellable(delay, is_cancelled)
+	return {}
+
+## 可被取消信号打断的等待（按帧轮询，保持 UI 刷新与取消响应）
+func _wait_cancellable(seconds: float, is_cancelled: Callable) -> void:
+	var tree := get_tree()
+	if tree == null:
+		return
+	var end_ms := Time.get_ticks_msec() + int(maxf(seconds, 0.0) * 1000.0)
+	while Time.get_ticks_msec() < end_ms:
+		if is_cancelled.is_valid() and bool(is_cancelled.call()):
+			return
+		await tree.process_frame
+
+## 读取当前服务器的谱面刷新时间缓存；服务器变化时丢弃旧记录
+func _get_chart_refresh_times(server_url: String) -> Dictionary:
+	if _chart_refresh_times_loaded and _chart_refresh_times_server == server_url:
+		return _chart_refresh_times_cache
+	_chart_refresh_times_server = server_url
+	_chart_refresh_times_loaded = true
+	_chart_refresh_times_cache = {}
+	var payload: Dictionary = ServiceHub.config.load_json_file(PathHelper.get_chart_refresh_cache_path())
+	if str(payload.get("server", "")) != server_url:
+		return _chart_refresh_times_cache
+	var items: Variant = payload.get("items", {})
+	if not items is Dictionary:
+		return _chart_refresh_times_cache
+	for hash_key in (items as Dictionary):
+		_chart_refresh_times_cache[str(hash_key)] = int((items as Dictionary)[hash_key])
+	return _chart_refresh_times_cache
+
+## 单条在线刷新成功后记录刷新时间，供全量刷新跳过时间窗口
+func _mark_chart_refreshed(hash_key: String) -> void:
+	if ServiceHub.net == null:
+		return
+	var refresh_times := _get_chart_refresh_times(ServiceHub.net.server_url)
+	var now := int(Time.get_unix_time_from_system())
+	refresh_times[hash_key] = now
+	_prune_chart_refresh_times(refresh_times, now)
+	_save_chart_refresh_times()
+
+## 清理远超跳过窗口的旧记录，避免缓存文件无限增长
+func _prune_chart_refresh_times(refresh_times: Dictionary, now: int) -> void:
+	var expire_before := now - int(CHART_REFRESH_SKIP_SECONDS) * 2
+	for hash_key in refresh_times.keys():
+		if int(refresh_times[hash_key]) < expire_before:
+			refresh_times.erase(hash_key)
+
+## 持久化当前服务器的刷新时间缓存
+func _save_chart_refresh_times() -> void:
+	if not _chart_refresh_times_loaded or ServiceHub.config == null:
+		return
+	ServiceHub.config.save_json_file(PathHelper.get_chart_refresh_cache_path(), {
+		"server": _chart_refresh_times_server,
+		"items": _chart_refresh_times_cache,
+		"saved_at": int(Time.get_unix_time_from_system()),
+	}, false)
+
+## 把待补封面合并进后台队列并启动后台同步（按封面哈希分组去重）
+func _enqueue_background_covers(pending: Dictionary) -> void:
+	if pending.is_empty():
+		return
+	var added := 0
+	for group_key in pending:
+		var incoming: Dictionary = pending[group_key]
+		var group: Dictionary = _cover_sync_queue.get(group_key, {})
+		if group.is_empty():
+			group = {
+				"data": incoming.get("data", {}),
+				"chart_hash": str(incoming.get("chart_hash", "")),
+				"targets": {},
+			}
+			_cover_sync_queue[group_key] = group
+		var targets: Dictionary = group["targets"]
+		var incoming_targets: Dictionary = incoming.get("targets", {})
+		for chart_key in incoming_targets:
+			if not targets.has(chart_key):
+				targets[chart_key] = incoming_targets[chart_key]
+				added += 1
+	if added <= 0:
+		return
+	EvtBus.notify("正在后台补充 %d 张封面", Callable(), [added])
+	if not _cover_sync_running:
+		_cover_sync_running = true
+		_run_background_cover_sync()
+
+## 后台封面同步主循环：每批并发下载不同封面，完成后一次性广播刷新
+func _run_background_cover_sync() -> void:
+	var total_ok := 0
+	var total_failed := 0
+	var tree := get_tree()
+	while not _cover_sync_queue.is_empty():
+		var groups: Array = _cover_sync_queue.values()
+		_cover_sync_queue = {}
+		var state := {"next": 0, "done": 0, "total": groups.size(), "ok": 0, "failed": 0}
+		var worker_count := mini(BACKGROUND_COVER_CONCURRENCY, groups.size())
+		for _i in worker_count:
+			_background_cover_worker(groups, state)
+		while int(state["done"]) < int(state["total"]):
+			if tree == null:
+				break
+			await tree.process_frame
+		total_ok += int(state["ok"])
+		total_failed += int(state["failed"])
+	_covers_sync_finished(total_ok, total_failed)
+
+func _covers_sync_finished(total_ok: int, total_failed: int) -> void:
+	_cover_sync_running = false
+	if total_ok > 0:
+		EvtBus.chart_metadata_updated.emit("")
+	EvtBus.notify("后台封面补充完成（成功 %d 张，失败 %d 张）", Callable(), [total_ok, total_failed])
+	GLogger.info("后台封面补充完成: 成功=%d 失败=%d" % [total_ok, total_failed], "ResourceManager")
+
+## 后台封面 worker：从共享队列取下一张封面分组下载
+func _background_cover_worker(groups: Array, state: Dictionary) -> void:
+	while true:
+		var idx := int(state["next"])
+		if idx >= groups.size():
+			break
+		state["next"] = idx + 1
+		var group: Dictionary = groups[idx]
+		var res: Dictionary = await _sync_cover_group(group)
+		state["ok"] = int(state["ok"]) + int(res.get("ok", 0))
+		state["failed"] = int(state["failed"]) + int(res.get("failed", 0))
+		state["done"] = int(state["done"]) + 1
+
+## 下载一张封面并复制到该封面哈希对应的所有本地谱面目录
+func _sync_cover_group(group: Dictionary) -> Dictionary:
+	var targets: Dictionary = group.get("targets", {})
+	if targets.is_empty():
+		return {"ok": 0, "failed": 0}
+	if ServiceHub.net == null or not ServiceHub.net.is_online or ServiceHub.fs == null:
+		return {"ok": 0, "failed": targets.size()}
+	var data: Dictionary = group.get("data", {})
+	var chart_hash := str(group.get("chart_hash", ""))
+	var cover_url := CoverUrl.from_chart(ServiceHub.net.server_url, chart_hash, data)
+	if cover_url.is_empty():
+		return {"ok": 0, "failed": targets.size()}
+	var prepared: Array = []
+	for chart_key_variant in targets:
+		var chart_key := str(chart_key_variant)
+		var target: Dictionary = targets[chart_key_variant]
+		var chart_dir := str(target.get("chart_dir", ""))
+		if chart_dir.is_empty() or chart_dir.begins_with("res://"):
+			chart_dir = ServiceHub.fs.ensure_writable_chart_folder(chart_key)
+		if chart_dir.is_empty():
+			continue
+		prepared.append({"chart_key": chart_key, "chart_dir": chart_dir})
+	if prepared.is_empty():
+		return {"ok": 0, "failed": 0}
+	var first_path := str(prepared[0]["chart_dir"]).path_join("cover.jpg")
+	var download: Dictionary = await _download_file(cover_url, first_path, 0, 3,
+		Callable(), Callable(), DownloadStage.COVER)
+	if not download.get("ok", false):
+		GLogger.warning("后台封面下载失败: chart=%s url=%s error=%s" % [
+			chart_hash, cover_url, str(download.get("error", ""))], "ResourceManager")
+		return {"ok": 0, "failed": prepared.size()}
+	var ok_count := 0
+	var failed_count := 0
+	var first_bytes := PackedByteArray()
+	var first_file := FileAccess.open(first_path, FileAccess.READ)
+	if first_file != null:
+		first_bytes = first_file.get_buffer(first_file.get_length())
+		first_file.close()
+	for target_variant in prepared:
+		var target: Dictionary = target_variant
+		var chart_key := str(target["chart_key"])
+		var dest := str(target["chart_dir"]).path_join("cover.jpg")
+		if dest != first_path:
+			if first_bytes.is_empty():
+				failed_count += 1
+				continue
+			var wf := FileAccess.open(dest, FileAccess.WRITE)
+			if wf == null:
+				failed_count += 1
+				continue
+			wf.store_buffer(first_bytes)
+			wf.close()
+		if ServiceHub.fs.update_chart_cover_path(chart_key, dest):
+			ok_count += 1
+		else:
+			failed_count += 1
+	return {"ok": ok_count, "failed": failed_count}
+
+## 构建本地谱面 hash -> [folder_name] 映射：同一 hash 的多份目录都会写入刷新结果
+func _build_local_chart_hash_map() -> Dictionary:
+	var local_by_hash: Dictionary = {}
+	var index: Dictionary = ServiceHub.fs.get_charts_index()
+	for folder_name in index:
+		var meta: ChartMetadata = index[folder_name]
+		if meta == null:
+			continue
+		for hash_value in [meta.file_hash, meta.hash, meta.midi_id]:
+			var hash_key := str(hash_value).strip_edges().to_lower()
+			if hash_key.is_empty():
+				continue
+			var keys: Array = local_by_hash.get(hash_key, [])
+			if not keys.has(folder_name):
+				keys.append(folder_name)
+				local_by_hash[hash_key] = keys
+	return local_by_hash
 
 ## 元数据刷新后封面发生变化时，按新的内容寻址 URL 重新拉取本地 cover.jpg
 func _refresh_chart_cover(hash_key: String, data: Dictionary, updated: Dictionary) -> bool:

@@ -30,6 +30,7 @@ var _progress_dragging: bool = false
 func _on_view_ready() -> void:
 	_apply_fonts()
 	UiStatMGR.state_changed.connect(_on_ui_state_changed)
+	EvtBus.chart_metadata_updated.connect(_on_chart_metadata_updated)
 	# _process 只在播放器页启用，进入/离开由 state_changed 驱动，避免常驻每帧空转
 	set_process(false)
 	if not I18n.language_changed.is_connected(_on_language_changed):
@@ -675,6 +676,11 @@ const COVER_FLIP_MIN_SCALE_X := 0.03
 
 ## 首张封面直出不翻面（还没有"上一张"可翻）；换曲才翻
 var _cover_first_load: bool = true
+
+## 后台补充/刷新封面后重新加载当前播放曲目的封面
+func _on_chart_metadata_updated(_chart_key: String) -> void:
+	if UiStatMGR.current_state == WORK_STATE:
+		_refresh_cover()
 
 ## 当前封面所属曲子（file_hash/id）。翻面的语义是"换了一首歌"，不是"重新请求了封面"：
 ## 离开页面再回来、或 CoverLoader 命中缓存同步回调时，曲子没变就不该翻。

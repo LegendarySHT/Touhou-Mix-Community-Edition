@@ -655,6 +655,26 @@ offset_bottom = 73.5
 grow_horizontal = 2
 grow_vertical = 2
 
+[node name="ProcessCancel" type="Button" parent="." unique_id=1847392016]
+unique_name_in_owner = true
+visible = false
+z_index = 100
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -110.0
+offset_top = 160.0
+offset_right = 110.0
+offset_bottom = 216.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_type_variation = &"GlassValueButton"
+theme_override_font_sizes/font_size = 26
+text = "取消"
+
 [node name="NotiBanner" type="PanelContainer" parent="." unique_id=629386278]
 visible = false
 z_index = 30

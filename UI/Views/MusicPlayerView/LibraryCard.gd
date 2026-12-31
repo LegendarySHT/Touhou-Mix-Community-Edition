@@ -91,6 +91,18 @@ func _exit_tree() -> void:
 	ThemeMGR.unregister_theme_applier(self)
 	CoverLoader.cancel(COVER_ITEM_PREFIX + str(get_instance_id()))
 
+## 后台封面更新后重新加载当前卡片封面（保留旧图直到新图加载完成）
+func refresh_cover() -> void:
+	if not _has_ready or item.is_empty():
+		return
+	var cover_path := _cover_path_of(item)
+	if cover_path.is_empty():
+		return
+	_cover_version += 1
+	var ver := _cover_version
+	CoverLoader.request_load(COVER_ITEM_PREFIX + str(get_instance_id()), cover_path,
+		func(_p: String, tex: Texture2D, _v: int): if ver == _cover_version: %CoverImage.texture = tex)
+
 ## 后台内存回收用（见 Core/MemoryGC.gd）：放掉封面纹理引用，并作废在途请求。
 ## 递增版本号使在途回调失效——否则回调回来还会再把刚刚释放的纹理装回去。
 ## 下次进曲库时由 LibraryLayer.release_cover_state() → _reconcile_library_pool(true)
