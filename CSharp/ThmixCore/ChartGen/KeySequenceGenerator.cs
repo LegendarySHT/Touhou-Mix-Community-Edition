@@ -32,6 +32,7 @@ public sealed class KeySequenceGenerator
     // 缩放后仍超上限才钳到上限（顺序：先缩放、后上限）。
     private float _longMaxSec;
     private float _longScale = 1.0f;
+    private float _nearNoteSlideWindowSeconds;
 
     private const float HOME_BIAS_COEFF = 0.4f;
     private const float CROSS_HAND_PENALTY_MULT = 2.0f;
@@ -100,6 +101,7 @@ public sealed class KeySequenceGenerator
         _handModelEnabled = handModelEnabled;
         _keyWidth = keyWidth;
         _screenWidth = screenWidth;
+        _nearNoteSlideWindowSeconds = 0.0f;
     }
 
     private int ValidateMinSpacing(int v) => v < 0 || v >= _laneCount ? 1 : v;
@@ -114,6 +116,13 @@ public sealed class KeySequenceGenerator
         _longMaxSec = longMaxSec > 0.0f ? longMaxSec : 0.0f;
         _longScale = longScale > 0.0f ? longScale : 1.0f;
     }
+
+    /// <summary>
+    /// 邻轨近音转滑块窗口（秒）。0 或非有限值关闭；每次 Configure 后默认关闭，
+    /// 由调用方显式应用本局生成快照中的值。
+    /// </summary>
+    public void SetNearNoteSlideWindow(float seconds)
+        => _nearNoteSlideWindowSeconds = float.IsFinite(seconds) && seconds > 0.0f ? seconds : 0.0f;
 
     /// <summary>
     /// 长条时长调整：先按倍率缩放，缩放后仍超上限再钳到上限。
@@ -270,6 +279,7 @@ public sealed class KeySequenceGenerator
         // 在「最终 Lane」上补一次与 batch 无关的全局间距复检。
         // 必须早于 ConvertToSequences（每块恰 1 个原音符，manual_at(seq_index) 依赖一一对应）。
         ApplyFinalSpacing(allBlocks);
+        ApplyNearNoteSlideWindow(allBlocks);
         ConvertToSequences(allBlocks);
         FinalizeBackgroundAndClassify();
     }
@@ -949,6 +959,63 @@ public sealed class KeySequenceGenerator
             else foreach (int note in b.Notes) _bgNoteIdx.Add(note);
         }
         blocks.RemoveRange(w, blocks.Count - w);
+    }
+
+    /// <summary>
+    /// 对最终保留的音符做一次类型投影：若某个音符的自身或邻轨中存在更早开始的音符，
+    /// 且两者开始时刻之差不超过配置窗口，则只把较晚音符转为 Slide。
+    /// 同刻和弦不触发；长条只比较开始时刻；不改变数量、轨道、时刻或时长。
+    /// 窗口为 0 时在分配/扫描任何临时数据前直接返回，保持旧生成路径完全不变。
+    /// </summary>
+    private void ApplyNearNoteSlideWindow(List<BlockInfo> blocks)
+    {
+        if (_nearNoteSlideWindowSeconds <= 0.0f || blocks.Count <= 1) return;
+
+        var order = new List<int>(blocks.Count);
+        for (int i = 0; i < blocks.Count; i++) order.Add(i);
+        order.Sort((a, b) =>
+        {
+            int c = blocks[a].StartMs.CompareTo(blocks[b].StartMs);
+            return c != 0 ? c : a.CompareTo(b);
+        });
+
+        double windowMs = _nearNoteSlideWindowSeconds * 1000.0;
+        var laneLatestMs = new float[_laneCount];
+        for (int lane = 0; lane < _laneCount; lane++) laneLatestMs[lane] = float.NegativeInfinity;
+
+        int groupStart = 0;
+        while (groupStart < order.Count)
+        {
+            float startMs = blocks[order[groupStart]].StartMs;
+            int groupEnd = groupStart + 1;
+            while (groupEnd < order.Count && blocks[order[groupEnd]].StartMs == startMs) groupEnd++;
+
+            // 同刻组先统一判定，再写入各轨道的最近时刻，因此同刻音符永远不互为“上方音符”。
+            for (int k = groupStart; k < groupEnd; k++)
+            {
+                var b = blocks[order[k]];
+                if (b.Type == 1) continue;
+                int fromLane = System.Math.Max(0, b.Lane - _minBlockSpacing);
+                int toLane = System.Math.Min(_laneCount - 1, b.Lane + _minBlockSpacing);
+                for (int lane = fromLane; lane <= toLane; lane++)
+                {
+                    float previousMs = laneLatestMs[lane];
+                    if (float.IsNegativeInfinity(previousMs)) continue;
+                    if ((double)startMs - previousMs <= windowMs)
+                    {
+                        b.Type = 1;
+                        break;
+                    }
+                }
+            }
+
+            for (int k = groupStart; k < groupEnd; k++)
+            {
+                var b = blocks[order[k]];
+                laneLatestMs[b.Lane] = startMs;
+            }
+            groupStart = groupEnd;
+        }
     }
 
     // ========== Step 7 转 GameSequence（SOA 输出）+ 填充手动索引 ==========

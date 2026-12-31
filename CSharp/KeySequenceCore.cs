@@ -24,6 +24,9 @@ public partial class KeySequenceCore : RefCounted
     public void SetLongDurationPolicy(float longMaxSec, float longScale)
         => _gen.SetLongDurationPolicy(longMaxSec, longScale);
 
+    public void SetNearNoteSlideWindow(float seconds)
+        => _gen.SetNearNoteSlideWindow(seconds);
+
     public void SetMidiTimeParameters(int timebase, int[] bpmTicks, float[] bpmValues)
         => _gen.SetMidiTimeParameters(timebase, bpmTicks, bpmValues);
 

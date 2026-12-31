@@ -47,6 +47,42 @@ public sealed class ReplaySimulatorTests
     }
 
     [Test]
+    public void ReplaySimulatorAppliesNearNoteSlideWindowFromGenerationConfig()
+    {
+        var midi = ReplayTestData.BuildTwoBlockMidi();
+        ReplayHeader CreateHeader(float nearNoteSlideWindowSeconds)
+        {
+            var header = ReplayTestData.CreateHeader(autoMode: false);
+            header.Generation.LaneCount = 8;
+            header.Generation.MaxTouchCount = 8;
+            header.Generation.MaxTouchMoveVelocity = 100000.0f;
+            header.Generation.MinTapInterval = 0.0f;
+            header.Generation.CooldownSeconds = 0.0f;
+            header.Generation.HandModelEnabled = false;
+            header.Generation.MinBlockSpacing = 1;
+            header.Generation.EnabledIndices = new[] { 0, 1 };
+            header.Generation.NearNoteSlideWindowSeconds = nearNoteSlideWindowSeconds;
+            return header;
+        }
+        var baseline = CreateHeader(0.0f);
+        var thresholded = CreateHeader(0.5f);
+
+        var baselineChart = ReplaySimulator.GenerateChart(midi, baseline);
+        var thresholdedChart = ReplaySimulator.GenerateChart(midi, thresholded);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(baselineChart.Types, Is.EqualTo(new[] { 0, 0 }));
+            Assert.That(thresholdedChart.Types, Is.EqualTo(new[] { 0, 1 }));
+            Assert.That(thresholdedChart.StartsMs, Is.EqualTo(baselineChart.StartsMs));
+            Assert.That(thresholdedChart.Lanes, Is.EqualTo(baselineChart.Lanes));
+            Assert.That(thresholdedChart.DurationsMs, Is.EqualTo(baselineChart.DurationsMs));
+            Assert.That(thresholdedChart.ConfigFingerprint,
+                Is.Not.EqualTo(baselineChart.ConfigFingerprint));
+        });
+    }
+
+    [Test]
     public void GenerateChartThenRunWithChartMatchesRun()
     {
         var midi = ReplayTestData.BuildTwoSecondNoteMidi();

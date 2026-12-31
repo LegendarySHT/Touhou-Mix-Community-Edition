@@ -3,7 +3,7 @@ using System;
 namespace Thmix.Core.Replay;
 
 /// <summary>
-/// 一局谱面生成实际使用的 17 项配置与启用音符索引。
+/// 一局谱面生成实际使用的 18 项配置与启用音符索引。
 /// 所有小数都按 IEEE-754 单精度位模式参与指纹，避免 JSON 十进制往返引入差异。
 /// </summary>
 public sealed class ReplayGenerationConfig
@@ -13,6 +13,7 @@ public sealed class ReplayGenerationConfig
     public float InstantBlockThreshold;
     public float ShortBlockThreshold;
     public float MinTapInterval;
+    public float NearNoteSlideWindowSeconds;
     public float CooldownSeconds;
     public float MaxTouchMoveVelocity;
     public int MaxTouchCount;

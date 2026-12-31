@@ -128,6 +128,8 @@ internal static class ReplayJson
         WriteF32(writer, "max_touch_move_velocity", config.MaxTouchMoveVelocity);
         writer.WriteNumber("min_block_spacing", config.MinBlockSpacing);
         WriteF32(writer, "min_tap_interval", config.MinTapInterval);
+        if (config.NearNoteSlideWindowSeconds != 0.0f)
+            WriteF32(writer, "near_note_slide_window_seconds", config.NearNoteSlideWindowSeconds);
         WriteF32(writer, "screen_width", config.ScreenWidth);
         WriteF32(writer, "short_block_threshold", config.ShortBlockThreshold);
         writer.WriteEndObject();
@@ -154,6 +156,7 @@ internal static class ReplayJson
             MaxTouchMoveVelocity = ReadF32(element, "max_touch_move_velocity"),
             MinBlockSpacing = ReadInt(element, "min_block_spacing"),
             MinTapInterval = ReadF32(element, "min_tap_interval"),
+            NearNoteSlideWindowSeconds = ReadOptionalF32(element, "near_note_slide_window_seconds", 0.0f),
             ScreenWidth = ReadF32(element, "screen_width"),
             ShortBlockThreshold = ReadF32(element, "short_block_threshold"),
         };
@@ -348,8 +351,18 @@ internal static class ReplayJson
         => "0x" + BitConverter.DoubleToUInt64Bits(value).ToString("x16", CultureInfo.InvariantCulture);
 
     private static float ReadF32(JsonElement parent, string name)
+        => ParseF32(ReadString(parent, name), name);
+
+    private static float ReadOptionalF32(JsonElement parent, string name, float fallback)
     {
-        var raw = ReadString(parent, name);
+        if (!parent.TryGetProperty(name, out var property)) return fallback;
+        if (property.ValueKind != JsonValueKind.String)
+            throw new InvalidDataException($"{name} must be a 32-bit hex bit pattern");
+        return ParseF32(property.GetString() ?? string.Empty, name);
+    }
+
+    private static float ParseF32(string raw, string name)
+    {
         if (raw.Length != 10 || !raw.StartsWith("0x", StringComparison.Ordinal))
         {
             throw new InvalidDataException($"{name} must be a 32-bit hex bit pattern");

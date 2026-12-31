@@ -37,6 +37,7 @@ var generate_instant_connect: bool = true
 var generate_short_connect: bool = true
 var max_instant_connect_seconds: float = 1.0
 var min_block_spacing: int = 1
+var near_note_slide_window_seconds: float = 0.0
 var hand_model_enabled: bool = true
 # 长条时长调整（生成设置）：时间上限（秒，<=0 不限制）+ 长度缩放倍率（1.0 = 不缩放）。
 # 语义与生效顺序见 C# KeySequenceCore.SetLongDurationPolicy：先缩放、后钳上限，仅影响 Long。
@@ -86,6 +87,7 @@ func _capture_config() -> Dictionary:
 		"generate_short_connect": generate_short_connect,
 		"max_instant_connect_seconds": max_instant_connect_seconds,
 		"min_block_spacing": min_block_spacing,
+		"near_note_slide_window_seconds": near_note_slide_window_seconds,
 		"hand_model_enabled": hand_model_enabled,
 		"key_width": key_width,
 		"screen_width": screen_width,
@@ -159,6 +161,7 @@ func _configure_core(core: KeySequenceCore, config: Dictionary, timebase: int, b
 	# 长条时长调整策略（时间上限 + 长度缩放）单独下发：Configure 形参已很长，且这两项
 	# 有安全默认（不限制/不缩放），漏调不影响既有行为
 	core.SetLongDurationPolicy(float(config["long_max_time"]), float(config["long_length_scaling"]))
+	core.SetNearNoteSlideWindow(float(config["near_note_slide_window_seconds"]))
 	var bpm_ticks := PackedInt32Array()
 	var bpm_values := PackedFloat32Array()
 	for e in bpm_timeline_data:
@@ -226,7 +229,7 @@ func _build_cache_key(midi_id: String, enabled_indices: PackedInt32Array, config
 
 ## 生成参数指纹（cache_key 组成部分）：任一生成相关配置变更即视为全新缓存域
 func _config_fingerprint(config: Dictionary) -> String:
-	return "%d_%d_%d_%d_%.4f_%.4f_%.4f_%.4f_%.4f_%d_%d_%.4f_%d_%.2f_%.1f_%.4f_%.4f" % [
+	return "%d_%d_%d_%d_%.4f_%.4f_%.4f_%.4f_%.4f_%d_%d_%.4f_%d_%.2f_%.1f_%.4f_%.4f_%s" % [
 		config["lane_count"], config["density_cap_per_sec"], config["max_touch_count"],
 		config["min_block_spacing"], config["instant_block_threshold"],
 		config["short_block_threshold"], config["min_tap_interval"],
@@ -234,7 +237,8 @@ func _config_fingerprint(config: Dictionary) -> String:
 		int(config["generate_instant_connect"]), int(config["generate_short_connect"]),
 		config["max_instant_connect_seconds"], int(config["hand_model_enabled"]),
 		config["key_width"], config["screen_width"],
-		config["long_max_time"], config["long_length_scaling"]
+		config["long_max_time"], config["long_length_scaling"],
+		config["near_note_slide_window_seconds"]
 	]
 
 ## 启动键序列生成（WorkerThreadPool 后台线程），返回 task_id
@@ -326,6 +330,9 @@ func bg_at(i: int) -> int: return _core.BgNoteAt(i)
 func _validate_min_block_spacing(value: int) -> int:
 	return 1 if (value < 0 or value >= lane_count) else value
 
+func _validate_nonnegative_time(value: float) -> float:
+	return value if is_finite(value) and value > 0.0 else 0.0
+
 func _load_config_parameters() -> void:
 	var cfg = ServiceHub.config
 	lane_count = clampi(cfg.get_int("lane_count", 12), 1, ConfigParser.MAX_LANE_COUNT)
@@ -337,6 +344,8 @@ func _load_config_parameters() -> void:
 	max_touch_move_velocity = maxf(0.0, cfg.get_float("max_touch_move_speed", 300.0))
 	density_cap_per_sec = maxi(0, cfg.get_int("max_block_coalesce_time", 8))
 	min_block_spacing = _validate_min_block_spacing(cfg.get_int("min_block_spacing", 1))
+	near_note_slide_window_seconds = _validate_nonnegative_time(
+		cfg.get_float("near_note_slide_window_seconds", 0.0))
 	# 长条时长调整：时间上限（秒，<=0 不限制）；长度缩放存的是百分比，内部换算为倍率并钳到
 	# (0, 1]——设置项取值范围为小于等于 100%（100 = 不缩放），手改配置 >100 也不允许拉长
 	long_max_time = max(0.0, cfg.get_float("long_block_max_time", 0.0))
@@ -392,6 +401,8 @@ func _on_config_changed(key: String, value: Variant) -> void:
 			max_instant_connect_seconds = maxf(0.0, float(value))
 		"min_block_spacing":
 			min_block_spacing = _validate_min_block_spacing(int(value))
+		"near_note_slide_window_seconds":
+			near_note_slide_window_seconds = _validate_nonnegative_time(float(value))
 		# 输入与读谱几何
 		"keyboard_mode":
 			var km = int(value) == 1

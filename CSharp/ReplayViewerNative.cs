@@ -1034,6 +1034,7 @@ public partial class ReplayViewerNative : RefCounted
             { "max_touch_move_velocity", config.MaxTouchMoveVelocity },
             { "min_block_spacing", config.MinBlockSpacing },
             { "min_tap_interval", config.MinTapInterval },
+            { "near_note_slide_window_seconds", config.NearNoteSlideWindowSeconds },
             { "screen_width", config.ScreenWidth },
             { "short_block_threshold", config.ShortBlockThreshold },
         };

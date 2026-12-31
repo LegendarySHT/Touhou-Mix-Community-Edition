@@ -6,11 +6,13 @@ extends RefCounted
 const PRESET_CFG_KEY := "difficulty"
 const DEFAULT_PRESET_ID := 1
 const DEFAULT_CONFIG_PATH := "res://Resources/Config/config.ini"
+const PRESET_FILE_VERSION := 2
 
 ## 受难度预设控制的生成设置项（设置页「生成设置」中除「难度预设」外的全部项）
 const GENERATION_SETTING_IDS: Array[String] = [
 	"lane_count",
 	"min_block_spacing",
+	"near_note_slide_window_seconds",
 	"perfect_time",
 	"great_time",
 	"good_time",
@@ -35,6 +37,7 @@ const BUILTIN_PRESETS: Array[Dictionary] = [
 		"overrides": {
 			"max_simultaneous_blocks": 2,
 			"min_tap_interval": 0.3,
+			"near_note_slide_window_seconds": 0.3,
 			"min_touch_cooldown_time": 0.3,
 			"max_touch_move_speed": 800,
 			"max_block_coalesce_time": 5,
@@ -46,6 +49,7 @@ const BUILTIN_PRESETS: Array[Dictionary] = [
 		"overrides": {
 			"max_simultaneous_blocks": 2,
 			"min_tap_interval": 0.15,
+			"near_note_slide_window_seconds": 0.15,
 			"min_touch_cooldown_time": 0.15,
 			"max_touch_move_speed": 1200,
 			"max_block_coalesce_time": 8,
@@ -57,6 +61,7 @@ const BUILTIN_PRESETS: Array[Dictionary] = [
 		"overrides": {
 			"max_simultaneous_blocks": 3,
 			"min_tap_interval": 0.15,
+			"near_note_slide_window_seconds": 0.15,
 			"min_touch_cooldown_time": 0.1,
 			"max_touch_move_speed": 99999,
 			"max_block_coalesce_time": 12,
@@ -68,6 +73,7 @@ const BUILTIN_PRESETS: Array[Dictionary] = [
 		"overrides": {
 			"max_simultaneous_blocks": 8,
 			"min_tap_interval": 0.0,
+			"near_note_slide_window_seconds": 0.0,
 			"min_touch_cooldown_time": 0.0,
 			"max_touch_move_speed": 99999,
 			"max_block_coalesce_time": 0,
@@ -177,7 +183,9 @@ static func get_generation_defaults() -> Dictionary:
 	return _generation_defaults_cache
 
 ## 将任意值字典规整为包含全部受控项的完整字典（缺失项取默认值）
-static func normalize_values(raw: Variant) -> Dictionary:
+## 旧版预设首次引入邻轨近音转滑块参数时，初值跟随该预设的连点最小时间间隔；
+## 显式保存过该参数的当前版预设则允许独立调整。
+static func normalize_values(raw: Variant, source_version: int = PRESET_FILE_VERSION) -> Dictionary:
 	var out := get_generation_defaults().duplicate(true)
 	if raw is Dictionary:
 		for setting_id in GENERATION_SETTING_IDS:
@@ -185,6 +193,8 @@ static func normalize_values(raw: Variant) -> Dictionary:
 				var converted: Variant = _convert_value(setting_id, raw[setting_id])
 				if converted != null:
 					out[setting_id] = converted
+		if source_version < 2 or not raw.has("near_note_slide_window_seconds"):
+			out["near_note_slide_window_seconds"] = float(out["min_tap_interval"])
 	if out.has("default_track_preset"):
 		out["default_track_preset"] = clampi(int(out["default_track_preset"]), 0, 2)
 	return out
@@ -221,6 +231,7 @@ static func load_presets() -> Array[Dictionary]:
 	if not (parsed is Dictionary) or not (parsed.get("presets", null) is Array):
 		GLogger.warning("难度预设文件格式无效，使用默认预设: %s" % path, "GameplayPresets")
 		return default_presets()
+	var source_version := maxi(1, int(parsed.get("version", 1)))
 	var result: Array[Dictionary] = []
 	for raw_preset in parsed["presets"]:
 		if not (raw_preset is Dictionary):
@@ -234,7 +245,7 @@ static func load_presets() -> Array[Dictionary]:
 		result.append({
 			"id": pid,
 			"name": pname,
-			"values": normalize_values(raw_preset.get("values", {})),
+			"values": normalize_values(raw_preset.get("values", {}), source_version),
 		})
 	if result.is_empty():
 		GLogger.warning("难度预设文件没有任何有效预设，使用默认预设: %s" % path, "GameplayPresets")
@@ -248,7 +259,7 @@ static func save_presets(presets: Array[Dictionary]) -> bool:
 	if not PathHelper.ensure_dir_exists(dir):
 		GLogger.error("无法创建难度预设目录: %s" % dir, "GameplayPresets")
 		return false
-	var data := {"version": 1, "presets": []}
+	var data := {"version": PRESET_FILE_VERSION, "presets": []}
 	for preset in presets:
 		data["presets"].append({
 			"id": int(preset.get("id", -1)),

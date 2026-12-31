@@ -104,6 +104,7 @@ public static class ReplaySimulator
             config.KeyWidth,
             config.ScreenWidth);
         generator.SetLongDurationPolicy(config.LongMaxTime, config.LongLengthScaling);
+        generator.SetNearNoteSlideWindow(config.NearNoteSlideWindowSeconds);
         generator.SetMidiTimeParameters(midi.Timebase, midi.BpmTicks, midi.BpmBpms);
         generator.RunGenerateGather(
             midi.StartTicks,

@@ -372,6 +372,14 @@ static func get_setting_groups() -> Array:
 				"unit": "轨道"
 			},
 			{
+				"id": "near_note_slide_window_seconds",
+				"name_en": "Nearby Note Slide Window",
+				"name_zh": "邻轨近音转滑块时间",
+				"description": "自身及“最小横向音符间距”邻轨内的较晚音符，若与更早音符开始时刻相差不超过此值则转为滑块；0 为关闭，同刻和弦不触发",
+				"type": "TYPE_LINE_EDIT",
+				"unit": "s"
+			},
+			{
 				"id": "perfect_time",
 				"name_en": "Perfect Time",
 				"name_zh": "Perfect判定范围",

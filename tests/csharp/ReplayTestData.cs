@@ -26,6 +26,28 @@ internal static class ReplayTestData
         return output.ToArray();
     }
 
+    public static byte[] BuildTwoBlockMidi()
+    {
+        var track = new List<byte>();
+        WriteMeta(track, 0, 0x51, new byte[] { 0x07, 0xA1, 0x20 });
+        WriteChannel(track, 0, 0x90, 48, 100);
+        WriteChannel(track, 240, 0x80, 48, 0);
+        WriteChannel(track, 240, 0x90, 73, 100);
+        WriteChannel(track, 240, 0x80, 73, 0);
+        WriteMeta(track, 0, 0x2F, Array.Empty<byte>());
+
+        var output = new List<byte>();
+        output.AddRange("MThd"u8);
+        WriteBigEndian32(output, 6);
+        WriteBigEndian16(output, 1);
+        WriteBigEndian16(output, 1);
+        WriteBigEndian16(output, 480);
+        output.AddRange("MTrk"u8);
+        WriteBigEndian32(output, track.Count);
+        output.AddRange(track);
+        return output.ToArray();
+    }
+
     public static ReplayGenerationConfig CreateGenerationConfig()
         => new()
         {

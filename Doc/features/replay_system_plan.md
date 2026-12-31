@@ -177,6 +177,7 @@
 - `ChartFingerprint`：`SHA-256( "THMCHART1" | u32 laneCount | u32 count | 对每个音符按 seq 索引顺序：f32 start bits | f32 dur bits | i32 lane | i32 pitch | i32 type )`。
 - `ConfigFingerprint`：`SHA-256( "THMCFG1" | 规范化 JSON（键按字典序；17 项配置按位精确；enabledIndices 数组）)`。
 - 规范化 JSON 的序列化函数也在 Thmix.Core，避免两边 JSON 库差异。
+- 增量生成参数 `near_note_slide_window_seconds` 默认 `0`。解码时缺失字段按 `0`，规范化输出在值为 `0` 时省略该键，因此旧回放仍得到原有字节和指纹；非零值按 f32 位模式写入并参与指纹。现有 `THMCFG1` 前缀保持不变，不重写历史回放。
 
 ### 5.5 比对口径（初始值；最终容差在 §9 数据出来后定）
 

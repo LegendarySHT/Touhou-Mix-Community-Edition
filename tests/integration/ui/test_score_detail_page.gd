@@ -22,9 +22,12 @@ func test_回放生成配置补全输入模式轨道与其它配置() -> void:
 		"max_touch_move_velocity": 1200.0, "max_touch_count": 2,
 		"generate_instant_connect": true, "generate_short_connect": true,
 		"max_instant_connect_seconds": 1.0, "min_block_spacing": 1,
+		"near_note_slide_window_seconds": 0.75,
 		"hand_model_enabled": true, "key_width": 40.0, "screen_width": 1920.0,
 		"long_max_time": 0.0, "long_length_scaling": 1.0, "enabledIndices": [1, 2, 3, 4],
 	}})
+	assert_eq(page.call("_fmt_config_number", "near_note_slide_window_seconds", "s"),
+		"0.75 s")
 	assert_eq(page.call("_fmt_difficulty"), "未提供", "难度仅能推测时不显示")
 	assert_eq(page.call("_fmt_input_mode"), "未提供", "仅 meta 时缺 judge 信息")
 	page.apply_replay_stats({

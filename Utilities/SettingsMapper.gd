@@ -53,6 +53,7 @@ static var mappings: Dictionary = {
 	"default_track_preset": {"key": "default_track_preset", "value_type": "int"},
 	"lane_count": {"key": "lane_count", "value_type": "int"},
 	"min_block_spacing": {"key": "min_block_spacing", "value_type": "int"},
+	"near_note_slide_window_seconds": {"key": "near_note_slide_window_seconds", "value_type": "float"},
 	"perfect_time": {"key": "perfect_time", "value_type": "float"},
 	"great_time": {"key": "great_time", "value_type": "float"},
 	"good_time": {"key": "good_time", "value_type": "float"},
@@ -229,6 +230,7 @@ static var int_bounds: Dictionary = {
 
 static var float_bounds: Dictionary = {
 	"playback_speed_scaling": [0.01, 3.0],
+	"near_note_slide_window_seconds": [0.0, 60.0],
 	"instant_block_max_time": [0.0, 60.0],
 	"short_block_max_time": [0.0, 60.0],
 	"min_tap_interval": [0.0, 60.0],

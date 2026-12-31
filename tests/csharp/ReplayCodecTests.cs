@@ -32,6 +32,8 @@ public sealed class ReplayCodecTests
                 Is.EqualTo(recording.Header.Generation.ShortBlockThreshold));
             Assert.That(decoded.Header.Generation.MinTapInterval,
                 Is.EqualTo(recording.Header.Generation.MinTapInterval));
+            Assert.That(decoded.Header.Generation.NearNoteSlideWindowSeconds,
+                Is.EqualTo(recording.Header.Generation.NearNoteSlideWindowSeconds));
             Assert.That(decoded.Header.Generation.CooldownSeconds,
                 Is.EqualTo(recording.Header.Generation.CooldownSeconds));
             Assert.That(decoded.Header.Generation.MaxTouchMoveVelocity,
@@ -155,6 +157,21 @@ public sealed class ReplayCodecTests
         });
     }
 
+    [Test]
+    public void ZeroNearNoteSlideWindowKeepsLegacyConfigFingerprint()
+    {
+        var legacy = new ReplayGenerationConfig();
+        var nonZero = new ReplayGenerationConfig { NearNoteSlideWindowSeconds = 0.125f };
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ReplayFingerprints.Config(legacy),
+                Is.EqualTo("da660d945dcf4c010f84a6735f8c3b519156cafd8ecf665b5a2ca2c6fc6dd2a5"));
+            Assert.That(ReplayFingerprints.Config(nonZero),
+                Is.Not.EqualTo(ReplayFingerprints.Config(legacy)));
+        });
+    }
+
     private static ReplayRecording CreateRecording()
     {
         var config = new ReplayGenerationConfig
@@ -164,6 +181,7 @@ public sealed class ReplayCodecTests
             InstantBlockThreshold = BitConverter.Int32BitsToSingle(0x3e4ccccd),
             ShortBlockThreshold = 1.0f,
             MinTapInterval = 1.0f,
+            NearNoteSlideWindowSeconds = 0.125f,
             CooldownSeconds = 2.0f,
             MaxTouchMoveVelocity = 300.0f,
             MaxTouchCount = 2,

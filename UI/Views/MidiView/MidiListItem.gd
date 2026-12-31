@@ -503,7 +503,8 @@ func _apply_display() -> void:
 ## 影响生成结果（音符数量/内容/几何）的配置键。原来是「[Gameplay] 里任何键 + 演奏里三个」，
 ## 但 section 已不再是代码可依赖的东西，这里改成显式白名单。
 const NOTE_RECOMPUTE_KEYS: Array[String] = [
-	"lane_count", "min_block_spacing", "perfect_time", "great_time", "good_time", "bad_time",
+	"lane_count", "min_block_spacing", "near_note_slide_window_seconds",
+	"perfect_time", "great_time", "good_time", "bad_time",
 	"instant_block_max_time", "short_block_max_time", "long_block_max_time",
 	"long_block_length_scaling", "max_simultaneous_blocks", "min_tap_interval",
 	"min_touch_cooldown_time", "max_touch_move_speed", "max_block_coalesce_time",

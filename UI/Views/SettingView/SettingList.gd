@@ -20,6 +20,7 @@ var _log_size_value: int = -1
 const DIFFICULTY_LOCKED_IDS: Array[String] = [
 	"lane_count",
 	"min_block_spacing",
+	"near_note_slide_window_seconds",
 	"perfect_time",
 	"great_time",
 	"good_time",

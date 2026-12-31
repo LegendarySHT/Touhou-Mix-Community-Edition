@@ -233,6 +233,8 @@ public partial class ReplayRecorderNative : RefCounted
             InstantBlockThreshold = Require(config, "instant_block_threshold").AsSingle(),
             ShortBlockThreshold = Require(config, "short_block_threshold").AsSingle(),
             MinTapInterval = Require(config, "min_tap_interval").AsSingle(),
+            NearNoteSlideWindowSeconds = config.TryGetValue(
+                "near_note_slide_window_seconds", out var nearWindow) ? nearWindow.AsSingle() : 0.0f,
             CooldownSeconds = Require(config, "cooldown_seconds").AsSingle(),
             MaxTouchMoveVelocity = Require(config, "max_touch_move_velocity").AsSingle(),
             MaxTouchCount = Require(config, "max_touch_count").AsInt32(),
