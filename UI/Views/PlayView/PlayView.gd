@@ -2095,6 +2095,7 @@ func _start_replay(payload: Dictionary) -> void:
 		GLogger.warning("回放按键事件数据无效 (%s)，按键点将不显示" % type_string(typeof(key_events_variant)), "PlayView")
 	flow_area.set_replay_input_events(touch_events, key_events, src_viewport)
 	flow_area.set_replay_touch_points_visible(_replay_touch_points_visible)
+	flow_area.set_replay_judgment_notes(_replay_judgments)
 	flow_area.build_replay_sequences(chart_variant as Dictionary, replay_lane_count)
 	flow_area.set_replay_paused(false)
 	flow_area.set_replay_clock(0.0)

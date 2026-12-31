@@ -255,6 +255,8 @@ var _replay_types: PackedInt32Array = PackedInt32Array()
 var _replay_lane_count: int = 0
 ## 回放显示参数覆盖（来自回放 header.judge：键盘模式/下落窗口/速度/缓动/线后速度/长条连接方式）
 var _replay_judge_override: Dictionary = {}
+## 回放判定时间线中出现的音符索引：这些音符由时间线负责移除，不在出屏帧事件里提前移除
+var _replay_judged_notes: Dictionary = {}
 ## 回放触摸/按键位置叠加层（按需创建）
 var _replay_touch_overlay: Control = null
 ## 回放是否显示触摸点（由控制条开关控制）
@@ -949,6 +951,7 @@ func set_replay_mode(enabled: bool) -> void:
 		_replay_types = PackedInt32Array()
 		_replay_lane_count = 0
 		_replay_judge_override = {}
+		_replay_judged_notes.clear()
 		if _replay_touch_overlay != null and is_instance_valid(_replay_touch_overlay):
 			_replay_touch_overlay.clear_events()
 			_replay_touch_overlay.set_enabled(false)
@@ -1004,6 +1007,16 @@ func _clear_replay_input_state() -> void:
 	touch_positions.clear()
 	active_holds.clear()
 
+## 记录回放判定时间线覆盖的音符索引（回放出屏帧事件只清理时间线没有记录的音符）。
+func set_replay_judgment_notes(judgments: Array) -> void:
+	_replay_judged_notes.clear()
+	for entry in judgments:
+		if not (entry is Dictionary):
+			continue
+		var idx := int((entry as Dictionary).get("noteIndex", -1))
+		if idx >= 0:
+			_replay_judged_notes[idx] = true
+
 ## 写入回放谱面的静态序列并重置运行态（进入回放或 seek 重建时调用）。
 func build_replay_sequences(arrays: Dictionary, lane_count: int) -> void:
 	if lane_count <= 0:
@@ -1040,6 +1053,7 @@ func set_replay_paused(paused: bool) -> void:
 func replay_rebuild(target_ms: float, judgments: Array) -> void:
 	if not _replay_mode or _replay_lane_count <= 0:
 		return
+	set_replay_judgment_notes(judgments)
 	_clear_replay_input_state()
 	_note_drawer.clear()
 	_particle_drawer.clear()
@@ -1137,6 +1151,7 @@ func _get_effective_keyboard_mode() -> bool:
 func _get_replay_display_params() -> Dictionary:
 	var params := {
 		"leadTimeMs": note_generation_lead_time,
+		"invalidWindowMs": _invalid_window_ms,
 		"fallPreMs": _note_fall_pre_ms,
 		"fallSpeed": _note_fall_speed,
 		"afterSpeedInv": _after_speed_px_per_ms_inv,
@@ -1171,6 +1186,8 @@ func _get_replay_display_params() -> Dictionary:
 		_replay_judge_override.get("beforeCurveLut", null), _curve_lut_before)
 	params["afterCurveLut"] = _to_packed_float_lut(
 		_replay_judge_override.get("afterCurveLut", null), _curve_lut_after)
+	params["invalidWindowMs"] = float(
+		_replay_judge_override.get("invalidWindowMs", _invalid_window_ms))
 	return params
 
 func _replay_update_frame(time_ms: float) -> void:
@@ -1180,12 +1197,41 @@ func _replay_update_frame(time_ms: float) -> void:
 	if _flow_core == null or not _flow_core_ready:
 		return
 	var disp := _get_replay_display_params()
-	_flow_core.UpdateFrame(time_ms, float(disp["leadTimeMs"]), false,
+	var events: PackedInt32Array = _flow_core.UpdateFrame(
+		time_ms, float(disp["leadTimeMs"]), false,
 		float(disp["fallPreMs"]), float(disp["fallSpeed"]), float(disp["afterSpeedInv"]),
 		_judge_line_y, float(disp["fallDistance"]), _cached_viewport_height,
-		bool(disp["longConnectCenter"]), _invalid_window_ms)
+		bool(disp["longConnectCenter"]), float(disp["invalidWindowMs"]))
+	_handle_replay_frame_events(events)
 	_snapshot_dirty = true
 	if has_active_notes():
+		_note_drawer.request_redraw()
+
+## 回放模式下处理 C# 帧事件：把已落出屏幕的漏击音符从显示核心移除，
+## 避免回放判定时间线缺失或晚于显示几何时音符在屏幕外持续累积。
+func _handle_replay_frame_events(events: PackedInt32Array) -> void:
+	if events.is_empty():
+		return
+	var core := _flow_core
+	var changed := false
+	var offset := 0
+	while offset + 1 < events.size():
+		var kind := events[offset]
+		var idx := events[offset + 1]
+		offset += 2
+		match kind:
+			EV_PASS, EV_AUTO_LONG:
+				pass
+			EV_MISS_BLOCK, EV_LONG_TAIL_MISS:
+				# 时间线有该音符的判定记录时不提前移除，保留出屏后判定窗口内点击的回放表现
+				if _replay_judged_notes.has(idx):
+					continue
+				if core.RemoveNote(idx):
+					changed = true
+			_:
+				GLogger.warning("回放帧事件类型未知: %d" % kind, "FlowArea")
+	if changed:
+		_snapshot_dirty = true
 		_note_drawer.request_redraw()
 
 ## 同步生成配置到 C# 核心：轨道中心、音符尺寸与当前颜色
