@@ -1392,21 +1392,10 @@ public partial class ChartDb : Node
 
                 var resolvedCover = PreferCentralCover(d, BsonConvert.GetStr(d, "cover_path"));
                 var coverUsable = IsUsableCoverPath(resolvedCover);
-                // track：取 chart.song.track，缺省 0（仅首个遇到的谱面记一次即可）
+                var chartTrack = GetSongTrack(d);
                 if (!items.ContainsKey(sid))
                 {
-                    long track = 0;
-                    if (d.TryGetValue("song", out var sv) && sv.IsDocument)
-                    {
-                        var s = sv.AsDocument;
-                        if (s.TryGetValue("track", out var tv))
-                        {
-                            if (tv.IsInt64) track = tv.AsInt64;
-                            else if (tv.IsInt32) track = tv.AsInt32;
-                            else if (tv.IsDouble) track = (long)Math.Round(tv.AsDouble);
-                        }
-                    }
-                    tracks[sid] = track;
+                    tracks[sid] = chartTrack;
 
                     var name = BsonConvert.GetStr(d, "song_name");
                     if (d.TryGetValue("song", out var sv2) && sv2.IsDocument)
@@ -1415,7 +1404,7 @@ public partial class ChartDb : Node
                     item["id"] = sid;
                     item["name"] = name;
                     item["midi_count"] = (long)0;
-                    item["track"] = track;
+                    item["track"] = chartTrack;
                     item["coverHash"] = BsonConvert.GetStr(d, "coverHash");
                     item["cover_path"] = resolvedCover;
                     items[sid] = item;
@@ -1428,6 +1417,12 @@ public partial class ChartDb : Node
                     var cd = BsonConvert.GetStr(d, "uploaded_date");
                     if (string.CompareOrdinal(cd, dates[sid]) < 0)
                         dates[sid] = cd;
+                    // 首个谱面的 song.track 缺失时继续向后找，优先采用同一歌曲中非 0 的编号
+                    if (tracks[sid] == 0 && chartTrack != 0)
+                    {
+                        tracks[sid] = chartTrack;
+                        items[sid]["track"] = chartTrack;
+                    }
                     // 首个谱面没有可用封面时继续向后找，选同一歌曲中真正有封面的谱面
                     if (!usableCoverSongs.Contains(sid) && !string.IsNullOrEmpty(resolvedCover))
                     {
@@ -1465,6 +1460,18 @@ public partial class ChartDb : Node
                 arr.Add(items[sid]);
             return arr;
         }
+    }
+
+    /// <summary>读取谱面内嵌 song.track 编号；缺失返回 0</summary>
+    private static long GetSongTrack(BsonDocument chart)
+    {
+        if (!chart.TryGetValue("song", out var sv) || !sv.IsDocument) return 0;
+        var sb = sv.AsDocument;
+        if (!sb.TryGetValue("track", out var tv)) return 0;
+        if (tv.IsInt64) return tv.AsInt64;
+        if (tv.IsInt32) return tv.AsInt32;
+        if (tv.IsDouble) return (long)Math.Round(tv.AsDouble);
+        return 0;
     }
 
     /// <summary>
