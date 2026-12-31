@@ -108,7 +108,6 @@ func _apply_design_scale() -> void:
 func apply_theme() -> void:
 	if ThemeMGR == null:
 		return
-	%Background.color = ThemeMGR.get_color("surface")
 	GlassStyle.configure_glass(%TopBar, "band")
 	GlassStyle.apply_font(%EyebrowLabel, "label", 13)
 	GlassStyle.apply_font(%TitleLabel, "display", 32)

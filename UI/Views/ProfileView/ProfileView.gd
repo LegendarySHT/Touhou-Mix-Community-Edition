@@ -392,7 +392,6 @@ func _on_language_changed(_language_index: int) -> void:
 
 
 func apply_theme() -> void:
-	%Background.color = ThemeMGR.get_color("surface")
 	_apply_glass_panels()
 	_apply_avatar_theme()
 	_apply_history_theme()

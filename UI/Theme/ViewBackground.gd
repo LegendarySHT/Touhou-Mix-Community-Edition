@@ -91,6 +91,10 @@ func _exit_tree() -> void:
 
 # ============ 对外接口 ============
 
+## 当前应用的视图名（主背景中断切换时用于同步状态）
+func get_view() -> String:
+	return _view
+
 ## 切换本节点所属视图（双缓冲主背景用）。view 变化才重新应用。
 func set_view(view: String) -> void:
 	if view == _view:
@@ -115,11 +119,16 @@ func apply(force: bool = false) -> void:
 	elif type == "default":
 		# 默认背景的颜色是主题色衍生的，深浅色/强调色变了必须重算
 		tag += "|" + ThemeMGR.get_default_background_key()
+	elif type == "surface":
+		# 面板色跟随主题，深浅色/主题色变了必须重算
+		tag += "|" + ThemeMGR.get_color("surface").to_html()
 	if not force and tag == _applied_tag:
 		return
 	_applied_tag = tag
 
 	match type:
+		"surface":
+			_apply_surface()
 		"solid":
 			_apply_solid(cfg)
 		"gradient":
@@ -257,9 +266,16 @@ func _activate_default_gradient() -> void:
 			_shader_bg.call("set_realtime_enabled", _realtime_motion)
 		_sync_dim_to_shader_bg()
 
+## 主题面板色背景：纯 surface 色，随深浅色与主题色刷新
+func _apply_surface() -> void:
+	_apply_color_texture(ThemeMGR.get_color("surface"))
+
 func _apply_solid(cfg: Dictionary) -> void:
 	var html := String(cfg.get("solid_color", ""))
 	var color := Color(html) if html.is_valid_html_color() else ThemeMGR.get_default_background_color()
+	_apply_color_texture(color)
+
+func _apply_color_texture(color: Color) -> void:
 	var img := Image.create_empty(1, 1, false, Image.FORMAT_RGBA8)
 	img.fill(color)
 	_set_texture(ImageTexture.create_from_image(img), TextureRect.STRETCH_SCALE, CanvasItem.TEXTURE_FILTER_LINEAR)

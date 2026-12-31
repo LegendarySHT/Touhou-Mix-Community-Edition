@@ -784,8 +784,11 @@ func _popup_midi_background_adjust() -> void:
 func _popup_setting_background_adjust() -> void:
 	await _popup_view_background_adjust("setting")
 
+func _popup_profile_background_adjust() -> void:
+	await _popup_view_background_adjust("profile")
+
 ## 统一的视图背景设置弹窗
-## view_name: main/store/score/play/track/midi/setting
+## view_name: main/store/score/play/track/midi/setting/profile
 ## 仅 play 视图允许选择"封面"类型（allow_cover=true）
 func _popup_view_background_adjust(view_name: String) -> void:
 	var allow_cover := (view_name == "play")
@@ -800,6 +803,7 @@ func _popup_view_background_adjust(view_name: String) -> void:
 		ImageAdjust.IMG_TYPE_GRADIENT: type_str = "gradient"
 		ImageAdjust.IMG_TYPE_SOLID: type_str = "solid"
 		ImageAdjust.IMG_TYPE_COVER: type_str = "cover"
+		ImageAdjust.IMG_TYPE_SURFACE: type_str = "surface"
 	var config: Dictionary = {
 		"type": type_str,
 		"image_path": str(result.get("image_file", "")),

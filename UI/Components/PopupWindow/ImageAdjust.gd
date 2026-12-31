@@ -13,6 +13,7 @@ const IMG_TYPE_IMAGE: int = 1
 const IMG_TYPE_GRADIENT: int = 2
 const IMG_TYPE_SOLID: int = 3
 const IMG_TYPE_COVER: int = 4
+const IMG_TYPE_SURFACE: int = 5
 
 const _PREVIEW_BG_BLUR_SHADER_PATH := "res://UI/Views/PlayView/Shaders/BackgroundBlur.gdshader"
 const ShaderGradientBackgroundScript := preload("res://UI/Components/ShaderGradientBackground.gd")
@@ -136,7 +137,7 @@ func _update_image_options_visibility() -> void:
 	var show_gradient = img_type == IMG_TYPE_GRADIENT
 	var show_solid = img_type == IMG_TYPE_SOLID
 	var show_cover = img_type == IMG_TYPE_COVER
-	# 跟随主题：不显示任何参数
+	# 跟随主题 / 面板色：不显示任何参数
 	# 图片模式
 	%ImgNameLabel.visible = show_image
 	%ImgName.visible = show_image
@@ -227,6 +228,11 @@ func _update_image_preview() -> void:
 			var color = %SolidColorPicker.color
 			%ImagePreviewTexture.texture = _create_solid_texture()
 			%ImagePreviewTexture.modulate = color
+		IMG_TYPE_SURFACE:
+			# 面板色：跟随主题的 surface 纯色
+			%ImagePreviewTexture.texture = _create_solid_texture()
+			%ImagePreviewTexture.modulate = ThemeMGR.get_color("surface")
+			%ImagePreviewTexture.stretch_mode = TextureRect.STRETCH_SCALE
 		IMG_TYPE_COVER:
 			# 封面模式预览：随机取一个已渲染的专辑封面 + 模糊 shader
 			# 预览用"适应"（保持比例、完整可见），避免"覆盖"裁切导致预览效果不佳
@@ -387,6 +393,7 @@ func _init_image_controls_from_theme(view_name: String) -> void:
 		"gradient": type_idx = IMG_TYPE_GRADIENT
 		"solid": type_idx = IMG_TYPE_SOLID
 		"cover": type_idx = IMG_TYPE_COVER
+		"surface": type_idx = IMG_TYPE_SURFACE
 
 	# 回填期间屏蔽信号：给 ColorPickerButton.color / LineEdit.text 赋值会各自触发
 	# color_changed / text_changed，下面 8 处赋值会让 _update_image_preview 连跑 8 次

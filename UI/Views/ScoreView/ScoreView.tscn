@@ -1,7 +1,6 @@
 [gd_scene format=3 uid="uid://bysbwc1jgvu75"]
 
 [ext_resource type="Script" uid="uid://sdxdtvdsllvp" path="res://UI/Views/ScoreView/ScoreView.gd" id="1_xn8wu"]
-[ext_resource type="Script" uid="uid://cq7vbk2mxn3dr" path="res://UI/Theme/ViewBackground.gd" id="1_vbg"]
 [ext_resource type="Shader" uid="uid://dqv8tc32un21r" path="res://UI/Components/ImgRoundCorner.gdshader" id="3_y1cb1"]
 [ext_resource type="Texture2D" uid="uid://bxkgbenh2ja4h" path="res://Resources/Covers/423be8d161a8a972c9014454921864a9.jpg" id="4_iqsw5"]
 [ext_resource type="Texture2D" uid="uid://cpog56bd63i4e" path="res://Resources/icon/NoAvatar.jpg" id="5_0sw27"]
@@ -14,14 +13,6 @@
 [ext_resource type="Script" uid="uid://b7kq3xmn2svp" path="res://UI/Views/ScoreView/MeterBar.gd" id="10_meter"]
 [ext_resource type="Script" path="res://UI/Views/ScoreView/TimingDistributionChart.gd" id="11_timingchart"]
 [ext_resource type="Script" path="res://UI/Components/GlassPanel.gd" id="12_glasspanel"]
-
-[sub_resource type="Gradient" id="Gradient_01xql"]
-interpolation_mode = 2
-colors = PackedColorArray(0.043137256, 0.05098039, 0.078431375, 1, 0.06666667, 0.08235294, 0.12941177, 1)
-
-[sub_resource type="GradientTexture2D" id="GradientTexture2D_2uqmb"]
-gradient = SubResource("Gradient_01xql")
-fill_to = Vector2(1, 0.64529914)
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_scoreband"]
 bg_color = Color(0.031, 0.035, 0.051, 0.56)
@@ -309,19 +300,6 @@ grow_vertical = 2
 offset_transform_enabled = true
 script = ExtResource("1_xn8wu")
 view_layer = 3
-
-[node name="Background" type="TextureRect" parent="." unique_id=526261264]
-unique_name_in_owner = true
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-mouse_filter = 2
-pivot_offset_ratio = Vector2(0.5, 0.5)
-script = ExtResource("1_vbg")
-view_name = "score"
 
 [node name="Scrim" type="TextureRect" parent="." unique_id=300000001]
 unique_name_in_owner = true

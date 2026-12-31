@@ -6,16 +6,6 @@
 [ext_resource type="Texture2D" uid="uid://b0fapcfe5ph3p" path="res://Resources/icon/icon_set3.png" id="5_set3"]
 [ext_resource type="Script" uid="uid://ciu0utm2fhqdw" path="res://UI/Components/RoundedTextureRect.gd" id="6_round"]
 [ext_resource type="Script" uid="uid://kvvwetb1qkcl" path="res://UI/Components/TextScrollHelper.gd" id="7_scroll"]
-[ext_resource type="Script" uid="uid://cq7vbk2mxn3dr" path="res://UI/Theme/ViewBackground.gd" id="8_vbg"]
-
-[sub_resource type="Gradient" id="Grad_bg"]
-interpolation_mode = 2
-offsets = PackedFloat32Array(0, 0.55, 1)
-colors = PackedColorArray(0.027, 0.039, 0.063, 1, 0.043, 0.063, 0.11, 1, 0.055, 0.09, 0.18, 1)
-
-[sub_resource type="GradientTexture2D" id="Tex_bg"]
-gradient = SubResource("Grad_bg")
-fill_to = Vector2(1, 1)
 
 [sub_resource type="StyleBoxFlat" id="SB_topbar"]
 bg_color = Color(0.055, 0.071, 0.102, 0.97)
@@ -136,21 +126,6 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_store")
 view_layer = 2
-
-[node name="Background" type="TextureRect" parent="." unique_id=2116602166]
-custom_minimum_size = Vector2(1921, 1080)
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-mouse_filter = 2
-texture = SubResource("Tex_bg")
-expand_mode = 1
-stretch_mode = 6
-script = ExtResource("8_vbg")
-view_name = "store"
 
 [node name="TopBar" type="Panel" parent="." unique_id=686402809]
 unique_name_in_owner = true

@@ -1081,10 +1081,18 @@ func _get_bg_view_name_for_state(state: int) -> String:
 			return "main"
 		UIStateManager.UIState.MIDI_VIEW:
 			return "midi"
+		UIStateManager.UIState.STORE_VIEW:
+			return "store"
+		UIStateManager.UIState.SCORE_VIEW:
+			return "score"
 		UIStateManager.UIState.TRACK_VIEW:
 			return "track"
 		UIStateManager.UIState.SETTINGS_VIEW:
 			return "setting"
+		# 个人资料与排行榜共用 profile 背景组：两页互切时主背景保持不动
+		UIStateManager.UIState.PROFILE_VIEW, \
+		UIStateManager.UIState.RANK_VIEW:
+			return "profile"
 		_:
 			return ""
 
@@ -1095,10 +1103,9 @@ var _main_bg_hidden: bool = false
 func _on_state_changed_for_bg(_old_state: int, new_state: int) -> void:
 	var target_view := _get_bg_view_name_for_state(new_state)
 	if target_view.is_empty():
-		# PLAY_VIEW/SCORE_VIEW/STORE_VIEW 自身有不透明背景，隐藏主背景避免其渐变着色器空跑；
+		# PLAY_VIEW 自身有打歌封面背景与专属效果，隐藏主背景避免其渐变着色器空跑；
 		# 其它没有独立背景的页面（Profile/Chara/MusicPlayer）需要恢复主背景
-		_set_main_bg_hidden(new_state in [UIStateManager.UIState.PLAY_VIEW,
-			UIStateManager.UIState.SCORE_VIEW, UIStateManager.UIState.STORE_VIEW])
+		_set_main_bg_hidden(new_state == UIStateManager.UIState.PLAY_VIEW)
 		return
 	if _main_bg_hidden:
 		_set_main_bg_hidden(false)
@@ -1118,6 +1125,7 @@ func _set_main_bg_hidden(hidden: bool) -> void:
 	if _bg_switch_tween and _bg_switch_tween.is_valid():
 		_bg_switch_tween.kill()
 		_bg_switch_tween = null
+		_current_main_bg_view = _active_bg.get_view()
 	if hidden:
 		_active_bg.visible = false
 		_inactive_bg.visible = false
@@ -1129,29 +1137,31 @@ func _set_main_bg_hidden(hidden: bool) -> void:
 		_inactive_bg.visible = false
 		_inactive_bg.modulate.a = 0.0
 
-## 交叉淡入淡出切换主背景到 target_view
+## 切换主背景到 target_view：新背景不透明铺在下方，旧背景在上层淡出露出新背景
 func _switch_main_bg(target_view: String) -> void:
 	if not _active_bg or not _inactive_bg:
 		return
 	# 杀掉正在进行的切换补间，并同步状态（避免补间中途被 kill 时角色未交换导致闪烁）
 	if _bg_switch_tween and _bg_switch_tween.is_valid():
 		_bg_switch_tween.kill()
-		# 补间未完成时，active 仍是当前可见节点，强制对齐状态
 		_active_bg.modulate.a = 1.0
 		_active_bg.visible = true
 		_inactive_bg.modulate.a = 0.0
 		_inactive_bg.visible = false
-	# 把新背景应用到 inactive 节点
+		_current_main_bg_view = _active_bg.get_view()
+	# 新背景必须先于旧背景绘制（位于下层），否则淡出方向会反过来
+	var parent := _inactive_bg.get_parent()
+	if parent != null and parent == _active_bg.get_parent():
+		parent.move_child(_inactive_bg, _active_bg.get_index())
+	else:
+		GLogger.warning("主背景双缓冲节点不在同一父节点下，无法调整层级", "ThemeManager")
 	_inactive_bg.visible = true
-	_inactive_bg.modulate.a = 0.0
+	_inactive_bg.modulate.a = 1.0
 	_inactive_bg.set_view(target_view)
-	# 交叉淡入淡出（inactive 0→1，active 1→0）
 	_bg_switch_tween = AniMGR.create_managed_tween(self)
-	_bg_switch_tween.set_parallel(true)
-	_bg_switch_tween.tween_property(_inactive_bg, "modulate:a", 1.0, _BG_SWITCH_DURATION)
 	_bg_switch_tween.tween_property(_active_bg, "modulate:a", 0.0, _BG_SWITCH_DURATION)
-	_bg_switch_tween.chain()
 	_bg_switch_tween.tween_callback(func():
+		_active_bg.modulate.a = 0.0
 		_active_bg.visible = false
 		# 交换 active/inactive 角色，下次切换时新背景应用到刚变成 inactive 的节点
 		var tmp := _active_bg

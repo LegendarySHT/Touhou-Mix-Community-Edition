@@ -79,5 +79,5 @@ void fragment() {
 	if (layer.a > 0.0) {
 		col = mix(col, layer.rgb, layer.a);
 	}
-	COLOR = vec4(col, 1.0);
+	COLOR = vec4(col, 1.0) * COLOR;
 }

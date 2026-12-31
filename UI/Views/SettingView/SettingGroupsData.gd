@@ -813,7 +813,6 @@ static func get_setting_groups() -> Array:
 			},
 			{
 				"id": "play_background",
-				"advanced": true,
 				"name_en": "Play Background",
 				"name_zh": "游玩界面背景",
 				"description": "修改游玩界面背景",
@@ -947,6 +946,15 @@ static func get_setting_groups() -> Array:
 				"description": "修改谱面详情界面背景",
 				"type": "TYPE_BUTTON",
 				"on_click": "_popup_midi_background_adjust"
+			},
+			{
+				"id": "profile_background",
+				"advanced": true,
+				"name_en": "Profile Background",
+				"name_zh": "个人详情界面背景",
+				"description": "修改个人资料与排行榜界面背景",
+				"type": "TYPE_BUTTON",
+				"on_click": "_popup_profile_background_adjust"
 			},
 			{
 				"id": "setting_background",

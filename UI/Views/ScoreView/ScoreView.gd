@@ -678,24 +678,19 @@ func _play_enter_stages() -> void:
 		%LevelingProgressPanel.offset_transform_position = Vector2(-%LevelingProgressPanel.size.x, 0)
 
 	# 前置隐藏并放置到各自起始偏移，避免轮到它们之前已在目标位置显示
-	_place_staged_node(%Background, Vector2.ZERO, Vector2.ONE * 0.8)
 	_place_staged_node(%ScorePanel, Vector2(-100, 0), Vector2.ONE)
 	_place_staged_node(%BottomPanel, Vector2(0, 150), Vector2.ONE)
 	_place_staged_node(%RankText, Vector2(0, 150), Vector2.ONE)
 	_place_staged_node(%AccuracyText, Vector2(0, 100), Vector2.ONE)
 	_place_staged_node(%Chara, Vector2(0, 150), Vector2.ONE)
 
-	# 第 1 阶段：背景从 0.8 原地缩放淡入（外围按钮入场沿用原有逻辑）
-	ani.animate_fade_scale_in(%Background, Vector2.ONE * 0.8, 0.35, "sv_bg")
-	await get_tree().create_timer(0.35).timeout
-
-	# 第 2 阶段：Score 左滑、Bottom 上滑淡入；面板落位后判定卡片数字与比例条再生长一轮
+	# 第 1 阶段：Score 左滑、Bottom 上滑淡入；面板落位后判定卡片数字与比例条再生长一轮
 	ani.animate_fade_slide_in(%ScorePanel, Vector2(-100, 0), 0.4, "sv_score")
 	ani.animate_fade_slide_in(%BottomPanel, Vector2(0, 150), 0.4, "sv_bottom")
 	%StatsPanel.play_reveal()
 	await get_tree().create_timer(0.4).timeout
 
-	# 第 3 阶段：Rank / Accuracy / Chara 上滑淡入（Accuracy 时长略短）
+	# 第 2 阶段：Rank / Accuracy / Chara 上滑淡入（Accuracy 时长略短）
 	ani.animate_fade_slide_in(%RankText, Vector2(0, 150), 0.55, "sv_rank")
 	ani.animate_fade_slide_in(%Chara, Vector2(0, 150), 0.4, "sv_chara")
 	ani.animate_fade_slide_in(%AccuracyText, Vector2(0, 100), 0.3, "sv_acc")
