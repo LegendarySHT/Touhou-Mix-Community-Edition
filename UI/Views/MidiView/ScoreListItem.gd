@@ -23,6 +23,9 @@ var _avatar_gen: int = 0
 var _player_name: String = ""
 
 func _ready() -> void:
+	# 先同步按当前设计缩放设定基准尺寸，确保 VirtualList 建池时量到的行高就是缩放后的高度；
+	# 若等到 deferred 的 _update_scale 才改，行距会按缩放前高度排布，0.75x 等档位下相邻项会重叠
+	_apply_base_min_size()
 	resized.connect(_update_scale)
 	call_deferred("_update_scale")
 	if not I18n.language_changed.is_connected(_on_language_changed):
@@ -52,12 +55,19 @@ func apply_theme() -> void:
 	if %Name.has_method("refresh"):
 		%Name.call("refresh")
 
-## 根据当前面板宽度更新各子组件字号与尺寸
-func _update_scale() -> void:
+## 按当前设计缩放设定行的基准最小尺寸（高/宽随 UI 缩放档位变化）
+func _apply_base_min_size() -> void:
 	if not is_inside_tree():
 		return
 	var k := ThemeMGR.get_design_scale(get_viewport_rect().size)
 	custom_minimum_size = Vector2(500.0 * k, 130.0 * k)
+
+## 根据当前面板宽度更新各子组件字号与尺寸
+func _update_scale() -> void:
+	if not is_inside_tree():
+		return
+	_apply_base_min_size()
+	var k := ThemeMGR.get_design_scale(get_viewport_rect().size)
 	var sc := _compute_scale(size.x / k) * k
 	var hbox := get_node("HBox") as Control
 	hbox.offset_left = 12.0 * k
