@@ -28,6 +28,7 @@ using System.Text.Json.Nodes;
 public partial class ChartDb : Node
 {
     public const int SchemaVersion = 4;
+    private const string NameGroupDedupMigrationKey = "name_group_dedup_v2";
 
     private LiteDatabase _db;
     private ILiteCollection<BsonDocument> _charts;
@@ -131,6 +132,16 @@ public partial class ChartDb : Node
                     MigrateRuntimeKeys();
                     // 修复旧版元数据刷新写入空 album/song ID 后落入 __unknown 分组的记录
                     RepairEmptyGroupIds();
+                    // 一次性迁移：同名专辑（如旧版按名称合成 ID 与服务端真实 ID）合并到同一 album_id
+                    if (_meta.FindById(NameGroupDedupMigrationKey) == null)
+                    {
+                        RebuildAlbumsSongs(false);
+                        _meta.Upsert(new BsonDocument
+                        {
+                            ["_id"] = NameGroupDedupMigrationKey,
+                            ["version"] = 1,
+                        });
+                    }
                     _isOpen = true;
                     ThreadSafeLog.Print($"[ChartDb] 已打开, charts={CountCharts()} albums={CountAlbums()} songs={CountSongs()}");
                     // 主线程解析 res:// zstd 路径；Opencc 静态构造强制从 BaseDirectory/dicts/ 加载默认词典，
@@ -866,12 +877,39 @@ public partial class ChartDb : Node
     /// </summary>
     private bool CanAppendAggregates(List<BsonDocument> docs)
     {
+        var batchAlbumIdsByName = new Dictionary<string, string>(StringComparer.Ordinal);
+        var batchSongIdsByKey = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var doc in docs)
         {
             var albumId = BsonConvert.GetStr(doc, "album_id");
             var songId = BsonConvert.GetStr(doc, "song_id");
             if (IsOrphanChart(albumId, songId)) return false;
             if (!doc.ContainsKey("_id")) return false;
+            var albumName = GetAlbumName(doc);
+            if (!string.IsNullOrEmpty(albumName))
+            {
+                if (batchAlbumIdsByName.TryGetValue(albumName, out var batchAlbumId) && batchAlbumId != albumId)
+                    return false;
+                batchAlbumIdsByName[albumName] = albumId;
+                // 已存在同名但不同 ID 的专辑 → 需要整表重建以合并
+                if (_charts.FindOne(Query.And(
+                        Query.EQ("album_name", albumName), Query.Not("album_id", albumId))) != null)
+                    return false;
+            }
+            var songName = GetSongName(doc);
+            if (!string.IsNullOrEmpty(songName))
+            {
+                var key = AlbumSongKey(albumId, songName);
+                if (batchSongIdsByKey.TryGetValue(key, out var batchSongId) && batchSongId != songId)
+                    return false;
+                batchSongIdsByKey[key] = songId;
+                // 同一专辑内同名歌曲不同 ID → 需要整表重建以合并（不同专辑的同名曲各自保留）
+                if (_charts.FindOne(Query.And(
+                        Query.EQ("album_id", albumId),
+                        Query.EQ("song_name", songName),
+                        Query.Not("song_id", songId))) != null)
+                    return false;
+            }
         }
         return true;
     }
@@ -2977,6 +3015,113 @@ public partial class ChartDb : Node
     /// 另附聚合字段（song_ids/midi_ids/total_midi_count/earliest_uploaded_date）。
     /// 孤儿（缺 album 或 song）归入 __unknown_album__ / __unknown_song__。
     /// </summary>
+    private static string GetAlbumName(BsonDocument doc)
+    {
+        if (doc.TryGetValue("album", out var albumV) && albumV.IsDocument)
+        {
+            var name = BsonConvert.GetStr(albumV.AsDocument, "name");
+            if (!string.IsNullOrEmpty(name)) return name;
+        }
+        return BsonConvert.GetStr(doc, "album_name");
+    }
+
+    private static string GetSongName(BsonDocument doc)
+    {
+        if (doc.TryGetValue("song", out var songV) && songV.IsDocument)
+        {
+            var name = BsonConvert.GetStr(songV.AsDocument, "name");
+            if (!string.IsNullOrEmpty(name)) return name;
+        }
+        return BsonConvert.GetStr(doc, "song_name");
+    }
+
+    private static string AlbumSongKey(string albumId, string songName)
+        => albumId + "\u0001" + songName;
+
+    private static bool IsSyntheticGroupId(string id, string prefix)
+        => id.StartsWith(prefix, StringComparison.Ordinal);
+
+    /// <summary>同组同名选主 ID：真实服务端 ID 优先于本地合成 ID，其次出现谱面数多者，最后按字典序保证稳定。</summary>
+    private static string PickCanonicalGroupId(Dictionary<string, int> counts, string syntheticPrefix)
+    {
+        string best = null;
+        int bestCount = -1;
+        bool bestSynthetic = true;
+        foreach (var id in counts.Keys.OrderBy(k => k, StringComparer.Ordinal))
+        {
+            bool synthetic = IsSyntheticGroupId(id, syntheticPrefix);
+            int count = counts[id];
+            if (best == null
+                || (bestSynthetic && !synthetic)
+                || (bestSynthetic == synthetic && count > bestCount))
+            {
+                best = id;
+                bestCount = count;
+                bestSynthetic = synthetic;
+            }
+        }
+        return best;
+    }
+
+    /// <summary>按专辑名分组，对同名多 ID 的专辑给出规范 album_id；仅包含需要合并的名称。</summary>
+    private static Dictionary<string, string> BuildAlbumCanonicalMap(List<BsonDocument> docs)
+    {
+        var idsByName = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);
+        foreach (var doc in docs)
+        {
+            var albumId = BsonConvert.GetStr(doc, "album_id");
+            var songId = BsonConvert.GetStr(doc, "song_id");
+            if (IsOrphanChart(albumId, songId)) continue;
+            var albumName = GetAlbumName(doc);
+            if (string.IsNullOrEmpty(albumName)) continue;
+            if (!idsByName.TryGetValue(albumName, out var counts))
+            {
+                counts = new Dictionary<string, int>(StringComparer.Ordinal);
+                idsByName[albumName] = counts;
+            }
+            counts[albumId] = counts.TryGetValue(albumId, out var c) ? c + 1 : 1;
+        }
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var kv in idsByName)
+        {
+            if (kv.Value.Count <= 1) continue;
+            var canonical = PickCanonicalGroupId(kv.Value, "album_");
+            if (!string.IsNullOrEmpty(canonical))
+                result[kv.Key] = canonical;
+        }
+        return result;
+    }
+
+    /// <summary>按 (album_id, 歌曲名) 分组，对同一专辑内同名多 ID 的歌曲给出规范 song_id；仅包含需要合并的键。</summary>
+    private static Dictionary<string, string> BuildSongCanonicalMap(List<BsonDocument> docs)
+    {
+        var idsByKey = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);
+        foreach (var doc in docs)
+        {
+            var albumId = BsonConvert.GetStr(doc, "album_id");
+            var songId = BsonConvert.GetStr(doc, "song_id");
+            if (IsOrphanChart(albumId, songId)) continue;
+            var songName = GetSongName(doc);
+            if (string.IsNullOrEmpty(songName)) continue;
+            var key = AlbumSongKey(albumId, songName);
+            if (!idsByKey.TryGetValue(key, out var counts))
+            {
+                counts = new Dictionary<string, int>(StringComparer.Ordinal);
+                idsByKey[key] = counts;
+            }
+            counts[songId] = counts.TryGetValue(songId, out var c) ? c + 1 : 1;
+        }
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var kv in idsByKey)
+        {
+            if (kv.Value.Count <= 1) continue;
+            var canonical = PickCanonicalGroupId(kv.Value, "song_");
+            if (!string.IsNullOrEmpty(canonical))
+                result[kv.Key] = canonical;
+        }
+        return result;
+    }
+
     private void RebuildAlbumsSongs(bool prewarm = true)
     {
         // 图表变更 → 规范化搜索副本缓存失效（song_name/author_name 可能被孤儿归组改写）
@@ -2986,6 +3131,48 @@ public partial class ChartDb : Node
         var songs = new Dictionary<string, BsonDocument>();
         // 两趟遍历共用一份快照：FindAll 每次都把全库反序列化成 BsonDocument，多扫一次就是成百毫秒
         var allDocs = _charts.FindAll().ToList();
+
+        // 同名专辑统一到同一个 album_id（真实服务端 ID 优先于本地合成 ID），改写谱面的 album_id
+        var canonicalAlbumIds = BuildAlbumCanonicalMap(allDocs);
+        var rewrittenChartDocs = new List<BsonDocument>();
+        if (canonicalAlbumIds.Count > 0)
+        {
+            foreach (var doc in allDocs)
+            {
+                var albumId = BsonConvert.GetStr(doc, "album_id");
+                var songId = BsonConvert.GetStr(doc, "song_id");
+                if (IsOrphanChart(albumId, songId)) continue;
+                var albumName = GetAlbumName(doc);
+                if (string.IsNullOrEmpty(albumName)) continue;
+                if (!canonicalAlbumIds.TryGetValue(albumName, out var canonicalId)) continue;
+                if (string.IsNullOrEmpty(canonicalId) || canonicalId == albumId) continue;
+                doc["album_id"] = canonicalId;
+                if (doc.TryGetValue("album", out var albumV) && albumV.IsDocument)
+                    albumV.AsDocument["_id"] = canonicalId;
+                rewrittenChartDocs.Add(doc);
+            }
+        }
+        // 同一专辑内同名歌曲统一到同一个 song_id（真实服务端 ID 优先于本地合成 ID）
+        var canonicalSongIds = BuildSongCanonicalMap(allDocs);
+        if (canonicalSongIds.Count > 0)
+        {
+            foreach (var doc in allDocs)
+            {
+                var albumId = BsonConvert.GetStr(doc, "album_id");
+                var songId = BsonConvert.GetStr(doc, "song_id");
+                if (IsOrphanChart(albumId, songId)) continue;
+                var songName = GetSongName(doc);
+                if (string.IsNullOrEmpty(songName)) continue;
+                if (!canonicalSongIds.TryGetValue(AlbumSongKey(albumId, songName), out var canonicalSongId))
+                    continue;
+                if (string.IsNullOrEmpty(canonicalSongId) || canonicalSongId == songId) continue;
+                doc["song_id"] = canonicalSongId;
+                if (doc.TryGetValue("song", out var songV) && songV.IsDocument)
+                    songV.AsDocument["_id"] = canonicalSongId;
+                if (!rewrittenChartDocs.Contains(doc))
+                    rewrittenChartDocs.Add(doc);
+            }
+        }
 
         foreach (var doc in allDocs)
         {
@@ -3007,6 +3194,18 @@ public partial class ChartDb : Node
                 }
                 albums[albumId] = a;
             }
+            else if (doc.TryGetValue("album", out var albumV2) && albumV2.IsDocument)
+            {
+                // 合并后的专辑补齐先遇到的谱面缺少的元数据
+                var ab = albumV2.AsDocument;
+                var existing = albums[albumId];
+                foreach (var key in new[] { "name", "abbr", "date", "description", "coverHash" })
+                {
+                    if (!string.IsNullOrEmpty(BsonConvert.GetStr(existing, key))) continue;
+                    var value = BsonConvert.GetStr(ab, key);
+                    if (!string.IsNullOrEmpty(value)) existing[key] = value;
+                }
+            }
             if (!songs.ContainsKey(songId))
             {
                 var s = new BsonDocument { ["_id"] = songId, ["album_id"] = albumId, ["albumId"] = albumId, ["midi_ids"] = new BsonArray(), ["name"] = "", ["nameEn"] = "", ["track"] = (long)0, ["description"] = "" };
@@ -3019,6 +3218,23 @@ public partial class ChartDb : Node
                     s["description"] = BsonConvert.GetStr(sb, "description");
                 }
                 songs[songId] = s;
+            }
+            else if (doc.TryGetValue("song", out var songV2) && songV2.IsDocument)
+            {
+                // 合并后的歌曲补齐先遇到的谱面缺少的元数据
+                var sb = songV2.AsDocument;
+                var existingSong = songs[songId];
+                foreach (var key in new[] { "name", "nameEn", "description" })
+                {
+                    if (!string.IsNullOrEmpty(BsonConvert.GetStr(existingSong, key))) continue;
+                    var value = BsonConvert.GetStr(sb, key);
+                    if (!string.IsNullOrEmpty(value)) existingSong[key] = value;
+                }
+                if (BsonConvert.GetLong(existingSong, "track") == 0)
+                {
+                    var track = BsonConvert.GetLong(sb, "track");
+                    if (track != 0) existingSong["track"] = track;
+                }
             }
 
             var albumDoc = albums[albumId];
@@ -3094,6 +3310,8 @@ public partial class ChartDb : Node
         _db.BeginTrans();
         try
         {
+            foreach (var doc in rewrittenChartDocs)
+                _charts.Update(doc);
             foreach (var kv in albums)
                 _albums.Upsert(kv.Value);
             foreach (var kv in songs)
