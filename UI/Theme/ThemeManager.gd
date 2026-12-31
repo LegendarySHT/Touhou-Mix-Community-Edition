@@ -2025,6 +2025,16 @@ func _refresh_popup_variants(thm: Theme) -> void:
 	_recolor_theme_item(thm, "PopupLineEdit", "caret_color", at)
 	_recolor_theme_item(thm, "PopupLineEdit", "selection_color", Color(af.r, af.g, af.b, 0.28))
 
+	var pte_readonly := _glass_input_box_colors("read_only", light, af)
+	_recolor_theme_box(thm, "PopupTextEdit", "normal", le_normal[0], le_normal[1], zero)
+	_recolor_theme_box(thm, "PopupTextEdit", "read_only", pte_readonly[0], pte_readonly[1], zero)
+	_recolor_theme_box(thm, "PopupTextEdit", "focus", le_focus[0], le_focus[1], zero)
+	_recolor_theme_item(thm, "PopupTextEdit", "font_color", gp)
+	_recolor_theme_item(thm, "PopupTextEdit", "font_placeholder_color", gd)
+	_recolor_theme_item(thm, "PopupTextEdit", "font_readonly_color", gd)
+	_recolor_theme_item(thm, "PopupTextEdit", "caret_color", at)
+	_recolor_theme_item(thm, "PopupTextEdit", "selection_color", Color(af.r, af.g, af.b, 0.28))
+
 	_recolor_theme_box(thm, "PopupOptionButton", "normal", le_normal[0], le_normal[1], zero)
 	_recolor_theme_box(thm, "PopupOptionButton", "hover", Color(1, 1, 1, 0.56) if light else Color(1, 1, 1, 0.11), af, zero)
 	_recolor_theme_box(thm, "PopupOptionButton", "pressed", Color(af.r, af.g, af.b, 0.18 if light else 0.22), af, zero)

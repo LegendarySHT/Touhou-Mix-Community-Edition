@@ -1569,6 +1569,7 @@ custom_minimum_size = Vector2(0, 150)
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
+theme_type_variation = &"PopupTextEdit"
 placeholder_text = "还没有填写简介..."
 wrap_mode = 1
 tab_input_mode = false

@@ -413,6 +413,12 @@ func _apply_glass_panels() -> void:
 	]
 	var history_stats: Node = %HistoryPanel.get_node("TopBar/HistoryStatsPanel")
 	entries.append([history_stats, "card"])
+	var profile_root: Node = %PageContent.get_node("Profile")
+	var display_desc_card := _find_descendant_named(profile_root, "DescCard")
+	if display_desc_card == null:
+		GLogger.error("个人页简介卡片缺失", "ProfileView")
+	else:
+		entries.append([display_desc_card, "card"])
 	var edit_root: Node = %PageContent.get_node("Edit")
 	for card_name in ["AvatarCard", "NicknameCard", "DescCard", "PasswordCard", "DraftCard"]:
 		var card := _find_descendant_named(edit_root, card_name)
