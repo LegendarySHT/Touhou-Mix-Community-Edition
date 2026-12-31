@@ -121,6 +121,8 @@ var _song_vlist: VirtualListLib = null
 var _dl_vlist: VirtualListLib = null
 var _bind_animate: bool = false
 var _dl_last_count: int = -1
+## 首次进入的首屏加载已推迟到入场空档执行（见 _play_enter）
+var _initial_load_pending: bool = false
 
 # 皮肤 / 特效 / 音源页的滚动容器与列表内容，下标与 Tab 一致
 var _category_scrolls: Array[ScrollContainer] = []
@@ -162,7 +164,8 @@ func _on_view_ready() -> void:
 	_setup_song_vlist()
 	_apply_sort_icons()
 	_select_tab(Tab.SONGS, true)
-	_load_songs()
+	# 首屏列表等旧页退场动画结束后在入场前再加载，避免点击瞬间卡住转场
+	_initial_load_pending = true
 
 	UiStatMGR.state_changed.connect(_on_state_changed)
 	if ServiceHub.fs:
@@ -182,6 +185,10 @@ func _play_exit() -> Tween:
 
 ## 入场：顶栏下滑入、底栏上滑入，整页淡入
 func _play_enter() -> Tween:
+	# 首次进入：旧页退场已完成，此时同步加载首屏列表，避免阻塞转场动画起步
+	if _initial_load_pending:
+		_initial_load_pending = false
+		_load_songs()
 	var top_bar := %TopBar
 	top_bar.offset_transform_position = AniMGR.design_offset(Vector2(0, -500))
 	AniMGR.animate_offset_back(top_bar, 0.25, "top_bar_in")
@@ -478,6 +485,9 @@ func _setup_song_vlist() -> void:
 	_song_vlist.on_row_ready = _on_card_ready
 	_song_vlist.on_row_bind = _bind_song_card
 	_song_vlist.setup(%SongsScroll, %SongsListContent, SONG_CARD_SCENE)
+	# 列数/间距已在 setup 前配好，记录签名避免首次 _apply_layout 再 remeasure 重建一次池
+	var m := _card_grid_metrics()
+	_card_layout_sig = "%d|%s" % [int(m["columns"]), str(get_viewport_rect().size.x)]
 
 
 func _load_songs() -> void:
