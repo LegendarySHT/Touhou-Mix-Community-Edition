@@ -880,6 +880,10 @@ func get_preroll_required_remaining_ms() -> float:
 
 func start_session_keys(keys: Array, start_index: int = 0) -> void:
 	MeltySynth.start_session_keys(keys, start_index)
+
+func refresh_user_playlist_from_keys(keys: Array) -> bool:
+	return MeltySynth.refresh_user_playlist_from_keys(keys)
+
 func set_repeat_mode(mode: int) -> void:
 	MeltySynth.set_repeat_mode(mode)
 func cycle_repeat_mode() -> void:

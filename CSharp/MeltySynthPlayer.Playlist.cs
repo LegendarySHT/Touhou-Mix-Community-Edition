@@ -91,6 +91,67 @@ public partial class MeltySynthPlayer
 		set_playlist_keys(keys, startIndex);
 	}
 
+	/// <summary>用外部来源（如收藏夹）的最新内容整表刷新用户播放列表。
+	/// 保留来源关联，不走用户手动编辑的解除逻辑；排列与整表替换一次提交，只发一次列表变更信号。
+	/// 当前曲若被移出列表且正在播放，则切到列表中的有效项（空列表则停止）。</summary>
+	public bool refresh_user_playlist_from_keys(Godot.Collections.Array keys)
+	{
+		var core = MidiCore.Instance;
+		if (core == null || !core.EnsureLoaded())
+		{
+			return false;
+		}
+		string currentKey = _currentKey;
+		bool hadCurrent = !string.IsNullOrEmpty(currentKey) && core.IndexOf(currentKey) >= 0;
+		bool wasActive = playing || _paused;
+
+		var ordered = new List<string>();
+		foreach (var item in keys)
+		{
+			var s = item.AsString();
+			if (!string.IsNullOrEmpty(s))
+			{
+				ordered.Add(s);
+			}
+		}
+		// 先算出最终排列，再一次锁内提交，避免后台线程读到中间态
+		var finalOrder = new List<string>(ordered);
+		_seqOrder.Clear();
+		_seqOrder.AddRange(ordered);
+		_shufOrder.Clear();
+		if (core.GetRepeatMode() == MidiCore.REPEAT_SHUFFLE && finalOrder.Count > 0)
+		{
+			ShuffleInPlace(finalOrder);
+			_shufOrder.AddRange(finalOrder);
+		}
+		int curIdx = string.IsNullOrEmpty(currentKey) ? -1 : finalOrder.IndexOf(currentKey);
+
+		core.SetPersistEnabled(true);
+		core.SetSessionSingle(false);
+		_sessionLoopFile = true;
+		var arr = new Godot.Collections.Array();
+		foreach (var k in finalOrder)
+		{
+			arr.Add(k);
+		}
+		core.SetKeys(arr, curIdx >= 0 ? curIdx : 0);
+		EmitSignal(SignalName.playlist_changed);
+
+		bool hasCurrent = !string.IsNullOrEmpty(currentKey) && core.IndexOf(currentKey) >= 0;
+		if (hadCurrent && !hasCurrent && wasActive)
+		{
+			if (core.GetCount() == 0)
+			{
+				stop_transport();
+			}
+			else
+			{
+				play_index(core.GetIndex());
+			}
+		}
+		return true;
+	}
+
 	public bool adopt_single_into_playlist()
 	{
 		var core = MidiCore.Instance;
@@ -414,6 +475,17 @@ public partial class MeltySynthPlayer
 		return true;
 	}
 
+	/// <summary>原地洗牌（Fisher-Yates）。</summary>
+	private void ShuffleInPlace(List<string> keys)
+	{
+		var rng = new Random((int)(Time.GetTicksUsec() ^ (ulong)GetInstanceId()));
+		for (int i = keys.Count - 1; i > 0; i--)
+		{
+			int j = rng.Next(i + 1);
+			(keys[i], keys[j]) = (keys[j], keys[i]);
+		}
+	}
+
 	private void BecomeShuffled()
 	{
 		var core = MidiCore.Instance;
@@ -432,12 +504,7 @@ public partial class MeltySynthPlayer
 		{
 			keys.Add(k);
 		}
-		var rng = new Random((int)(Time.GetTicksUsec() ^ (ulong)GetInstanceId()));
-		for (int i = keys.Count - 1; i > 0; i--)
-		{
-			int j = rng.Next(i + 1);
-			(keys[i], keys[j]) = (keys[j], keys[i]);
-		}
+		ShuffleInPlace(keys);
 		_shufOrder.Clear();
 		_shufOrder.AddRange(keys);
 		int idx = keys.IndexOf(cur);

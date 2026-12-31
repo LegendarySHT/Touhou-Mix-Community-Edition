@@ -59,9 +59,39 @@ func _on_view_ready() -> void:
 		%VocalVolSlider.set_block_signals(false)
 
 	_apply_stage_mode()
+	# 收藏夹内容变化时，若当前播放列表来源于该收藏夹则同步刷新
+	if not EvtBus.favorites_loaded.is_connected(_refresh_playlist_from_source_favorite_if_active):
+		EvtBus.favorites_loaded.connect(_refresh_playlist_from_source_favorite_if_active)
+	if not EvtBus.favorites_updated.is_connected(_refresh_playlist_from_source_favorite_if_active):
+		EvtBus.favorites_updated.connect(_refresh_playlist_from_source_favorite_if_active)
+	if not EvtBus.favorite_midi_changed.is_connected(_on_favorite_midi_changed):
+		EvtBus.favorite_midi_changed.connect(_on_favorite_midi_changed)
+	if not EvtBus.favorite_list_deleted.is_connected(_on_favorite_list_deleted):
+		EvtBus.favorite_list_deleted.connect(_on_favorite_list_deleted)
+	# 扫描/校验完成后补一次刷新（进入页面时索引可能尚未就绪）
+	var fsm := ServiceHub.fs
+	if fsm != null and not fsm.resources_ready.is_connected(_on_resources_ready_for_favorite_refresh):
+		fsm.resources_ready.connect(_on_resources_ready_for_favorite_refresh)
+	if not EvtBus.charts_cache_validated.is_connected(_on_charts_validated_for_favorite_refresh):
+		EvtBus.charts_cache_validated.connect(_on_charts_validated_for_favorite_refresh)
 	# 懒加载视图的 _ready 可能晚于 state_changed，两处都调 _activate_page（幂等）
 	if UiStatMGR.current_state == WORK_STATE:
 		_activate_page()
+
+func _on_view_exit() -> void:
+	if EvtBus.favorites_loaded.is_connected(_refresh_playlist_from_source_favorite_if_active):
+		EvtBus.favorites_loaded.disconnect(_refresh_playlist_from_source_favorite_if_active)
+	if EvtBus.favorites_updated.is_connected(_refresh_playlist_from_source_favorite_if_active):
+		EvtBus.favorites_updated.disconnect(_refresh_playlist_from_source_favorite_if_active)
+	if EvtBus.favorite_midi_changed.is_connected(_on_favorite_midi_changed):
+		EvtBus.favorite_midi_changed.disconnect(_on_favorite_midi_changed)
+	if EvtBus.favorite_list_deleted.is_connected(_on_favorite_list_deleted):
+		EvtBus.favorite_list_deleted.disconnect(_on_favorite_list_deleted)
+	var fsm := ServiceHub.fs
+	if fsm != null and fsm.resources_ready.is_connected(_on_resources_ready_for_favorite_refresh):
+		fsm.resources_ready.disconnect(_on_resources_ready_for_favorite_refresh)
+	if EvtBus.charts_cache_validated.is_connected(_on_charts_validated_for_favorite_refresh):
+		EvtBus.charts_cache_validated.disconnect(_on_charts_validated_for_favorite_refresh)
 
 func _on_language_changed(_language_index: int) -> void:
 	if is_inside_tree():
@@ -271,6 +301,8 @@ func _ensure_playing(mgr) -> void:
 	# 正常通道（演奏/试听/媒体播种）只写单曲槽、不碰 A，所以这里必须自己确保 A 可用；
 	# 为此本页的播放动作天然就是"开始播放 A"，与用户从 TrackView 试听过来不冲突。
 	mgr.ensure_user_playlist()
+	# 播放列表来源于收藏夹时，按收藏夹最新内容重同步，避免沿用旧列表
+	_refresh_playlist_from_source_favorite(mgr)
 	# 本页 = 用户播放列表(A)会话：显式清掉可能残留的单曲槽标记，
 	# 否则 A 有内容也会被当作单曲槽而"播完不推进"
 	mgr.begin_user_session()
@@ -290,6 +322,68 @@ func _ensure_playing(mgr) -> void:
 		return
 	# restore 已把索引对准 saved 位置；已恢复列表则从当前索引续播
 	mgr.play_playlist_index(mgr.playlist_index)
+
+
+## 进入本页或收藏夹变化时，若播放列表关联了收藏夹，则用收藏夹当前内容刷新列表
+func _refresh_playlist_from_source_favorite_if_active() -> void:
+	if UiStatMGR.current_state != WORK_STATE:
+		return
+	var mgr := ServiceHub.playback
+	if mgr != null:
+		_refresh_playlist_from_source_favorite(mgr)
+
+func _on_favorite_midi_changed(favorite_id: String, _midi_id: String, _added: bool) -> void:
+	if favorite_id != String(MidiCore.GetSourceFavId()):
+		return
+	_refresh_playlist_from_source_favorite_if_active()
+
+func _on_favorite_list_deleted(favorite_id: String) -> void:
+	if favorite_id != String(MidiCore.GetSourceFavId()):
+		return
+	_refresh_playlist_from_source_favorite_if_active()
+
+func _on_resources_ready_for_favorite_refresh() -> void:
+	_refresh_playlist_from_source_favorite_if_active()
+
+func _on_charts_validated_for_favorite_refresh(_changed: bool) -> void:
+	_refresh_playlist_from_source_favorite_if_active()
+
+func _refresh_playlist_from_source_favorite(mgr) -> void:
+	var fav_id: String = String(MidiCore.GetSourceFavId())
+	if fav_id.is_empty():
+		return
+	var fav_mgr := ServiceHub.favorite
+	if fav_mgr == null:
+		GLogger.warning("收藏夹管理器未就绪，跳过收藏夹播放列表刷新 fav_id=%s" % fav_id, "MusicPlayerView")
+		return
+	if fav_mgr.get_favorite(fav_id) == null:
+		# 源收藏夹已被删除：解除关联并落盘，保留现有播放列表
+		if not MidiCore.ClearSourceFavIdAndSave():
+			GLogger.warning("源收藏夹已删除，但解除关联未能落盘 fav_id=%s" % fav_id, "MusicPlayerView")
+		return
+	var fsm := ServiceHub.fs
+	if not ChartDB.IsOpen() or fsm == null or not fsm.resources_scanned or fsm.charts_index.is_empty():
+		# 索引尚未就绪：资源扫描/校验完成后经 resources_ready / charts_cache_validated 重试
+		GLogger.debug("谱面索引未就绪，收藏夹播放列表刷新延后 fav_id=%s" % fav_id, "MusicPlayerView")
+		return
+	var keys: Array = fav_mgr.get_chart_keys_of_favorite(fav_id)
+	if _same_playlist_keys(keys, mgr.playlist_keys()):
+		return
+	if not mgr.refresh_user_playlist_from_keys(keys):
+		GLogger.warning("按收藏夹刷新播放列表失败 fav_id=%s" % fav_id, "MusicPlayerView")
+
+## 比较两份播放列表内容（忽略顺序，收藏夹按加入顺序存储而持久化列表为规范序）
+func _same_playlist_keys(a: Array, b: Array) -> bool:
+	if a.size() != b.size():
+		return false
+	var sorted_a: Array = a.duplicate()
+	var sorted_b: Array = b.duplicate()
+	sorted_a.sort()
+	sorted_b.sort()
+	for i in sorted_a.size():
+		if str(sorted_a[i]) != str(sorted_b[i]):
+			return false
+	return true
 
 
 # ── 舞台 ──────────────────────────────────────────────

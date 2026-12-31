@@ -846,7 +846,14 @@ public partial class MeltySynthPlayer
 
 	public void clear_playlist()
 	{
-		MidiCore.Instance?.ClearAll();
+		var core = MidiCore.Instance;
+		if (core != null)
+		{
+			// 清空是用户显式编辑：启用持久化，ClearAll 同时解除收藏夹来源关联
+			core.SetPersistEnabled(true);
+			core.ClearAll();
+			EmitSignal(SignalName.playlist_user_edited);
+		}
 		EmitSignal(SignalName.playlist_changed);
 	}
 

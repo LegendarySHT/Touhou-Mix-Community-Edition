@@ -458,6 +458,7 @@ public partial class MidiCore : Node
             PrepareForMutation();
             _keys.Clear();
             _index = -1;
+            _source_fav_id = "";
             Save();
             PublishSnapshot();
         }
@@ -622,6 +623,27 @@ public partial class MidiCore : Node
     public string GetSourceFavId()
     {
         lock (_playlistLock) return _source_fav_id;
+    }
+
+    /// <summary>解除源收藏夹关联并落盘。列表尚未加载成功（DB 未就绪）时不改动内存，
+    /// 避免之后 EnsureLoaded 读盘把旧关联带回来；此时返回 false 由调用方告警。</summary>
+    public bool ClearSourceFavIdAndSave()
+    {
+        lock (_playlistLock)
+        {
+            if (!_loaded && !EnsureLoaded())
+            {
+                return false;
+            }
+            _source_fav_id = "";
+            if (!DbReady())
+            {
+                return false;
+            }
+            _persist_enabled = true;
+            Save();
+            return true;
+        }
     }
 
     // ── 运行时配置权威（chart_runtime） ─────────────────────────

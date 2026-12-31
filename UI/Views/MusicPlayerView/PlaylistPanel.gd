@@ -397,7 +397,8 @@ func _rebuild_fav_select() -> void:
 			%FavSelectBtn.select(i)
 			return
 	# 源歌单已被删除：下拉会停在「未选择歌单」，同步解除关联，避免显示与状态不一致
-	MidiCore.SetSourceFavId("")
+	if not MidiCore.ClearSourceFavIdAndSave():
+		GLogger.warning("源歌单已删除但解除关联未能落盘 fav_id=%s" % src, "PlaylistPanel")
 	%FavSelectBtn.select(0)
 
 ## 收藏夹 → 规范键数组（收藏夹按 chart_id/chart_key 存储，与列表 key 同源）
@@ -405,10 +406,7 @@ func _keys_of_favorite(fav_id: String) -> Array:
 	var fav_mgr := ServiceHub.favorite
 	if fav_mgr == null:
 		return []
-	var out: Array = []
-	for m in fav_mgr.get_midis_of_favorite(fav_id):
-		out.append(fav_mgr.chart_id_of(m))
-	return out
+	return fav_mgr.get_chart_keys_of_favorite(fav_id)
 
 func _on_fav_select_selected(idx: int) -> void:
 	var fav_id := str(%FavSelectBtn.get_item_metadata(idx))
@@ -416,8 +414,9 @@ func _on_fav_select_selected(idx: int) -> void:
 	if mgr == null:
 		return
 	if fav_id.is_empty():
-		# 「未选择歌单」：只解除关联，不动列表内容
-		MidiCore.SetSourceFavId("")
+		# 「未选择歌单」：解除关联并落盘，不动列表内容
+		if not MidiCore.ClearSourceFavIdAndSave():
+			GLogger.warning("解除歌单关联未能落盘", "PlaylistPanel")
 		return
 	# 选中收藏夹 = 用它整表替换当前播放列表（空收藏夹即替换为空列表）
 	# 直接用 keys 开会话，免去把整表水合成 MidiData（省内存）

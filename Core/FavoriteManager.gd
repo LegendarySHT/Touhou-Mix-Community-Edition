@@ -271,6 +271,31 @@ func get_midis_of_favorite(fav_id: String) -> Array[MidiData]:
 	return result
 
 
+## 收藏夹 midi_ids → 规范 chart_key 数组（不水合 MidiData；失效条目跳过，保持收藏顺序）
+func get_chart_keys_of_favorite(fav_id: String) -> Array[String]:
+	var out: Array[String] = []
+	var fav := get_favorite(fav_id)
+	if fav == null:
+		return out
+	var fsm := ServiceHub.fs
+	var seen := {}
+	for raw_id in fav.midi_ids:
+		if raw_id.is_empty():
+			continue
+		var key := ""
+		if fsm != null:
+			var lookup := fsm.lookup_chart(raw_id)
+			if not lookup.is_empty():
+				key = String(lookup["folder_name"])
+		if key.is_empty() and ChartDB.IsOpen():
+			key = String(ChartDB.LookupChartKey(raw_id))
+		if key.is_empty() or seen.has(key):
+			continue
+		seen[key] = true
+		out.append(key)
+	return out
+
+
 # ========== 内部工具 ==========
 
 ## MidiData → 收藏条目 id（规范键 folder_name 优先，其次 file_hash，最后 id，TMX-020）
