@@ -205,7 +205,8 @@ func _on_view_ready() -> void:
 		get_viewport().size_changed.connect(_apply_overlay_design_scale)
 	_apply_overlay_design_scale()
 	_apply_overlay_design_scale.call_deferred()
-	if not get_window().focus_exited.is_connected(_on_window_focus_exited):
+	# 窗口焦点变化仅在移动端作为切后台处理；桌面端窗口失焦不代表音频被打断，不据此暂停
+	if _uses_window_focus_pause() and not get_window().focus_exited.is_connected(_on_window_focus_exited):
 		get_window().focus_exited.connect(_on_window_focus_exited)
 
 	EvtBus.start_game_with.connect(_prepare_game)
@@ -295,7 +296,9 @@ func _apply_overlay_design_scale() -> void:
 		ThemeMGR.apply_design_canvas(_replay_bar_root, vp)
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+	if what == NOTIFICATION_APPLICATION_PAUSED:
+		_auto_pause_on_background("app_notification_%d" % what)
+	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT and _uses_window_focus_pause():
 		_auto_pause_on_background("app_notification_%d" % what)
 
 var current_time: float = 0
@@ -580,6 +583,12 @@ func _on_state_changed(_oldState: UIStateManager.UIState, state: UIStateManager.
 	if enable:
 		# 每次重新进入打歌页都允许再次退出（同一节点会跨局复用）
 		_is_quitting = false
+		# 重新进入打歌页时判定演奏模式（设置页可能改过配置，蓝牙输出下需再次自动关闭）
+		if not _replay_active and _oldState != UIStateManager.UIState.NONE:
+			var prev_mode := play_mode
+			_load_play_mode_setting()
+			if play_mode != prev_mode:
+				_apply_play_mode_transition()
 		# 从设置界面切回时，背景配置可能已变更，重新应用 play 背景（含 cover 模式烘焙）
 		if _oldState == UIStateManager.UIState.SETTINGS_VIEW and current_midi != null:
 			bg.set_cover(ServiceHub.fs.get_cover_by_midiData(current_midi), _midi_key(current_midi))
@@ -626,24 +635,21 @@ func _on_config_changed(key: String, value: Variant) -> void:
 	if key == "performing_mode":
 		if _replay_active:
 			return
-		var new_mode = int(value) == 1
+		var prev_mode := play_mode
+		play_mode = int(value) == 1
+		_apply_bluetooth_auto_disable()
+		if play_mode != prev_mode:
+			_apply_play_mode_transition()
+		return
 
-		# 只在值实际改变时处理
-		if new_mode == play_mode:
+	if key == "bt_auto_disable_performing_mode":
+		if _replay_active:
 			return
-
-		play_mode = new_mode
-		
-		if play_mode:
-			# 演奏模式开启：重新应用手动控制notes标记（数据在 C# 端，经访问器读取）
-			if playback_mgr and key_sequence_mgr != null and key_sequence_mgr.seq_count() > 0:
-				playback_mgr.set_manual_control_from_core(key_sequence_mgr)
-				GLogger.debug("演奏模式开启，重新应用手动控制音符 (%d)" % key_sequence_mgr.manual_count(), "PlayView")
-		else:
-			# 演奏模式关闭：清除手动控制notes标记，恢复全自动播放
-			if playback_mgr:
-				playback_mgr.clear_manual_control_notes()
-				GLogger.debug("演奏模式关闭，已清除手动控制音符", "PlayView")
+		var prev_mode := play_mode
+		_load_play_mode_setting()
+		if play_mode != prev_mode:
+			_apply_play_mode_transition()
+		return
 
 
 func _load_note_skin_setting() -> void:
@@ -850,7 +856,13 @@ func _on_hud_editor_closed() -> void:
 		if not UiStatMGR.go_back():
 			GLogger.warning("HUD 编辑结束但无历史可退，停留在打歌页", "PlayView")
 
+## 窗口焦点变化是否作为暂停条件：仅移动端；桌面端仅由音频焦点/设备与系统暂停驱动
+func _uses_window_focus_pause() -> bool:
+	return OS.has_feature("mobile")
+
 func _on_window_focus_exited() -> void:
+	if not _uses_window_focus_pause():
+		return
 	_auto_pause_on_background("window_focus_exited")
 
 func _auto_pause_on_background(reason: String) -> bool:
@@ -1180,9 +1192,8 @@ func _prepare_game(midi:MidiData = current_midi) -> void:
 	# 判据是"所有权"而非"页面可见" —— 后台播放时页面可以不可见却仍归它管，反之亦然。
 	playback_mgr.claim_session(self)
 
-	# 新增：从配置读取演奏模式
-	var performing_mode = ServiceHub.config.get_int("performing_mode")
-	play_mode = (performing_mode == 1)
+	# 从配置加载演奏模式设置（含蓝牙输出自动关闭判定）
+	_load_play_mode_setting()
 
 	# 新增：连接配置变更信号
 	if not EvtBus.config_changed.is_connected(_on_config_changed):
@@ -1604,12 +1615,38 @@ func _reinit_lane_display() -> void:
 func _load_play_mode_setting() -> void:
 	var performing_mode = ServiceHub.config.get_int("performing_mode")
 	play_mode = (performing_mode == 1)
-	# 蓝牙输出时自动关闭演奏模式（高延迟下演奏手感不佳）；
-	# 仅当局会话生效（不覆写全局 performing_mode 配置），玩家可在游戏中手动重开
-	if play_mode and ServiceHub.audioBt.is_bluetooth_output() \
-			and ServiceHub.config.get_int("bt_auto_disable_performing_mode") == 1:
-		play_mode = false
-		GLogger.info("检测到蓝牙音频输出，本次会话自动关闭演奏模式", "PlayView")
+	_apply_bluetooth_auto_disable()
+
+## 蓝牙输出时自动关闭演奏模式（高延迟下演奏手感不佳）；
+## 仅本次会话生效（不覆写全局 performing_mode 配置）
+func _apply_bluetooth_auto_disable() -> bool:
+	if not play_mode:
+		return false
+	if ServiceHub.config.get_int("bt_auto_disable_performing_mode") != 1:
+		return false
+	var audio_bt := ServiceHub.audioBt
+	if audio_bt == null:
+		GLogger.warning("蓝牙音频输出检测器未就绪，无法判断是否自动关闭演奏模式", "PlayView")
+		return false
+	if not audio_bt.is_bluetooth_output(true):
+		return false
+	play_mode = false
+	GLogger.info("检测到蓝牙音频输出，本次会话自动关闭演奏模式", "PlayView")
+	return true
+
+## 按当前演奏模式切换手动控制音符标记
+func _apply_play_mode_transition() -> void:
+	if playback_mgr == null:
+		return
+	if play_mode:
+		# 演奏模式开启：重新应用手动控制notes标记（数据在 C# 端，经访问器读取）
+		if key_sequence_mgr != null and key_sequence_mgr.seq_count() > 0:
+			playback_mgr.set_manual_control_from_core(key_sequence_mgr)
+			GLogger.debug("演奏模式开启，重新应用手动控制音符 (%d)" % key_sequence_mgr.manual_count(), "PlayView")
+	else:
+		# 演奏模式关闭：清除手动控制notes标记，恢复全自动播放
+		playback_mgr.clear_manual_control_notes()
+		GLogger.debug("演奏模式关闭，已清除手动控制音符", "PlayView")
 
 ## 应用TrackView中保存的MIDI运行时配置（音量、静音、独奏等）
 ## 游戏结束回调
@@ -2177,7 +2214,7 @@ func _exit_replay_state() -> void:
 			flow_area.limit_mode = ServiceHub.config.get_int("limit_mode", FlowArea.LIMIT_NONE)
 	if ServiceHub.config != null:
 		keyboard_mode = ServiceHub.config.get_int("keyboard_mode", 0) == 1
-		play_mode = ServiceHub.config.get_int("performing_mode") == 1
+		_load_play_mode_setting()
 	if _replay_bar != null and is_instance_valid(_replay_bar):
 		_replay_bar.set_interactive(false)
 	if _replay_bar_root != null and is_instance_valid(_replay_bar_root):
