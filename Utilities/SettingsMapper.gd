@@ -28,6 +28,7 @@ static var mappings: Dictionary = {
 	"auto_check_update": {"key": "auto_check_update", "value_type": "int"},
 	"cache_online_content": {"key": "cache_online_content", "value_type": "int"},
 	"cache_show_when_offline": {"key": "cache_show_when_offline", "value_type": "int"},
+	"cover_save_location": {"key": "cover_save_location", "value_type": "int"},
 	"auto_upload_score": {"key": "auto_upload_score", "value_type": "int"},
 	"save_replay_diagnostics": {"key": "save_replay_diagnostics", "value_type": "int"},
 	"show_upload_button": {"key": "show_upload_button", "value_type": "int"},
@@ -265,7 +266,7 @@ static func validate_value(setting_id: String, value: Variant) -> bool:
 	match setting_id:
 		"ui_scale_mode":
 			return int(value) in [0, 1, 3, 4]
-		"split_song_list", "reset_midi_return_path":
+		"split_song_list", "reset_midi_return_path", "cover_save_location":
 			return int(value) in [0, 1]
 		"perfect_time", "great_time", "good_time", "bad_time":
 			return float(value) > 0.0

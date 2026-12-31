@@ -168,6 +168,21 @@ static func get_setting_groups() -> Array:
 				]
 			},
 			{
+				"id": "cover_save_location",
+				"name_en": "Cover Storage Location",
+				"name_zh": "封面保存位置",
+				"description": "控制封面文件的保存位置，并清除其它位置的封面文件",
+				"type": "TYPE_OPTION",
+				"advanced": true,
+				"apply_mode": "immediate",
+				"applier": "cover_save_location",
+				"options": [
+					{"text_en": "Songs & Online Cache Folder", "text_zh": "歌曲与在线缓存文件夹"},
+					{"text_en": "Online Cache Folder Only", "text_zh": "在线缓存文件夹"}
+				],
+				"option_values": [0, 1]
+			},
+			{
 				"id": "clear_online_cache",
 				"name_en": "Clear Online Cache",
 				"name_zh": "清除在线内容缓存",

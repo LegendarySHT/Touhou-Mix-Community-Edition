@@ -578,8 +578,21 @@ func _sync_cover_group(group: Dictionary) -> Dictionary:
 	if prepared.is_empty():
 		return {"ok": 0, "failed": 0}
 	var first_path := str(prepared[0]["chart_dir"]).path_join("cover.jpg")
-	var download: Dictionary = await _download_file(cover_url, first_path, 0, 3,
-		Callable(), Callable(), DownloadStage.COVER)
+	var download: Dictionary = {"ok": false}
+	var cached_cover := HttpImageLoader.get_cache_file(cover_url)
+	if not cached_cover.is_empty():
+		var cached_src := FileAccess.open(cached_cover, FileAccess.READ)
+		if cached_src != null:
+			var cached_bytes := cached_src.get_buffer(cached_src.get_length())
+			cached_src.close()
+			var wf := FileAccess.open(first_path, FileAccess.WRITE)
+			if wf != null:
+				wf.store_buffer(cached_bytes)
+				wf.close()
+				download = {"ok": true}
+	if not download.get("ok", false):
+		download = await _download_file(cover_url, first_path, 0, 3,
+			Callable(), Callable(), DownloadStage.COVER)
 	if not download.get("ok", false):
 		GLogger.warning("后台封面下载失败: chart=%s url=%s error=%s" % [
 			chart_hash, cover_url, str(download.get("error", ""))], "ResourceManager")
@@ -591,21 +604,38 @@ func _sync_cover_group(group: Dictionary) -> Dictionary:
 	if first_file != null:
 		first_bytes = first_file.get_buffer(first_file.get_length())
 		first_file.close()
+	var cover_hash := str(data.get("coverHash", ""))
+	var raw_cover_url := str(data.get("coverUrl", ""))
+	var cache_only := ServiceHub.fs.get_cover_save_location() == FileSystemManager.COVER_SAVE_LOCATION_CACHE_ONLY
+	var shared_final := ""
 	for target_variant in prepared:
 		var target: Dictionary = target_variant
 		var chart_key := str(target["chart_key"])
 		var dest := str(target["chart_dir"]).path_join("cover.jpg")
-		if dest != first_path:
-			if first_bytes.is_empty():
-				failed_count += 1
-				continue
-			var wf := FileAccess.open(dest, FileAccess.WRITE)
-			if wf == null:
-				failed_count += 1
-				continue
-			wf.store_buffer(first_bytes)
-			wf.close()
-		if ServiceHub.fs.update_chart_cover_path(chart_key, dest):
+		var source_path := dest
+		if cache_only:
+			if shared_final.is_empty():
+				shared_final = ServiceHub.fs.apply_cover_storage_policy(chart_key, chart_hash,
+					cover_hash, raw_cover_url, first_path)
+				if shared_final.is_empty():
+					shared_final = first_path
+			source_path = shared_final
+		else:
+			if dest != first_path:
+				if first_bytes.is_empty():
+					failed_count += 1
+					continue
+				var wf := FileAccess.open(dest, FileAccess.WRITE)
+				if wf == null:
+					failed_count += 1
+					continue
+				wf.store_buffer(first_bytes)
+				wf.close()
+		var final_path := ServiceHub.fs.apply_cover_storage_policy(chart_key, chart_hash,
+			cover_hash, raw_cover_url, source_path)
+		if final_path.is_empty():
+			final_path = source_path
+		if ServiceHub.fs.update_chart_cover_path(chart_key, final_path):
 			ok_count += 1
 		else:
 			failed_count += 1
@@ -648,13 +678,33 @@ func _refresh_chart_cover(hash_key: String, data: Dictionary, updated: Dictionar
 		GLogger.warning("封面刷新跳过: 无法生成封面地址 hash=%s" % hash_key, "ResourceManager")
 		return false
 	var cover_path := chart_dir.path_join("cover.jpg")
-	var result: Dictionary = await _download_file(cover_url, cover_path, 0, 2,
-		Callable(), Callable(), DownloadStage.COVER)
+	var result: Dictionary = {"ok": false}
+	var cached_cover := HttpImageLoader.get_cache_file(cover_url)
+	if not cached_cover.is_empty():
+		# 在线缓存已有该封面（商店等界面下载过）：直接复制到歌曲目录，避免重复联网
+		var cached_src := FileAccess.open(cached_cover, FileAccess.READ)
+		if cached_src != null:
+			var cached_bytes := cached_src.get_buffer(cached_src.get_length())
+			cached_src.close()
+			var wf := FileAccess.open(cover_path, FileAccess.WRITE)
+			if wf != null:
+				wf.store_buffer(cached_bytes)
+				wf.close()
+				result = {"ok": true}
+	if not result.get("ok", false):
+		result = await _download_file(cover_url, cover_path, 0, 2,
+			Callable(), Callable(), DownloadStage.COVER)
 	if not result.get("ok", false):
 		GLogger.warning("封面刷新下载失败: hash=%s error=%s" % [hash_key, str(result.get("error", ""))], "ResourceManager")
 		return false
 	var chart_key := str(updated.get("chart_key", ""))
-	if ServiceHub.fs == null or not ServiceHub.fs.update_chart_cover_path(chart_key, cover_path):
+	if ServiceHub.fs == null:
+		return false
+	var final_cover := ServiceHub.fs.apply_cover_storage_policy(chart_key, hash_key,
+		str(data.get("coverHash", "")), str(data.get("coverUrl", "")), cover_path)
+	if final_cover.is_empty():
+		final_cover = cover_path
+	if not ServiceHub.fs.update_chart_cover_path(chart_key, final_cover):
 		GLogger.error("封面刷新失败: 无法记录封面路径 hash=%s" % hash_key, "ResourceManager")
 		return false
 	return true
@@ -1053,6 +1103,14 @@ func _finalize_download(chart_hash: String, chart_data: Dictionary, chart_dir: S
 		await ServiceHub.fs.refresh_chart_folders([folder_name])
 		# 兜底：文件既已落盘就直接登记反向索引，不再把状态判定绑在扫描时序上
 		ServiceHub.fs.register_chart_hash(chart_hash, folder_name)
+		# 按「封面保存位置」同步在线缓存/歌曲目录并按需迁移
+		var downloaded_cover := chart_dir.path_join("cover.jpg")
+		if FileAccess.file_exists(downloaded_cover):
+			var policy_hash := str(chart_data.get("hash", chart_hash))
+			var final_cover := ServiceHub.fs.apply_cover_storage_policy(folder_name, policy_hash,
+				str(chart_data.get("coverHash", "")), str(chart_data.get("coverUrl", "")), downloaded_cover)
+			if not final_cover.is_empty() and final_cover != downloaded_cover:
+				ServiceHub.fs.update_chart_cover_path(folder_name, final_cover)
 		# 曲库数据层跟着重建（与单文件导入后走的是同一条链路；批量下载时防抖成一次）
 		_schedule_data_reload()
 

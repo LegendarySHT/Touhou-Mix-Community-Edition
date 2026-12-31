@@ -552,6 +552,42 @@ public partial class ChartDb : Node
     }
 
     /// <summary>
+    /// 批量更新封面路径（切换「封面保存位置」时使用，不触发聚合重算）。
+    /// fields: { folder_name: new_cover_path }
+    /// </summary>
+    public void UpdateChartCoverPathsBatch(Godot.Collections.Dictionary paths)
+    {
+        if (!IsOpen() || paths == null || paths.Count == 0) return;
+        lock (_lock)
+        {
+            _db.BeginTrans();
+            try
+            {
+                foreach (var keyVariant in paths.Keys)
+                {
+                    var key = keyVariant.AsString();
+                    var folderName = LookupChartKey(key);
+                    if (string.IsNullOrEmpty(folderName)) continue;
+                    var doc = _charts.FindById(folderName);
+                    if (doc == null) continue;
+                    var value = paths[keyVariant].AsString();
+                    if (BsonConvert.GetStr(doc, "cover_path") == value) continue;
+                    doc["cover_path"] = value;
+                    _charts.Update(doc);
+                }
+                _db.Commit();
+            }
+            catch (Exception ex)
+            {
+                ThreadSafeLog.PrintErr($"[ChartDb] 批量更新封面路径失败: {ex.Message}");
+                _db.Rollback();
+                throw;
+            }
+        }
+        InvalidateCentralCoverMemo();
+    }
+
+    /// <summary>
     /// 在线刷新后写回本地谱面统计（下载数 / 游玩数 / 赞数 / 踩数 / 平均准度）。
     /// 只更新统计字段，不重算 albums/songs 聚合；返回 true 表示有字段变化。
     /// </summary>
@@ -636,7 +672,7 @@ public partial class ChartDb : Node
             {
                 "name", "description", "status", "artist_name", "artist_url",
                 "uploader_name", "uploader_id", "uploader_avatar_url", "author_name",
-                "coverHash", "uploaded_date", "approved_date",
+                "coverHash", "coverUrl", "uploaded_date", "approved_date",
                 "path", "json_path", "audio_path", "cover_path",
             })
             {
@@ -2742,7 +2778,7 @@ public partial class ChartDb : Node
     {
         var md = new Godot.Collections.Dictionary();
         md["id"] = BsonConvert.GetStr(doc, "folder_hash");
-        foreach (var key in new[] { "folder_name", "path", "json_path", "audio_path", "cover_path", "is_complete", "audio_entries", "_json_mtime", "_mid_mtime", "_folder_mtime", "midi_id", "file_hash", "hash" })
+        foreach (var key in new[] { "folder_name", "path", "json_path", "audio_path", "cover_path", "coverHash", "coverUrl", "is_complete", "audio_entries", "_json_mtime", "_mid_mtime", "_folder_mtime", "midi_id", "file_hash", "hash" })
         {
             if (doc.TryGetValue(key, out var v))
                 md[key] = BsonConvert.BsonToVariant(v);

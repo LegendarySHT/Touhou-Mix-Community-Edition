@@ -42,6 +42,9 @@ const DEFAULT_COVERS_SRC = "res://Resources/Covers/"
 const COVER_HASH_EXTS = ["jpg", "jpeg", "png", "webp"]
 ## 默认封面路径（兜底用，res:// 中的默认封面资源）
 const DEFAULT_COVER_PATH := "res://Resources/Covers/423be8d161a8a972c9014454921864a9.jpg"
+## 封面保存位置：0 = 歌曲目录与在线缓存文件夹都保留，1 = 仅在线缓存文件夹
+const COVER_SAVE_LOCATION_BOTH := 0
+const COVER_SAVE_LOCATION_CACHE_ONLY := 1
 
 ## 内置谱面目录位于只读的 res:// 资源中；写操作前需复制到用户 Charts 目录形成覆盖层
 static func is_res_path(path: String) -> bool:
@@ -2158,6 +2161,21 @@ func _index_chart_metadata(folder_name: String, meta_dict: Dictionary) -> void:
 			meta_dict["midi_id"] = jd.get("_id", "")
 			meta_dict["file_hash"] = jd.get("file_hash", "")
 			meta_dict["hash"] = jd.get("hash", "")
+	# 封面可能只保留在在线缓存文件夹（封面保存位置=仅在线缓存）：扫描不到歌曲目录封面时回退到缓存副本
+	var existing_cover_path := str(meta_dict.get("cover_path", ""))
+	if existing_cover_path.is_empty() or not _cover_path_exists(existing_cover_path):
+		var cached_cover := _find_online_cover_cache_for_meta(meta_dict)
+		if not cached_cover.is_empty():
+			var chart_dir := str(meta_dict.get("path", ""))
+			if get_cover_save_location() == COVER_SAVE_LOCATION_BOTH and not chart_dir.is_empty() and not chart_dir.begins_with("res://"):
+				var chart_cover := chart_dir.path_join("cover.jpg")
+				if _write_cover_file(cached_cover, chart_cover):
+					_remove_chart_cover_files(chart_dir, chart_cover)
+					meta_dict["cover_path"] = chart_cover
+				else:
+					meta_dict["cover_path"] = cached_cover
+			else:
+				meta_dict["cover_path"] = cached_cover
 	charts_index[folder_name] = ChartMetadata.from_dict(meta_dict)
 
 	# 构建反向索引（扁平化字段，不再读 data 大块）
@@ -2337,6 +2355,7 @@ static func apply_chart_meta_to_local_json(json: Dictionary, data: Dictionary) -
 		"uploaderId": "uploaderId",
 		"uploaderAvatarUrl": "uploaderAvatarUrl",
 		"coverHash": "coverHash",
+		"coverUrl": "coverUrl",
 		"uploadedDate": "uploadedAt",
 		"approvedDate": "approvedAt",
 		"status": "status",
@@ -2434,6 +2453,7 @@ static func _build_chart_db_update_fields(flat: Dictionary, data: Dictionary) ->
 		"uploaderId": "uploader_id",
 		"uploaderAvatarUrl": "uploader_avatar_url",
 		"coverHash": "coverHash",
+		"coverUrl": "coverUrl",
 		"uploadedAt": "uploaded_date",
 		"approvedAt": "approved_date",
 		"trackPresets": "track_presets",
@@ -2590,6 +2610,259 @@ func local_cover_matches_hash(chart_key: String, cover_hash: String) -> bool:
 			return true
 	return false
 
+## 当前「封面保存位置」设置
+func get_cover_save_location() -> int:
+	if ServiceHub.config == null:
+		return COVER_SAVE_LOCATION_BOTH
+	return ServiceHub.config.get_int("cover_save_location", COVER_SAVE_LOCATION_BOTH)
+
+## 构造某 URL 在在线缓存文件夹中的命名路径（md5(URL) + 扩展名）
+func _cover_server_base_url() -> String:
+	if ServiceHub.config == null:
+		return ""
+	return ServiceHub.config.get_string("server_address", "https://thmixce.org").rstrip("/")
+
+## 构造谱面封面的在线内容寻址 URL（用于匹配 HttpImageLoader 的缓存键）
+func build_chart_cover_cache_url(chart_hash: String, cover_hash: String, cover_url: String, ext_hint: String = "jpg") -> String:
+	var server := _cover_server_base_url()
+	if server.is_empty():
+		return ""
+	var raw := cover_url.strip_edges()
+	if not raw.is_empty():
+		if raw.begins_with("http://") or raw.begins_with("https://"):
+			return raw
+		return CoverUrl.from_cover_url(server, raw)
+	if not cover_hash.is_empty():
+		var ext := ext_hint.to_lower().trim_prefix(".")
+		if ext not in ["jpg", "jpeg", "png", "webp"]:
+			ext = "jpg"
+		var tried: Array[String] = []
+		for cand_ext in [ext, "jpg", "jpeg", "png", "webp"]:
+			if tried.has(cand_ext):
+				continue
+			tried.append(cand_ext)
+			var cand := CoverUrl.from_cover_url(server, "/media/covers/%s.%s" % [cover_hash, cand_ext])
+			if HttpImageLoader.has_cache_file(cand):
+				return cand
+		return CoverUrl.from_cover_url(server, "/media/covers/%s.%s" % [cover_hash, ext])
+	if not chart_hash.is_empty():
+		return CoverUrl.build(server, chart_hash)
+	return ""
+
+## 把本地封面文件写入在线缓存文件夹；返回缓存路径（失败返回空串）
+func store_cover_in_online_cache(source_path: String, chart_hash: String, cover_hash: String,
+		cover_url: String, ext_hint: String = "jpg") -> String:
+	if source_path.is_empty() or source_path == DEFAULT_COVER_PATH or not _cover_path_exists(source_path):
+		return ""
+	var url := build_chart_cover_cache_url(chart_hash, cover_hash, cover_url, ext_hint)
+	if url.is_empty():
+		return ""
+	var dest := HttpImageLoader.cache_path_for_url(url)
+	if dest.is_empty():
+		return ""
+	if source_path.begins_with("res://"):
+		if source_path == dest:
+			return dest
+		if not PathHelper.ensure_nomedia_guard_dir(PathHelper.get_image_cache_dir()):
+			return ""
+		if _copy_image_via_resource_loader(source_path, dest):
+			return dest
+		return ""
+	return HttpImageLoader.store_file_for_url(url, source_path)
+
+## 把文件写入谱面封面文件（支持 res:// 来源）
+func _write_cover_file(source_path: String, dest_path: String) -> bool:
+	if source_path.is_empty() or dest_path.is_empty():
+		return false
+	if source_path == dest_path:
+		return _cover_path_exists(dest_path)
+	if source_path.begins_with("res://"):
+		return _copy_image_via_resource_loader(source_path, dest_path)
+	if not FileAccess.file_exists(source_path):
+		return false
+	var src := FileAccess.open(source_path, FileAccess.READ)
+	if src == null:
+		return false
+	var bytes := src.get_buffer(src.get_length())
+	src.close()
+	var f := FileAccess.open(dest_path, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_buffer(bytes)
+	f.close()
+	return true
+
+## 删除谱面目录中的封面图片文件（keep_path 非空时保留该文件）
+func _remove_chart_cover_files(dir_path: String, keep_path: String = "") -> void:
+	if dir_path.is_empty():
+		return
+	var dir := DirAccess.open(dir_path)
+	if dir == null:
+		return
+	for file_name in dir.get_files():
+		var lower := file_name.to_lower()
+		var is_cover_name := lower.contains("cover") or lower.contains("thumbnail")
+		var is_image := lower.ends_with(".jpg") or lower.ends_with(".jpeg") 			or lower.ends_with(".png") or lower.ends_with(".webp")
+		if not is_cover_name or not is_image:
+			continue
+		var full := dir_path.path_join(file_name)
+		if not keep_path.is_empty() and full == keep_path:
+			continue
+		DirAccess.remove_absolute(full)
+
+## 按「封面保存位置」落位谱面封面：非默认封面时同步在线缓存；仅缓存模式下清掉歌曲目录封面。
+## 返回该谱面最终应记录的封面路径（失败/默认封面时保持原路径）。
+func apply_cover_storage_policy(folder_name: String, chart_hash: String, cover_hash: String,
+		cover_url: String, source_path: String, meta: ChartMetadata = null,
+		mode_override: int = -1) -> String:
+	if source_path.is_empty() or source_path == DEFAULT_COVER_PATH or not _cover_path_exists(source_path):
+		return source_path
+	if meta == null:
+		var found := lookup_chart(folder_name)
+		if not found.is_empty():
+			meta = found["metadata"]
+	if meta == null:
+		return source_path
+	var ext_hint := source_path.get_extension().to_lower()
+	var cache_path := store_cover_in_online_cache(source_path, chart_hash, cover_hash, cover_url, ext_hint)
+	if meta.path.is_empty() or meta.path.begins_with("res://"):
+		return source_path
+	var mode := get_cover_save_location() if mode_override < 0 else mode_override
+	var chart_cover := meta.path.path_join("cover.jpg")
+	if mode == COVER_SAVE_LOCATION_CACHE_ONLY:
+		if cache_path.is_empty() or not FileAccess.file_exists(cache_path):
+			return source_path
+		_remove_chart_cover_files(meta.path)
+		return cache_path
+	var source_in_chart := source_path.begins_with(meta.path + "/") or source_path.begins_with(meta.path + "\\")
+	if not source_in_chart:
+		if not _write_cover_file(source_path, chart_cover):
+			return cache_path if not cache_path.is_empty() else source_path
+		_remove_chart_cover_files(meta.path, chart_cover)
+		return chart_cover
+	if source_path != chart_cover:
+		# 非标准命名的封面统一落为 cover.jpg，避免后续扫描选到旧文件
+		if _write_cover_file(source_path, chart_cover):
+			_remove_chart_cover_files(meta.path, chart_cover)
+			return chart_cover
+	return source_path
+
+## 从扫描/缓存恢复的元数据字典中，按 coverHash/coverUrl 找在线缓存文件夹里已有的封面
+func _find_online_cover_cache_for_meta(meta_dict: Dictionary) -> String:
+	var chart_hash := str(meta_dict.get("file_hash", ""))
+	if chart_hash.is_empty():
+		chart_hash = str(meta_dict.get("hash", meta_dict.get("midi_id", "")))
+	var cover_hash := str(meta_dict.get("coverHash", meta_dict.get("cover_hash", "")))
+	var cover_url := str(meta_dict.get("coverUrl", meta_dict.get("cover_url", "")))
+	if cover_hash.is_empty() and cover_url.is_empty():
+		return ""
+	var ext_hint := "jpg"
+	var cp := str(meta_dict.get("cover_path", ""))
+	if not cp.is_empty():
+		ext_hint = cp.get_extension()
+	var url := build_chart_cover_cache_url(chart_hash, cover_hash, cover_url, ext_hint)
+	if url.is_empty():
+		return ""
+	var cache_path := HttpImageLoader.cache_path_for_url(url)
+	return cache_path if FileAccess.file_exists(cache_path) else ""
+
+## 切换「封面保存位置」时迁移全部本地谱面的封面文件：
+## - 两者模式：保证在线缓存也有副本，若歌曲目录缺失则从缓存复制回 cover.jpg
+## - 仅缓存模式：先确保在线缓存有副本，再删除歌曲目录中的封面并更新 cover_path
+## 按指定模式迁移一组谱面的封面文件（内部实现；返回本次需要的 DB 路径更新）
+func _migrate_cover_folders(folders: Array, mode: int, on_progress: Callable,
+		is_cancelled: Callable) -> Dictionary:
+	var db_updates: Dictionary = {}
+	var total := folders.size()
+	var processed := 0
+	var cancelled := false
+	if on_progress.is_valid():
+		on_progress.call(0, total)
+	var tree := get_tree()
+	var since_yield := 0
+	for folder_name_variant in folders:
+		if is_cancelled.is_valid() and bool(is_cancelled.call()):
+			cancelled = true
+			break
+		processed += 1
+		var folder_name := str(folder_name_variant)
+		var meta: ChartMetadata = charts_index.get(folder_name)
+		if meta != null and not meta.path.is_empty() and not meta.path.begins_with("res://"):
+			var chart_hash := meta.file_hash
+			if chart_hash.is_empty():
+				chart_hash = meta.hash
+			if chart_hash.is_empty():
+				chart_hash = folder_name.split("_")[0]
+			var source_path := ""
+			if not meta.cover_path.is_empty() and meta.cover_path != DEFAULT_COVER_PATH:
+				if _cover_path_exists(meta.cover_path):
+					source_path = meta.cover_path
+			if source_path.is_empty():
+				for cover_name in ["cover.jpg", "cover.jpeg", "cover.png", "cover.webp"]:
+					var candidate := meta.path.path_join(cover_name)
+					if FileAccess.file_exists(candidate):
+						source_path = candidate
+						break
+			if source_path.is_empty():
+				var ext_hint := "jpg"
+				if not meta.cover_path.is_empty():
+					ext_hint = meta.cover_path.get_extension()
+				var url := build_chart_cover_cache_url(chart_hash, meta.cover_hash, meta.cover_url, ext_hint)
+				if not url.is_empty():
+					var cached := HttpImageLoader.cache_path_for_url(url)
+					if not cached.is_empty() and FileAccess.file_exists(cached):
+						source_path = cached
+			if not source_path.is_empty():
+				var final_path := apply_cover_storage_policy(folder_name, chart_hash, meta.cover_hash,
+					meta.cover_url, source_path, meta, mode)
+				if not final_path.is_empty() and meta.cover_path != final_path:
+					meta.cover_path = final_path
+					db_updates[folder_name] = final_path
+		since_yield += 1
+		if since_yield >= 8:
+			since_yield = 0
+			if on_progress.is_valid():
+				on_progress.call(processed, total)
+			if tree != null:
+				await tree.process_frame
+	if on_progress.is_valid() and not cancelled:
+		on_progress.call(processed, total)
+	return {"db_updates": db_updates, "processed": processed, "total": total,
+		"cancelled": cancelled}
+
+## 切换「封面保存位置」时迁移全部本地谱面的封面文件：
+## - 两者模式：保证在线缓存也有副本，若歌曲目录缺失则从缓存复制回 cover.jpg
+## - 仅缓存模式：先确保在线缓存有副本，再删除歌曲目录中的封面并更新 cover_path
+## 取消时若提供 rollback_mode，会把已处理项按旧模式反向迁移并恢复原状态。
+func apply_cover_save_location(mode: int, on_progress: Callable = Callable(),
+		is_cancelled: Callable = Callable(), rollback_mode: int = -1) -> Dictionary:
+	if mode != COVER_SAVE_LOCATION_CACHE_ONLY:
+		mode = COVER_SAVE_LOCATION_BOTH
+	if rollback_mode >= 0 and rollback_mode != COVER_SAVE_LOCATION_CACHE_ONLY:
+		rollback_mode = COVER_SAVE_LOCATION_BOTH
+	var folders: Array = charts_index.keys()
+	var first_pass := await _migrate_cover_folders(folders, mode, on_progress, is_cancelled)
+	var db_updates: Dictionary = first_pass.get("db_updates", {})
+	var cancelled := bool(first_pass.get("cancelled", false))
+	if cancelled and rollback_mode >= 0 and not db_updates.is_empty():
+		var changed_folders: Array = db_updates.keys()
+		var rollback := await _migrate_cover_folders(changed_folders, rollback_mode,
+			on_progress, Callable())
+		var rollback_updates: Dictionary = rollback.get("db_updates", {})
+		for folder in rollback_updates:
+			db_updates[folder] = rollback_updates[folder]
+	if not db_updates.is_empty() and ChartDB.IsOpen():
+		ChartDB.UpdateChartCoverPathsBatch(db_updates)
+	invalidate_cover_path_memo()
+	clear_cover_cache()
+	EvtBus.chart_metadata_updated.emit("")
+	GLogger.info("封面保存位置已应用: mode=%d 更新路径=%d cancelled=%s rolled_back=%s" % [
+		mode, db_updates.size(), str(cancelled), str(cancelled and rollback_mode >= 0)],
+		"FileSystemManager")
+	return {"ok": true, "cancelled": cancelled, "rolled_back": cancelled and rollback_mode >= 0,
+		"processed": int(first_pass.get("processed", 0)), "total": int(first_pass.get("total", 0)),
+		"updated": db_updates.size()}
+
 func update_chart_from_server(chart_id: String, data: Dictionary) -> Dictionary:
 	var result := {"changed": false, "metadata_changed": false, "stats_changed": false, "chart_key": "",
 		"cover_changed": false, "chart_dir": "", "cover_url": ""}
@@ -2634,6 +2907,9 @@ func update_chart_from_server(chart_id: String, data: Dictionary) -> Dictionary:
 		var repair_source := _find_existing_cover_path(folder_name, meta, old_cover_hash, new_cover_hash)
 		if not repair_source.is_empty() and repair_source != meta.cover_path:
 			var adopted := _adopt_cover_path(meta, repair_source)
+			var repair_hash := meta.file_hash if not meta.file_hash.is_empty() else meta.hash
+			adopted = apply_cover_storage_policy(folder_name, repair_hash, new_cover_hash,
+				str(json.get("coverUrl", "")), adopted, meta)
 			if meta.cover_path != adopted:
 				meta.cover_path = adopted
 				if ChartDB.IsOpen():
@@ -2679,6 +2955,9 @@ func update_chart_from_server(chart_id: String, data: Dictionary) -> Dictionary:
 	var existing_cover := _find_existing_cover_path(folder_name, meta, old_cover_hash, new_cover_hash)
 	if not existing_cover.is_empty():
 		existing_cover = _adopt_cover_path(meta, existing_cover)
+		var cover_chart_hash := meta.file_hash if not meta.file_hash.is_empty() else meta.hash
+		existing_cover = apply_cover_storage_policy(folder_name, cover_chart_hash, new_cover_hash,
+			str(json.get("coverUrl", "")), existing_cover, meta)
 		if meta.cover_path != existing_cover:
 			meta.cover_path = existing_cover
 			db_fields["cover_path"] = existing_cover
@@ -2924,6 +3203,7 @@ static func _extract_chart_fields(json: Dictionary) -> Dictionary:
 	flat["uploader_avatar_url"] = str(json.get("uploaderAvatarUrl", ""))
 	flat["artist_url"] = str(json.get("artistUrl", ""))
 	flat["coverHash"] = str(json.get("coverHash", ""))
+	flat["coverUrl"] = str(json.get("coverUrl", ""))
 	flat["uploaded_date"] = str(json.get("uploadedDate", ""))
 	flat["approved_date"] = str(json.get("approvedDate", ""))
 	flat["trial_count"] = int(json.get("trialCount", 0))

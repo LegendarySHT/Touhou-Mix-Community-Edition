@@ -414,6 +414,38 @@ static func _data_file(url: String) -> String:
 ## 本地是否存在该 URL 的图片缓存
 static func has_cache_file(url: String) -> bool:
 	return FileAccess.file_exists(_data_file(url))
+## 该 URL 在在线缓存文件夹中的预期文件路径（与 _data_file 命名一致，不要求文件已存在）
+static func cache_path_for_url(url: String) -> String:
+	if url.is_empty():
+		return ""
+	return _data_file(url)
+
+## 把本地文件复制为某 URL 的在线缓存文件（与 HttpImageLoader 下载缓存同命名）；
+## 返回写入后的缓存路径，失败返回空串
+static func store_file_for_url(url: String, source_path: String) -> String:
+	if url.is_empty() or source_path.is_empty():
+		return ""
+	if not FileAccess.file_exists(source_path):
+		return ""
+	var dest := _data_file(url)
+	if dest == source_path:
+		return dest
+	if not PathHelper.ensure_nomedia_guard_dir(PathHelper.get_image_cache_dir()):
+		return ""
+	var src := FileAccess.open(source_path, FileAccess.READ)
+	if src == null:
+		return ""
+	var body := src.get_buffer(src.get_length())
+	src.close()
+	if body.is_empty():
+		return ""
+	var f := FileAccess.open(dest, FileAccess.WRITE)
+	if f == null:
+		return ""
+	f.store_buffer(body)
+	f.close()
+	return dest
+
 
 ## 返回该 URL 的本地缓存文件路径（未缓存 / 空文件返回空串）。
 ## 供「界面上已经显示过这张图，落盘时别再下一遍」的调用方直接复用字节

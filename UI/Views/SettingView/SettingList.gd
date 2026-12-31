@@ -64,6 +64,9 @@ var _applying_difficulty_preset: bool = false
 var _refresh_chart_info_running: bool = false
 # 用户在进度界面点击取消后置位，由刷新协程在页/条目间隙检查
 var _refresh_chart_info_cancel_requested: bool = false
+# 封面保存位置迁移进行中与取消标记
+var _cover_location_running: bool = false
+var _cover_location_cancel_requested: bool = false
 
 # 即时型设置的运行时应用器注册表（由设置数据的 "applier" 字段引用）
 # 键为 applier 名，值为 Callable(id, converted_value)；仅负责把变更应用到运行时
@@ -117,6 +120,7 @@ func _ready() -> void:
 		"theme_preset": func(_id: String, v: Variant) -> void: _apply_theme_preset(v),
 		"appearance": func(_id: String, v: Variant) -> void: _apply_appearance(v),
 		"advanced_visibility": func(_id: String, _v: Variant) -> void: _apply_advanced_visibility(),
+		"cover_save_location": func(_id: String, v: Variant) -> void: _apply_cover_save_location(v),
 	}
 
 ## 语言切换回调：按新的语言文本重建列表，保留当前待保存值与初始快照
@@ -509,6 +513,61 @@ func _persist_language_immediate(converted: Variant) -> void:
 		_initial_config["language"] = converted
 	else:
 		GLogger.error("语言即时写入失败: %s" % user_path, "SettingList")
+
+## 「封面保存位置」即时应用：按新模式保证在线缓存副本、清除/恢复歌曲目录封面文件。
+## 取消时按旧模式回滚已处理项并恢复设置选项与配置。
+func _apply_cover_save_location(v: Variant) -> void:
+	if ServiceHub.fs == null or _cover_location_running:
+		return
+	var old_mode := 0
+	if ServiceHub.config != null:
+		old_mode = ServiceHub.config.get_int("cover_save_location", 0)
+	_cover_location_running = true
+	_cover_location_cancel_requested = false
+	var fs := ServiceHub.fs
+	var ui: Dictionary = fs.show_progress_ui(I18n.t("正在迁移封面文件"), 1)
+	var tip: Label = ui.get("tip")
+	var bar: ProgressBar = ui.get("bar")
+	var cancel_btn: Button = GlobalNodes.process_cancel
+	if cancel_btn != null:
+		cancel_btn.visible = true
+		cancel_btn.disabled = false
+		I18n.set_text(cancel_btn, "取消")
+		if not cancel_btn.pressed.is_connected(_cancel_cover_location_migration):
+			cancel_btn.pressed.connect(_cancel_cover_location_migration)
+	var on_progress := func(done: int, total: int) -> void:
+		if bar != null:
+			bar.max_value = maxi(total, 1)
+			bar.value = clampi(done, 0, int(bar.max_value))
+		if tip != null:
+			I18n.set_text(tip, "正在迁移封面文件（%d/%d）", [done, total])
+	var is_cancelled := func() -> bool: return _cover_location_cancel_requested
+	var result: Dictionary = await fs.apply_cover_save_location(int(v), on_progress,
+		is_cancelled, old_mode)
+	_cover_location_running = false
+	_cover_location_cancel_requested = false
+	fs.hide_progress_ui()
+	if tip != null:
+		tip.visible = false
+	if bool(result.get("cancelled", false)):
+		_pending_config["cover_save_location"] = old_mode
+		var item: SettingItem = setting_items.get("cover_save_location")
+		if item != null:
+			item.set_value(old_mode)
+		EvtBus.notify("已取消封面文件迁移")
+		return
+	if ServiceHub.config != null and SettingsMapper.mappings.has("cover_save_location"):
+		ServiceHub.config.set_value_and_notify("cover_save_location", int(v))
+
+## 封面迁移进度界面的取消按钮回调
+func _cancel_cover_location_migration() -> void:
+	if not _cover_location_running:
+		return
+	_cover_location_cancel_requested = true
+	var cancel_btn: Button = GlobalNodes.process_cancel
+	if cancel_btn != null:
+		cancel_btn.disabled = true
+		I18n.set_text(cancel_btn, "正在取消…")
 
 ## theme_preset 即时应用到 ThemeManager（不持久化到 INI，持久化由 ThemeMGR 自身处理）
 func _apply_theme_preset(v: Variant) -> void:
