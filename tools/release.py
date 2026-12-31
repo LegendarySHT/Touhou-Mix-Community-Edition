@@ -22,6 +22,8 @@
   python tools/release.py --platforms windows          # 只发 PC
   python tools/release.py --platforms windows,android --notes-file notes.md
   python tools/release.py --platforms linux            # 只发 Linux
+  python tools/release.py --platforms windows,android,linux,ios --notes-file notes.md
+                                                       # 含未签名 IPA（需 macOS + Xcode）
   python tools/release.py --export-only --platforms windows
                                                        # 只导出打包到 dist/，不建 Release（CI 影子构建）
 
@@ -1057,9 +1059,6 @@ def run(args: argparse.Namespace) -> int:
     load_signing_env()
     platforms = parse_platforms(args.platforms)
     export_only = bool(getattr(args, "export_only", False))
-    if PLATFORM_IOS in platforms and not export_only:
-        # 未签名 IPA 不能安装，后端清单也还没有 ios 平台键：只允许导出，不允许走发布链路
-        raise ReleaseError("iOS 目前只支持未签名导出，请加 --export-only（不参与正式发布）")
 
     dangling = find_dangling_refs()
     if dangling:

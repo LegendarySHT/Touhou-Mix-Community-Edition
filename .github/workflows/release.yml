@@ -1,6 +1,6 @@
 name: 发布（手动）
 
-# 在 GitHub 上直接导出并发布：三平台并行导出 → 攒进**草稿** Release → 逐个回读校验
+# 在 GitHub 上直接导出并发布：多平台并行导出（含 iOS 未签名 IPA）→ 攒进**草稿** Release → 逐个回读校验
 # → 一键转正。草稿对线上完全不可见（后端 UpdateManifestBuilder 里 `if (release.Draft) continue;`），
 # 所以中途任何一步失败，玩家侧清单一个字节都不会变。
 #
@@ -12,9 +12,9 @@ on:
   workflow_dispatch:
     inputs:
       platforms:
-        description: 平台，逗号分隔（windows / linux / android）
+        description: 平台，逗号分隔（windows / linux / android / ios；ios 产出未签名 IPA）
         required: true
-        default: windows,linux,android
+        default: windows,linux,android,ios
         type: string
       notes_file:
         description: 发布说明文件（仓库内路径，需先提交推送）
@@ -116,8 +116,8 @@ jobs:
     uses: ./.github/workflows/_export-platforms.yml
     with:
       platforms: ${{ needs.preflight.outputs.platforms }}
-      # iOS 不参与正式发布：未签名 IPA 不能安装，后端也还没有 ios 平台键
-      # （tools/ci_release.py 的 split_platforms 也不接受 ios）
+      # iOS 以未签名 IPA 进入正式发布（不能直接安装，需自行重签名/侧载）；
+      # 后端清单会写入 platforms.ios，客户端 iOS 更新检查按该键读取
       # 字符串：可复用 workflow 的 keep_days 已改成 string（number 会在建图阶段被拒）
       keep_days: "3"
       android_signing: release
@@ -180,12 +180,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          # 只取三个安装包的精确后缀：dist/ 里若混进别的文件（例如以后加的符号包），
+          # 只取四个安装包的精确后缀：dist/ 里若混进别的文件（例如以后加的符号包），
           # 不能靠通配符一股脑传到 Release 上——后端按「扩展名 + 文件名含 win/linux」
           # 挑资产，多传一个 zip 就可能被当成 Windows 安装包。
           shopt -s nullglob
           assets=()
-          for f in dist/THMIX-CE-*.zip dist/THMIX-CE-*.apk dist/THMIX-CE-*.tar.gz; do
+          for f in dist/THMIX-CE-*.zip dist/THMIX-CE-*.apk dist/THMIX-CE-*.tar.gz dist/THMIX-CE-*.ipa; do
             assets+=("$f")
           done
           if [ "${#assets[@]}" -eq 0 ]; then

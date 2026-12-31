@@ -9,7 +9,7 @@
 
 为什么用草稿 Release 收口：
   后端 `UpdateManifestBuilder.Build()` 第一件事就是 `if (release.Draft) continue;`
-  ——草稿对玩家完全不可见。所以可以在草稿里攒齐三平台资产、逐个回读校验，
+   ——草稿对玩家完全不可见。所以可以在草稿里攒齐所选平台资产、逐个回读校验，
   全部通过后才 `--draft=false` 转正；中途任何一步失败，线上清单一个字节都不变。
 
 用法：
@@ -19,7 +19,7 @@
   # 建草稿 + 上传 + 回读校验 + 转正（在 publish job 里、产物下载完之后跑）
   python tools/ci_release.py publish --tag v1.0.0.776 --version 1.0.0.776 \\
       --build 776 --notes-file Doc/release-notes/next.md \\
-      --target-sha "$(git rev-parse HEAD)" --assets dist/*.zip dist/*.apk dist/*.tar.gz
+      --target-sha "$(git rev-parse HEAD)" --assets dist/*.zip dist/*.apk dist/*.tar.gz dist/*.ipa
 
   # 转正后等线上清单跟进（后端 600s 定时刷新，非阻塞）
   python tools/ci_release.py wait-online --version 1.0.0.776 --build 776 --timeout 900
@@ -62,6 +62,7 @@ ARTIFACT_SUFFIX = {
     "windows": "win64.zip",
     "android": "arm64.apk",
     "linux": "linux-x86_64.tar.gz",
+    "ios": "ios-unsigned.ipa",
 }
 TAG_PATTERN = re.compile(r"^v?(\d+(?:\.\d+){1,3})$")
 ## 上传后回读资产的重试：GitHub 的资产是异步落库的，刚上传完立刻读可能还是空
@@ -169,7 +170,7 @@ def split_platforms(raw: str) -> list[str]:
     workflow 里传进来的是一整串（`--platforms windows,android,linux`），
     直接用字符串迭代会变成逐字符比较，所以每个入口都要先过这里。
     """
-    known = ["windows", "android", "linux"]
+    known = ["windows", "android", "linux", "ios"]
     items = [item.strip().lower() for item in raw.replace(";", ",").split(",") if item.strip()]
     unknown = [item for item in items if item not in known]
     if unknown:
@@ -669,12 +670,13 @@ def cmd_wait_online(args: argparse.Namespace) -> int:
             builds = {}
             last_error = str(exc)
         if builds:
+            missing = [name for name in wanted if name not in builds]
             stuck = {
                 name: value
                 for name, value in builds.items()
                 if value < args.build and (not wanted or name in wanted)
             }
-            if not stuck:
+            if not stuck and not missing:
                 print(f"[OK] 线上清单已跟进：{', '.join(f'{k}={v}' for k, v in sorted(builds.items()))}")
                 write_summary(
                     [
@@ -684,7 +686,10 @@ def cmd_wait_online(args: argparse.Namespace) -> int:
                     ]
                 )
                 return 0
-            print(f"[WAIT] 线上仍是 {stuck}，期望 build {args.build}")
+            if stuck:
+                print(f"[WAIT] 线上仍是 {stuck}，期望 build {args.build}")
+            if missing:
+                print(f"[WAIT] 线上清单暂缺平台 {', '.join(missing)}，期望 build {args.build}")
         else:
             print(f"[WAIT] 暂时读不到线上清单（{last_error or '空 platforms'}）")
         if time.monotonic() >= deadline:
@@ -705,7 +710,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     pre = sub.add_parser("preflight", help="发布前校验（导出之前跑）")
     pre.add_argument("--notes-file", required=True, help="发布说明文件（仓库内路径）")
-    pre.add_argument("--platforms", default="windows,android,linux", help="本次要出的平台")
+    pre.add_argument("--platforms", default="windows,android,linux,ios", help="本次要出的平台")
     pre.add_argument("--channel", default="beta", help="更新渠道（CI 固定 beta）")
     pre.add_argument("--godot-version", help="期望的 Godot 版本（与 csproj 的 Godot.NET.Sdk 比对）")
     pre.add_argument("--online-url", default=ONLINE_MANIFEST_URL, help="线上清单地址（build 单调性判据）")

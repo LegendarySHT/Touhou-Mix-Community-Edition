@@ -62,7 +62,7 @@ preflight（只读，~1 分钟）
   ├ 发布说明存在、非模板、能被抽成 changes
   ├ build 单调性：线上清单 vs 本次 build（gh 兜底）
   └ tag/release 冲突：同号已发布过 → 直接失败
-export（三平台并行，~6 分钟；iOS 不参与发布）
+export（多平台并行，~6 分钟；含 iOS 时额外 20~40 分钟）
   └ 复用 _export-platforms.yml，android_signing=release
 publish（~2 分钟）
   ├ 建 **草稿** Release（--target 钉死构建提交，--prerelease，**资产在同一次 create 调用里**）
@@ -162,8 +162,9 @@ Android 用一次性测试签名，包不可发布。用途：在没装 Godot �
 3. `pull_request` 改动 iOS 相关路径：`export_presets.cfg`、`project.godot`、`*.csproj`、`CSharp/`、
    `addons/miniaudio/`、`tools/`、`.github/`。
 
-其它分支的 push / 普通 PR 只跑三平台。`release.yml` 不接受 `ios`（`ci_release.py` 的 `split_platforms`
-会拒绝），未签名 IPA 不参与正式发布。
+其它分支的 push / 普通 PR 只跑三平台。`release.yml` 也接受 `ios`（`ci_release.py` 的
+`split_platforms` 已包含 `ios`），正式发布时会复用同一 iOS job，产物作为未签名 IPA 进入
+Release 与后端 `platforms.ios` 清单。
 
 ## 三、环境准备（`setup-godot` composite action）
 
@@ -253,13 +254,13 @@ Godot 自带的 iOS 导出会跑 `xcodebuild archive -allowProvisioningUpdates` 
 - 未签名 IPA **不能装真机**，CI 只能校验结构；运行时（启动、音频、AOT 裁剪后的 LiteDB/Opencc）尚未验证。
 - `MiniaudioNative.cs` 的 iOS 分支用 `NativeLibrary.Load("miniaudio_bridge")` 解析静态链接符号，
   NativeAOT 下是否生效未验证（失效则 MIDI 静音）；miniaudio 的 iOS AVAudioSession category 也还没设。
-- 后端 `UpdateManifestBuilder` 还没有 `ios` 平台键，`release.yml` 也不接受 `ios`；
-  将来有 Apple 开发者账号做真签名后再接入发布链路。
+- 正式发布链路现已接受 `ios`，但只发布未签名 IPA；将来有 Apple 开发者账号做真签名后，
+  再替换为可安装的签名包。
 
 ## 六、当前状态与遗留
 
 - Windows / Android 的启动自检是**硬校验**，全绿。
-- iOS 已接入影子构建（未签名 IPA，macos runner，仅按「二」的策略触发），未接入发布链路。
+- iOS 已接入正式发布链路（未签名 IPA，macos runner；`release.yml` 可发布，`export.yml` 仍按「二」的策略跑影子构建）。
 - **Linux 启动自检是 `continue-on-error`（非阻塞）**：包在 runner 上稳定崩在
   「主题预设已应用」之后（此时 `Config loaded from PCK` 已打出、miniaudio 走 Null 后端
   初始化成功），而同一份代码在 Windows 上能完整跑到 `ALBUM_VIEW`。

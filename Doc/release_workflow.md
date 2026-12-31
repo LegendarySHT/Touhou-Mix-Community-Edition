@@ -1,7 +1,7 @@
 # 发布流程（当前）
 
-> 一句话：**在 GitHub 上点一次「发布（手动）」**，三平台并行导出 → 攒进草稿 Release →
-> 逐个回读校验 → 转正。本机 `tools/release.py` 降级为应急通道。
+> 一句话：**在 GitHub 上点一次「发布（手动）」**，多平台并行导出（Windows / Linux / Android / iOS 未签名 IPA）→
+> 攒进草稿 Release → 逐个回读校验 → 转正。本机 `tools/release.py` 降级为应急通道。
 
 ## 前提（一次性配置）
 
@@ -22,8 +22,12 @@ Secrets → New repository secret。2026-11-23 已配好：
 
 1. 改 `Doc/release-notes/next.md`（手写，格式见下），提交并 push 到 `main`
 2. Actions →「发布（手动）」→ Run workflow，`mode` 选 `release`
-3. 等 6~8 分钟：导出 6 分钟 + 发布 2 分钟
-4. 玩家侧最迟 10 分钟后收到更新（后端每 600s 从 GitHub Releases 派生清单）
+3. 等 6~8 分钟（不含 iOS）；默认勾选 iOS 时还要为 macOS runner 的 .NET iOS workload、
+   NativeAOT 与 Xcode 构建多等 20~40 分钟
+4. 玩家侧最迟 10 分钟后收到更新（后端每 600s 从 GitHub Releases 派生清单，
+   会写入对应的 `platforms.windows/android/linux/ios` 条目）
+
+iOS 目前只发布**未签名 IPA**，不能直接安装到普通真机；需要玩家自行重签名或通过侧载工具安装。
 
 版本号不需要手改：`build = git rev-list --count HEAD`，版本号前三段取自
 `Resources/Config/version_history.json` 的 `current`。所以**每多一个提交，build 就 +1**，
@@ -58,6 +62,9 @@ python tools/release.py --notes-file Doc/release-notes/next.md
 同时看本地留档与线上清单（`--online-url`，默认 `https://thmixce.org/api/update/beta`），
 所以和 CI 不会撞号。
 
+本机脚本默认仍只出 Windows / Android / Linux；在 macOS + Xcode 上可加
+`--platforms windows,android,linux,ios` 一并发布未签名 IPA（Windows 本机不能构建 iOS）。
+
 ## 两条通道的硬约束（都不可绕过）
 
 | 约束 | 原因 |
@@ -67,6 +74,7 @@ python tools/release.py --notes-file Doc/release-notes/next.md
 | 同一 build 不能重发 | 换资产会改 sha256，已下载的客户端校验对不上；只能 bump build |
 | Android 必须用 release keystore | 升级要求同签名，换了 key 全体用户必须卸载重装 |
 | 发布后不能改资产 | 同上：sha256 变了但 build 没变，等于发了个坏更新 |
+| iOS 目前只发未签名 IPA | 不能直接装真机；有 Apple 开发者账号做真签名后再替换成签名包 |
 
 ## 出了事怎么办
 
@@ -80,4 +88,4 @@ python tools/release.py --notes-file Doc/release-notes/next.md
 
 ## 相关文档
 
-- `Doc/ci_export_workflow.md`：工作流内部细节、secrets 配置、iOS/macOS 占位、本地复现自检
+- `Doc/ci_export_workflow.md`：工作流内部细节、secrets 配置、iOS 未签名 IPA、本地复现自检
