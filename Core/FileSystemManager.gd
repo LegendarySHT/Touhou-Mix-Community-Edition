@@ -3607,13 +3607,22 @@ func clear_cover_cache(keep_path: String = "") -> void:
 
 ## 返回稳定的封面缓存键路径：同一 coverHash 的封面内容必然一致，
 ## 复用首个解析到的真实路径作为缓存键，实现跨歌曲封面去重（同 hash 只读入一份 Texture）
-## cover_hash 为空时无法去重，直接返回原路径
+## cover_hash 为空时无法去重，直接返回原路径。
+## 默认封面不是该 coverHash 的真实内容，不能写入共享映射，否则会让同 hash 的所有项都退回默认封面。
 func canonicalize_cover_key(real_path: String, cover_hash: String) -> String:
 	if cover_hash.is_empty():
 		return real_path
+	var real_exists := real_path != DEFAULT_COVER_PATH and _cover_path_exists(real_path)
 	if _cover_hash_to_path.has(cover_hash):
-		return _cover_hash_to_path[cover_hash]
-	_cover_hash_to_path[cover_hash] = real_path
+		var cached := str(_cover_hash_to_path[cover_hash])
+		if cached != DEFAULT_COVER_PATH and _cover_path_exists(cached):
+			return cached
+		if real_exists:
+			_cover_hash_to_path[cover_hash] = real_path
+			return real_path
+		return real_path
+	if real_exists:
+		_cover_hash_to_path[cover_hash] = real_path
 	return real_path
 
 ## 获取指定chart ID对应的JSON文件完整路径
