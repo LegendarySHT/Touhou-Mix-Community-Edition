@@ -138,6 +138,13 @@ static func _run_pool_request(url: String) -> void:
 	var response_code := int(raw.get("status", 0))
 	var body: PackedByteArray = raw.get("body", PackedByteArray())
 	if result_code == HTTPRequest.RESULT_SUCCESS and response_code == 200 and body.size() > 0:
+		if not ImageUtil.is_complete_image_bytes(body):
+			# 响应体被截断/不是完整图片：不写缓存，避免把坏图永久缓存
+			if has_cache_file(url):
+				_load_from_cache_file(url)
+			else:
+				_finish_pending(url, null)
+			return
 		if _write_data(url, body):
 			_load_from_cache_file(url)
 			return
@@ -310,6 +317,12 @@ static func _on_completed(result: int, response_code: int, _headers: PackedStrin
 	slot.ready_frame = Engine.get_process_frames() + 1
 	_finish_request()
 	if result == HTTPRequest.RESULT_SUCCESS and response_code == 200 and body.size() > 0:
+		if not ImageUtil.is_complete_image_bytes(body):
+			if has_cache_file(url):
+				_load_from_cache_file(url)
+			else:
+				_finish_pending(url, null)
+			return
 		if _write_data(url, body):
 			_load_from_cache_file(url)
 			return
@@ -439,15 +452,12 @@ static func store_file_for_url(url: String, source_path: String) -> String:
 	src.close()
 	if body.is_empty():
 		return ""
-	var f := FileAccess.open(dest, FileAccess.WRITE)
-	if f == null:
+	if not _write_cache_bytes_atomic(dest, body):
 		return ""
-	f.store_buffer(body)
-	f.close()
 	return dest
 
 
-## 返回该 URL 的本地缓存文件路径（未缓存 / 空文件返回空串）。
+## 返回该 URL 的本地缓存文件路径（未缓存 / 空文件 / 内容不完整返回空串）。
 ## 供「界面上已经显示过这张图，落盘时别再下一遍」的调用方直接复用字节
 static func get_cache_file(url: String) -> String:
 	if url.is_empty():
@@ -458,22 +468,41 @@ static func get_cache_file(url: String) -> String:
 	var f := FileAccess.open(path, FileAccess.READ)
 	if f == null:
 		return ""
-	var size := f.get_length()
+	var body := f.get_buffer(f.get_length())
 	f.close()
-	return path if size > 0 else ""
+	if body.is_empty():
+		return ""
+	if not ImageUtil.is_complete_image_bytes(body):
+		DirAccess.remove_absolute(path)
+		return ""
+	return path
+
+## 原子写入缓存文件：先写临时文件，确认图片字节完整后再替换正式文件
+static func _write_cache_bytes_atomic(dest: String, body: PackedByteArray) -> bool:
+	if dest.is_empty() or body.is_empty():
+		return false
+	if not ImageUtil.is_complete_image_bytes(body):
+		return false
+	if not PathHelper.ensure_nomedia_guard_dir(PathHelper.get_image_cache_dir()):
+		return false
+	var tmp := dest + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_buffer(body)
+	f.close()
+	if DirAccess.rename_absolute(tmp, dest) != OK:
+		DirAccess.remove_absolute(tmp)
+		return false
+	return true
 
 ## 写入图片字节缓存
 static func _write_data(url: String, body: PackedByteArray) -> bool:
 	# 用 ensure_nomedia_guard_dir 而不是 ensure_dir_exists：图片缓存里全是从网上下载的
 	# 封面/头像字节，存储位置设在公共目录时它们会成批出现在系统相册里（Android 才落标记）。
 	# 目录可能是首次写入时才创建，故标记必须在这里补，不能只靠启动期那一次。
-	if not PathHelper.ensure_nomedia_guard_dir(PathHelper.get_image_cache_dir()):
+	if not _write_cache_bytes_atomic(_data_file(url), body):
 		return false
-	var f := FileAccess.open(_data_file(url), FileAccess.WRITE)
-	if f == null:
-		return false
-	f.store_buffer(body)
-	f.close()
 	# 每写满 32 张才扫一次目录做容量检查，避免一页 24 张封面就扫 24 次。
 	_writes_since_budget_check += 1
 	if _writes_since_budget_check >= 32:

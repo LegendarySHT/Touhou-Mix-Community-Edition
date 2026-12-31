@@ -19,13 +19,54 @@ static func load_image_file(path: String) -> Image:
 	var image := decode_image_buffer(bytes)
 	if image != null:
 		return image
+	# 已知格式签名但解码失败（截断/损坏）不再交给 Godot 兜底，避免 libjpeg 对残缺文件刷警告
+	if is_supported_image_bytes(bytes):
+		return null
 	# 极少数签名不在支持列表里的格式（如 BMP/TGA）再交给 Godot 兜底
 	return Image.load_from_file(path)
+
+## 检查图片字节是否完整（防止截断的下载/半写入文件被当作有效图片使用或缓存）。
+## 只做文件尾完整性判断，不重新解码；支持 png / jpg / webp / svg。
+static func is_complete_image_bytes(bytes: PackedByteArray) -> bool:
+	if bytes.is_empty():
+		return false
+	if _has_png_signature(bytes):
+		return _png_has_iend(bytes)
+	if _has_jpeg_signature(bytes):
+		return _jpeg_has_eoi(bytes)
+	if _has_webp_signature(bytes):
+		return _webp_size_complete(bytes)
+	if _has_svg_signature(bytes):
+		return bytes.get_string_from_utf8().find("</svg>") != -1
+	return false
+
+static func _png_has_iend(bytes: PackedByteArray) -> bool:
+	var size := bytes.size()
+	if size < 12:
+		return false
+	var off := size - 8
+	return bytes[off] == 0x49 and bytes[off + 1] == 0x45 \
+		and bytes[off + 2] == 0x4E and bytes[off + 3] == 0x44
+
+static func _jpeg_has_eoi(bytes: PackedByteArray) -> bool:
+	var i := bytes.size() - 1
+	# 跳过文件尾可能存在的空白/零填充
+	while i >= 0 and (bytes[i] == 0x00 or bytes[i] == 0x0A or bytes[i] == 0x0D or bytes[i] == 0x20):
+		i -= 1
+	return i >= 1 and bytes[i - 1] == 0xFF and bytes[i] == 0xD9
+
+static func _webp_size_complete(bytes: PackedByteArray) -> bool:
+	if bytes.size() < 12:
+		return false
+	var riff_size := int(bytes[4]) | (int(bytes[5]) << 8) | (int(bytes[6]) << 16) | (int(bytes[7]) << 24)
+	return riff_size >= 4 and bytes.size() >= riff_size + 8
 
 ## 按文件签名选择唯一解码器；用错误解码器探测会触发 Godot 引擎错误日志
 ## 线程安全（纯解码操作）
 static func decode_image_buffer(bytes: PackedByteArray) -> Image:
 	if bytes.is_empty():
+		return null
+	if not is_complete_image_bytes(bytes):
 		return null
 	var image := Image.new()
 	var decode_error := ERR_FILE_UNRECOGNIZED

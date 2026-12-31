@@ -1386,6 +1386,12 @@ func _download_file_impl(url: String, save_path: String, expected_size: int, max
 				DirAccess.remove_absolute(part_path)
 				return {"ok": false, "error": "size_mismatch"}
 			continue
+		# 封面图片必须校验字节完整，避免网络截断的 JPEG/PNG 落入缓存或替换正常封面
+		if stage == DownloadStage.COVER and not _file_is_complete_image(part_path):
+			DirAccess.remove_absolute(part_path)
+			if attempt >= max_attempts:
+				return {"ok": false, "error": "invalid_image"}
+			continue
 		# 校验通过必须 break 跳出重试循环（去循环外执行 .part → 正式路径重命名）。
 		# ⚠️ 曾缺此 break：校验通过后循环进入下一轮，.part 已满 → 服务端 416 →
 		# 丢弃重下，每次下载白白多传 2 倍字节（最终 ok=true，冒烟测不出）
@@ -1395,6 +1401,17 @@ func _download_file_impl(url: String, save_path: String, expected_size: int, max
 	if DirAccess.rename_absolute(part_path, save_path) != OK:
 		return {"ok": false, "error": "rename_failed"}
 	return {"ok": true}
+
+## 文件内容是否为完整图片字节（用于封面下载落盘前校验）
+func _file_is_complete_image(path: String) -> bool:
+	if path.is_empty() or not FileAccess.file_exists(path):
+		return false
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return false
+	var bytes := f.get_buffer(f.get_length())
+	f.close()
+	return ImageUtil.is_complete_image_bytes(bytes)
 
 ## 下载计数上报（beacon）：与文件下载并行触发，不等待结果。
 ## 大文件改走可缓存媒体路径后，/file 的服务端权威计数不在下载路径上，
