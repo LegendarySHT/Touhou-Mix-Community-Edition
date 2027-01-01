@@ -230,7 +230,11 @@ func add_ids_to_favorite(fav_id: String, chart_ids: Array) -> void:
 
 ## 从收藏夹移除 MIDI
 func remove_midi_from_favorite(fav_id: String, midi: MidiData) -> void:
-	var chart_id := chart_id_of(midi)
+	remove_id_from_favorite(fav_id, chart_id_of(midi))
+
+
+## 按 chart_id 直接从收藏夹移除
+func remove_id_from_favorite(fav_id: String, chart_id: String) -> void:
 	for fav in favorites:
 		if fav.id == fav_id:
 			fav.midi_ids.erase(chart_id)
@@ -241,7 +245,11 @@ func remove_midi_from_favorite(fav_id: String, midi: MidiData) -> void:
 
 ## 检查 MIDI 是否在收藏夹中
 func is_midi_in_favorite(fav_id: String, midi: MidiData) -> bool:
-	var chart_id := chart_id_of(midi)
+	return is_id_in_favorite(fav_id, chart_id_of(midi))
+
+
+## 按 chart_id 检查是否在收藏夹中
+func is_id_in_favorite(fav_id: String, chart_id: String) -> bool:
 	for fav in favorites:
 		if fav.id == fav_id:
 			return chart_id in fav.midi_ids

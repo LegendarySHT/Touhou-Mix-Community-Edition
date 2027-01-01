@@ -9,6 +9,52 @@ class_name DataManager
 ## 规范键 = ChartDb 的主键（folder_name），经 LookupChartKey 统一解析别名
 var midis: Dictionary[String, MidiData] = {}
 
+## 被 MemoryGC 移出水合缓存、但仍可能被会话/异步任务临时持有的 MidiData 弱引用
+## （chart_key -> WeakRef）。长期持有者应只存键名、按需经 _ensure_midi 取回；
+## 这里兜底保证异步期间若缓存被回收，重新水合仍复用同一实例，避免同一谱面出现两份对象。
+## 无引用的实例可被正常回收。
+var _midi_weak: Dictionary[String, WeakRef] = {}
+
+## MidiData → 缓存查找键（规范键优先，退回 id）
+static func key_of(midi: MidiData) -> String:
+	if midi == null:
+		return ""
+	return midi.chart_key if not midi.chart_key.is_empty() else midi.id
+
+## 取当前已知的 MidiData（水合缓存优先；否则探测弱引用表里仍存活的实例，不触发水合）
+func peek_midi(chart_key: String) -> MidiData:
+	if midis.has(chart_key):
+		return midis[chart_key]
+	if _midi_weak.has(chart_key):
+		var weak: WeakRef = _midi_weak[chart_key]
+		var parked: Variant = weak.get_ref()
+		if parked is MidiData:
+			return parked
+		_midi_weak.erase(chart_key)
+	return null
+
+## 所有存活 MidiData 的缓存键（水合缓存 + 弱引用表中仍被会话/异步任务持有的实例）
+func get_live_midi_keys() -> Array[String]:
+	var keys: Array[String] = []
+	var seen: Dictionary = {}
+	for key in midis:
+		var midi: MidiData = midis[key]
+		if midi == null:
+			continue
+		var id := midi.get_instance_id()
+		if not seen.has(id):
+			seen[id] = true
+			keys.append(key)
+	for key in _midi_weak:
+		var weak: WeakRef = _midi_weak[key]
+		var parked: Variant = weak.get_ref()
+		if parked is MidiData:
+			var id := (parked as MidiData).get_instance_id()
+			if not seen.has(id):
+				seen[id] = true
+				keys.append(key)
+	return keys
+
 ## 数据加载状态 (初始为True防止还没启动就被读取)
 var is_loading: bool = true
 ## 待重载标志：charts 缓存校验发现变化但当前正在加载，标记待重载
@@ -70,6 +116,7 @@ func _emit_data_loaded():
 ## 清空旧水合缓存，重新进入轻量加载
 func _rebuild_data_tree() -> void:
 	midis.clear()
+	_midi_weak.clear()
 	is_loading = true
 	load_all_midis_async()
 
@@ -77,15 +124,18 @@ func _rebuild_data_tree() -> void:
 ## 已水合的 MidiData 里带旧根绝对路径（json / 音频 / 封面），必须全部丢弃重查；
 ## DB 已指向新根，视图收到 data_loaded 后会重新按 DB 查询
 func rebuild_after_storage_change() -> void:
-	_reload_from_db("storage root switch")
+	_reload_from_db("storage root switch", true)
 
 ## 外部文件导入完成后重建数据缓存
 ## 新谱面/人声已由 FileSystemManager 写入 DB 与索引，这里丢弃旧水合对象并广播刷新
 func reload_after_import() -> void:
 	_reload_from_db("resource import")
 
-func _reload_from_db(reason: String) -> void:
+func _reload_from_db(reason: String, drop_parked: bool = false) -> void:
 	midis.clear()
+	# 存储根切换后旧实例带旧根绝对路径，必须丢弃；导入仅新增谱面，保留存活弱引用避免会话持有者与新水合实例分叉
+	if drop_parked:
+		_midi_weak.clear()
 	is_loading = false
 	_pending_reload = false
 	GLogger.info("数据缓存已重建: %s" % reason, "DataManager")
@@ -99,6 +149,14 @@ func _ensure_midi(chart_key: String) -> MidiData:
 		return null
 	if midis.has(chart_key):
 		return midis[chart_key]
+	# 旧实例仍被会话/异步任务持有时沿用同一对象，保证对象身份稳定
+	if _midi_weak.has(chart_key):
+		var weak: WeakRef = _midi_weak[chart_key]
+		_midi_weak.erase(chart_key)
+		var revived: Variant = weak.get_ref()
+		if revived is MidiData:
+			midis[chart_key] = revived
+			return revived
 	if not ChartDB.IsOpen():
 		return null
 
@@ -246,6 +304,24 @@ func get_statistics() -> Dictionary:
 ## 清空所有数据缓存
 func clear_data() -> void:
 	midis.clear()
+	_midi_weak.clear()
+
+## 回收水合缓存中除 keep_midi 外的全部条目（MemoryGC 后台清理用），返回移除条数。
+## 被移除的实例可能仍被视图列表持有，故保留弱引用供下次水合时复用同一实例。
+func trim_hydration_cache(keep_midi: MidiData) -> int:
+	if midis.size() <= 1:
+		return 0
+	var dropped := 0
+	for key in midis.keys():
+		var midi: MidiData = midis[key]
+		if keep_midi != null and midi == keep_midi:
+			continue
+		midis.erase(key)
+		if midi != null:
+			var canonical: String = midi.chart_key if not midi.chart_key.is_empty() else key
+			_midi_weak[canonical] = weakref(midi)
+		dropped += 1
+	return dropped
 
 ## 从内存水合缓存中移除指定 MIDI（DB 删除由 FileSystemManager.delete_chart → ChartDB.RemoveChart 完成）
 ## 参数: midi_id - MidiData 的 id 字段或 file_hash
@@ -254,7 +330,9 @@ func remove_midi(midi_id: String) -> void:
 		var chart_key: String = ChartDB.LookupChartKey(midi_id)
 		if not chart_key.is_empty():
 			midis.erase(chart_key)
+			_midi_weak.erase(chart_key)
 			GLogger.info("已从内存移除谱面: %s (key: %s)" % [midi_id, chart_key], "DataManager")
 			return
 	midis.erase(midi_id)
+	_midi_weak.erase(midi_id)
 	GLogger.info("已从内存移除谱面: %s" % midi_id, "DataManager")

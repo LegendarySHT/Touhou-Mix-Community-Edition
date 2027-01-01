@@ -31,9 +31,9 @@ const POOL_MAX_ROWS := 24
 ## 面板每次打开都调 _rebuild_playlist_list，列表没变时靠它跳过全量重建
 var _pl_last_sig: PackedStringArray = PackedStringArray()
 
-## 可见窗口行的 MidiData 缓存：只对可视行按 key 水合，不整表水合（省内存）。
+## 可见窗口行的标题缓存（只存字符串，不持有 MidiData）：按 key 临时水合后提取标题。
 ## 行池有上限，缓存随之有界；超限整体清空，丢的重水合很快。
-var _row_data_cache: Dictionary = {}
+var _row_title_cache: Dictionary = {}
 
 ## 当前歌跟随：面板打开且用户无操作时，定期把视图滚到当前歌（不在可视区才滚）。
 ## 滚动带动画；动画期间 scrollbar 的 value_changed 不算用户操作
@@ -99,6 +99,8 @@ func _ensure_setup() -> void:
 	EvtBus.favorite_list_created.connect(_rebuild_fav_select)
 	EvtBus.favorite_list_deleted.connect(_rebuild_fav_select)
 	EvtBus.favorite_list_renamed.connect(_rebuild_fav_select)
+	# 在线元数据/歌名更新后清掉标题缓存并强制重绑可见行
+	EvtBus.chart_metadata_updated.connect(_on_chart_metadata_updated)
 
 ## 打乱按钮跟随播放模式显隐。
 ## 播放模式存在盘里、由 MidiCore 懒加载读回，所以本面板建好那一刻读到的可能还是默认模式；
@@ -242,7 +244,7 @@ func _on_row_bind(node, idx: int) -> void:
 	var item: ITEM_SCRIPT = node
 	var mgr := ServiceHub.playback
 	var cur := mgr.playlist_index if mgr != null else -1
-	item.setup_with(_midi_for_key(MidiCore.GetKeyAt(idx)), idx, idx == cur)
+	item.setup_with(_title_for_key(MidiCore.GetKeyAt(idx)), idx, idx == cur)
 
 
 ## 把池行对准当前滚动窗口。
@@ -261,18 +263,31 @@ func _sync_row_window(force: bool = false) -> void:
 # ── 列表重建 ──────────────────────────────────────────
 
 ## 按 key 取（并缓存）MidiData：只对可视行水合，避免整表水合占内存
-func _midi_for_key(key: String) -> MidiData:
+## 在线元数据更新后失效标题缓存；面板已初始化时强制重绑可见行刷新标题
+func _on_chart_metadata_updated(_chart_key: String) -> void:
+	if _row_title_cache.is_empty():
+		return
+	_row_title_cache.clear()
+	if _setup_done:
+		_sync_row_window(true)
+
+## 按播放列表键取行标题（临时水合 MidiData，仅缓存字符串）
+func _title_for_key(key: String) -> String:
 	if key.is_empty():
-		return null
-	if _row_data_cache.has(key):
-		return _row_data_cache[key]
+		return ""
+	if _row_title_cache.has(key):
+		return _row_title_cache[key]
 	var m: MidiData = DataMGR.get_midi_by_id(key)
-	_row_data_cache[key] = m
+	if m == null:
+		# 水合失败不写缓存，下次绑定时重试
+		return ""
+	var title := m.song_name if not m.song_name.is_empty() else m.name
+	_row_title_cache[key] = title
 	# 有界：超过池行数两倍就整体清空（丢的重水合很快）
-	if _row_data_cache.size() > POOL_MAX_ROWS * 2:
-		_row_data_cache.clear()
-		_row_data_cache[key] = m
-	return m
+	if _row_title_cache.size() > POOL_MAX_ROWS * 2:
+		_row_title_cache.clear()
+		_row_title_cache[key] = title
+	return title
 
 func _playlist_sig(keys: Array) -> PackedStringArray:
 	var sig := PackedStringArray()

@@ -288,28 +288,22 @@ func _trim_view_recursive(node: Node, depth: int) -> void:
 			_trim_view_recursive(child, depth + 1)
 
 ## 水合缓存（DataMGR.midis）：丢弃"当前播放曲"之外的所有条目。
-## _ensure_midi 会按需经 ChartDb 重新水合，丢的是内存不是数据。
+## _ensure_midi 会按需经 ChartDb 重新水合；被丢弃但仍存活的实例由 DataMGR 记弱引用，
+## 下次水合复用同一对象（长期数据引用只在 DataMGR 与播放/编辑/打歌会话中）。
 ##
 ## 保留判据用【对象身份】而不是键名：midis 是"按解析到的规范键/别名"为键的缓存，
 ## 同一个 MidiData 可能挂在 id / chart_key / 别名等多个键下，按键名保留会漏。
 ## 身份比较保证"正在播放的那一份"一定活着——C# 后台换曲时 GDScript 侧仍要读它。
 func _trim_hydration_cache() -> void:
-	var midis: Dictionary = DataMGR.midis
-	var before := midis.size()
+	var before: int = DataMGR.midis.size()
 	if before <= 1:
 		return
 
 	var pd := _playback_display()
 	var current_midi = pd.current_midi_data if pd != null else null
-
-	var dropped := 0
-	for key in midis.keys():
-		if current_midi != null and midis[key] == current_midi:
-			continue
-		midis.erase(key)
-		dropped += 1
+	var dropped: int = DataMGR.trim_hydration_cache(current_midi)
 	GLogger.debug("已清理水合缓存: %d -> %d (移除 %d 条)" %
-		[before, midis.size(), dropped], "MemoryGC")
+		[before, DataMGR.midis.size(), dropped], "MemoryGC")
 
 func _playback_display() -> Node:
 	var pd := get_node_or_null("/root/PlaybackDisplay")

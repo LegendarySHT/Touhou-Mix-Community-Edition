@@ -56,8 +56,7 @@ const TRACK_COLORS := [
 const NOTE_ROLL_SHADER: Shader = preload("res://UI/Views/MusicPlayerView/NoteRoll.gdshader")
 
 var _soa: NoteSoa = null
-## 当前 MIDI 数据（回溯上限用其最大音符时长与 BPM 时间线）
-var _midi: MidiData = null
+# NoteRollView 只在 bind 时临时使用 MidiData（读 SOA 与回溯参数），不长期持有谱面引用
 ## 播放头位置（毫秒），_process 里随播放推进
 var _pos_ms: float = 0.0
 ## 下一个写入的圆形槽
@@ -70,6 +69,9 @@ var _cursor: int = 0
 var _last_pos_ms: float = -1.0
 ## 回溯窗口上限（毫秒）：最大音符时长 × 最慢 BPM 换算后 clamp
 var _max_dur_ms: float = 10000.0
+## 回溯上限参数（bind 时从 MidiData 提取的纯标量，不持有谱面对象）
+var _max_note_dur_ticks: float = 0.0
+var _min_ms_per_tick: float = 0.0
 ## 布局缓存：单列宽与音符宽（resize 时重算）
 var _row_h: float = 0.0
 var _note_w: float = 2.0
@@ -155,8 +157,8 @@ func ms_per_px() -> float:
 	return VIEW_SPAN_MS / maxf(1.0, head_y())
 
 func bind(data: MidiData) -> void:
-	_midi = data
 	_soa = data.notes_soa if data != null else null
+	_update_midi_duration_params(data)
 	_update_max_dur_ms()
 	_slot = 0
 	_used = 0
@@ -168,17 +170,26 @@ func bind(data: MidiData) -> void:
 		_refill(pos)
 	_sync_mmi_visibility()
 
+## bind 时提取回溯上限所需标量：全曲最大音符时长与最慢 BPM 对应的每 tick 毫秒数
+func _update_midi_duration_params(midi: MidiData) -> void:
+	_max_note_dur_ticks = 0.0
+	_min_ms_per_tick = 0.0
+	if midi == null or midi.max_note_duration_ticks <= 0.0:
+		return
+	var timebase := midi.midi_timebase
+	if timebase <= 0:
+		timebase = 480
+	var min_bpm := _min_bpm(midi.bpm_timeline)
+	if min_bpm <= 0.0:
+		return
+	_max_note_dur_ticks = midi.max_note_duration_ticks
+	_min_ms_per_tick = 60000.0 / min_bpm / float(timebase)
+
 ## 回溯上限：全曲最大音符时长按最慢 BPM 换成毫秒（最慢 = 每 tick 毫秒数最大）
 func _update_max_dur_ms() -> void:
 	var dur_ms := 10000.0
-	if _midi != null and _midi.max_note_duration_ticks > 0.0:
-		var min_bpm := _min_bpm(_midi.bpm_timeline)
-		var timebase := _midi.midi_timebase
-		if timebase <= 0:
-			timebase = 480
-		if min_bpm > 0.0:
-			var min_ms_per_tick := 60000.0 / min_bpm / float(timebase)
-			dur_ms = _midi.max_note_duration_ticks * min_ms_per_tick * 1.5
+	if _max_note_dur_ticks > 0.0 and _min_ms_per_tick > 0.0:
+		dur_ms = _max_note_dur_ticks * _min_ms_per_tick * 1.5
 	_max_dur_ms = clampf(dur_ms, LOOKBACK_MIN_MS, LOOKBACK_MAX_MS)
 
 ## BPM 时间线里的最小 BPM（0 = 时间线为空/无有效项）

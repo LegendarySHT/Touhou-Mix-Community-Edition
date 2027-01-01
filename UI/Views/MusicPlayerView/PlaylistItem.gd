@@ -17,7 +17,6 @@ const DRAG_THRESHOLD := 8.0
 
 var index: int = -1
 var is_current: bool = false
-var midi: MidiData = null
 
 ## 行内点击追踪
 var _row_pressing: bool = false
@@ -51,15 +50,13 @@ func cancel_drag() -> void:
 	_row_accum = 0.0
 
 ## current=true 时按钮处于按下态（由面板按 playlist_index 同步）
-func setup_with(p_midi: MidiData, idx: int, current: bool, animate_in: bool = false) -> void:
-	midi = p_midi
+func setup_with(title: String, idx: int, current: bool, animate_in: bool = false) -> void:
 	index = idx
 	is_current = current
 	if animate_in:
 		modulate.a = 0.0
 		AniMGR.animate_fade_in(self, 0.22, "plitem_%d" % get_instance_id())
-	%TitleText.set_scroll_text("" if p_midi == null else (
-		p_midi.song_name if not p_midi.song_name.is_empty() else p_midi.name))
+	%TitleText.set_scroll_text(title)
 	if button_pressed != current:
 		set_pressed_no_signal(current)
 

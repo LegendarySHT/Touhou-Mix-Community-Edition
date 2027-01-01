@@ -31,9 +31,6 @@ var track_channel: int = 0
 var current_volume: float = 1.0
 var current_instrument: String = ""
 
-# 引用到MidiData以获取状态
-var midi_data: MidiData = null
-
 var instrument_options: Array = []
 
 signal _init_fin
@@ -65,9 +62,10 @@ func _ready():
 
 	GLogger.debug("轨道 %d 已初始化，乐器选项 %d 个" % [track_index, instrument_options.size()], "midiTrack")
 
-	# 从MidiData读取启用状态（屏蔽信号，避免初始化回填被当成用户改动）
-	if midi_data:
-		var is_enabled = midi_data.is_track_channel_selected(track_index, track_channel)
+	# 从宿主 TrackView 的当前 MIDI 读取启用状态（屏蔽信号，避免初始化回填被当成用户改动）
+	var midi: MidiData = parent_node.get("current_midi_data") if parent_node != null else null
+	if midi:
+		var is_enabled = midi.is_track_channel_selected(track_index, track_channel)
 		enable_btn.set_block_signals(true)
 		enable_btn.button_pressed = is_enabled
 		enable_btn.set_block_signals(false)
@@ -244,11 +242,10 @@ func _connect_signals():
 
 # 提供父节点及轨道信息，自动连接信号 乐器选项不提供时从传入的父节点获取
 # channel 参数用于区分同一轨道的不同MIDI通道，后续UI完善时使用set_channel_label()显示
-func setup_track(parent: Node, index: int, track_name: String, instruments: Array = [], channel: int = 0, midi_data_ref: MidiData = null):
+func setup_track(parent: Node, index: int, track_name: String, instruments: Array = [], channel: int = 0):
 	parent_node = parent
 	track_index = index
 	track_channel = channel
-	midi_data = midi_data_ref
 	name = track_name
 	
 	# 根据 channel 类型过滤乐器选项

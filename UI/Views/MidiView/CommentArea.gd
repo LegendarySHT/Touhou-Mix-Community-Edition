@@ -16,7 +16,8 @@ const MAX_COMMENT_LENGTH: int = 500
 @onready var like_btn: Button = $Top/Like
 @onready var dislike_btn: Button = $Top/Dislike
 
-var _current_midi: MidiData = null
+## 当前谱面的文件哈希（只存标识，不持有 MidiData 实例）
+var _current_midi_hash: String = ""
 var _request_version: int = 0
 var _comments_data: Array[Dictionary] = []
 var _can_interact: bool = false
@@ -155,7 +156,11 @@ func _duplicate_stylebox(control: Control, state: String) -> StyleBoxFlat:
 
 ## 由 MidiView 在 MIDI 选中变化或重新进入视图时调用。
 func load_comments(midi: MidiData) -> void:
-	_current_midi = midi
+	load_comments_by_hash(midi.file_hash if midi != null else "")
+
+## 按谱面文件哈希加载评论（不持有 MidiData）
+func load_comments_by_hash(midi_hash: String) -> void:
+	_current_midi_hash = midi_hash
 	_request_version += 1
 	var version := _request_version
 	_comments_data.clear()
@@ -169,11 +174,11 @@ func load_comments(midi: MidiData) -> void:
 	_set_interaction_enabled(false)
 	_reset_input_status()
 
-	if midi == null or midi.file_hash.is_empty():
+	if midi_hash.is_empty():
 		_set_counts(0, 0)
 		return
 
-	_show_cached_counts(midi.file_hash)
+	_show_cached_counts(midi_hash)
 
 	# ① SWR 的 stale 部分：先渲染缓存的评论正文，不等网络。
 	# 线上模式关闭且二级开关为 0（默认）时不展示，保持原有表现。
@@ -181,13 +186,13 @@ func load_comments(midi: MidiData) -> void:
 		and ServiceHub.net.connect_state == NetManager.ConnectState.OFFLINE_MODE
 	if OnlineCache.is_enabled() \
 			and (not offline_mode or OnlineCache.show_when_offline()):
-		_load_cached_comments(midi.file_hash)
+		_load_cached_comments(midi_hash)
 
 	if not _is_online_ready() or ServiceHub.community == null:
 		return
 
-	_request_summary(midi.file_hash, version)
-	_request_comments(midi.file_hash, version)
+	_request_summary(midi_hash, version)
+	_request_comments(midi_hash, version)
 
 
 ## 读取并渲染缓存评论。likedByMe 是账号态，缓存渲染时一律按未点赞处理，
@@ -290,7 +295,7 @@ func _render_comments() -> void:
 
 
 func _on_send_pressed(_text: String = "") -> void:
-	if not _can_interact or _comment_busy or _current_midi == null:
+	if not _can_interact or _comment_busy or _current_midi_hash.is_empty():
 		return
 	var content := input.text.strip_edges()
 	if content.is_empty():
@@ -306,7 +311,7 @@ func _submit_comment(content: String) -> void:
 	_comment_busy = true
 	_update_controls()
 	var version := _request_version
-	var midi_hash := _current_midi.file_hash
+	var midi_hash := _current_midi_hash
 	var result: Dictionary = await ServiceHub.community.create_comment(midi_hash, content)
 	if not _is_current_request(midi_hash, version):
 		return
@@ -342,7 +347,7 @@ func _on_dislike_pressed() -> void:
 
 
 func _submit_reaction(target: String) -> void:
-	if not _can_interact or _reaction_busy or _current_midi == null:
+	if not _can_interact or _reaction_busy or _current_midi_hash.is_empty():
 		_set_reaction_visual(_my_reaction)
 		return
 	var previous := _my_reaction
@@ -350,7 +355,7 @@ func _submit_reaction(target: String) -> void:
 	_set_reaction_visual(target)
 	_update_controls()
 	var version := _request_version
-	var midi_hash := _current_midi.file_hash
+	var midi_hash := _current_midi_hash
 	var body_value: Variant = null
 	if not target.is_empty():
 		body_value = target
@@ -387,29 +392,29 @@ func _on_online_state_changed(state: int, _latency_ms: int) -> void:
 	var became_online := online_now and not _was_online_ready
 	var became_unavailable := not online_now and _was_online_ready
 	_was_online_ready = online_now
-	if _current_midi == null:
+	if _current_midi_hash.is_empty():
 		return
 	if online_now and (became_online or _retry_on_online_heartbeat):
 		_retry_on_online_heartbeat = false
-		load_comments(_current_midi)
+		load_comments_by_hash(_current_midi_hash)
 	elif became_unavailable:
 		_request_version += 1
 		_my_reaction = ""
 		_set_reaction_visual("")
 		_set_interaction_enabled(false)
-		_show_cached_counts(_current_midi.file_hash)
+		_show_cached_counts(_current_midi_hash)
 		# 掉线时回落到缓存评论，而不是留一片空白；开关关闭时走原清空逻辑
-		if not _load_cached_comments(_current_midi.file_hash):
+		if not _load_cached_comments(_current_midi_hash):
 			_comments_data.clear()
 			comments_list.clear_items()
 			_cache_rendered_comments = false
 
 
 func _on_auth_changed(_user: Variant) -> void:
-	if _current_midi == null:
+	if _current_midi_hash.is_empty():
 		return
 	if _is_online_ready():
-		load_comments(_current_midi)
+		load_comments_by_hash(_current_midi_hash)
 	else:
 		_my_reaction = ""
 		_set_reaction_visual("")
@@ -430,12 +435,12 @@ func _on_score_upload_failed(midi_hash: String) -> void:
 ## 只在「本页正是当前视图」时刷新（判定见 UploadRefreshGate）：不在 MIDI_VIEW 时
 ## 下次进入的刷新会拿到最新数据，这里再拉一次只会白打一轮 summary + 评论请求。
 func _refresh_after_upload(midi_hash: String) -> void:
-	if _current_midi == null:
+	if _current_midi_hash.is_empty():
 		return
-	if not UploadRefreshGate.should_refresh(_current_midi.file_hash, midi_hash,
+	if not UploadRefreshGate.should_refresh(_current_midi_hash, midi_hash,
 			UiStatMGR.current_state, _is_online_ready()):
 		return
-	load_comments(_current_midi)
+	load_comments_by_hash(_current_midi_hash)
 
 
 func _set_interaction_enabled(enabled: bool) -> void:
@@ -503,8 +508,8 @@ func _handle_write_failure(result: Dictionary) -> void:
 	else:
 		_set_input_status("在线操作失败，请稍后重试")
 		_set_interaction_enabled(false)
-		if _current_midi != null:
-			_show_cached_counts(_current_midi.file_hash)
+		if not _current_midi_hash.is_empty():
+			_show_cached_counts(_current_midi_hash)
 		_schedule_online_retry(result)
 
 
@@ -527,7 +532,7 @@ func _schedule_online_retry(result: Dictionary) -> void:
 
 func _is_current_request(midi_hash: String, version: int) -> bool:
 	return is_inside_tree() and version == _request_version \
-		and _current_midi != null and _current_midi.file_hash == midi_hash
+		and _current_midi_hash == midi_hash
 
 
 func _is_online_ready() -> bool:

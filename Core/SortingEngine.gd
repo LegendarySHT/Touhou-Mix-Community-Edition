@@ -61,11 +61,11 @@ var is_sorting_active: bool = false
 ## 最近一次排序使用的搜索词（统计更新后重排时保持当前搜索条件）
 var _active_query: String = ""
 
-## 当前的midi列表
-var current_midis: Array[MidiData] = []
+## 内存排序路径的结果缓存（只存谱面缓存键，不持有 MidiData 实例）
+var current_midi_keys: Array[String] = []
 
 ## 当前排序结果的轻量投影（DB 路径，列表项直接消费；字段见 ChartDB.ListItemDict）
-## 与 current_midis 并存：DB 路径填 items，显式传入 midis 的内存路径填 current_midis
+## 与 current_midi_keys 并存：DB 路径填 items，显式传入 midis 的内存路径填 keys
 var current_items: Array = []
 
 ## 停止排序任务
@@ -210,9 +210,14 @@ func _filter_midis_by_status(
 	
 	return result
 
-## 给UI获取Midi列表用
+## 给UI获取Midi列表用（按缓存键经 DataMGR 水合）
 func get_midis() -> Array[MidiData]:
-	return current_midis
+	var out: Array[MidiData] = []
+	for key in current_midi_keys:
+		var midi: MidiData = DataMGR.get_midi_by_id(key)
+		if midi != null:
+			out.append(midi)
+	return out
 
 ## 获取当前排序结果的轻量投影（DB 路径，SortedMidiView 直接消费）
 func get_items() -> Array:
@@ -253,7 +258,7 @@ func refresh_after_chart_metadata_changed() -> void:
 	_rerun_current_sort()
 
 func _rerun_current_sort() -> void:
-	if current_items.is_empty() and current_midis.is_empty() and not is_sorting_active:
+	if current_items.is_empty() and current_midi_keys.is_empty() and not is_sorting_active:
 		return
 	if _active_query.is_empty():
 		set_sort_mode(current_sort_stat_field, current_sort_field, current_sort_direction)
@@ -298,7 +303,11 @@ func _sort_mode_task(
 		temp_list = _sort_midis(temp_list, sort_field, sort_direction)
 		if _is_sort_cancelled(request_id):
 			return
-		current_midis = temp_list
+		current_midi_keys.clear()
+		for midi in temp_list:
+			var key := DataManager.key_of(midi)
+			if not key.is_empty():
+				current_midi_keys.append(key)
 		_finish_sort_task(request_id, true)
 		return
 

@@ -2965,10 +2965,10 @@ func update_chart_from_server(chart_id: String, data: Dictionary) -> Dictionary:
 			clear_cover_cache()
 	if ChartDB.IsOpen():
 		ChartDB.UpdateChartInfo(folder_name, db_fields, json_mtime)
-	if DataMGR.midis.has(folder_name):
-		var midi: MidiData = DataMGR.midis[folder_name]
-		if midi != null:
-			_apply_meta_to_hydrated_midi(midi, json, flat, folder_name)
+	# 已移出缓存但被会话/异步任务持有的实例也要同步元数据，避免之后复活出旧对象
+	var midi: MidiData = DataMGR.peek_midi(folder_name)
+	if midi != null:
+		_apply_meta_to_hydrated_midi(midi, json, flat, folder_name)
 	var new_cover_url := str(json.get("coverUrl", ""))
 	# coverHash 内容寻址：hash 未变说明封面文件未变。仅旧 info.json 缺少 coverUrl 时
 	# 不应触发重新下载封面，避免首次进入谱面产生无谓的网络/写盘卡顿。
@@ -3427,9 +3427,9 @@ func _refresh_vocal_paths(dirty_folders: Array = []) -> void:
 	var cleared := 0
 	var persisted := 0
 
-	# ---- 第 1 层：已水合谱面（内存 MidiData，走 DataMGR.midis 水合缓存，数量很小）----
-	for chart_key: String in DataMGR.midis:
-		var midi = DataMGR.midis[chart_key]
+	# ---- 第 1 层：已水合或被会话/异步任务持有的存活谱面对象（数量很小）----
+	for chart_key: String in DataMGR.get_live_midi_keys():
+		var midi: MidiData = DataMGR.peek_midi(chart_key)
 		if midi == null:
 			continue
 		var cur: String = midi.vocal_file_path
@@ -3456,7 +3456,7 @@ func _refresh_vocal_paths(dirty_folders: Array = []) -> void:
 	# 靠 resolve_vocal_path / ApplyChartVocal 兜底虽能播，但库里一直留着脏路径。
 	for folder in dirty_folders:
 		var key := str(folder)
-		if DataMGR.midis.has(key):
+		if DataMGR.peek_midi(key) != null:
 			continue  # 第 1 层已处理
 		var cfg: Variant = MidiCore.GetConfig(key)
 		if not (cfg is Dictionary):

@@ -23,6 +23,8 @@ const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 @onready var ui_stat_mgr: UIStateManager = UiStatMGR
 
 var current_midi_data: MidiData = null
+## 加载代次：每次 _load_midi 自增，离开视图 _cleanup 也自增以作废在途加载协程
+var _load_generation: int = 0
 var is_progress_dragging: bool = false
 
 # 静音按钮记住的上一次音量条值（<0 表示本次会话尚未静音过，恢复时用默认值）
@@ -153,6 +155,8 @@ func _style_view() -> void:
 
 # 加载并播放midi
 func _load_midi(midi: MidiData) -> void:
+	_load_generation += 1
+	var load_gen := _load_generation
 	# 换到另一首之前，先把上一首尚未落盘的显式改动写掉（本页内切歌也会走到这里）
 	if _config_persistence != null and current_midi_data != null and current_midi_data != midi:
 		_config_persistence.flush_save()
@@ -166,6 +170,8 @@ func _load_midi(midi: MidiData) -> void:
 
 	# 重置列表高度
 	await get_tree().process_frame
+	if load_gen != _load_generation:
+		return
 	container.custom_minimum_size.y = 0
 	container.size.y = 0
 
@@ -173,6 +179,8 @@ func _load_midi(midi: MidiData) -> void:
 	# 在执行同步耗时的换曲（set_current 显示侧重合 + play_song 载入起播）之前先让 UI 渲染一帧
 	# （此时转场动画刚启动，避免被 MIDI 解析/JSON 写入阻塞导致首帧卡顿）
 	await get_tree().process_frame
+	if load_gen != _load_generation:
+		return
 	# 预解析 MIDI（同步，命中缓存时几乎零开销），让换曲入口跳过重复解析
 	if not midi_playback_manager.ensure_parsed(midi):
 		GLogger.warning("MIDI 预解析失败: %s" % midi.name, "TrackView")
@@ -198,6 +206,8 @@ func _load_midi(midi: MidiData) -> void:
 		midi_playback_manager.clear_track_channel_mutes()
 		midi_playback_manager.clear_track_channel_instruments()
 	await get_tree().process_frame
+	if load_gen != _load_generation:
+		return
 
 	# 更新进度条最大范围
 	if midi.duration_ms > 0:
@@ -209,6 +219,8 @@ func _load_midi(midi: MidiData) -> void:
 	_extract_instruments_from_midi()
 	# 提取乐器列表是同步操作（遍历 SoundFont presets），让它后让出一帧给 UI
 	await get_tree().process_frame
+	if load_gen != _load_generation:
+		return
 
 	# 恢复用户配置的数据部分（音量值、进度条、独奏状态）
 	_config_persistence.restore_midi_data_config()
@@ -229,15 +241,21 @@ func _load_midi(midi: MidiData) -> void:
 	_build_buckets()
 	# 构建 buckets 后让出一帧，避免 _init_master_note_displayer 紧接其后再阻塞
 	await get_tree().process_frame
+	if load_gen != _load_generation:
+		return
 
 	# 先设置 is_master 标志，确保 init_displayer_with_buckets 内的 is_master 分支正确执行
 	%MasterNoteDisplayer.is_master = true
 	# 初始化总览的音符显示器
 	_init_master_note_displayer()
 	await get_tree().process_frame
+	if load_gen != _load_generation:
+		return
 
 	# 创建轨道UI
-	await _create_track_views()
+	await _create_track_views(load_gen)
+	if load_gen != _load_generation:
+		return
 
 	# 初始化新MIDI的轨道音量为50%（如果没有保存过配置）
 	_initialize_track_volumes_for_new_midi()
@@ -298,6 +316,8 @@ func _load_midi(midi: MidiData) -> void:
 
 	# 等容器尺寸更新，再增加上下边距 （这个不是一定会触发，请勿在后面加总是需要执行的代码）
 	await get_tree().process_frame
+	if load_gen != _load_generation:
+		return
 	container.custom_minimum_size.y = container.size.y + 300
 
 ## 后端是否"已经加载/正在播这一首"：对象同一个或 id 相同
@@ -330,8 +350,8 @@ func _capture_resume_position(midi: MidiData) -> float:
 	return pos_ms
 
 # 创建轨道视图
-func _create_track_views() -> void:
-	if not current_midi_data:
+func _create_track_views(load_gen: int) -> void:
+	if load_gen != _load_generation or not current_midi_data:
 		return
 
 	if _all_buckets.is_empty():
@@ -357,7 +377,7 @@ func _create_track_views() -> void:
 
 		# 创建MidiTrack UI项
 		var track_scene = create_and_add_item(track_name, "MidiTrack") as MidiTrack
-		track_scene.setup_track(self, track_idx, track_name, instrument_options, channel, current_midi_data)
+		track_scene.setup_track(self, track_idx, track_name, instrument_options, channel)
 
 		# 设置该 (track, channel) 的正确乐器
 		_set_track_instrument_from_midi_data(track_scene, track_idx, channel)
@@ -365,6 +385,8 @@ func _create_track_views() -> void:
 		# 初始化该(track, channel)对的音符显示（子 displayer 共享 bucket.notes 但独立 cursor）
 		_init_track_note_displayer(track_scene, bucket)
 		await get_tree().process_frame
+		if load_gen != _load_generation:
+			return
 
 	
 
@@ -1202,11 +1224,13 @@ func _resume_after_settings_return() -> void:
 	_seek_suppress_loop_frames = 30
 	GLogger.info("从设置页返回后已重新加载 MIDI", "TrackView")
 
-## 释放视图内部资源（列表项、音符数据），保留节点壳和信号连接
+## 释放视图内部资源（列表项、音符数据、谱面引用），保留节点壳和信号连接
 func _cleanup() -> void:
+	_load_generation += 1
 	clear_items()
 	_all_buckets.clear()
 	_set_note_displayers_process(false)
+	current_midi_data = null
 
 ## 初始化Latency输入框（从MidiData读取偏移值）
 func _init_latency_edit() -> void:

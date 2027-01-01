@@ -8,8 +8,8 @@ const DIFFICULTY_CFG_KEY: String = "difficulty"
 ## 在线排名查询的排行榜条数上限
 const RANK_FETCH_LIMIT: int = 100
 
-# 待上传/重试的成绩数据
-var _upload_midi: MidiData = null
+# 待上传/重试的成绩数据（只存谱面缓存键，上传时经 DataMGR 取回 MidiData）
+var _upload_midi_key: String = ""
 var _upload_snapshot: Dictionary = {}
 ## 待上传/重试的 gzip 回放字节（空 = 无回放，例如旧行为或 W 退出）
 var _upload_replay: PackedByteArray = PackedByteArray()
@@ -439,7 +439,7 @@ func _on_state_changed(old_state: UIStateManager.UIState, new_state: UIStateMana
 func _cleanup() -> void:
 	# 离开结算页即作废在途上传回调，并丢弃待重试的成绩/回放缓存
 	_upload_generation += 1
-	_upload_midi = null
+	_upload_midi_key = ""
 	_upload_snapshot = {}
 	_upload_replay = PackedByteArray()
 	_manual_pending = false
@@ -709,7 +709,7 @@ func _place_staged_node(node: Control, from_offset: Vector2, from_scale: Vector2
 ## 由 PlayView 在进入结算界面后调用，异步上传成绩并展示结果/重试按钮
 func request_upload(midi: MidiData, snapshot: Dictionary,
 		replay_blob: PackedByteArray = PackedByteArray()) -> void:
-	_upload_midi = midi
+	_upload_midi_key = DataManager.key_of(midi)
 	_upload_snapshot = snapshot
 	_upload_replay = replay_blob
 	_manual_pending = false
@@ -767,9 +767,20 @@ func _hide_upload_state() -> void:
 ## 执行成绩上传并更新上传状态提示（支持重试复用）
 func _do_upload_score() -> void:
 	_manual_pending = false
-	var midi := _upload_midi
-	if midi == null or midi.file_hash.is_empty():
+	if _upload_midi_key.is_empty():
 		# 无有效成绩，不展示上传状态
+		%UploadState.visible = false
+		_hide_rank_info()
+		return
+	var midi: MidiData = DataMGR.get_midi_by_id(_upload_midi_key)
+	if midi == null:
+		GLogger.warning("成绩上传失败：无法水合谱面 %s" % _upload_midi_key, "ScoreView")
+		_show_upload_slide()
+		_set_upload_state("成绩上传失败：无法读取谱面信息", "error")
+		%RetryBtn.visible = true
+		_hide_rank_info()
+		return
+	if midi.file_hash.is_empty():
 		%UploadState.visible = false
 		_hide_rank_info()
 		return

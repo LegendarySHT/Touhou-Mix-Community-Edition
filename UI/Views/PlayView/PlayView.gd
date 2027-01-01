@@ -538,6 +538,13 @@ func _on_state_changed(_oldState: UIStateManager.UIState, state: UIStateManager.
 	# 离开打歌页/结算页到其它页面后，下一局重新做展示初始化，避免复用已被释放或改变的资源
 	if state != UIStateManager.UIState.PLAY_VIEW and state != UIStateManager.UIState.SCORE_VIEW:
 		_reuse_session_valid = false
+	# 离开打歌/结算/设置链路后释放谱面引用；下一局由 start_game_with 重新提供
+	if state not in [
+		UIStateManager.UIState.PLAY_VIEW,
+		UIStateManager.UIState.SCORE_VIEW,
+		UIStateManager.UIState.SETTINGS_VIEW,
+	]:
+		current_midi = null
 	var enable:bool = state == UIStateManager.UIState.PLAY_VIEW
 	_apply_input_low_latency(enable)
 	set_process(enable)

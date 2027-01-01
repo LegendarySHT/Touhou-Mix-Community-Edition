@@ -22,7 +22,8 @@ signal favor_item_deleted(fav_id: String)
 
 var mode: Mode = Mode.BROWSE
 var favorite_id: String = ""
-var current_midi: MidiData = null
+## MANAGE 模式下当前 MIDI 的收藏条目 id（只存 id，不持有 MidiData）
+var current_chart_id: String = ""
 ## 宿主额外缩放系数（宿主自身已完成设计缩放时保持 1）
 var design_scale: float = 1.0
 
@@ -182,10 +183,10 @@ func _gui_input(event: InputEvent) -> void:
 
 
 ## 初始化列表项
-func setup(fav: FavoriteListData, p_mode: Mode, p_midi: MidiData = null) -> void:
+func setup(fav: FavoriteListData, p_mode: Mode, p_chart_id: String = "") -> void:
 	favorite_id = fav.id
 	mode = p_mode
-	current_midi = p_midi
+	current_chart_id = p_chart_id
 	# 需要等节点准备好
 	if not is_node_ready():
 		await ready
@@ -229,11 +230,11 @@ func _on_cover_loaded(path: String, texture: Texture2D, _version: int) -> void:
 		GLogger.error("FileSystemManager 缺失，无法加载默认封面", "FavorListItem")
 
 func _apply_mode() -> void:
-	var show_action := (mode == Mode.MANAGE) and current_midi != null
+	var show_action := (mode == Mode.MANAGE) and not current_chart_id.is_empty()
 	# 切换 Wrap 可见性即可控制图标整体显隐（含黑色背景），ActionIcon 默认可见
 	action_icon_wrap.visible = show_action
 	if show_action:
-		var in_fav := ServiceHub.favorite.is_midi_in_favorite(favorite_id, current_midi)
+		var in_fav := ServiceHub.favorite.is_id_in_favorite(favorite_id, current_chart_id)
 		action_icon.texture.region = (Rect2(240, 80, 80, 80) if in_fav else Rect2(160, 80, 80, 80))
 
 

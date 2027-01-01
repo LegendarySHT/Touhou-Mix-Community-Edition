@@ -13,8 +13,9 @@ const LOAD_LIMIT := 50
 ## 滚动到距底部多少像素内触发加载下一页
 const LOAD_MORE_MARGIN := 240.0
 
-## 当前关联的 MIDI（用于刷新）
-var _current_midi: MidiData = null
+## 当前关联谱面的文件哈希 / 规范键（只存标识，不持有 MidiData 实例）
+var _current_midi_hash: String = ""
+var _current_midi_chart_key: String = ""
 
 ## 加载中标记
 var _loading: bool = false
@@ -152,7 +153,7 @@ func _apply_score_row(item, s: Dictionary, idx: int) -> void:
 	var rank_pos := 1 if is_local else idx + 1
 	var record: Dictionary = s.duplicate(true)
 	record["_leaderboard_rank"] = rank_pos
-	record["_midi_hash"] = _current_midi.file_hash if _current_midi != null else ""
+	record["_midi_hash"] = _current_midi_hash
 	record["_is_local_best"] = is_local
 	item.set_record(record)
 	var rank_str := str(s.get("rank", "F"))
@@ -214,13 +215,13 @@ func _connect_fail_message() -> String:
 ## 不依赖 ScoreList 是否当前显示：排行榜页可能是 TabContainer 的非当前页，
 ## 但仍应在进入 MidiView 后及时拿到已经建立的连接结果。
 func _on_online_state_changed(state: int, _latency_ms: int) -> void:
-	if _current_midi == null:
+	if _current_midi_hash.is_empty():
 		return
 
 	match state:
 		NetManager.ConnectState.OFFLINE_MODE:
 			# 在线模式被关闭时切回本地最佳成绩。
-			load_scores(_current_midi)
+			reload_scores()
 		NetManager.ConnectState.CONNECTING:
 			if _has_loaded_online_result:
 				return
@@ -240,7 +241,7 @@ func _on_online_state_changed(state: int, _latency_ms: int) -> void:
 			_show_connect_fail_message()
 		NetManager.ConnectState.ONLINE:
 			if _waiting_online:
-				load_scores(_current_midi)
+				reload_scores()
 
 ## 成绩上传成功 / 未写入（失败、服务端未收录）后刷新当前 MIDI，覆盖用户快速返回 MidiView 时的竞态。
 func _on_score_uploaded(midi_hash: String) -> void:
@@ -254,18 +255,23 @@ func _on_score_upload_failed(midi_hash: String) -> void:
 ##   回页刷新会拿到最新数据，否则一次打歌会白打一轮排行榜 + 统计请求；
 ## - 中途退出时回页刷新已经推迟到这里（MidiView._on_state_changed），这里刷完即止，不会重复。
 func _refresh_after_upload(midi_hash: String) -> void:
-	if _current_midi == null:
+	if _current_midi_hash.is_empty():
 		return
-	if not UploadRefreshGate.should_refresh(_current_midi.file_hash, midi_hash,
+	if not UploadRefreshGate.should_refresh(_current_midi_hash, midi_hash,
 			UiStatMGR.current_state, ServiceHub.net != null \
 			and ServiceHub.net.connect_state == NetManager.ConnectState.ONLINE):
 		return
-	load_scores(_current_midi)
+	reload_scores()
 
 ## 加载排行榜数据 + 顶部汇总行（汇总行取 /api/scores/stats 的全服聚合统计）
-## midi: 要查询的 MidiData（使用 file_hash 作为 key）
+## midi: 要查询的 MidiData（只取 file_hash / chart_key，不持有引用）
 func load_scores(midi: MidiData) -> void:
-	_current_midi = midi
+	_current_midi_hash = midi.file_hash if midi != null else ""
+	_current_midi_chart_key = midi.chart_key if midi != null else ""
+	reload_scores()
+
+## 按最近一次设置的谱面标识重新加载排行榜
+func reload_scores() -> void:
 	_request_version += 1
 	var request_version := _request_version
 	_hide_message()
@@ -278,7 +284,7 @@ func load_scores(midi: MidiData) -> void:
 	# 每次刷新先清掉上一首谱面的统计，避免过期数值残留
 	_set_stats_placeholder(_STATS_LOADING)
 
-	var midi_hash := midi.file_hash if midi != null else ""
+	var midi_hash := _current_midi_hash
 	var offline_mode := ServiceHub.net != null \
 		and ServiceHub.net.connect_state == NetManager.ConnectState.OFFLINE_MODE
 	# 线上模式关闭且二级开关为 0（默认）时不展示缓存，保持原有的本地最佳成绩表现
@@ -314,7 +320,7 @@ func load_scores(midi: MidiData) -> void:
 		if _cache_rendered and OnlineCache.show_when_offline():
 			return
 		_set_stats_placeholder(_STATS_OFFLINE)
-		_show_local_best(midi)
+		_show_local_best(midi_hash)
 		return
 
 	# 在线模式开启但尚未建立连接：按连接阶段显示具体状态，不伪装成未开启。
@@ -337,7 +343,7 @@ func load_scores(midi: MidiData) -> void:
 			_show_message("在线服务连接已失效，正在重试...")
 		return
 
-	if midi == null or midi.file_hash.is_empty():
+	if midi_hash.is_empty():
 		_fail_stats(_STATS_UNAVAILABLE)
 		if not _cache_rendered:
 			_show_message("无法获取 MIDI 信息")
@@ -346,7 +352,7 @@ func load_scores(midi: MidiData) -> void:
 	# 与排行榜刷新同一时机：顺带把服务端最新谱面统计写回本地
 	# （下载/游玩/赞踩/平均准度），供排序筛选页与详情使用。不 await，不阻塞榜单渲染。
 	if ServiceHub.resource != null:
-		ServiceHub.resource.refresh_chart_stats(midi.file_hash, midi.chart_key)
+		ServiceHub.resource.refresh_chart_stats(midi_hash, _current_midi_chart_key)
 
 	if ServiceHub.score == null:
 		_fail_stats(_STATS_UNAVAILABLE)
@@ -358,14 +364,14 @@ func load_scores(midi: MidiData) -> void:
 	if not _cache_rendered:
 		_show_message("加载中...")
 
-	var result = await ServiceHub.score.get_leaderboard(midi.file_hash, LOAD_LIMIT, 0)
+	var result = await ServiceHub.score.get_leaderboard(midi_hash, LOAD_LIMIT, 0)
 	if request_version != _request_version:
 		return  # 已有更新的请求，丢弃过期响应
 	_loading = false
 
 	if not result.get("ok", false):
 		GLogger.warning("加载排行榜失败: midi=%s error=%s" % [
-			midi.file_hash, str(result.get("error", ""))], "ScoreList")
+			midi_hash, str(result.get("error", ""))], "ScoreList")
 		_fail_stats(_STATS_UNAVAILABLE)
 		if not _cache_rendered:
 			_show_message("加载失败")
@@ -387,7 +393,7 @@ func load_scores(midi: MidiData) -> void:
 	var scores: Array = scores_raw
 	_has_loaded_online_result = true
 	# 成功响应（含合法空数组）才写回，且在代次校验之后，慢响应不会污染新谱面
-	OnlineCache.write("charts", midi.file_hash + "|leaderboard50", scores)
+	OnlineCache.write("charts", midi_hash + "|leaderboard50", scores)
 	_cache_rendered = false
 	if scores.is_empty():
 		_set_stats_placeholder(_STATS_EMPTY)
@@ -401,7 +407,7 @@ func load_scores(midi: MidiData) -> void:
 
 	# 列表渲染完后再取全服聚合统计：只在确实有在线成绩时才请求，
 	# 与列表共用 request_version，切谱面时丢弃过期响应。
-	await _load_stats(midi.file_hash, request_version)
+	await _load_stats(midi_hash, request_version)
 
 ## 服务端响应中的总条数；未提供返回 -1
 func _response_total(data: Dictionary) -> int:
@@ -433,7 +439,7 @@ func _check_load_more() -> void:
 		return
 	if _loading or _loading_more or not _has_more or _local_best_mode:
 		return
-	if _current_midi == null or _current_midi.file_hash.is_empty():
+	if _current_midi_hash.is_empty():
 		return
 	if _rows.is_empty():
 		return
@@ -448,12 +454,12 @@ func _check_load_more() -> void:
 
 ## 请求下一页排行榜条目并追加到列表尾部
 func _load_more_page() -> void:
-	if _loading_more or not _has_more or _current_midi == null:
+	if _loading_more or not _has_more or _current_midi_hash.is_empty():
 		return
 	if ServiceHub.score == null:
 		return
 	var request_version := _request_version
-	var midi_hash := _current_midi.file_hash
+	var midi_hash := _current_midi_hash
 	var offset := _rows.size()
 	_loading_more = true
 	var result: Dictionary = await ServiceHub.score.get_leaderboard(
@@ -569,14 +575,14 @@ func _set_stats_message(msg: String) -> void:
 
 ## 显示本地最佳成绩（单条，离线排行榜）
 ## 未登录/在线模式关闭时使用，仅展示本机每首 pp 最高的记录
-func _show_local_best(midi: MidiData) -> void:
-	if midi == null or midi.file_hash.is_empty():
+func _show_local_best(midi_hash: String) -> void:
+	if midi_hash.is_empty():
 		_show_message("无法获取 MIDI 信息")
 		return
 	if ServiceHub.score == null:
 		_show_message("成绩服务未就绪")
 		return
-	var local := ServiceHub.score.get_local_best(midi.file_hash)
+	var local := ServiceHub.score.get_local_best(midi_hash)
 	if local.is_empty():
 		_show_message("暂无本地成绩")
 		return

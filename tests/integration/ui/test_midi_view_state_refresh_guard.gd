@@ -81,7 +81,7 @@ func test_MidiList_提供_has_selection_查询() -> void:
 	assert_true(src.contains("func has_selection()"), "MidiList 必须有 has_selection()")
 	# 判空条件必须同时覆盖 -1 与越界，否则 clear_items 后 selected_item=-1 仍会被当有效
 	assert_true(src.contains("selected_item >= 0"), "has_selection 必须判 selected_item >= 0")
-	assert_true(src.contains("selected_item < current_midis.size()"), "has_selection 必须判越界")
+	assert_true(src.contains("selected_item < current_midi_keys.size()"), "has_selection 必须判越界")
 
 
 func test_get_selection_无选中仍保留_warning() -> void:

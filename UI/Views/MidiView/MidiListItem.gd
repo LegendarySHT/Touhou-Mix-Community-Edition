@@ -6,8 +6,14 @@ const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 
 # 引用MidiView的部分组件
 
-## MIDI数据
-var midi_data: MidiData
+## 所属谱面的缓存查找键（不长期持有 MidiData 实例，按需经 DataMGR 水合）
+var midi_key: String = ""
+
+## 取当前谱面数据：始终从 DataMGR 规范缓存解析，避免持有被回收的旧实例
+func _get_midi() -> MidiData:
+	if midi_key.is_empty():
+		return null
+	return DataMGR.get_midi_by_id(midi_key)
 
 ## 展开动画补间
 var expand_tween: Tween
@@ -74,7 +80,7 @@ func _exit_tree() -> void:
 
 ## 语言切换：刷新作者为空时的占位文案与选中项的数据面板
 func _on_language_changed(_language_index: int) -> void:
-	if midi_data != null and is_inside_tree():
+	if not midi_key.is_empty() and is_inside_tree():
 		_update_display()
 		_apply_display()
 
@@ -142,14 +148,17 @@ func apply_theme() -> void:
 		line_sb.bg_color = Color(accent.r, accent.g, accent.b, 0.8)
 
 func _update_display() -> void:
-	%State.text = midi_data.status
-	%MidiName.set_scroll_text(midi_data.name)
-	%Author.text = midi_data.artist_name if not midi_data.artist_name.is_empty() else I18n.t("未知作者")
-	%UploadInfo.text = "%s ● %s" % [_format_upload_date(midi_data.uploaded_date), midi_data.uploader_name]
+	var midi := _get_midi()
+	if midi == null:
+		return
+	%State.text = midi.status
+	%MidiName.set_scroll_text(midi.name)
+	%Author.text = midi.artist_name if not midi.artist_name.is_empty() else I18n.t("未知作者")
+	%UploadInfo.text = "%s ● %s" % [_format_upload_date(midi.uploaded_date), midi.uploader_name]
 
 ## 在线元数据刷新后更新本项展示；选中项同时刷新右侧详情简介
 func refresh_metadata() -> void:
-	if midi_data == null:
+	if midi_key.is_empty():
 		return
 	_update_display()
 	# 后台补封面后路径会变化：强制重新解析封面路径并替换贴图
@@ -169,7 +178,7 @@ func _format_upload_date(raw: String) -> String:
 
 ## 从MidiData初始化显示
 func setup_with_midi(parent: MidiList, midi: MidiData, index: int, bg: ButtonGroup) -> void:
-	midi_data = midi
+	midi_key = DataManager.key_of(midi)
 	item_id = midi.id
 	item_type = "midi"
 	item_index = index
@@ -191,16 +200,17 @@ func setup_with_midi(parent: MidiList, midi: MidiData, index: int, bg: ButtonGro
 ## 重写基类虚函数：返回封面文件路径（主线程调用，供异步加载器使用）
 ## 路径查询在主线程完成，后台线程只负责读盘
 func _resolve_cover_path() -> String:
-	if not midi_data:
+	var midi := _get_midi()
+	if midi == null:
 		return ""
 	var fs_mgr := ServiceHub.fs
 	if not fs_mgr:
 		return ""
-	return fs_mgr.get_cover_path_by_midiData(midi_data)
+	return fs_mgr.get_cover_path_by_midiData(midi)
 
 ## 按钮切换回调
 func on_item_button_toggled(toggled_on: bool):
-	if not parent_node.current_midis.size() > 1 and not toggled_on:
+	if not parent_node.current_midi_keys.size() > 1 and not toggled_on:
 		return
 	# 展开状态下：按钮保持 pressed 却收到 false toggle → 拖拽取消，忽略
 	#（ButtonGroup 正常切项时按钮会变 unpressed，只有拖拽才会有 pressed + false 的状态矛盾）
@@ -258,17 +268,20 @@ func set_expanded(expanded: bool) -> void:
 
 ## 更新信息面板（入口）
 func _update_data_display() -> void:
+	var midi := _get_midi()
+	if midi == null:
+		return
 	var description: RichTextLabel = GlobalNodes.midi_view.description
 
 	# 简介统一经解析模块渲染：链接可点击，原文 BBCode 被转义
-	description.text = MidiDescriptionParser.to_bbcode(midi_data.description)
+	description.text = MidiDescriptionParser.to_bbcode(midi.description)
 
 	# --- 文件状态（无需解析，选中即刷新）---
 	_refresh_file_data()
 
 	# --- 缓存/计算数据 ---
 	_ensure_note_cache_fresh()
-	var entry: Dictionary = _info_cache.get(midi_data.id, {})
+	var entry: Dictionary = _info_cache.get(midi.id, {})
 
 	GlobalNodes.midi_view.data_duration.text = entry.get("time_str", "...")
 	GlobalNodes.midi_view.data_note_total.text = entry.get("note_str", "...")
@@ -281,12 +294,13 @@ func _update_data_display() -> void:
 
 ## 刷新文件状态：TrackCtn / MidiHash / VocalState
 func _refresh_file_data() -> void:
-	if not midi_data:
+	var midi := _get_midi()
+	if midi == null:
 		return
 	# TrackCtn：解析完成前可能无数据，显示占位
-	GlobalNodes.midi_view.data_track_ctn.text = _format_track_count(midi_data)
+	GlobalNodes.midi_view.data_track_ctn.text = _format_track_count(midi)
 	# MidiHash：midi 文件 md5（与曲包目录 {hash}_ 一致）
-	GlobalNodes.midi_view.data_midi_hash.text = midi_data.file_hash if not midi_data.file_hash.is_empty() else "—"
+	GlobalNodes.midi_view.data_midi_hash.text = midi.file_hash if not midi.file_hash.is_empty() else "—"
 	# VocalState：解析人声路径后按 无文件/禁用/启用 显示状态
 	GlobalNodes.midi_view.data_vocal_state.text = _get_vocal_state_text()
 
@@ -314,16 +328,19 @@ func _format_track_count(midi: MidiData) -> String:
 
 ## 计算人声状态文案（按当前语言显示）
 func _get_vocal_state_text() -> String:
+	var midi := _get_midi()
+	if midi == null:
+		return I18n.t("无人声文件")
 	# 复用 TrackView 的人声路径检测逻辑（检测已移至 MidiView）
-	var resolved := VocalTrackController.resolve_vocal_path(midi_data)
+	var resolved := VocalTrackController.resolve_vocal_path(midi)
 	if resolved.is_empty():
 		return I18n.t("无人声文件")
-	return I18n.t("人声已启用") if midi_data.vocal_enabled else I18n.t("人声已禁用")
+	return I18n.t("人声已启用") if midi.vocal_enabled else I18n.t("人声已禁用")
 
 
 ## 触发后台计算（若已有解析结果则仅重算 Note，否则先解析再算）
 func _start_midi_compute() -> void:
-	var midi := midi_data
+	var midi := _get_midi()
 	if midi == null:
 		return
 
@@ -480,9 +497,12 @@ func _compute_and_cache_notes(midi: MidiData) -> void:
 	_apply_display()
 
 
-## 将当前 midi_data 的缓存内容刷新到信息面板（仅当本 item 为选中项时有效）
+## 将当前谱面的缓存内容刷新到信息面板（仅当本 item 为选中项时有效）
 func _apply_display() -> void:
-	if not is_inside_tree() or midi_data == null:
+	if not is_inside_tree():
+		return
+	var midi := _get_midi()
+	if midi == null:
 		return
 	if parent_node == null or parent_node.selected_item != item_index:
 		return # 本 item 未展开，无需刷新共享面板
@@ -490,7 +510,7 @@ func _apply_display() -> void:
 	# 文件状态（解析完成后 TrackCtn 等才有数据）
 	_refresh_file_data()
 
-	var entry: Dictionary = _info_cache.get(midi_data.id, {})
+	var entry: Dictionary = _info_cache.get(midi.id, {})
 	GlobalNodes.midi_view.data_duration.text = entry.get("time_str", "...")
 	GlobalNodes.midi_view.data_note_total.text = entry.get("note_str", "...")
 	GlobalNodes.midi_view.data_npm.text = entry.get("mpp_str", "...")
@@ -521,7 +541,7 @@ func _on_config_changed(key: String, _value: Variant) -> void:
 		_info_cache[mid_id].erase("track_sig")
 	_compute_gen += 1
 	# 若本 item 正展开，标记待重算并去抖：同一帧内多次配置变更只触发一次后台重算
-	if parent_node and parent_node.selected_item == item_index and midi_data != null:
+	if parent_node and parent_node.selected_item == item_index and not midi_key.is_empty():
 		GlobalNodes.midi_view.data_note_total.text = "..."
 		GlobalNodes.midi_view.data_npm.text = "..."
 		_schedule_recompute()
@@ -535,7 +555,7 @@ func _schedule_recompute() -> void:
 	_recompute_pending = true
 	await get_tree().process_frame
 	_recompute_pending = false
-	if not is_inside_tree() or midi_data == null or _compute_in_flight:
+	if not is_inside_tree() or midi_key.is_empty() or _compute_in_flight:
 		return
 	_start_midi_compute()
 
@@ -561,23 +581,25 @@ func _track_config_sig(midi: MidiData) -> String:
 
 ## 缓存里的启用集合签名与当前不一致时，作废该条目的 Note 统计
 func _ensure_note_cache_fresh() -> void:
-	if midi_data == null:
+	var midi := _get_midi()
+	if midi == null:
 		return
-	var raw: Variant = _info_cache.get(midi_data.id, null)
+	var raw: Variant = _info_cache.get(midi.id, null)
 	if not (raw is Dictionary):
 		return
 	var entry := raw as Dictionary
-	if entry.has("note_str") and str(entry.get("track_sig", "")) != _track_config_sig(midi_data):
+	if entry.has("note_str") and str(entry.get("track_sig", "")) != _track_config_sig(midi):
 		entry.erase("note_str")
 		entry.erase("mpp_str")
 		entry.erase("track_sig")
 
 ## 从 TrackView 返回后刷新当前项：缓存过期时先显示占位，再按新启用集重算（与切换难度同一去抖路径）
 func refresh_note_stats() -> void:
-	if midi_data == null:
+	var midi := _get_midi()
+	if midi == null:
 		return
 	_ensure_note_cache_fresh()
-	var entry: Dictionary = _info_cache.get(midi_data.id, {})
+	var entry: Dictionary = _info_cache.get(midi.id, {})
 	if entry.has("note_str"):
 		_apply_display()
 		return

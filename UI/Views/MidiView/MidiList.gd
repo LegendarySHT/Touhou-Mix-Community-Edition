@@ -4,8 +4,8 @@ extends BaseScrollList
 
 class_name MidiList
 
-## 当前显示的MIDI列表
-var current_midis: Array[MidiData] = []
+## 当前显示的 MIDI 缓存键列表（只存键名，不长期持有 MidiData 实例，按需经 DataMGR 水合）
+var current_midi_keys: Array[String] = []
 
 var last_selection:int = -1 # 上一次选中的节点
 var _collapsed: bool = false # 列表是否处于收起状态
@@ -80,7 +80,11 @@ func _update_indicator_layout() -> void:
 # 加载midi
 ## preferred_id 非空时（导航恢复预选），构建完成后选中对应 midi；找不到或为空则默认选中第一项
 func load_midi(midis: Array[MidiData], preferred_id: String = "") -> void:
-	current_midis = midis
+	current_midi_keys.clear()
+	for midi in midis:
+		var key := DataManager.key_of(midi)
+		if not key.is_empty():
+			current_midi_keys.append(key)
 	_refresh_display()
 	
 	await get_tree().process_frame
@@ -89,8 +93,9 @@ func load_midi(midis: Array[MidiData], preferred_id: String = "") -> void:
 	_prev_scroll = scroll_vertical  # 重置滚动追踪
 	if preferred_id != "":
 		var target := -1
-		for i in current_midis.size():
-			if current_midis[i].id == preferred_id:
+		for i in current_midi_keys.size():
+			var midi := get_midi_at(i)
+			if midi != null and midi.id == preferred_id:
 				target = i
 				break
 		select_item(target if target >= 0 else 0)
@@ -108,15 +113,27 @@ func refresh_metadata() -> void:
 
 # 是否有有效选中项（调用方在 get_selection() 前用它判空，避免无选中时的 warning）
 func has_selection() -> bool:
-	return selected_item >= 0 and selected_item < current_midis.size()
+	return selected_item >= 0 and selected_item < current_midi_keys.size()
+
+## 按索引取对应 MidiData（经 DataMGR 水合；调用方只作临时使用，不得长期缓存）
+func get_midi_at(index: int) -> MidiData:
+	if index < 0 or index >= current_midi_keys.size():
+		return null
+	return DataMGR.get_midi_by_id(current_midi_keys[index])
+
+## 从当前列表移除指定谱面键（不重建列表，调用方随后自行刷新显示）
+func erase_midi(midi: MidiData) -> void:
+	var key := DataManager.key_of(midi)
+	var index := current_midi_keys.find(key)
+	if index >= 0:
+		current_midi_keys.remove_at(index)
 
 # 返回当前的选择
 func get_selection() -> MidiData:
 	if selected_item == -1:
 		GLogger.warning("未选择Midi", "MidiList")
 		return null
-
-	return current_midis[selected_item]
+	return get_midi_at(selected_item)
 
 ## 清理指定 MIDI 的运行时缓存（parsed_notes + GameSequence + 播放管理器）
 ## 用于切换 MidiList 项或离开 MidiView 时释放内存，避免浏览多个大 MIDI 后累积
@@ -153,7 +170,7 @@ func _process(delta):
 	_prev_scroll = scroll_vertical
 
 func _show_midi_list(_index: int = -1) -> void:
-	if current_midis.size() == 1:
+	if current_midi_keys.size() == 1:
 		return
 	if not _collapsed:
 		# 展开 → 收起全部
@@ -182,11 +199,11 @@ func _show_midi_list(_index: int = -1) -> void:
 			AniMGR.create_managed_tween(self).tween_property(GlobalNodes.midi_view.indicators, "offset_transform_position:y", _compute_indicator_offset(selected_item), 0.35)
 
 func _previous() -> void:
-	if current_midis.size() != 1:
+	if current_midi_keys.size() != 1:
 		select_item(selected_item - 1)
 
 func _next() -> void:
-	if current_midis.size() != 1:
+	if current_midi_keys.size() != 1:
 		select_item(selected_item + 1)
 
 ## 计算指示器偏移
@@ -202,11 +219,22 @@ func _refresh_display() -> void:
 	# 清空现有项
 	_clear_list()
 
+	# 先剔除无法水合的键，保证 current_midi_keys、list_items 与指示器三者下标一致
+	var valid_keys: Array[String] = []
+	var valid_midis: Array[MidiData] = []
+	for key in current_midi_keys:
+		var midi := DataMGR.get_midi_by_id(key)
+		if midi == null:
+			continue
+		valid_keys.append(key)
+		valid_midis.append(midi)
+	current_midi_keys = valid_keys
+
 	# 添加新项
 	var counter = 0
 	var bg = ButtonGroup.new()
 
-	for midi in current_midis:
+	for midi in valid_midis:
 		var item = create_and_add_item(midi.id, "midi")
 		if item:
 			# 添加指示器点
@@ -228,7 +256,8 @@ func _refresh_display() -> void:
 
 func remove_selected_midi():
 	var removed_index = selected_item
-	current_midis.erase(get_selection())
+	if removed_index >= 0 and removed_index < current_midi_keys.size():
+		current_midi_keys.remove_at(removed_index)
 	_refresh_display()
 
 	if not list_items.size():

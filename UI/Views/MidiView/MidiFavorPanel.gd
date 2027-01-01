@@ -9,7 +9,8 @@ const GlassStyle := preload("res://UI/Theme/GlassStyle.gd")
 
 const FAVOR_ITEM_SCENE := preload("res://UI/Components/ShortCutMenu/favorListItem.tscn")
 
-var current_midi: MidiData = null
+## 当前 MIDI 的收藏条目 id（只存 id，不持有 MidiData）
+var current_chart_id: String = ""
 var _is_creating: bool = false
 var _create_edit: LineEdit = null
 
@@ -33,15 +34,15 @@ func _ready() -> void:
 	EvtBus.favorite_midi_changed.connect(_refresh)
 
 
-## 显示面板，传入当前选中的 MIDI
+## 显示面板，传入当前选中的 MIDI（只记录收藏条目 id）
 func show_with_midi(midi: MidiData) -> void:
-	current_midi = midi
+	current_chart_id = ServiceHub.favorite.chart_id_of(midi) if (midi != null and ServiceHub.favorite != null) else ""
 	_refresh()
 
 
 ## 刷新收藏夹列表
 func _refresh(_arg1 = null, _arg2 = null, _arg3 = null) -> void:
-	if not current_midi or not ServiceHub.favorite:
+	if current_chart_id.is_empty() or not ServiceHub.favorite:
 		return
 	# 记录当前持有焦点的收藏夹项，重建后恢复焦点（避免点击切换后焦点丢失）
 	var focused_fav_id := ""
@@ -60,7 +61,7 @@ func _refresh(_arg1 = null, _arg2 = null, _arg3 = null) -> void:
 		item.custom_minimum_size.x = 0.0
 		item.set_design_scale(layout_k)
 		favor_list_container.add_child(item)
-		item.setup(fav, FavorListItem.Mode.MANAGE, current_midi)
+		item.setup(fav, FavorListItem.Mode.MANAGE, current_chart_id)
 		item.favor_midi_toggled.connect(_on_favor_midi_toggled)
 		if fav.id == focused_fav_id:
 			# 等旧节点释放、新节点就绪后再恢复焦点
@@ -79,10 +80,10 @@ func _find_favor_item(node: Node) -> FavorListItem:
 
 ## 切换当前 MIDI 在收藏夹中的状态
 func _on_favor_midi_toggled(fav_id: String) -> void:
-	if ServiceHub.favorite.is_midi_in_favorite(fav_id, current_midi):
-		ServiceHub.favorite.remove_midi_from_favorite(fav_id, current_midi)
+	if ServiceHub.favorite.is_id_in_favorite(fav_id, current_chart_id):
+		ServiceHub.favorite.remove_id_from_favorite(fav_id, current_chart_id)
 	else:
-		ServiceHub.favorite.add_midi_to_favorite(fav_id, current_midi)
+		ServiceHub.favorite.add_id_to_favorite(fav_id, current_chart_id)
 	# _refresh 会被 favorite_midi_changed 信号触发
 
 

@@ -386,11 +386,11 @@ func _on_chart_metadata_updated(chart_key: String) -> void:
 		return
 	var key_low := chart_key.to_lower()
 	var matched := false
-	for midi in midi_list.current_midis:
-		if midi == null:
-			continue
-		if midi.chart_key == chart_key \
-				or (not midi.file_hash.is_empty() and midi.file_hash.to_lower() == key_low):
+	for key in midi_list.current_midi_keys:
+		# 列表键是 folder_name（{hash}_{名称}_），事件参数可能是规范键或 hash
+		var key_lower := key.to_lower()
+		if key == chart_key or key_lower == key_low \
+				or key_lower.begins_with(key_low + "_"):
 			matched = true
 			break
 	if matched:
@@ -912,7 +912,7 @@ func _on_del_btn_pressed():
 				%MidiList.remove_selected_midi()
 			elif album_still_exists:
 				# Song 被删除但 Album 仍存在，重新加载该 Album 的 SongView（空列表）
-				%MidiList.current_midis.erase(midi_to_del)
+				%MidiList.erase_midi(midi_to_del)
 				%MidiList._refresh_display()
 				EvtBus.album_selected.emit(album_id_before)
 				UiStatMGR.go_back()
