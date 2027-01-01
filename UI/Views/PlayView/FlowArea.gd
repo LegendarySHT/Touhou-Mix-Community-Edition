@@ -257,6 +257,8 @@ var _replay_lane_count: int = 0
 var _replay_judge_override: Dictionary = {}
 ## 回放判定时间线中出现的音符索引：这些音符由时间线负责移除，不在出屏帧事件里提前移除
 var _replay_judged_notes: Dictionary = {}
+## 回放中按住的长条索引 -> 绑定的录制触摸 id（用于随触摸横向拖动）
+var _replay_held_touches: Dictionary = {}
 ## 回放触摸/按键位置叠加层（按需创建）
 var _replay_touch_overlay: Control = null
 ## 回放是否显示触摸点（由控制条开关控制）
@@ -735,6 +737,7 @@ func clear_flow_area():
 	_replay_types = PackedInt32Array()
 	_replay_lane_count = 0
 	_replay_judge_override = {}
+	_replay_held_touches.clear()
 	if _replay_touch_overlay != null and is_instance_valid(_replay_touch_overlay):
 		_replay_touch_overlay.clear_events()
 		_replay_touch_overlay.set_enabled(false)
@@ -1006,6 +1009,7 @@ func _clear_replay_input_state() -> void:
 	_gestures.clear()
 	touch_positions.clear()
 	active_holds.clear()
+	_replay_held_touches.clear()
 
 ## 记录回放判定时间线覆盖的音符索引（回放出屏帧事件只清理时间线没有记录的音符）。
 func set_replay_judgment_notes(judgments: Array) -> void:
@@ -1110,14 +1114,16 @@ func apply_replay_judgment(entry: Dictionary, with_effects: bool) -> void:
 				_generate_particle("Perfect", tail_pos)
 	if note_type == FlowNote.NoteType.Long:
 		if is_tail:
+			_replay_held_touches.erase(idx)
 			core.ClearHeld(idx)
 			core.MarkTailJudged(idx)
 			core.RemoveNote(idx)
 		elif result == "Miss":
+			_replay_held_touches.erase(idx)
 			core.MarkJudged(idx)
 			core.RemoveNote(idx)
 		else:
-			core.HoldLong(idx, idx + 1, NAN)
+			_bind_replay_long_touch(idx, float(entry.get("timeMs", _game_clock_ms)))
 	else:
 		if result != "Miss":
 			core.MarkJudged(idx)
@@ -1190,12 +1196,43 @@ func _get_replay_display_params() -> Dictionary:
 		_replay_judge_override.get("invalidWindowMs", _invalid_window_ms))
 	return params
 
+## 回放长条头命中：按录制触摸绑定长条与按下横向坐标，后续帧随触摸位置拖动跟随
+func _bind_replay_long_touch(note_index: int, hit_time_ms: float) -> void:
+	var core := _get_flow_core()
+	var touch_id := -1
+	var press_x := NAN
+	if _replay_touch_overlay != null and is_instance_valid(_replay_touch_overlay):
+		var lane_x := _note_center_x_for_lane(core.GetLane(note_index))
+		var found: Dictionary = _replay_touch_overlay.find_touch_near_at(hit_time_ms, lane_x)
+		if not found.is_empty():
+			touch_id = int(found.get("touchId", -1))
+			press_x = float(found.get("x", NAN))
+	if touch_id >= 0 and is_finite(press_x):
+		_replay_held_touches[note_index] = touch_id
+		core.HoldLong(note_index, touch_id, press_x)
+	else:
+		core.HoldLong(note_index, note_index + 1, NAN)
+
+## 回放每帧把按住的长条横向位置同步到对应触摸的当前位置
+func _sync_replay_long_drags() -> void:
+	if _replay_held_touches.is_empty():
+		return
+	if _replay_touch_overlay == null or not is_instance_valid(_replay_touch_overlay):
+		return
+	var core := _get_flow_core()
+	for note_index in _replay_held_touches.keys():
+		var touch_id := int(_replay_held_touches[note_index])
+		var pos: Variant = _replay_touch_overlay.get_touch_position(touch_id)
+		if pos is Vector2:
+			core.DragHeldLong(int(note_index), touch_id, (pos as Vector2).x)
+
 func _replay_update_frame(time_ms: float) -> void:
 	if _replay_touch_overlay != null and is_instance_valid(_replay_touch_overlay):
 		_replay_touch_overlay.set_layout(_judge_line_y, _build_replay_lane_centers())
 		_replay_touch_overlay.update_time(time_ms)
 	if _flow_core == null or not _flow_core_ready:
 		return
+	_sync_replay_long_drags()
 	var disp := _get_replay_display_params()
 	var events: PackedInt32Array = _flow_core.UpdateFrame(
 		time_ms, float(disp["leadTimeMs"]), false,

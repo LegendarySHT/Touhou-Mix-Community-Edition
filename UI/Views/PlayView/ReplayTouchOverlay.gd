@@ -161,6 +161,41 @@ func get_active_key_count() -> int:
 	return _active_keys.size()
 
 
+## 当前时刻活跃触摸的位置（touchId -> 映射后的坐标）
+func get_touch_position(touch_id: int) -> Variant:
+	if _active_touches.has(touch_id):
+		return _active_touches[touch_id]["pos"]
+	return null
+
+
+## 查询 time_ms 时刻活跃触摸中距 target_x 最近的一个，用于把回放长条绑定到对应手指。
+## 返回 {touchId, x}；该时刻无活跃触摸时返回空字典。
+func find_touch_near_at(time_ms: float, target_x: float) -> Dictionary:
+	var touches: Dictionary = {}
+	var count := _touch_time.size()
+	for i in range(count):
+		if _touch_time[i] > time_ms:
+			break
+		var tid := _touch_id[i]
+		if _touch_phase[i] == 2:
+			touches.erase(tid)
+		else:
+			touches[tid] = _map_point(_touch_x[i], _touch_y[i])
+	var best_id := -1
+	var best_dist := INF
+	var best_x := 0.0
+	for tid in touches:
+		var p: Vector2 = touches[tid]
+		var d := absf(p.x - target_x)
+		if d < best_dist:
+			best_dist = d
+			best_id = int(tid)
+			best_x = p.x
+	if best_id < 0:
+		return {}
+	return {"touchId": best_id, "x": best_x}
+
+
 func _apply_events_until(time_ms: float) -> void:
 	var touch_count := _touch_time.size()
 	while _touch_cursor < touch_count and _touch_time[_touch_cursor] <= time_ms:
