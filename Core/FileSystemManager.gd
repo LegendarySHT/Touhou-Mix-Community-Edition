@@ -162,10 +162,30 @@ func await_busy_done() -> void:
 	while is_scanning or _is_validating:
 		await get_tree().process_frame
 
-## 记录当前 DB 内的结构快照（扫描/校验前调用）
+## 在 worker 线程执行 work 并逐帧等待，返回 work 的返回值
+## 用于把 DB 读写、目录清理等耗时操作移出主线程（work 内不得操作场景树/UI）
+func _await_worker_task(task_name: String, work: Callable) -> Variant:
+	var rw: Dictionary = {}
+	var runner := func() -> void:
+		rw["result"] = work.call()
+	var tid := WorkerThreadPool.add_task(runner, false, task_name)
+	while not WorkerThreadPool.is_task_completed(tid):
+		await get_tree().process_frame
+	WorkerThreadPool.wait_for_task_completion(tid)
+	if not rw.has("result"):
+		GLogger.error("后台任务未返回结果: %s" % task_name, "FileSystemManager")
+		return null
+	return rw["result"]
+
+## 记录当前 DB 内的结构快照（扫描/校验前调用，全表读取在 worker 线程执行）
 func _snapshot_structure_pre() -> void:
 	if ChartDB.IsOpen():
-		_pre_scan_structure = ChartDB.GetStructureSnapshot()
+		var snapshot: Variant = await _await_worker_task("StructureSnapshot", func(): return ChartDB.GetStructureSnapshot())
+		if snapshot is Dictionary:
+			_pre_scan_structure = snapshot
+		else:
+			GLogger.error("读取结构快照失败: 后台任务返回类型异常", "FileSystemManager")
+			_pre_scan_structure.clear()
 	else:
 		_pre_scan_structure.clear()
 
@@ -174,7 +194,11 @@ func _snapshot_structure_pre() -> void:
 func _snapshot_structure_check_and_emit() -> void:
 	if not ChartDB.IsOpen():
 		return
-	var after: Dictionary = ChartDB.GetStructureSnapshot()
+	var after_v: Variant = await _await_worker_task("StructureSnapshot", func(): return ChartDB.GetStructureSnapshot())
+	if not (after_v is Dictionary):
+		GLogger.error("读取结构快照失败: 后台任务返回类型异常", "FileSystemManager")
+		return
+	var after: Dictionary = after_v
 	if after == _pre_scan_structure:
 		return
 	var before_size: int = _pre_scan_structure.size()
@@ -438,7 +462,7 @@ func _sync_imported_charts_to_db(imported_folders: Array) -> void:
 			new_data[folder_name] = charts_data[folder_name]
 	if new_data.is_empty():
 		return
-	_save_charts_cache(new_data)
+	await _save_charts_cache(new_data)
 	GLogger.info("导入完成，已将 %d 个新谱面同步到 DB 缓存（无需等后台校验）" % new_data.size(), "FileSystemManager")
 
 ## 运行期导入完成后刷新索引与数据层
@@ -841,6 +865,18 @@ func _quarantine_invalid_and_duplicates(charts_data: Dictionary, invalid_folders
 			removed.append(folder_name)
 
 	# 1.5) 与内置谱面同名且内容完全是内置副本的用户目录：隔离用户副本并改回直接读取内置资源
+	var builtin_folder_set: Dictionary = {}
+	var builtin_dir_access := DirAccess.open(DEFAULT_CHARTS_SRC)
+	if builtin_dir_access != null:
+		builtin_dir_access.list_dir_begin()
+		var builtin_name := builtin_dir_access.get_next()
+		while builtin_name != "":
+			if builtin_dir_access.current_is_dir() and not builtin_name.begins_with("."):
+				builtin_folder_set[builtin_name] = true
+			builtin_name = builtin_dir_access.get_next()
+		builtin_dir_access.list_dir_end()
+	else:
+		GLogger.warning("打开内置谱面目录失败: %s (err=%d)" % [DEFAULT_CHARTS_SRC, DirAccess.get_open_error()], "FileSystemManager")
 	var redundant_candidates: Array = []
 	for folder_name in charts_data.keys():
 		var meta_v: Variant = charts_data[folder_name]
@@ -848,7 +884,7 @@ func _quarantine_invalid_and_duplicates(charts_data: Dictionary, invalid_folders
 			continue
 		if str(meta_v.get("path", "")).begins_with("res://"):
 			continue
-		if DirAccess.dir_exists_absolute(DEFAULT_CHARTS_SRC.path_join(str(folder_name))):
+		if builtin_folder_set.has(str(folder_name)):
 			redundant_candidates.append(str(folder_name))
 	redundant_candidates.sort()
 	for folder_name in redundant_candidates:
@@ -868,15 +904,24 @@ func _quarantine_invalid_and_duplicates(charts_data: Dictionary, invalid_folders
 		replaced.append(folder_name)
 
 	# 2) 按身份别名构造连通分组（共享任一别名即同一谱面）
+	# 别名一次算好缓存，避免 DFS 阶段对每个谱面重复计算；无共享别名时无需分组
+	var aliases_by_folder: Dictionary = {}
 	var alias_to_folders: Dictionary = {}
+	var has_shared_alias := false
 	for folder_name in charts_data.keys():
 		var meta_v: Variant = charts_data[folder_name]
 		if not (meta_v is Dictionary):
 			continue
-		for alias in _chart_identity_aliases(str(folder_name), meta_v):
-			if not alias_to_folders.has(alias):
-				alias_to_folders[alias] = []
-			(alias_to_folders[alias] as Array).append(folder_name)
+		var aliases := _chart_identity_aliases(str(folder_name), meta_v)
+		aliases_by_folder[folder_name] = aliases
+		for alias in aliases:
+			if alias_to_folders.has(alias):
+				has_shared_alias = true
+				(alias_to_folders[alias] as Array).append(folder_name)
+			else:
+				alias_to_folders[alias] = [folder_name]
+	if not has_shared_alias:
+		return {"removed": removed, "replaced": replaced}
 	var visited: Dictionary = {}
 	for start in charts_data.keys():
 		if visited.has(start):
@@ -887,10 +932,7 @@ func _quarantine_invalid_and_duplicates(charts_data: Dictionary, invalid_folders
 		while not stack.is_empty():
 			var cur: String = stack.pop_back()
 			group.append(cur)
-			var meta_cur: Variant = charts_data.get(cur, {})
-			if not (meta_cur is Dictionary):
-				continue
-			for alias in _chart_identity_aliases(cur, meta_cur):
+			for alias in aliases_by_folder.get(cur, []):
 				for other in alias_to_folders.get(alias, []):
 					var other_name := str(other)
 					if not visited.has(other_name):
@@ -1374,9 +1416,6 @@ func _scan_all_resources(show_overlay_ui: bool = true) -> void:
 	var t_start := Time.get_ticks_usec()
 	GLogger.info("开始扫描全部资源（缓存 + 并行）", "FileSystemManager")
 
-	# 结构变更检测：扫描前拍下 DB 快照，完成后对比；仅结构变了才让 UI 大刷新
-	_snapshot_structure_pre()
-
 	# 清空所有索引（主线程，避免 worker 并发写）
 	charts_index.clear()
 	_clear_chart_reverse_index()
@@ -1389,7 +1428,7 @@ func _scan_all_resources(show_overlay_ui: bool = true) -> void:
 
 	# === 阶段 A.1：主线程列出所有 charts 目录 + 加载缓存 ===
 	var all_chart_folders := _list_chart_folder_names()
-	var cached_charts := _load_charts_cache()
+	var cached_charts := await _load_charts_cache()
 
 	# 阶段 A.2：从缓存恢复 charts_index（缓存命中的文件夹直接用缓存数据）
 	# 新增文件夹（缓存中没有的）暂时跳过，由后台校验 worker 扫描
@@ -1469,6 +1508,8 @@ func _scan_all_resources(show_overlay_ui: bool = true) -> void:
 			if bar:
 				bar.max_value = maxf(total, 1)
 				bar.value = minf(done, total)
+		# 全量扫描会写 DB，扫描前拍下结构快照供末尾对比
+		await _snapshot_structure_pre()
 		await _scan_charts_full_sync(scan_progress)
 		if total_folders > 0 and show_overlay_ui:
 			hide_progress_ui()
@@ -1507,7 +1548,7 @@ func _scan_all_resources(show_overlay_ui: bool = true) -> void:
 	# 全量路径：扫描完成且 DB upsert + 聚合重算已全部结束，此时对比结构变更；
 	# 快速路径：_await_cache_validation 末尾自行对比
 	if not use_fast_path:
-		_snapshot_structure_check_and_emit()
+		await _snapshot_structure_check_and_emit()
 	is_scanning = false
 	resources_scanned = true
 	resources_ready.emit()
@@ -1736,8 +1777,15 @@ func _await_cache_validation(rw: Dictionary, cached_charts: Dictionary) -> void:
 			], "FileSystemManager")
 			# 内置谱面直接读取 res://，用户目录损坏只清理该用户目录的索引，不再自动灌回内置副本
 
-	# 即使缓存本身无 mTime 变化，也要处理旧缓存里已存在的重复项、冗余内置副本与本次发现的无效目录
-	var cleanup_result: Dictionary = _quarantine_invalid_and_duplicates(cached_charts, invalid_user_folders)
+	# 清理在 worker 线程执行：目录探测/移动与别名分组不阻塞主线程；
+	# 每次校验都执行，覆盖外部拖入旧版本谱面与重复目录的情况
+	var cleanup_v: Variant = await _await_worker_task("QuarantineCharts",
+		func(): return _quarantine_invalid_and_duplicates(cached_charts, invalid_user_folders))
+	var cleanup_result: Dictionary = {}
+	if cleanup_v is Dictionary:
+		cleanup_result = cleanup_v
+	else:
+		GLogger.error("清理无效/重复谱面失败: 后台任务返回类型异常", "FileSystemManager")
 	var quarantine_removed: Array = cleanup_result.get("removed", [])
 	var quarantine_replaced: Array = cleanup_result.get("replaced", [])
 
@@ -1747,15 +1795,22 @@ func _await_cache_validation(rw: Dictionary, cached_charts: Dictionary) -> void:
 		EvtBus.charts_cache_validated.emit(false)
 		return
 
-	# 重建 charts_index（主线程）
-	charts_index.clear()
-	_clear_chart_reverse_index()
-	# audio_files_index 全部来自 charts，直接 clear 重建
-	audio_files_index.clear()
-	_build_charts_index_from_data(cached_charts, chart_tasks)
+	# 真正写 DB 前才拍结构快照（全表读取在 worker 线程）
+	await _snapshot_structure_pre()
+	# 增量更新 charts_index：只移除/重建本次变化与清理涉及的文件夹，避免全量重建
+	_log_chart_scan_diagnostics(chart_tasks)
+	var index_dirty: Array = []
+	for f in removed_folders + broken_folders + changed_folders + new_folders + quarantine_removed + quarantine_replaced:
+		if not index_dirty.has(f):
+			index_dirty.append(f)
+	for f in index_dirty:
+		_remove_chart_index(f)
+	for f in index_dirty:
+		if cached_charts.has(f):
+			_index_chart_metadata(f, cached_charts[f])
 
 	# 保存更新后的缓存（SaveChartsCache 只写带 _is_full 标记的新增/变化条目，轻量投影条目自动跳过不覆盖）
-	_save_charts_cache(cached_charts)
+	await _save_charts_cache(cached_charts)
 	# 音频/人声速查库：变化 + 删除的谱面先清旧条目，再用重建后的全量条目 upsert 校正
 	var audio_dirty: Array = []
 	for f in changed_folders:
@@ -1772,7 +1827,7 @@ func _await_cache_validation(rw: Dictionary, cached_charts: Dictionary) -> void:
 	for f in quarantine_replaced:
 		if not audio_dirty.has(f):
 			audio_dirty.append(f)
-	_update_audio_files_cache(audio_dirty)
+	await _update_audio_files_cache(audio_dirty)
 	# 已删除/已损坏/已隔离文件夹同步移除 DB 中的 chart（含 chart_runtime + 聚合重算）
 	if ChartDB.IsOpen():
 		var db_removed: Array = []
@@ -1780,7 +1835,7 @@ func _await_cache_validation(rw: Dictionary, cached_charts: Dictionary) -> void:
 			if not db_removed.has(f):
 				db_removed.append(f)
 		if not db_removed.is_empty():
-			ChartDB.RemoveCharts(db_removed)
+			await _await_worker_task("RemoveCharts", func(): ChartDB.RemoveCharts(db_removed))
 
 	# 人声路径自愈：变化/新增的谱面按新索引重指失效路径、补齐空缺路径
 	# 传 changed+new 供第 2 层校正未水合谱面持久化配置里的脏路径（removed 已随 RemoveCharts 清掉）
@@ -1788,7 +1843,7 @@ func _await_cache_validation(rw: Dictionary, cached_charts: Dictionary) -> void:
 
 	# 结构变更检测：SaveChartsCache + RemoveCharts 均已触发 RebuildAlbumsSongs，
 	# 此时与扫描前快照对比，不一致才通知 UI 刷新 AlbumView + SongView（避免无意义卡顿）
-	_snapshot_structure_check_and_emit()
+	await _snapshot_structure_check_and_emit()
 
 	_is_validating = false
 	# emit 信号通知 UI 刷新
@@ -1807,9 +1862,9 @@ func _all_simple_tasks_completed(task_ids: Array) -> bool:
 ## 通过 WorkerThreadPool 分片并行扫描，主线程 await 全部完成
 ## 注意：此方法不走缓存（用于 DelView 删除资源后的强制重扫），启动时走 _scan_all_resources 的缓存路径
 func scan_charts() -> void:
-	_snapshot_structure_pre()
+	await _snapshot_structure_pre()
 	await _scan_charts_full_sync()
-	_snapshot_structure_check_and_emit()
+	await _snapshot_structure_check_and_emit()
 
 ## 全量扫描 charts 并构建索引 + 保存缓存（公共逻辑）
 ## 内部：list folders → start chunk tasks → await → collect → clear+build index → save cache
@@ -1862,8 +1917,11 @@ func _scan_charts_full_sync(progress_cb: Callable = Callable()) -> float:
 		for folder_name in invalid_info.keys():
 			invalid_user_folders[folder_name] = invalid_info[folder_name]
 
-	# 隔离解析失败/缺文件的用户目录与重复谱面（主线程执行文件移动）
-	_quarantine_invalid_and_duplicates(all_charts_data, invalid_user_folders)
+	# 隔离解析失败/缺文件的用户目录与重复谱面（worker 线程执行文件探测与移动）
+	var cleanup_v: Variant = await _await_worker_task("QuarantineCharts",
+		func(): return _quarantine_invalid_and_duplicates(all_charts_data, invalid_user_folders))
+	if not (cleanup_v is Dictionary):
+		GLogger.error("清理无效/重复谱面失败: 后台任务返回类型异常", "FileSystemManager")
 
 	# 重建 charts_index（全量扫描结果）
 	charts_index.clear()
@@ -1872,24 +1930,28 @@ func _scan_charts_full_sync(progress_cb: Callable = Callable()) -> float:
 	_build_charts_index_from_data(all_charts_data, chart_tasks)
 
 	# 保存缓存（DelView 重扫后也更新缓存，保持一致）
-	_save_charts_cache(all_charts_data)
+	await _save_charts_cache(all_charts_data)
 	# 音频/人声速查库全量覆盖（扫描结果即权威，旧的残留条目一并清掉）
-	_save_audio_files_cache()
+	await _save_audio_files_cache()
 
 	# 清理 DB 中已不在磁盘上的谱面（全量重扫不跑缓存校验，需手动 diff，防止删除残留）
 	if ChartDB.IsOpen():
-		var db_keys: Array = ChartDB.GetAllChartKeys()
-		var folder_set: Dictionary = {}
-		for fn in all_charts_data.keys():
-			folder_set[fn] = true
-		var removed_from_db: Array = []
-		for k: String in db_keys:
-			if not folder_set.has(k):
-				removed_from_db.append(k)
-		if not removed_from_db.is_empty():
-			ChartDB.RemoveCharts(removed_from_db)
-			ChartDB.RemoveAudioFiles(removed_from_db)
-			GLogger.info("重扫: 从 DB 清理了 %d 个失效谱面" % removed_from_db.size(), "FileSystemManager")
+		var db_keys_v: Variant = await _await_worker_task("GetAllChartKeys", func(): return ChartDB.GetAllChartKeys())
+		if not (db_keys_v is Array):
+			GLogger.error("读取谱面主键失败: 后台任务返回类型异常", "FileSystemManager")
+		else:
+			var db_keys: Array = db_keys_v
+			var folder_set: Dictionary = {}
+			for fn in all_charts_data.keys():
+				folder_set[fn] = true
+			var removed_from_db: Array = []
+			for k: String in db_keys:
+				if not folder_set.has(k):
+					removed_from_db.append(k)
+			if not removed_from_db.is_empty():
+				await _await_worker_task("RemoveCharts", func(): ChartDB.RemoveCharts(removed_from_db))
+				await _await_worker_task("RemoveAudioFiles", func(): ChartDB.RemoveAudioFiles(removed_from_db))
+				GLogger.info("重扫: 从 DB 清理了 %d 个失效谱面" % removed_from_db.size(), "FileSystemManager")
 
 	# 人声路径自愈：已水合谱面里失效/空缺的 vocal_file_path 按新索引重指
 	# 不传 dirty：全量重扫变化面过大，增删已由 RemoveCharts / hydrate 覆盖
@@ -1927,7 +1989,7 @@ func _list_chart_folder_names() -> Array:
 ## 缓存存于 LiteDB（ChartDb），替代原 .charts_scan_cache.json
 ## 缓存策略：对比当前文件夹列表，只扫描新增/变化文件夹，未变的从 DB 恢复（轻量投影，不物化 JSON）
 
-## 加载 charts 扫描缓存
+## 加载 charts 扫描缓存（DB 全表读取在 worker 线程执行）
 ## 返回 {folder_name: metadata_dict}，加载失败返回空 Dictionary
 ## metadata_dict 是 ChartDb 轻量投影（含路径/mtime/扁平化 id 字段，不含 data 大块）
 func _load_charts_cache() -> Dictionary:
@@ -1937,29 +1999,34 @@ func _load_charts_cache() -> Dictionary:
 		GLogger.warning("加载谱面缓存跳过: ChartDB 未打开", "FileSystemManager")
 		return {}
 	var t_start := Time.get_ticks_usec()
-	var charts: Dictionary = ChartDB.LoadChartsCache()
+	var loaded: Variant = await _await_worker_task("LoadChartsCache", func(): return ChartDB.LoadChartsCache())
+	if not (loaded is Dictionary):
+		GLogger.error("加载谱面缓存失败: 后台任务返回类型异常", "FileSystemManager")
+		return {}
+	var charts: Dictionary = loaded
 	var t_end := Time.get_ticks_usec()
 	GLogger.info("已从 DB 加载谱面缓存: %d 条，耗时 %.0fms" % [
 		charts.size(), (t_end - t_start) / 1000.0
 	], "FileSystemManager")
 	return charts
 
-## 保存 charts 扫描缓存
+## 保存 charts 扫描缓存（DB 事务在 worker 线程执行）
 ## charts_data: {folder_name: metadata_dict}
 func _save_charts_cache(charts_data: Dictionary) -> void:
 	# 写入 LiteDB（替代原 .charts_scan_cache.json 文本序列化）
 	if not ChartDB.IsOpen():
 		GLogger.warning("保存谱面缓存跳过: ChartDB 未打开", "FileSystemManager")
 		return
-	ChartDB.SaveChartsCache(charts_data)
+	await _await_worker_task("SaveChartsCache", func(): ChartDB.SaveChartsCache(charts_data))
 	GLogger.info("已向 DB 保存谱面缓存: %d 条" % charts_data.size(), "FileSystemManager")
 
-## 全量覆盖写入音频/人声速查库（全量扫描后调用）
+## 全量覆盖写入音频/人声速查库（全量扫描后调用，DB 写入在 worker 线程执行）
 func _save_audio_files_cache() -> void:
 	if not ChartDB.IsOpen():
 		GLogger.warning("保存音频索引跳过: ChartDB 未打开", "FileSystemManager")
 		return
-	ChartDB.ReplaceAudioFiles(_audio_file_entries)
+	var entries: Array = _audio_file_entries.duplicate()
+	await _await_worker_task("ReplaceAudioFiles", func(): ChartDB.ReplaceAudioFiles(entries))
 	GLogger.info("已向 DB 保存音频文件索引: %d 条 (人声=%d)" % [
 		_audio_file_entries.size(), vocal_files_index.size()
 	], "FileSystemManager")
@@ -1981,7 +2048,8 @@ func _update_audio_files_cache(folders: Array) -> void:
 	for e in _audio_file_entries:
 		if changed.has(str(e.get("folder_name", ""))):
 			entries.append(e)
-	ChartDB.UpsertAudioFiles(folders, entries)
+	var folder_names: Array = folders.duplicate()
+	await _await_worker_task("UpsertAudioFiles", func(): ChartDB.UpsertAudioFiles(folder_names, entries))
 	GLogger.info("已更新 DB 音频文件索引: %d 个文件夹, %d 条 (人声=%d)" % [
 		folders.size(), entries.size(), vocal_files_index.size()
 	], "FileSystemManager")
@@ -2108,17 +2176,8 @@ func _scan_charts_chunk_worker(folder_names: Array, result_wrapper: Dictionary) 
 	result_wrapper["warnings"] = local_warnings
 	result_wrapper["invalid_user_folders"] = local_invalid
 
-## 从 charts metadata dict 构建 charts_index + 反向索引 + audio_files_index
-## 主线程调用：统一处理缓存恢复和 worker 新扫描的结果
-## all_charts_data: {folder_name: metadata_dict}（缓存恢复 + worker 新扫描合并后的完整集合）
-## chart_tasks: worker 结果（用于打印性能诊断 + warnings）
-func _build_charts_index_from_data(all_charts_data: Dictionary, chart_tasks: Array) -> void:
-	# charts_index 重建 ⇒ 音频/人声派生索引一并重建（三者同源，避免残留旧谱面的条目）
-	audio_files_index.clear()
-	vocal_files_index.clear()
-	_audio_file_entries.clear()
-
-	# 性能诊断：打印新增文件夹的扫描耗时（缓存命中的不计时）
+## 输出分片扫描的性能诊断与 worker 收集的 warnings（主线程调用 GLogger）
+func _log_chart_scan_diagnostics(chart_tasks: Array) -> void:
 	var total_chunk_ms := 0.0
 	var max_chunk_ms := 0.0
 	var total_new_folders := 0
@@ -2135,17 +2194,27 @@ func _build_charts_index_from_data(all_charts_data: Dictionary, chart_tasks: Arr
 			total_new_folders, chart_tasks.size(), total_chunk_ms, max_chunk_ms,
 			total_chunk_ms / total_new_folders
 		], "FileSystemManager")
+	for t in chart_tasks:
+		var rw: Dictionary = t.result
+		for w in rw.get("warnings", []):
+			GLogger.warning(w, "FileSystemManager")
+
+## 从 charts metadata dict 构建 charts_index + 反向索引 + audio_files_index
+## 主线程调用：统一处理缓存恢复和 worker 新扫描的结果
+## all_charts_data: {folder_name: metadata_dict}（缓存恢复 + worker 新扫描合并后的完整集合）
+## chart_tasks: worker 结果（用于打印性能诊断 + warnings）
+func _build_charts_index_from_data(all_charts_data: Dictionary, chart_tasks: Array) -> void:
+	# charts_index 重建 ⇒ 音频/人声派生索引一并重建（三者同源，避免残留旧谱面的条目）
+	audio_files_index.clear()
+	vocal_files_index.clear()
+	_audio_file_entries.clear()
+
+	_log_chart_scan_diagnostics(chart_tasks)
 
 	# 构建 charts_index + 反向索引 + audio_files_index
 	# 统一从 metadata dict 收集 audio_entries（缓存和 worker 结果处理方式一致）
 	for folder_name in all_charts_data.keys():
 		_index_chart_metadata(folder_name, all_charts_data[folder_name])
-
-	# 打印 worker 收集的 warnings（主线程安全调用 GLogger）
-	for t in chart_tasks:
-		var rw: Dictionary = t.result
-		for w in rw.get("warnings", []):
-			GLogger.warning(w, "FileSystemManager")
 
 ## 把单个谱面的扫描 metadata 合并进 charts_index / 反向索引 / 音频索引
 ## 调用方负责在合并前清理该文件夹的旧条目（全量重建时由调用方清空三个索引）
@@ -2195,7 +2264,9 @@ func _index_chart_metadata(folder_name: String, meta_dict: Dictionary) -> void:
 	var entries = meta_dict.get("audio_entries", [])
 	var fallback_vocal := ""
 	for e in entries:
-		audio_files_index.append(e)
+		var audio_entry: Dictionary = e.duplicate()
+		audio_entry["folder_name"] = folder_name
+		audio_files_index.append(audio_entry)
 		var e_path := str(e.get("path", ""))
 		var e_name := str(e.get("file_name", ""))
 		var is_vocal := e_name.to_lower().begins_with("vocal.")
@@ -2237,9 +2308,8 @@ func _remove_chart_index(folder_name: String) -> void:
 		invalidate_cover_path_memo()
 	vocal_files_index.erase(folder_name)
 
-	var chart_id := folder_name.split("_")[0]
 	for i in range(audio_files_index.size() - 1, -1, -1):
-		if str(audio_files_index[i].get("chart_id", "")) == chart_id:
+		if str(audio_files_index[i].get("folder_name", "")) == folder_name:
 			audio_files_index.remove_at(i)
 	for i in range(_audio_file_entries.size() - 1, -1, -1):
 		if str(_audio_file_entries[i].get("folder_name", "")) == folder_name:
@@ -2266,44 +2336,95 @@ func refresh_chart_folders(folders: Array) -> void:
 	invalidate_cover_path_memo()
 
 	await await_busy_done()
-	var tasks := _start_charts_scan_tasks(names)
-	while not _all_chart_tasks_completed(tasks):
+	var scan_tasks := _start_charts_scan_tasks(names)
+	while not _all_chart_tasks_completed(scan_tasks):
 		await get_tree().process_frame
-	for t in tasks:
+	for t in scan_tasks:
 		WorkerThreadPool.wait_for_task_completion(t.id)
 
 	var data: Dictionary = {}
-	for t in tasks:
+	var invalid_user_folders: Dictionary = {}
+	for t in scan_tasks:
 		var rw: Dictionary = t.result
 		var charts_data: Dictionary = rw.get("charts", {})
 		for folder_name in charts_data.keys():
 			data[folder_name] = charts_data[folder_name]
-		for w in rw.get("warnings", []):
-			GLogger.warning(w, "FileSystemManager")
-	# 扫描失败/缺 JSON 的目录：清理旧索引与 DB 残留，避免幽灵谱面继续显示
-	var invalid_folders: Array[String] = []
-	for folder_name in names:
-		if not data.has(folder_name):
-			invalid_folders.append(folder_name)
-	for folder_name in invalid_folders:
-		_remove_chart_index(folder_name)
-		if ChartDB.IsOpen():
-			ChartDB.RemoveChart(folder_name)
-			ChartDB.RemoveAudioFiles([folder_name])
-		else:
-			GLogger.warning("增量刷新谱面跳过 DB 清理: ChartDB 未打开 folder=%s" % folder_name, "FileSystemManager")
-		GLogger.warning("增量刷新谱面: 目录无效，已移除 %s" % folder_name, "FileSystemManager")
-	if data.is_empty():
-		return
+		var invalid_info: Dictionary = rw.get("invalid_user_folders", {})
+		for folder_name in invalid_info.keys():
+			invalid_user_folders[folder_name] = invalid_info[folder_name]
+	_log_chart_scan_diagnostics(scan_tasks)
 
+	# 与现有谱面同别名冲突的目录也纳入清理集合：需读取其元数据，
+	# 按「带音频 > 修改时间 > 目录名」规则决定保留哪一份（覆盖导入旧版本重复目录）
+	var conflict_names: Array[String] = []
 	for folder_name in data.keys():
-		_remove_chart_index(folder_name)
-	for folder_name in data.keys():
-		_index_chart_metadata(folder_name, data[folder_name])
-	_save_charts_cache(data)
-	_update_audio_files_cache(data.keys())
-	_refresh_vocal_paths(data.keys())
-	GLogger.info("增量刷新谱面完成: %d 个文件夹" % data.size(), "FileSystemManager")
+		for alias in _chart_identity_aliases(str(folder_name), data[folder_name]):
+			var existing: Dictionary = lookup_chart(alias)
+			if existing.is_empty():
+				continue
+			var existing_folder := str(existing.get("folder_name", ""))
+			if existing_folder.is_empty() or data.has(existing_folder) or conflict_names.has(existing_folder):
+				continue
+			conflict_names.append(existing_folder)
+	if not conflict_names.is_empty():
+		var conflict_tasks := _start_charts_scan_tasks(conflict_names)
+		while not _all_chart_tasks_completed(conflict_tasks):
+			await get_tree().process_frame
+		for t in conflict_tasks:
+			WorkerThreadPool.wait_for_task_completion(t.id)
+		for t in conflict_tasks:
+			var rw: Dictionary = t.result
+			var charts_data: Dictionary = rw.get("charts", {})
+			for folder_name in charts_data.keys():
+				data[folder_name] = charts_data[folder_name]
+			var invalid_info: Dictionary = rw.get("invalid_user_folders", {})
+			for folder_name in invalid_info.keys():
+				invalid_user_folders[folder_name] = invalid_info[folder_name]
+		_log_chart_scan_diagnostics(conflict_tasks)
+
+	# 清理无效目录、冗余内置副本与重复谱面（worker 线程执行文件探测/移动）
+	var cleanup_v: Variant = await _await_worker_task("QuarantineCharts",
+		func(): return _quarantine_invalid_and_duplicates(data, invalid_user_folders))
+	var cleanup_result: Dictionary = {}
+	if cleanup_v is Dictionary:
+		cleanup_result = cleanup_v
+	else:
+		GLogger.error("增量刷新清理失败: 后台任务返回类型异常", "FileSystemManager")
+	var cleanup_removed: Array = cleanup_result.get("removed", [])
+	var cleanup_replaced: Array = cleanup_result.get("replaced", [])
+
+	# 涉及的文件夹统一增量刷新索引（导入集 + 冲突集 + 无效/移除/替换集）
+	var touched: Array = []
+	for f in names + conflict_names + invalid_user_folders.keys() + cleanup_removed + cleanup_replaced:
+		if not touched.has(f):
+			touched.append(f)
+	var removed_folders: Array = []
+	var kept_folders: Array = []
+	for f in touched:
+		if data.has(f):
+			kept_folders.append(f)
+		else:
+			removed_folders.append(f)
+	for f in touched:
+		_remove_chart_index(str(f))
+	for f in removed_folders:
+		GLogger.warning("增量刷新谱面: 目录无效或已被隔离，已移除 %s" % str(f), "FileSystemManager")
+	for f in kept_folders:
+		_index_chart_metadata(str(f), data[f])
+
+	# DB 同步（worker 线程）：先移除清理掉的记录，再保存仍有效的新/变更条目与音频索引
+	if ChartDB.IsOpen():
+		if not removed_folders.is_empty():
+			var db_remove_names: Array = removed_folders.duplicate()
+			await _await_worker_task("RemoveCharts", func(): ChartDB.RemoveCharts(db_remove_names))
+			await _await_worker_task("RemoveAudioFiles", func(): ChartDB.RemoveAudioFiles(db_remove_names))
+	elif not removed_folders.is_empty():
+		GLogger.warning("增量刷新谱面跳过 DB 清理: ChartDB 未打开 folders=%d" % removed_folders.size(), "FileSystemManager")
+	if not data.is_empty():
+		await _save_charts_cache(data)
+		await _update_audio_files_cache(touched)
+		_refresh_vocal_paths(kept_folders)
+	GLogger.info("增量刷新谱面完成: 有效=%d，移除/隔离=%d" % [kept_folders.size(), removed_folders.size()], "FileSystemManager")
 
 ## 把服务端谱面统计合并进本地 info.json 字典（就地更新），返回是否有字段变化。
 ## 服务端字段：downloadCount / playCount / likeCount / dislikeCount / avgAccuracy；

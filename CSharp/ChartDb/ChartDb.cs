@@ -29,6 +29,8 @@ public partial class ChartDb : Node
 {
     public const int SchemaVersion = 4;
     private const string NameGroupDedupMigrationKey = "name_group_dedup_v2";
+    private const string RuntimeKeyMigrationKey = "runtime_key_migration_v1";
+    private const string RepairEmptyGroupIdsMigrationKey = "repair_empty_group_ids_v1";
 
     private LiteDatabase _db;
     private ILiteCollection<BsonDocument> _charts;
@@ -126,12 +128,30 @@ public partial class ChartDb : Node
                         BindCollections();
                         EnsureIndexes();
                         MigrateFromOldCache();
+                        _meta.Delete(RuntimeKeyMigrationKey);
+                        _meta.Delete(RepairEmptyGroupIdsMigrationKey);
                         _meta.Upsert(new BsonDocument { ["_id"] = "schema", ["version"] = SchemaVersion });
                     }
                     // 一次性：把旧键（file_hash/midi_id）的 chart_runtime 文档重键为 folder_name
-                    MigrateRuntimeKeys();
-                    // 修复旧版元数据刷新写入空 album/song ID 后落入 __unknown 分组的记录
-                    RepairEmptyGroupIds();
+                    if (_meta.FindById(RuntimeKeyMigrationKey) == null)
+                    {
+                        MigrateRuntimeKeys();
+                        _meta.Upsert(new BsonDocument
+                        {
+                            ["_id"] = RuntimeKeyMigrationKey,
+                            ["version"] = 1,
+                        });
+                    }
+                    // 一次性：修复旧版元数据刷新写入空 album/song ID 后落入 __unknown 分组的记录
+                    if (_meta.FindById(RepairEmptyGroupIdsMigrationKey) == null)
+                    {
+                        RepairEmptyGroupIds();
+                        _meta.Upsert(new BsonDocument
+                        {
+                            ["_id"] = RepairEmptyGroupIdsMigrationKey,
+                            ["version"] = 1,
+                        });
+                    }
                     // 一次性迁移：同名专辑（如旧版按名称合成 ID 与服务端真实 ID）合并到同一 album_id
                     if (_meta.FindById(NameGroupDedupMigrationKey) == null)
                     {
