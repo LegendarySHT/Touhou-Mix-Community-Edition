@@ -2363,13 +2363,20 @@ public partial class MeltySynthPlayer : Node
 			offsetMs = ov;
 		}
 		vol = Math.Clamp(vol, 0f, 1f);
+		// 用户显式关闭人声：保持关闭，不能按路径回退重新启用
+		// （否则重进页面按钮显示"人声已关闭"却仍加载并播放人声）
+		if (!enabled)
+		{
+			ma.UnloadVocal();
+			_loadedVocalFilePath = "";
+			return;
+		}
 		// 与前台 VocalTrackController.resolve_vocal_path 同语义：路径失效则回退到谱面 audio_path
-		if (!enabled || string.IsNullOrEmpty(path) || !FileExistsSafe(path))
+		if (string.IsNullOrEmpty(path) || !FileExistsSafe(path))
 		{
 			path = db != null ? db.GetAudioPath(chartKey) : "";
-			enabled = !string.IsNullOrEmpty(path) && FileExistsSafe(path);
 		}
-		if (!enabled)
+		if (string.IsNullOrEmpty(path) || !FileExistsSafe(path))
 		{
 			ma.UnloadVocal();
 			_loadedVocalFilePath = "";
